@@ -162,7 +162,7 @@ try {
     } catch (error) {
       result.errors.push(safeError(error)); result.status = 'failed'
       if (result.interface.status === 'untested') result.interface.status = 'failed'
-      if (frame) result.diagnostics = await bounded(frame.evaluate(() => ({ goal: window.__kitionPerf?.goal, mapping: window.__kitionPerf?.counters, queue: window.__kitionCacheQuiet })), 'Failure diagnostics').catch(() => ({ unavailable: true }))
+      if (frame) result.diagnostics = await bounded(frame.evaluate(() => ({ goal: window.__kitionPerf?.goal, mapping: window.__kitionPerf?.counters, requests: window.__kitionPerf?.requests.slice(-24), draws: window.__kitionPerf?.draws, checks: window.__kitionPerf?.checks, pages: window.__kitionPerf?.pages.slice(0, 3), status: document.querySelector('[data-testid="pdf-status"]')?.textContent ?? null, queue: window.__kitionCacheQuiet })), 'Failure diagnostics').catch(() => ({ unavailable: true }))
     } finally {
       result.summary = geometrySummary(result.samples)
       await close('context', context); context = null

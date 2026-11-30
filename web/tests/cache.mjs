@@ -215,7 +215,7 @@ try {
   const message = safeError(error)
   report.errors.push(message)
   if (activeStep?.status === 'untested') Object.assign(activeStep, { status: /timeout|timed out/i.test(message) ? 'timeout' : 'failed', error: message })
-  if (frame) report.diagnostics = await bounded(frame.evaluate(() => ({ goal: window.__kitionPerf?.goal, mapping: window.__kitionPerf?.counters, queue: window.__kitionCacheQuiet, banner: document.querySelector('[data-testid="kit-render-failure"]')?.textContent ?? null })), 'Failure diagnostics').catch(() => ({ unavailable: true }))
+  if (frame) report.diagnostics = await bounded(frame.evaluate(() => ({ goal: window.__kitionPerf?.goal, mapping: window.__kitionPerf?.counters, requests: window.__kitionPerf?.requests.slice(-24), draws: window.__kitionPerf?.draws, checks: window.__kitionPerf?.checks, pages: window.__kitionPerf?.pages.slice(0, 3), status: document.querySelector('[data-testid="pdf-status"]')?.textContent ?? null, queue: window.__kitionCacheQuiet, banner: document.querySelector('[data-testid="kit-render-failure"]')?.textContent ?? null })), 'Failure diagnostics').catch(() => ({ unavailable: true }))
 } finally {
   await close('context', context)
   await close('browser', browser)

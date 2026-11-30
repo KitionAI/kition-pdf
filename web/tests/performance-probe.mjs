@@ -14,6 +14,8 @@ export function installPerformanceProbe({ carriedPixels = false } = {}) {
   const probe = window.__kitionPerf = {
     schema: 1, pages: [], requests: [], requestCount: 0, counters: { renderBuffersMapped: 0, bitmapWritesMapped: 0, visibleDrawsMapped: 0 }, goal: { id: 'cold-open-0', page: 1, phase: 'cold-open', status: 'pending', started: null },
     revision: null, dirty: null,
+    // Failure evidence only: the last draws on the editor's canvas and why a goal's check did not pass.
+    draws: [], checks: [],
     arm(sample) { this.goal = { ...sample, status: 'pending', started: null, revisionBefore: this.revision } },
     start() { if (this.goal?.status === 'pending' && this.goal.started === null) this.goal.started = now() },
     resources() {
@@ -108,6 +110,8 @@ export function installPerformanceProbe({ carriedPixels = false } = {}) {
     list.push(entry)
     if (list.length > 64) list.shift()
     drawn.set(this.canvas, list)
+    probe.draws.push({ ...entry, at: now(), belongs: belongs(record) })
+    if (probe.draws.length > 32) probe.draws.shift()
     if (!belongs(record)) return result
     const canvas = this.canvas, goal = probe.goal, drawnAt = now()
     // The goal page's pixels this draw put on the canvas: the page's area in the request's
@@ -129,10 +133,13 @@ export function installPerformanceProbe({ carriedPixels = false } = {}) {
       return list.every(later => later.seq <= last || later.id === record.id || !covers(later.rect, pagePixels))
     }
     requestAnimationFrame(() => requestAnimationFrame(() => {
-      if (probe.goal !== goal || goal.status !== 'pending' || !shown() || !canvas.isConnected) return
+      const check = reason => { probe.checks.push({ id: record.id, seq: entry.seq, at: now(), reason }); if (probe.checks.length > 32) probe.checks.shift() }
+      if (probe.goal !== goal || goal.status !== 'pending') return
+      if (!shown()) return check('replaced')
+      if (!canvas.isConnected) return check('detached')
       const status = document.querySelector('[data-testid="pdf-status"]')?.textContent ?? ''
-      if (!status.startsWith(`Page ${goal.page} of `)) return
-      if (goal.action === 'edit' && (!(record.revision > goal.revisionBefore) || probe.dirty !== true)) return
+      if (!status.startsWith(`Page ${goal.page} of `)) return check(`status ${status}`)
+      if (goal.action === 'edit' && (!(record.revision > goal.revisionBefore) || probe.dirty !== true)) return check('revision')
       const presented = now()
       Object.assign(goal, { status: 'passed', request: { ...record }, revisionAfter: probe.revision, drawn: drawnAt, presented, presentMs: presented - goal.started, endToFrameOpportunityMs: presented - goal.started, drawToRafMs: presented - drawnAt, renderMs: record.completed - record.started, actionToRequestMs: record.started - goal.started, actionToDrawMs: drawnAt - goal.started })
     }))
