@@ -453,8 +453,8 @@ const KINDS2: &[&str] = &[
 ///
 /// - W6 bookmark by index, `bookmark.add {page: 2, parent: [2]}`: page 2 names another page (C5,
 ///   C10) or `[2]` another bookmark.
-/// - W7 link by index, `link.edit {page: 2, index}` setting its address: page 2 names another page
-///  , the index another annotation (C9: the comment and its pop-up before it went), or
+/// - W7 link by index, `link.edit {page: 2, index}` setting its address: page 2 names another
+///   page, the index another annotation (C9: the comment and its pop-up before it went), or
 ///   the link's action changed.
 /// - W8 content item by index, `content.set {page: 2, index: 1, text}`: page 2 names another
 ///   page or the item changed.

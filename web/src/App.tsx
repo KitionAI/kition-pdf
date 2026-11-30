@@ -237,10 +237,10 @@ export function App({ host, phrase }: { host: HostConnection; phrase: Phrases })
   /** Puts the dialog away to point at the page for one field, keeping what is typed. */
   const askingRef = useRef(asking)
   askingRef.current = asking
-  const startPick = useCallback((spec: PickSpec, texts: Record<string, string>) => {
+  const startPick = useCallback((spec: PickSpec, texts: Record<string, string>, moreShown: boolean) => {
     const open = askingRef.current
     if (!open) return
-    const next = { asking: open, spec, texts, page: null, points: [] }
+    const next = { asking: { ...open, moreShown }, spec, texts, page: null, points: [] }
     pickingRef.current = next
     setAsking(null)
     setPicking(next)

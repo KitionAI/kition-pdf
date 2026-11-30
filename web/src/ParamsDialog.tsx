@@ -26,6 +26,8 @@ export type Asking = {
   texts?: Record<string, string>
   /** The field to give the keyboard to as the dialog opens (the one just picked). */
   focus?: string
+  /** More options was open before the dialog went away to point at the page. */
+  moreShown?: boolean
 }
 
 /** A field's label as the dialog shows it, in the editor's language. */
@@ -37,8 +39,8 @@ export function ParamsDialog({ asking, onRun, onClose, onPick }: {
   asking: Asking
   onRun: (params: Record<string, unknown>) => Promise<unknown>
   onClose: () => void
-  /** Puts the dialog away to point at the page for `spec`'s field, with what is typed now. */
-  onPick?: (spec: PickSpec, texts: Record<string, string>) => void
+  /** Puts the dialog away to point at the page for `spec`'s field, with what is typed now and whether More options is open. */
+  onPick?: (spec: PickSpec, texts: Record<string, string>, moreShown: boolean) => void
 }) {
   const { t, phrase: p } = useKitEditor()
   const { command, values: given, fixed = {} } = asking
@@ -60,8 +62,9 @@ export function ParamsDialog({ asking, onRun, onClose, onPick }: {
   const main = entries.filter(shownFirst)
   const more = entries.filter((entry) => !shownFirst(entry))
   const moreOpen = more.some(([key]) => errors[key] || key === asking.focus)
-  // More options folded (as people leave it); a field there with an error or picked on the page opens it.
-  const [moreShown, setMoreShown] = useState(false)
+  // More options folded (as people leave it), or as it was before pointing at the page; a field
+  // there with an error or picked on the page opens it.
+  const [moreShown, setMoreShown] = useState(!!asking.moreShown)
 
   const label = (key: string) => paramLabel(key, p)
   const hint = (node: ParamNode): string | null => {
@@ -159,7 +162,7 @@ export function ParamsDialog({ asking, onRun, onClose, onPick }: {
     const picked = pick ? (
       <div className="pdf-param-pick">
         {control}
-        <Button onClick={() => onPick?.(pick, texts)} disabled={running} data-testid={`pdf-param-pick-${key}`}>{pickLabel}</Button>
+        <Button onClick={() => onPick?.(pick, texts, moreShown || moreOpen)} disabled={running} data-testid={`pdf-param-pick-${key}`}>{pickLabel}</Button>
       </div>
     ) : control
     return [
