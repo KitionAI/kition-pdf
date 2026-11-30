@@ -1,0 +1,22 @@
+format: 1
+id: regressions/issue-hand-cache-per-page
+feature: pdf.editor.repaint
+intent: >-
+  An edit of one page threw away the 1:1 page images of every page (the cache belonged to one
+  display of the file), so at 100 % and below every page in view was interpreted again after any
+  edit. Now the next display keeps the images of the pages whose stamps the edit left alone: after
+  editing page 1, page 2 draws from its kept image without a new rasterization (the Rust test
+  edits_undo_and_redo_replace_the_changed_pages_only_and_never_reuse_old_pixels; test:cache checks
+  the same in the editor's worker).
+layer: unit
+source:
+  kind: issue
+  from: a hand walkthrough of the editor
+  license: owned
+input: []
+steps:
+  - cargo-test: { package: kition-pdf-kit, filter: "cache_tests::edits_undo_and_redo_replace_the_changed_pages_only_and_never_reuse_old_pixels" }
+expected:
+  - actual: out:exit
+    compare: exit
+since: "2026-11-28"

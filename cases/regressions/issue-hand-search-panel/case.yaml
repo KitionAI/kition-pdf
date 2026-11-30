@@ -1,0 +1,27 @@
+format: 1
+id: regressions/issue-hand-search-panel
+feature: pdf.editor.reading
+intent: >-
+  The find bar showed one match at a time; there was no list of every match. Shift+Cmd+F (or the
+  Search panel of the right rail) now lists every match by page with the words around it
+  (text.find's new context), Match case and Whole words only search again, and a click goes to
+  the match and marks it until Escape. web/tests/hand/ribbon-and-fits.mjs searches aurora, counts the
+  matches, reads the words around the first and goes to one on page 5.
+layer: gate
+dimension: function
+source:
+  kind: issue
+  from: a hand walkthrough of the editor
+  license: owned
+input: []
+steps:
+  - exec:
+      cmd: [pnpm, --dir, web, exec, node, tests/hand/ribbon-and-fits.mjs, chromium]
+expected:
+  - actual: out:exec
+    compare: exit
+    value: 0
+requires: [chromium]
+tags: [browser]
+timeout_s: 600
+since: "2026-11-28"

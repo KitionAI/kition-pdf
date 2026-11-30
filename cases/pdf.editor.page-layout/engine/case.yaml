@@ -1,0 +1,24 @@
+format: 1
+id: pdf.editor.page-layout/engine
+feature: pdf.editor.page-layout
+intent: >-
+  view.setLayout lays the pages out and changes nothing in the file. One page a row, two a row
+  (1-2, 3-4) or the first alone as a cover (then 2-3, 4-5); two-page rows meet at one gutter, each
+  column as wide as its widest page, a lone cover in the right column when continuous and in the
+  middle a row at a time; a page shorter than its row sits in its middle; a row at a time puts
+  rows three times the tallest row apart; without gaps the pages touch. inspect reports each
+  page's row and the layout, only what is given changes, the revision, unsaved state and saved
+  bytes stay, and a spread that is not single, two or cover, a switch that is not true or false,
+  an unknown key or `doc` is refused.
+layer: unit
+source:
+  kind: synthetic
+  from: bindings/wasm/src/layout.rs (page sizes and a five-page PDF made by the tests)
+  license: Apache-2.0
+input: []
+steps:
+  - cargo-test: { package: kition-pdf-kit, filter: "layout::tests::" }
+expected:
+  - actual: out:exit
+    compare: exit
+since: "2026-11-28"

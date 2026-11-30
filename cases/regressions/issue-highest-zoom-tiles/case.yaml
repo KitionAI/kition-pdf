@@ -1,0 +1,19 @@
+format: 1
+id: regressions/issue-highest-zoom-tiles
+feature: pdf.editor.repaint
+intent: >-
+  The zoom ladder goes on to 6400 % (before, it ended at 3200 %). There a 200-point page is 12 800 pixels wide, past what one renderer call draws
+  whole: the view is drawn from the tiles it reaches (at most 1024 pixels square each), kept by
+  the page's stamp, with no 1:1 page image and no whole-page raster.
+layer: unit
+source:
+  kind: issue
+  from: a hand walkthrough of the editor
+  license: owned
+input: []
+steps:
+  - cargo-test: { package: kition-pdf-kit, filter: "paint_tests::the_highest_zoom_draws_the_tiles_in_view_not_a_whole_page" }
+expected:
+  - actual: out:exit
+    compare: exit
+since: "2026-11-28"

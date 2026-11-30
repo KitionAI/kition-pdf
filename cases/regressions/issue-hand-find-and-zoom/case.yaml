@@ -1,0 +1,28 @@
+format: 1
+id: regressions/issue-hand-find-and-zoom
+feature: pdf.editor.keyboard-and-view
+intent: >-
+  Two small things. The find bar closed with Escape from the pages did
+  not remember its word (Up in the field brought back an older one); now it is remembered however
+  the bar closes. The status bar's zoom slider spread 10-3200 % over 110 px, so 30 px took 190 % to
+  1355 %; now it spreads 10-800 % (log scale) over 160 px, and 30 px change the zoom by less than
+  3 times (higher zooms stay on − / +, the field and the list). web/tests/hand/fields-bar-and-comment-rows.mjs
+  checks both with the real pointer and keys.
+layer: gate
+dimension: function
+source:
+  kind: issue
+  from: a hand walkthrough of the editor
+  license: owned
+input: []
+steps:
+  - exec:
+      cmd: [pnpm, --dir, web, exec, node, tests/hand/fields-bar-and-comment-rows.mjs, chromium]
+expected:
+  - actual: out:exec
+    compare: exit
+    value: 0
+requires: [chromium]
+tags: [browser]
+timeout_s: 600
+since: "2026-11-28"

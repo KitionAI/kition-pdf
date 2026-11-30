@@ -1,0 +1,830 @@
+/*
+ * The PDF editor's own layout. Interface colours, radii, shadows and type sizes come only from the
+ * host's theme tokens (`--kit-*`) and Tessera's scales (`--kui-font-size-*`, `--kui-radius-*`,
+ * `--kui-control-*`). The only colours of its own are the document's content, gathered here.
+ */
+:root {
+  /* A page's paper where the file gives it none (the thumbnails). */
+  --pdf-paper: #ffffff;
+  /* Round the page while the document plays as slides (Play Slide is on black). */
+  --pdf-show-backdrop: #000000;
+  /* The face of a form field's own text where the file draws no appearance (as viewers do). */
+  --pdf-form-font: Helvetica, Arial, sans-serif;
+}
+
+.pdf-search-highlights,
+.pdf-search-matches,
+.pdf-selection-highlights {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+/*
+ * Marks over the page's text, tinted with the theme's selection colour and multiplied into the
+ * paper so the text stays readable: the selected text, every match of a search faint, the current
+ * match stronger and ringed.
+ */
+.pdf-search-highlight,
+.pdf-search-match,
+.pdf-selection-highlight {
+  position: absolute;
+  box-sizing: border-box;
+  border-radius: var(--kui-radius-xs);
+  mix-blend-mode: multiply;
+}
+
+.pdf-selection-highlight {
+  background: color-mix(in srgb, var(--kit-primary) 30%, transparent);
+}
+
+.pdf-search-match {
+  background: color-mix(in srgb, var(--kit-primary) 16%, transparent);
+}
+
+.pdf-search-highlight {
+  background: color-mix(in srgb, var(--kit-primary) 38%, transparent);
+  box-shadow: 0 0 0 1px var(--kit-primary);
+}
+
+.pdf-workspace {
+  position: relative;
+  display: grid;
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  grid-template-columns: minmax(0, 1fr) 14px;
+  grid-template-rows: minmax(0, 1fr);
+}
+
+/* Over the pages' bottom edge, so the pages' view keeps its size when the pages get wider than it
+   (a zoom in): a view that shrank would move what is under the pointer. */
+.pdf-workspace > .kui-scrollbar[aria-orientation='horizontal'] {
+  position: absolute;
+  left: 0;
+  right: 14px;
+  bottom: 0;
+  z-index: 1;
+}
+
+.pdf-pages {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+}
+
+.pdf-page-field {
+  text-align: center;
+}
+
+.pdf-page-count {
+  margin-left: 6px;
+}
+
+.pdf-side {
+  width: 220px;
+}
+
+.pdf-side-tabs {
+  display: flex;
+  gap: 2px;
+  padding: 6px 8px 0;
+}
+
+.pdf-thumbs-body {
+  display: flex;
+  overflow: hidden;
+}
+
+.pdf-thumbs {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+}
+
+.pdf-thumbs-spacer {
+  position: relative;
+}
+
+.pdf-thumb-row {
+  position: absolute;
+  left: 0;
+  right: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding-top: 8px;
+  box-sizing: border-box;
+}
+
+.pdf-thumb-preview {
+  width: 134px;
+  height: 182px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.pdf-thumb-error {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  font-size: var(--kui-font-size-2xs);
+  max-width: 100%;
+}
+
+.pdf-thumb-error > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.pdf-thumb {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--kit-text-muted);
+  font-size: var(--kui-font-size-xs);
+  cursor: pointer;
+}
+
+.pdf-thumb canvas {
+  border: 1px solid var(--kit-border);
+  border-radius: var(--kui-radius-sm);
+  background: var(--pdf-paper);
+}
+
+.pdf-thumb[data-current='true'] canvas {
+  border-color: var(--kit-primary);
+  box-shadow: 0 0 0 2px var(--kit-primary-soft);
+}
+
+.pdf-thumb[data-current='true'] {
+  color: var(--kit-text);
+}
+
+.pdf-thumbs {
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+/* Selected thumbnails: a frame in the theme's primary colour; the pages dragged fade. */
+.pdf-thumb[data-selected='true'] canvas {
+  border-color: var(--kit-primary);
+  box-shadow: 0 0 0 3px var(--kit-primary);
+}
+
+.pdf-thumb[data-selected='true'] {
+  color: var(--kit-primary);
+}
+
+.pdf-thumb[data-dragged='true'] {
+  opacity: 0.5;
+}
+
+/* Where dragged pages go: a line between two thumbnails. */
+.pdf-thumb-drop {
+  position: absolute;
+  left: 12px;
+  right: 12px;
+  height: 3px;
+  margin-top: -2px;
+  border-radius: var(--kui-radius-xs);
+  background: var(--kit-primary);
+  pointer-events: none;
+}
+
+.pdf-thumb-drag-count {
+  position: fixed;
+  z-index: 10;
+  padding: 2px 6px;
+  border-radius: var(--kit-radius-card);
+  background: var(--kit-primary);
+  color: var(--kit-surface);
+  font-size: var(--kui-font-size-xs);
+  pointer-events: none;
+}
+
+.pdf-panel-note {
+  font-weight: normal;
+}
+
+/* The bookmarks: Tessera's TreeView, a title and its page, renamed in place. */
+.pdf-bookmarks-bar {
+  display: flex;
+  justify-content: flex-end;
+  padding: 2px 8px;
+}
+
+.pdf-bookmark-text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.pdf-bookmark-page {
+  font-size: var(--kui-font-size-xs);
+}
+
+/* The comments (Tessera's ListBox): a colour mark, the comment in lines, its editor under it. */
+.pdf-comment-row .kui-list-line,
+.pdf-comment-row:not([data-detail]) {
+  align-items: stretch;
+  padding-block: 6px;
+}
+
+.pdf-comment-row .kui-list-lead {
+  align-items: stretch;
+}
+
+.pdf-comment-row .kui-list-label {
+  white-space: normal;
+}
+
+.pdf-comment-mark {
+  flex: none;
+  width: 4px;
+  border-radius: var(--kui-radius-xs);
+}
+
+.pdf-comment-body {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  font-size: var(--kui-font-size-sm);
+}
+
+.pdf-fields {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 8px 12px;
+}
+
+.pdf-field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: var(--kui-font-size-sm);
+}
+
+.pdf-empty {
+  padding: 8px 12px;
+  font-size: var(--kui-font-size-sm);
+}
+
+/* The bar beside a text selection (SelectionBar.tsx): its right edge on the selection's end. */
+.pdf-selection-bar {
+  position: absolute;
+  z-index: 2;
+  display: flex;
+  gap: 2px;
+  padding: 3px;
+  transform: translateX(-100%);
+  border: 1px solid var(--kit-border);
+  border-radius: var(--kit-radius-card);
+  background: var(--kit-surface);
+  box-shadow: var(--kit-shadow-card);
+}
+
+.pdf-selection-compose {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  width: 240px;
+  padding: 4px;
+}
+
+.pdf-selection-compose-actions,
+.pdf-comment-actions {
+  display: flex;
+  justify-content: flex-end;
+  align-items: center;
+  gap: 6px;
+}
+
+/* The selected comment (on the page or in the Comments panel), framed where it is on the page;
+   every press goes to the page's tool beneath, so none of this takes the pointer. */
+.pdf-comment-outline {
+  position: absolute;
+  box-sizing: border-box;
+  border: 2px solid var(--kit-primary);
+  border-radius: var(--kui-radius-sm);
+  pointer-events: none;
+}
+
+.pdf-comment-outline[data-dragging] {
+  border-style: dashed;
+  background: var(--kit-primary-soft);
+}
+
+/* Where a dragged comment was. */
+.pdf-comment-ghost {
+  position: absolute;
+  box-sizing: border-box;
+  border: 1px dashed var(--kit-text-muted);
+  border-radius: var(--kui-radius-sm);
+  pointer-events: none;
+}
+
+.pdf-comment-handle {
+  position: absolute;
+  box-sizing: border-box;
+  width: 8px;
+  height: 8px;
+  margin: -4px 0 0 -4px;
+  border: 1px solid var(--kit-primary);
+  background: var(--kit-surface);
+  pointer-events: none;
+}
+
+.pdf-comment-tip {
+  position: absolute;
+  z-index: 3;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  max-width: 280px;
+  padding: 6px 8px;
+  border: 1px solid var(--kit-border);
+  border-radius: var(--kit-radius-card);
+  background: var(--kit-surface);
+  box-shadow: var(--kit-shadow-card);
+  color: var(--kit-text);
+  font-size: var(--kui-font-size-sm);
+  white-space: pre-wrap;
+  pointer-events: none;
+}
+
+.pdf-note-card {
+  position: absolute;
+  z-index: 3;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  width: 240px;
+  padding: 8px;
+  border: 1px solid var(--kit-border);
+  border-radius: var(--kit-radius-card);
+  background: var(--kit-surface);
+  box-shadow: var(--kit-shadow-card);
+}
+
+.pdf-note-card-title {
+  font-weight: 600;
+}
+
+.pdf-menu-label {
+  padding: 4px 12px 2px;
+  color: var(--kit-text-muted);
+  font-size: var(--kui-font-size-sm);
+}
+
+.pdf-link-url {
+  overflow-wrap: anywhere;
+  color: var(--kit-text-muted);
+}
+
+.pdf-comment-by,
+.pdf-comment-status {
+  font-size: var(--kui-font-size-xs);
+}
+
+.pdf-comment-status {
+  color: var(--kit-primary);
+}
+
+.pdf-comment-replies {
+  margin: 0 6px 4px 12px;
+  padding: 0;
+  list-style: none;
+  font-size: var(--kui-font-size-sm);
+}
+
+.pdf-comment-tools {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 0 6px 2px 12px;
+}
+
+.pdf-comment-status-field {
+  flex: 1;
+  min-width: 0;
+}
+
+.pdf-field-label {
+  color: var(--kit-text);
+}
+
+.pdf-field-kind {
+  font-size: var(--kui-font-size-xs);
+}
+
+.pdf-field-choices {
+  flex-wrap: wrap;
+  gap: 4px 10px;
+}
+
+/* The parameters dialog (ParamsDialog.tsx): what to type under each field, or what was wrong. */
+.pdf-param {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+
+.pdf-param-hint,
+.pdf-param-error {
+  font-size: var(--kui-font-size-xs);
+}
+
+.pdf-param-error {
+  color: var(--kit-danger);
+}
+
+.pdf-param-failure {
+  margin: 0 0 10px;
+  font-size: var(--kui-font-size-sm);
+}
+
+/* The options bar under the ribbon: a tool's look, or the selected comment's. Always
+   drawn at one height, so choosing a comment never moves the pages. */
+.pdf-tool-options {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 30px;
+  white-space: nowrap;
+}
+
+.pdf-tool-options .kui-color-grid {
+  padding: 0;
+}
+
+/* The colour now: a swatch before the ones to choose from. */
+.pdf-tool-color {
+  display: inline-block;
+  width: 18px;
+  height: 18px;
+  box-sizing: border-box;
+  border: 1px solid var(--kit-border);
+  border-radius: var(--kui-radius-sm);
+}
+
+/* Filling the form on the page: a control over each field's widget. The page's own
+   pixels show a field that has an appearance, so its control is clear until it has the keyboard;
+   one without (a file leaving them to the viewer) shows the field itself. Only with Select do the
+   controls take the pointer. */
+.pdf-form-layer {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.pdf-form-control {
+  position: absolute;
+  box-sizing: border-box;
+  margin: 0;
+  padding: 0 3px;
+  border: 1px solid transparent;
+  border-radius: 0;
+  background: transparent;
+  color: var(--kit-text);
+  font-family: var(--pdf-form-font);
+  line-height: 1.15;
+  outline: none;
+  appearance: none;
+  -webkit-appearance: none;
+  pointer-events: none;
+}
+
+.pdf-form-layer[data-active] .pdf-form-control {
+  pointer-events: auto;
+}
+
+textarea.pdf-form-control {
+  padding: 2px 3px;
+  resize: none;
+  overflow: hidden;
+}
+
+input.pdf-form-control[type='checkbox'],
+input.pdf-form-control[type='radio'],
+select.pdf-form-control {
+  cursor: pointer;
+}
+
+input.pdf-form-control[type='radio'] {
+  border-radius: 50%;
+}
+
+.pdf-form-control[data-readonly] {
+  cursor: not-allowed;
+  overflow: hidden;
+  white-space: nowrap;
+}
+
+.pdf-form-control[data-drawn]:not([data-focused]) {
+  color: transparent;
+}
+
+.pdf-form-control[data-drawn]:not([data-focused]) option {
+  color: var(--kit-text);
+  background: var(--kit-surface);
+}
+
+/* No appearance: the control is what shows the field. */
+.pdf-form-control:not([data-drawn]) {
+  background-color: var(--kit-surface);
+  border-color: var(--kit-border);
+}
+
+.pdf-form-control:hover {
+  outline: 1px solid var(--kit-border);
+  outline-offset: 1px;
+}
+
+/* Highlight fields: every field that takes input tinted, a required one framed in the danger colour. */
+.pdf-form-layer[data-highlight] .pdf-form-control:not([data-readonly]) {
+  border-color: var(--kit-primary);
+  box-shadow: inset 0 0 0 100vmax color-mix(in srgb, var(--kit-primary) 19%, transparent);
+}
+
+.pdf-form-layer[data-highlight] .pdf-form-control[data-required]:not([data-readonly]) {
+  border: 2px solid var(--kit-danger);
+}
+
+/* The field with the keyboard: its text on the editor's surface, framed. */
+.pdf-form-control[data-focused],
+.pdf-form-layer[data-highlight] .pdf-form-control[data-focused] {
+  color: var(--kit-text);
+  background-color: var(--kit-surface);
+  border: 1.5px solid var(--kit-primary);
+  box-shadow: none;
+}
+
+input.pdf-form-control[type='checkbox'][data-focused],
+input.pdf-form-control[type='radio'][data-focused] {
+  background-color: transparent;
+  box-shadow: 0 0 0 2px var(--kit-primary-soft);
+}
+
+.pdf-form-mark {
+  position: absolute;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--kit-text);
+  pointer-events: none;
+}
+
+.pdf-form-ink {
+  display: block;
+  overflow: hidden;
+  color: var(--kit-text);
+}
+
+/* The bar a document with a form opens with: above the pages (in the frame, like the find bar),
+   so it covers no line of a page. */
+.pdf-fields-bar {
+  gap: 8px;
+}
+
+/* A bar over the pages' top while a tool waits for a point (picking, Fill & Sign). */
+.pdf-form-bar {
+  position: absolute;
+  top: 8px;
+  left: 50%;
+  z-index: 2;
+  transform: translateX(-50%);
+  gap: 8px;
+  max-width: calc(100% - 48px);
+  border: 1px solid var(--kit-border);
+  border-radius: var(--kit-radius-card);
+  background: var(--kit-surface);
+  box-shadow: var(--kit-shadow-card);
+}
+
+/* Pointing at the page for a dialog's field: the button beside the field, the bar over
+   the pages while the dialog is away, and the points picked so far. */
+.pdf-param-pick {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+}
+
+.pdf-param-pick > .kui-input,
+.pdf-param-pick > .kui-select {
+  flex: 1;
+  min-width: 0;
+}
+
+.pdf-param-pick > button {
+  flex: none;
+  white-space: nowrap;
+}
+
+.pdf-pick-bar {
+  height: auto;
+  min-height: var(--kui-control-md);
+  padding-block: 4px;
+  border-color: var(--kit-primary);
+}
+
+.pdf-pick-bar > span {
+  min-width: 0;
+}
+
+.pdf-pick-marks {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+  pointer-events: none;
+}
+
+.pdf-pick-marks polyline {
+  fill: none;
+  stroke: var(--kit-primary);
+  stroke-width: 1.5;
+}
+
+.pdf-pick-marks circle {
+  fill: var(--kit-surface);
+  stroke: var(--kit-primary);
+  stroke-width: 1.5;
+}
+
+/* The status bar's view row (Tessera's ZoomControl), its buttons 2 px apart as the rest of the
+   bar's; its switches (page layout, fits): a pressed one shows it is on. */
+.kui-zoom.pdf-zoom {
+  gap: 2px;
+}
+.pdf-layout-switches {
+  display: inline-flex;
+  gap: 2px;
+  margin-right: 6px;
+}
+.pdf-zoom [aria-pressed='true'] {
+  background: var(--kit-primary-soft);
+  color: var(--kit-primary);
+}
+.pdf-status-gap {
+  width: 8px;
+}
+
+/* A ribbon button's hint under its name in the kit's tooltip. */
+.pdf-ribbon-tip-hint {
+  display: block;
+  color: var(--kit-text-muted);
+  font-size: var(--kui-font-size-xs);
+}
+
+/* The command palette (Cmd+K): the field, and Tessera's SuggestionList under it. */
+.pdf-palette-field {
+  width: 100%;
+  min-width: 360px;
+}
+.pdf-palette-list {
+  margin-top: 8px;
+}
+.pdf-palette-off {
+  font-size: var(--kui-font-size-sm);
+}
+
+/* The search panel (Shift+Cmd+F): the field, its options, the results by page. */
+.pdf-search-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  height: 100%;
+  min-height: 0;
+}
+/* The results scroll under the field, which stays in view. */
+.pdf-search-results {
+  flex: 1;
+  min-height: 0;
+}
+.pdf-search-panel-options {
+  display: flex;
+  gap: 4px;
+}
+/* A result's words wrap (Tessera's list labels keep one line). */
+.pdf-search-result .kui-list-label {
+  display: block;
+  padding-block: 2px;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.pdf-search-result mark {
+  background: color-mix(in srgb, var(--kit-primary) 22%, transparent);
+  color: inherit;
+}
+
+/* The bar under a selected highlight, underline or strikethrough: Copy, Delete, five colours. */
+.pdf-markup-bar {
+  align-items: center;
+  gap: 4px;
+  transform: none;
+}
+.pdf-markup-colors {
+  display: inline-flex;
+}
+.pdf-markup-colors .kui-color-grid {
+  gap: 4px;
+  padding: 0 4px;
+}
+
+/* "Back to page N" in the status bar after a link's jump. */
+.pdf-status-link {
+  margin-inline-start: 12px;
+  text-decoration: underline;
+}
+
+/* The show (Play Slide): black round the page (the engine paints the
+   pasteboard black too). */
+.pdf-pages[data-playing] {
+  background: var(--pdf-show-backdrop);
+}
+
+/* The show's pen: its ink over the page, never in the file. */
+.pdf-play-ink {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+  pointer-events: none;
+}
+.pdf-play-ink polyline {
+  fill: none;
+  stroke-width: 12;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  opacity: 0.5;
+}
+.pdf-play-goto {
+  padding: 4px 12px;
+}
+.pdf-play-goto .kui-input {
+  margin-left: 8px;
+}
+
+/* The loupe's lens beside the pointer. */
+.pdf-loupe {
+  position: absolute;
+  pointer-events: none;
+  border: 1px solid var(--kit-border);
+  border-radius: var(--kit-radius-card);
+  box-shadow: var(--kit-shadow-card);
+  overflow: hidden;
+  background: var(--kit-surface);
+}
+.pdf-loupe canvas {
+  display: block;
+}
+.pdf-loupe-cross {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 11px;
+  height: 11px;
+  margin: -5px 0 0 -5px;
+  border: 1px solid var(--kit-primary);
+  border-radius: 50%;
+}
+
+/* Reading full screen's small bar: top right, over the pages. */
+.pdf-read-bar {
+  position: absolute;
+  top: 8px;
+  right: 24px;
+  z-index: 5;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 8px;
+  background: var(--kit-surface);
+  border: 1px solid var(--kit-border);
+  border-radius: var(--kit-radius-card);
+  box-shadow: var(--kit-shadow-card);
+}
+.kui-zoom.pdf-read-zoom-row {
+  gap: 4px;
+}
+.pdf-read-zoom {
+  min-width: 48px;
+  text-align: center;
+}

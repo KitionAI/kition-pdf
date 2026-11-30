@@ -1,0 +1,12 @@
+format: 1
+id: regressions/issue-delete-field-calculation-order
+feature: pdf.forms
+intent: Deleting a calculated field removes its calculation-order reference while preserving every other entry, including direct forms and indirect calculation-order arrays.
+layer: gate
+source: { kind: synthetic, from: "the agent premise tests", license: owned }
+input: []
+steps:
+  - cargo-test: { package: kition-pdf-kit, test: engine_regressions, filter: delete_field_removes_only_its_calculation_order_entry }
+expected:
+  - { actual: "out:exit", compare: exit }
+since: "2026-11-17"

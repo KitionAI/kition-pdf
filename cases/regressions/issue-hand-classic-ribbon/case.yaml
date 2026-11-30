@@ -1,0 +1,27 @@
+format: 1
+id: regressions/issue-hand-classic-ribbon
+feature: pdf.editor.keyboard-and-view
+intent: >-
+  The editor opened in Single line, a row of icons named only by tooltips, which people mistook
+  for a viewer with no commands. Now it opens in Classic, labels under the icons; Single line stays one
+  choice of the mode button, and its tooltips name each button and its shortcut.
+  web/tests/hand/ribbon-and-fits.mjs reads the mode the editor opens in; pages.mjs and find-highlight-menu.mjs choose
+  Single line from the mode button before checking its tooltips.
+layer: gate
+dimension: function
+source:
+  kind: issue
+  from: a hand walkthrough of the editor
+  license: owned
+input: []
+steps:
+  - exec:
+      cmd: [pnpm, --dir, web, exec, node, tests/hand/ribbon-and-fits.mjs, chromium]
+expected:
+  - actual: out:exec
+    compare: exit
+    value: 0
+requires: [chromium]
+tags: [browser]
+timeout_s: 600
+since: "2026-11-28"

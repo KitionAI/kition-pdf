@@ -1,0 +1,13 @@
+format: 1
+id: regressions/issue-premise-created-page
+feature: pdf.agent.premises
+intent: A newly inserted page is a known creation, not a reused object number. Replacing a numbered page address with that page must refuse relocated rather than unknown.
+layer: gate
+source: { kind: synthetic, from: "the agent premise tests", license: owned }
+input: []
+steps:
+  - cargo-test: { package: kition-pdf, test: address_full, filter: page_number }
+expected:
+  - { actual: "out:exit", compare: exit }
+since: "2026-11-17"
+timeout_s: 60

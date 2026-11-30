@@ -1,0 +1,25 @@
+format: 1
+id: regressions/issue-hand-undo-to-saved
+feature: pdf.editor.acceptance
+intent: >-
+  Undoing back to what was saved (or to the file as opened) still showed unsaved changes: every
+  undo and redo marked the document dirty. Now each state of the history knows which it is and the
+  document remembers the state its file holds, so stepping back to it is saved again, stepping
+  past it or redoing away is unsaved, and a late save acknowledgement (the file then holds no
+  state of this history) leaves every step unsaved. A document that had a recovery snapshot
+  since its last save gets one more when an undo brings it back to the saved state, so the store
+  never keeps an undone change to recover. The engine test
+  undo_back_to_the_saved_state_is_saved_again checks it; web/tests/hand/first-ten-minutes.mjs
+  (thing 30) saves, highlights, presses Cmd+Z and finds nothing unsaved.
+layer: unit
+source:
+  kind: issue
+  from: a hand walkthrough of the editor
+  license: owned
+input: []
+steps:
+  - cargo-test: { package: kition-pdf-engine, filter: "tests::undo_back_to_the_saved_state_is_saved_again" }
+expected:
+  - actual: out:exit
+    compare: exit
+since: "2026-11-28"

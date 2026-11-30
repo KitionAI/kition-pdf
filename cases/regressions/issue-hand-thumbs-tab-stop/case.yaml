@@ -1,0 +1,26 @@
+format: 1
+id: regressions/issue-hand-thumbs-tab-stop
+feature: pdf.editor.organize
+intent: >-
+  Tab from the pages went through every thumbnail (14 stops in a 14-page file) before anything
+  after the list. Now the thumbnail list is one Tab stop, the current
+  page's thumbnail; the arrow keys move within it. web/tests/hand/find-highlight-menu.mjs counts the
+  thumbnails Tab reaches.
+layer: gate
+dimension: function
+source:
+  kind: issue
+  from: a hand walkthrough of the editor
+  license: owned
+input: []
+steps:
+  - exec:
+      cmd: [pnpm, --dir, web, exec, node, tests/hand/find-highlight-menu.mjs, chromium]
+expected:
+  - actual: out:exec
+    compare: exit
+    value: 0
+requires: [chromium]
+tags: [browser]
+timeout_s: 600
+since: "2026-11-28"

@@ -1,0 +1,34 @@
+format: 1
+id: pdf.editor.view-tools/by-hand
+feature: pdf.editor.view-tools
+intent: >-
+  By hand: Cmd+L plays the pages
+  on black a page at a time, page 1 whole; a click, a wheel's turn, Space and Return go to the
+  next page, Shift+click back, End and Home to the last and first. The show's right-click menu
+  turns on a highlighter pen whose stroke shows over the page and adds no comment, Erase All Ink
+  takes it away, and Use Magnifier draws the page larger beside the pointer; Escape ends the show
+  at the continuous layout from before and the pasteboard is not black any more. The status bar's
+  Full Screen reads full screen with a small bar whose + zooms in, the pages still scroll, and Exit
+  Full Screen goes back to the zoom from before. Marquee Zoom fills the view with a dragged box,
+  stays on, a click zooms in a step and Alt+click out, V turns it off. The Loupe draws the page
+  under the pointer and Escape puts it away. Previous View and Next View go back to page 1 and on
+  to page 5 after a typed page; a thumbnail's jump is kept too (Alt+Left). web/tests/hand/
+  viewtools.mjs does each with real pointer and keys.
+layer: gate
+dimension: function
+source:
+  kind: synthetic
+  from: web/tests/hand/fixture.mjs (handPdf)
+  license: owned
+input: []
+steps:
+  - exec:
+      cmd: [pnpm, --dir, web, exec, node, tests/hand/viewtools.mjs, chromium]
+expected:
+  - actual: out:exec
+    compare: exit
+    value: 0
+requires: [chromium]
+tags: [browser]
+timeout_s: 600
+since: "2026-11-28"

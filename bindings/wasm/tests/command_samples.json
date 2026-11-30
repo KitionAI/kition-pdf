@@ -1,0 +1,86 @@
+{
+ "page.render": {
+  "params": {
+   "page": 1,
+   "dpi": 36
+  }
+ },
+ "object.list": {
+  "params": {
+   "page": 1
+  }
+ },
+ "text.find": {
+  "params": {
+   "query": "a"
+  }
+ },
+ "text.select": {
+  "params": {
+   "page": 1,
+   "anchor": [
+    72,
+    72
+   ],
+   "focus": [
+    300,
+    120
+   ]
+  }
+ },
+ "measure.getInfo": {
+  "params": {
+   "page": 1,
+   "type": "distance",
+   "points": [
+    [
+     72,
+     72
+    ],
+    [
+     144,
+     72
+    ]
+   ]
+  }
+ },
+ "measure.setSnap": {
+  "params": {
+   "page": 1,
+   "at": [
+    72,
+    72
+   ]
+  }
+ },
+ "comment.previewImage": {
+  "skip": "needs a comment with an image appearance"
+ },
+ "action.list": {
+  "params": {}
+ },
+ "file.compare": {
+  "skip": "needs a second open PDF to compare against"
+ },
+ "form.listActions": {
+  "skip": "needs a form field"
+ },
+ "ocr.status": {
+  "params": {}
+ },
+ "text.listLines": {
+  "params": {
+   "page": 1
+  }
+ },
+ "page.listImages": {
+  "params": {
+   "page": 1
+  }
+ },
+ "text.listParagraphs": {
+  "params": {
+   "page": 1
+  }
+ }
+}

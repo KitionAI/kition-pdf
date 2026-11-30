@@ -1,0 +1,30 @@
+format: 1
+id: regressions/issue-hand-fit-kept
+feature: pdf.editor.keyboard-and-view
+intent: >-
+  A fit stays while the view changes size: after Cmd+2 a narrower window still fits the page
+  width, after Cmd+0 a shorter window still fits the page, and 100 % stays 100 %; any other zoom ends
+  the fit. In continuous pages both fits take the document's widest and tallest page and hold still
+  while other pages scroll past, and a document opens at Fit Page and a file opened before at the page
+  and zoom it was left at. The fit a document opens at is kept the same way (in CI's Linux WebKit the view narrowed
+  just after opening and the page no longer fitted). Before, the width fitted once and the page then
+  overflowed a narrower window.
+  web/tests/hand/first-ten-minutes.mjs (thing 8) resizes the browser's viewport and reads the zoom.
+layer: gate
+dimension: function
+source:
+  kind: issue
+  from: a hand walkthrough of the editor
+  license: owned
+input: []
+steps:
+  - exec:
+      cmd: [pnpm, --dir, web, exec, node, tests/hand/first-ten-minutes.mjs, chromium]
+expected:
+  - actual: out:exec
+    compare: exit
+    value: 0
+requires: [chromium]
+tags: [browser]
+timeout_s: 600
+since: "2026-11-28"

@@ -1,0 +1,26 @@
+format: 1
+id: regressions/issue-hand-ribbon-tips
+feature: pdf.editor.keyboard-and-view
+intent: >-
+  In Single line the Home tab's buttons are icons only, named only by the browser's title; the
+  Pages tab's had the kit's own tooltip. The Home tab's buttons now name themselves with the same
+  tooltip and have no browser title, and First page, Last page and Duplicate page are in the row,
+  not under More. web/tests/hand/find-highlight-menu.mjs rests the pointer on Fit Width and reads the tooltip.
+layer: gate
+dimension: function
+source:
+  kind: issue
+  from: a hand walkthrough of the editor
+  license: owned
+input: []
+steps:
+  - exec:
+      cmd: [pnpm, --dir, web, exec, node, tests/hand/find-highlight-menu.mjs, chromium]
+expected:
+  - actual: out:exec
+    compare: exit
+    value: 0
+requires: [chromium]
+tags: [browser]
+timeout_s: 600
+since: "2026-11-28"

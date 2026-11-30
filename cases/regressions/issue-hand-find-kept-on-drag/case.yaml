@@ -1,0 +1,26 @@
+format: 1
+id: regressions/issue-hand-find-kept-on-drag
+feature: pdf.editor.reading
+intent: >-
+  A drag that starts on the text closed the find bar and dropped its current match, so the next match was a Cmd+F and a retyped word away. Now a
+  press on the pages, on the text too, keeps the find bar, its count and its current match, and
+  Cmd+G goes on to the next match after the selection is made (web/tests/selection-lifecycle.mjs item 14 expects this too).
+  web/tests/hand/find-highlight-menu.mjs drags over a line with the find bar open and presses Cmd+G.
+layer: gate
+dimension: function
+source:
+  kind: issue
+  from: a hand walkthrough of the editor
+  license: owned
+input: []
+steps:
+  - exec:
+      cmd: [pnpm, --dir, web, exec, node, tests/hand/find-highlight-menu.mjs, chromium]
+expected:
+  - actual: out:exec
+    compare: exit
+    value: 0
+requires: [chromium]
+tags: [browser]
+timeout_s: 600
+since: "2026-11-28"

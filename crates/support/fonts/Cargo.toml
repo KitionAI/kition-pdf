@@ -1,0 +1,17 @@
+[package]
+name = "kition-pdf-fonts"
+description = "Font metrics and text encoding helpers for generated appearances (standard fonts, WinAnsi)"
+version.workspace = true
+publish.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+kition-pdf-cos = { workspace = true }
+# Glyph outlines of the bundled script font (typed signatures).
+skrifa = "0.44"
+# Arabic shaping for text written into PDFs, on the same read-fonts as skrifa.
+harfrust = "0.12"

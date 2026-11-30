@@ -1,0 +1,12 @@
+format: 1
+id: regressions/issue-duplicate-page-annotation-names
+feature: pdf.pages.organize
+intent: Duplicating a page gives each copied annotation a fresh stored name, preserving independent original and copied comment threads after reopen.
+layer: gate
+source: { kind: synthetic, from: "the agent premise tests", license: owned }
+input: []
+steps:
+  - cargo-test: { package: kition-pdf-kit, test: duplicate_regression }
+expected:
+  - { actual: "out:exit", compare: exit }
+since: "2026-11-17"

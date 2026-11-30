@@ -1,0 +1,21 @@
+format: 1
+id: pdf.files.lent/web-engine
+feature: pdf.files.lent
+intent: >-
+  The web engine's document inserts the pages of a lent PDF (one undo step, its session still
+  holding one document) and extracts two pages as a file in the answer buffer (u32 answer length,
+  the JSON answer, then (u32 name length, name, u64 length, bytes) per file), opening no document;
+  saving, another document and a name that climbs out are refused, and a short or garbled files
+  buffer is refused.
+layer: unit
+source:
+  kind: synthetic
+  from: bindings/wasm/src/lent.rs (documents made by the engine)
+  license: Apache-2.0
+input: []
+steps:
+  - cargo-test: { package: kition-pdf-kit, filter: "lent::tests" }
+expected:
+  - actual: out:exit
+    compare: exit
+since: "2026-11-28"

@@ -1,0 +1,26 @@
+format: 1
+id: regressions/issue-hand-undo-step
+feature: pdf.editor.keyboard-and-view
+intent: >-
+  The Undo and Redo buttons said only "Undo" and "Redo", and undoing a change on a page out of view
+  (on page 10, a change to page 3) left the view where it was with nothing to say what happened. The
+  engine's `history` now names the steps an undo and a redo would take (its undo labels: "Add
+  rectangle") and says which page the person's last undo or redo changed (by the pages' stamps;
+  only when it changed one page and kept the pages' count: added, removed and reordered pages show
+  in the thumbnails), so the buttons read "Undo Add rectangle" and the editor brings that page into
+  view when it is out of view. An agent's undo is not the
+  person's. web/tests/hand/fields-bar-and-comment-rows.mjs checks the buttons and the view with Cmd+Z after
+  End.
+layer: unit
+tags: [guard]
+source:
+  kind: issue
+  from: a hand walkthrough of the editor
+  license: owned
+input: []
+steps:
+  - cargo-test: { package: "kition-pdf-kit", filter: "history_tests" }
+expected:
+  - actual: out:exit
+    compare: exit
+since: "2026-11-28"

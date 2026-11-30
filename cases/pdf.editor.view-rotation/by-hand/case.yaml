@@ -1,0 +1,33 @@
+format: 1
+id: pdf.editor.view-rotation/by-hand
+feature: pdf.editor.view-rotation
+intent: >-
+  By hand:
+  Shift+Cmd+plus turns the view a quarter clockwise and Shift+Cmd+minus back, the file unchanged
+  (not unsaved, no undo step, no page's rotation changed) and the current page still in view. On
+  the turned pages a click chooses a comment and its frame is turned, a drag to the right moves it
+  up its page (one undo step; the undo leaves the view turned), a drag down a turned line selects
+  it and Highlight marks that line, a link is followed, and a form field's control lies over the
+  field turned with it and takes typing. The Home tab's Rotate View Right, the status bar's Rotate
+  View Left and the page menu's Rotate view counterclockwise turn it too; the status bar says the
+  view is turned while it is. In the labelled (Classic) ribbon on a 600 px window the side panel
+  ends at the status bar and its thumbnails scroll inside it: a wheel brings the third thumbnail
+  whole into view and a click on it goes to page 3. web/tests/hand/view-rotation.mjs does each with real pointer and keys.
+layer: gate
+dimension: function
+source:
+  kind: synthetic
+  from: web/tests/hand/fixture.mjs (handPdf with marks)
+  license: owned
+input: []
+steps:
+  - exec:
+      cmd: [pnpm, --dir, web, exec, node, tests/hand/view-rotation.mjs, chromium]
+expected:
+  - actual: out:exec
+    compare: exit
+    value: 0
+requires: [chromium]
+tags: [browser]
+timeout_s: 600
+since: "2026-11-28"

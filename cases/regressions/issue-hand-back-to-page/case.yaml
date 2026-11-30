@@ -1,0 +1,25 @@
+format: 1
+id: regressions/issue-hand-back-to-page
+feature: pdf.editor.links
+intent: >-
+  After a link's jump only Alt+Left (Cmd+[) went back; the status bar now offers
+  Back to page N, and after going back Go to page N. web/tests/hand/ribbon-and-fits.mjs follows a link
+  and clicks Back to page N.
+layer: gate
+dimension: function
+source:
+  kind: issue
+  from: a hand walkthrough of the editor
+  license: owned
+input: []
+steps:
+  - exec:
+      cmd: [pnpm, --dir, web, exec, node, tests/hand/ribbon-and-fits.mjs, chromium]
+expected:
+  - actual: out:exec
+    compare: exit
+    value: 0
+requires: [chromium]
+tags: [browser]
+timeout_s: 600
+since: "2026-11-28"

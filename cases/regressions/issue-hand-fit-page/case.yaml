@@ -1,0 +1,28 @@
+format: 1
+id: regressions/issue-hand-fit-page
+feature: pdf.editor.keyboard-and-view
+intent: >-
+  Cmd+0 and the status bar's Fit fit the largest page box, not every page at once (a 14-page document
+  shrank to a 7 % strip); Cmd+1 is 100 %, Cmd+2 fits the widest page's width (in continuous pages
+  both fits take the document's widest and tallest page), Cmd+= and Cmd+- step the zoom ladder (6.25 % to
+  6400 %), the percentage takes a typed value and its list the ladder's steps, and Actual Size is in
+  the Home tab's row. web/tests/hand/zoom.mjs presses each and reads the zoom and whether the whole
+  current page is in view.
+layer: gate
+dimension: function
+source:
+  kind: issue
+  from: a hand walkthrough of the editor
+  license: owned
+input: []
+steps:
+  - exec:
+      cmd: [pnpm, --dir, web, exec, node, tests/hand/zoom.mjs, chromium]
+expected:
+  - actual: out:exec
+    compare: exit
+    value: 0
+requires: [chromium]
+tags: [browser]
+timeout_s: 600
+since: "2026-11-27"

@@ -1,0 +1,29 @@
+format: 1
+id: pdf.editor.page-layout/by-hand
+feature: pdf.editor.page-layout
+intent: >-
+  By hand, through the status bar and the ribbon: the status bar's Two Page puts pages 1 and 2 side by side and 3 and 4 below, the page
+  staying 1, and a link on the left page still goes to its page; the Home tab's Separate Cover
+  puts page 1 alone in the right column and One Page goes back. Continuous off shows page 1 alone
+  and whole; a wheel's turn goes to page 2 and back, PageDown and Right turn a page, Left back,
+  End and Home go to the last and first. A page at a time Fit Width fits page 7, PageDown scrolls
+  it while it is taller than the view, and Right turns to the wider page 8, fitted to its width. Continuous on keeps the page; Show Gaps off makes the pages touch; none of it changes
+  the file. web/tests/hand/layouts.mjs does each with real pointer and keys.
+layer: gate
+dimension: function
+source:
+  kind: synthetic
+  from: web/tests/hand/fixture.mjs (handPdf with marks)
+  license: owned
+input: []
+steps:
+  - exec:
+      cmd: [pnpm, --dir, web, exec, node, tests/hand/layouts.mjs, chromium]
+expected:
+  - actual: out:exec
+    compare: exit
+    value: 0
+requires: [chromium]
+tags: [browser]
+timeout_s: 600
+since: "2026-11-28"

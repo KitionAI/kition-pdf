@@ -1,0 +1,29 @@
+format: 1
+id: regressions/issue-hand-fields-bar
+feature: pdf.editor.forms-on-page
+intent: >-
+  The bar a document with form fields opens with ("This document contains N interactive form
+  fields") floated over the top of the page view: it hid the line under it and took the presses
+  there, so a drag that started on that line selected nothing. Now it sits above the page view (the
+  view is shorter while it shows): it covers no part of the view, a drag on page 1's top line at
+  100 % right under the view's top edge selects that line, its close button still puts it away, and
+  a fitted page stays fitted when the view grows. web/tests/hand/fields-bar-and-comment-rows.mjs checks it
+  with the real pointer.
+layer: gate
+dimension: function
+source:
+  kind: issue
+  from: a hand walkthrough of the editor
+  license: owned
+input: []
+steps:
+  - exec:
+      cmd: [pnpm, --dir, web, exec, node, tests/hand/fields-bar-and-comment-rows.mjs, chromium]
+expected:
+  - actual: out:exec
+    compare: exit
+    value: 0
+requires: [chromium]
+tags: [browser]
+timeout_s: 600
+since: "2026-11-28"

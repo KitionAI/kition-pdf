@@ -1,0 +1,26 @@
+format: 1
+id: regressions/issue-hand-one-step-across-pages
+feature: pdf.editor.markup-and-comments
+intent: >-
+  A selection across two pages highlighted (or marked for redaction) made one comment and one
+  undo step per page, so taking it back took a Cmd+Z a page. The marks of one gesture are now one
+  edit.batch: one undo step, all or nothing. web/tests/hand/ribbon-and-fits.mjs highlights a selection
+  across two pages, then one Cmd+Z takes both back and one Shift+Cmd+Z brings both.
+layer: gate
+dimension: function
+source:
+  kind: issue
+  from: a hand walkthrough of the editor
+  license: owned
+input: []
+steps:
+  - exec:
+      cmd: [pnpm, --dir, web, exec, node, tests/hand/ribbon-and-fits.mjs, chromium]
+expected:
+  - actual: out:exec
+    compare: exit
+    value: 0
+requires: [chromium]
+tags: [browser]
+timeout_s: 600
+since: "2026-11-28"

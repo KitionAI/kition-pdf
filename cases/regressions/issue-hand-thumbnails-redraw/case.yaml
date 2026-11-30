@@ -1,0 +1,27 @@
+format: 1
+id: regressions/issue-hand-thumbnails-redraw
+feature: pdf.editor.view-rotation
+intent: >-
+  An earlier change marked each thumbnail's page stamp with the view's turn so that turning the view drew
+  the thumbnails again; the thumbnail queue keeps the engine's own stamp of what it drew, which
+  never matched the marked one, so every thumbnail in view was drawn again and again (repaint.mjs saw page 1 drawn some fifty times and blank thumbnails). The turn
+  now makes another thumbnail source: turning the view draws each thumbnail in view once, turned,
+  and then nothing more. web/tests/hand/view-rotation.mjs counts the thumbnail renders after the turn.
+layer: gate
+dimension: function
+source:
+  kind: issue
+  from: a CI run of the editor's hand tests
+  license: owned
+input: []
+steps:
+  - exec:
+      cmd: [pnpm, --dir, web, exec, node, tests/hand/view-rotation.mjs, chromium]
+expected:
+  - actual: out:exec
+    compare: exit
+    value: 0
+requires: [chromium]
+tags: [browser]
+timeout_s: 600
+since: "2026-11-28"

@@ -1,0 +1,21 @@
+format: 1
+id: regressions/issue-cjk-whole-words
+feature: pdf.editor.reading
+intent: >-
+  Whole words only treated Chinese and Japanese characters as letters of one long word, so
+  "台北" was not found in "台北市政府" (there are no spaces between words in those scripts). Next to a
+  character of a script written without spaces (Han, Kana, Thai, Lao, Khmer, Myanmar, Tibetan)
+  every boundary is now a word boundary; Latin letters still join ("aipe" is not a whole word of
+  "Taipei").
+layer: unit
+source:
+  kind: issue
+  from: a hand walkthrough of the editor
+  license: owned
+input: []
+steps:
+  - cargo-test: { package: kition-pdf-render, filter: "text::tests::whole_words_find_a_chinese_word_inside_a_longer_run" }
+expected:
+  - actual: out:exit
+    compare: exit
+since: "2026-11-28"

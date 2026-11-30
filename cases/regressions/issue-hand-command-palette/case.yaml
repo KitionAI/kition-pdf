@@ -1,0 +1,27 @@
+format: 1
+id: regressions/issue-hand-command-palette
+feature: pdf.editor.keyboard-and-view
+intent: >-
+  There was no way to find a command by its name: a person had to know which tab and which More
+  held it. Cmd+K now opens the command palette, whose field lists every command of the editor's
+  menus by its name in the editor's language or in English (or its id), narrowing as words are
+  typed; the arrows choose, Enter runs (a command that needs values opens its dialog) and Escape
+  closes. web/tests/hand/ribbon-and-fits.mjs opens it, types rotate and closes it.
+layer: gate
+dimension: function
+source:
+  kind: issue
+  from: a hand walkthrough of the editor
+  license: owned
+input: []
+steps:
+  - exec:
+      cmd: [pnpm, --dir, web, exec, node, tests/hand/ribbon-and-fits.mjs, chromium]
+expected:
+  - actual: out:exec
+    compare: exit
+    value: 0
+requires: [chromium]
+tags: [browser]
+timeout_s: 600
+since: "2026-11-28"

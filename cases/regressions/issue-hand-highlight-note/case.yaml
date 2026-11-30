@@ -1,0 +1,29 @@
+format: 1
+id: regressions/issue-hand-highlight-note
+feature: pdf.editor.annotation-tools
+intent: >-
+  A highlight the highlighter made gave no way at hand to recolour, copy or delete it. Now a new
+  highlight opens nothing and the highlighter stays on; a highlight, underline or strikethrough
+  clicked with Select shows a bar under it with Copy (the text under it), Delete and five colours,
+  each one command. The highlighter reads the page's lines as the pointer rests, so right after an
+  edit a drag off the text still drags out an area highlight (a press within 4 points of a line
+  starts on its text). web/tests/hand/find-highlight-menu.mjs highlights a line and a box, then recolours and
+  deletes the line's highlight from its bar.
+layer: gate
+dimension: function
+source:
+  kind: issue
+  from: a hand walkthrough of the editor
+  license: owned
+input: []
+steps:
+  - exec:
+      cmd: [pnpm, --dir, web, exec, node, tests/hand/find-highlight-menu.mjs, chromium]
+expected:
+  - actual: out:exec
+    compare: exit
+    value: 0
+requires: [chromium]
+tags: [browser]
+timeout_s: 600
+since: "2026-11-28"

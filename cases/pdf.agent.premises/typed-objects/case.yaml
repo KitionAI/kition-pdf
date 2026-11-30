@@ -1,0 +1,20 @@
+format: 1
+id: pdf.agent.premises/typed-objects
+feature: pdf.agent.premises
+intent: >-
+  The typed objects the replica holds (pages, comments, form fields, what receipts and `others`
+  are told from) are, object for object and field for field, what a reread of the saved file
+  projects, after every write family on every editable conformance file.
+layer: gate
+tags: [guard, model]
+source:
+  kind: probe
+  from: the agent premise tests
+  license: Apache-2.0
+input: []
+steps:
+  - cargo-test: { package: "kition-pdf-kit", test: "saved" }
+expected:
+  - actual: out:exit
+    compare: exit
+since: "2026-11-17"

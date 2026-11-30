@@ -1,0 +1,29 @@
+format: 1
+id: regressions/issue-hand-fit-and-open
+feature: pdf.editor.keyboard-and-view
+intent: >-
+  A landscape page in a document of portrait pages was cut off at Fit Width (it fitted the
+  current page's width), and a document always opened at Fit Width. Now, in continuous pages Fit Width and Fit Page
+  take the document's widest and tallest page and hold still while pages of other sizes scroll
+  past, so the landscape page fits the window; a document opens at Fit Page, and a file opened
+  again goes back to the page and zoom it was left at (kept in the browser's storage by the
+  file's path and shape, never in the file). web/tests/hand/ribbon-and-fits.mjs fits the width on a
+  document with a landscape page, scrolls to it, and reopens the file.
+layer: gate
+dimension: function
+source:
+  kind: issue
+  from: a hand walkthrough of the editor
+  license: owned
+input: []
+steps:
+  - exec:
+      cmd: [pnpm, --dir, web, exec, node, tests/hand/ribbon-and-fits.mjs, chromium]
+expected:
+  - actual: out:exec
+    compare: exit
+    value: 0
+requires: [chromium]
+tags: [browser]
+timeout_s: 600
+since: "2026-11-28"

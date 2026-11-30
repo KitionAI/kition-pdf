@@ -1,0 +1,20 @@
+format: 1
+id: pdf.edit.batch/one-step
+feature: pdf.edit.batch
+intent: >-
+  edit.batch turns a page, adds a note and deletes a page of a three-page document as one undo step
+  named "Tidy up": one undo takes all three back and one redo brings them; a batch whose second step
+  fails (a page that does not exist) changes nothing, leaves no undo step and keeps the redo step from
+  before; undo, saving, a nested batch, another document and an unknown command are refused as steps.
+layer: unit
+source:
+  kind: synthetic
+  from: crates/engine/automation/tests/automation.rs (the three-page fixture)
+  license: Apache-2.0
+input: []
+steps:
+  - cargo-test: { package: kition-pdf-automation, test: automation, filter: a_batch_is_one_undo_step_and_all_or_nothing }
+expected:
+  - actual: out:exit
+    compare: exit
+since: "2026-11-28"

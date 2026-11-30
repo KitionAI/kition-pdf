@@ -1,0 +1,184 @@
+# Kition PDF architecture
+
+How Kition PDF is built today: this file describes what is on `main`. Each crate's `README.md`
+has the detail.
+
+## Shape
+
+One Cargo workspace (`Cargo.toml`, edition 2024, Rust ≥ 1.95, `Apache-2.0`), 29 library
+crates in `crates/`, the kit's two bindings in `bindings/`, its editor in `web/` (React on
+kition-sdk's `@kition/sdk/editor`), build tooling in `tools/xtask/`, and patched third-party crates in
+`vendor/`.
+
+| Binary | What it is |
+|---|---|
+| `bindings/headless` (`kition-pdf`) | The kit's headless executable: Kition starts it with `--kition-kit`, and agents reach it through the KHP `pdf_*` tools of Kition's kits MCP server |
+| `bindings/wasm` (`kition-pdf-kit`) | The engine compiled to WebAssembly for the kit's editor (`web/`) |
+
+This repository has no desktop app and no command-line tool. The engine, its bindings and the
+build (`xtask`) are Rust; the editor (`web/`) is handwritten TypeScript and React on
+`@kition/sdk/editor`, and its browser tests (`web/tests/`) are JavaScript.
+
+The editor is styled only with the host's theme tokens and `@kition/sdk/editor` components; a host
+(Kition, or `web/dev.html` for development) shows it in an iframe over the Kit UI protocol
+(`kition-kit-ui/1`, kition-sdk `docs/platform/reference/ui-protocol.md`), and files go only through
+the host. The kit contract and the Kition platform rules live in kition-sdk
+(`docs/platform/kits/engine.md`), the agent protocol in KHP
+([kitharness/kitharness](https://github.com/kitharness/kitharness)); they are changed there, not
+here. `kition-pdf-kit` keeps passing `kition_kit::testing::check_contract`, and `kit.json` passes
+kition-sdk's `tools/check-manifest.mjs`.
+
+## Layers
+
+`cargo xtask layers` enforces the layering (`tools/xtask/src/layers.rs`). A crate may depend only on
+crates in lower layers; L0–L1 crates are standalone and publishable.
+
+| Layer | Crates today | Role |
+|---|---|---|
+| L0 foundation | `filters`, `crypt` | Stream filters (Flate, LZW, predictors, ASCII85, ASCIIHex, RunLength); standard security handler R2–R6 (RC4, AES-128/256, SASLprep) |
+| L1 objects | `cos` | Lazy, tolerant parser with xref repair; copy-on-write object graph; incremental and full writers with object streams; decryption on load and re-encryption on save |
+| L2 core model | `content`, `model`, `fonts` | Content-stream operators with source spans and a serializer; typed page tree with inherited attributes and display geometry (`/UserUnit`, `/Rotate`); font metrics and encodings for generated appearances |
+| L3 core services | `render`, `annot`, `forms`, `js`, `xfa` | Rendering and inspection (bootstrap: vendored `hayro`, `lopdf`); annotation builders and appearance streams; AcroForm model, filling, appearances; sandboxed JavaScript (boa) and FormCalc; XFA template layout and data |
+| L4 features | `edit`, `organize`, `redact`, `xfdf`, `sign`, `ocr`, `create`, `export`, `optimize`, `preflight`, `a11y`, `compare`, `measure`, `print` | One crate per tool family |
+| L5 bridge | `kdm-model` | The `kit.pdf` KDM bridge (Kition's own): the document as a kition-sdk replica, a base file and an overlay of edited objects |
+| L6 façade | `engine` | Session, open documents, edit history, the command registry and tool catalogue. Frontends never reach past it |
+| L7 platform and bindings | `platform`, `automation`, `kition-pdf-kit`, `kition-pdf` | OS services; headless JSON-Schema tools; the engine the kit's editor runs in the page (WebAssembly) and the headless executable for agents, both on those tools |
+
+## Data model and editing
+
+The PDF object graph *is* the model (`crates/engine/engine/README.md` §The editing model). Unknown
+data is preserved, saves are incremental unless a full rewrite is required, and nothing is dropped
+or repaired silently: a lenient reader that falls back records the repair.
+
+1. Each open document holds a `kition_pdf_cos::Document`: the parsed objects plus a copy-on-write
+   overlay. Unknown data is preserved because nothing is rebuilt that wasn't understood.
+2. An edit runs on a clone; on success the previous state goes onto the undo stack. Clones share
+   unchanged data, so snapshots are cheap.
+3. After every edit an incremental write produces the working file (original bytes plus one
+   revision); the view is refreshed from those bytes, so what you see is what Save writes.
+4. Saves are incremental and atomic. A full rewrite happens only where it must: redaction, PDF/A
+   conversion, print imposition, a changed password, Save As with garbage collection.
+5. Saving is the host's: the editor hands the saved bytes to the host (`host/write`), and the
+   host decides when (the SDK's save machine can save on a timer). There is no autosave or crash
+   recovery of the kit's own. A save keeps an encrypted document encrypted; signed documents are
+   protected from rewrites.
+
+## Rendering and text
+
+- Pages are rasterized on the CPU by the vendored `hayro` family (`hayro`, `hayro-interpret`,
+  `hayro-syntax`, `hayro-jbig2`), with local patches for appearance states, layers, resource
+  limits, cancellation, tiles and `/UserUnit` (`vendor/README.md`). In the editor one renderer
+  runs in a Web Worker, a request at a time: the SDK's canvas asks for the view (in slices for its
+  margins) and the editor's thumbnails queue behind it (`web/src/thumbnailQueue.ts`); there is no
+  pool and no rendering of neighbouring pages ahead. Zoomed tiles are kept by each page's content
+  stamp (`bindings/wasm/src/tile_cache.rs`), so an edit draws again only the pages it changed; a
+  watchdog skips pathological pages.
+- The kit's editor (`web/`) shows the rasters; the headless executable returns them as PNG
+  previews.
+- Text extraction (reading order, columns, vertical CJK, rotated text) feeds find, select, copy,
+  redaction, export and compare.
+- The planned replacement is the `model` crate, our own font engine and DisplayList devices;
+  only the first pieces of `model` exist.
+
+## File I/O
+
+- PDF in: any revision chain, xref tables or streams, hybrid files, damaged files (repaired and
+  logged), all standard-security revisions. Image codecs (DCT, JPX, JBIG2, CCITT) decode through
+  the bootstrap renderer.
+- PDF out: incremental or full saves, object streams, re-encryption, resource de-duplication when
+  combining.
+- Other formats: images and text in (`create`); PNG/JPEG/TIFF, text, RTF, Word and HTML out
+  (`export`, `render`); FDF/XFDF/XML/CSV/TXT form and comment data (`xfdf`); PKCS #12, X.509,
+  PEM/DER certificates (`sign`). Full matrix: [file-format-parity.md](parity/file-format-parity.md).
+
+## Agent control
+
+Every user-facing feature is reachable headlessly. A feature is callable without the editor: an
+engine API, then a tool in `crates/engine/automation`, which `kition-pdf-kit` and
+`bindings/headless` both reach through the same table. A feature is not done until its tool exists
+and has an end-to-end test (`crates/engine/automation/README.md`, "Adding a tool").
+
+- Tools are **safe by default**: they never discard unsaved work silently, write atomically, keep
+  every path inside the root folder set by `Automation::with_root`, and return errors an agent can
+  act on (what was wrong and what is allowed).
+- **Parity is tracked honestly.** Every user-facing feature has an entry in
+  `tools/parity/acrobat-features.toml`. It is `shipped` only when it works end to end and the entry
+  cites a passing test (`evidence`): "shipped" means "exists and tested", and its notes say what is
+  still missing. `cargo xtask parity` (part of `cargo xtask ci`) rejects claims whose commands,
+  tools or tests do not exist.
+- The automation tools are also how a change is checked: drive the engine through them and look at
+  `page.render`'s output; for editor changes, look at the real editor (`cd web && pnpm dev`).
+
+The editor's pointer tools live in `web/src/page/`: Select, the page layer (a press goes to the
+selected comment's handles, a form field, a comment, a link, then text selection), the hand, and
+the comment tools on the tool rail (`useDrawTool.ts`, `tools.ts`), which make each comment with one
+`comment.add`. A parameters dialog's point, rectangle or points are picked on the page while the
+dialog is away (`usePickTool.ts`, `pick.ts`); the Forms tab's Fill & Sign puts text or a mark where
+the page is clicked (`useFillTool.ts`, one `fillSign.add` each); form fields are filled on the page
+through controls laid over them (`FormFields.tsx`, one `form.fill` each); pages are selected,
+dragged, deleted and turned in the thumbnails (`Thumbnails.tsx`, one `page.move`, `page.delete` or
+`page.rotate` each) and bookmarks renamed, added and deleted in place (`Bookmarks.tsx`). The engine
+has no tools of its own, and every edit is one of the automation tools. Editor chrome is never
+drawn into the rendered pixels: frames, handles, menus and cards are HTML over the canvas. The
+editor's gestures and keys are tested with real pointer and keys in `web/tests/hand/`
+(`test:hand-input`, `test:hand-page` and `test:hand-accept`).
+
+How the tools reach the editor and agents:
+
+- the **automation tool table** (`crates/engine/automation`) is what the engine (`bindings/wasm`)
+  offers as commands: the editor's ribbon tabs and parameters dialogs are built from it, and the
+  same commands reach agents as the KHP `pdf_*` tools on `kition-pdf`;
+- the **command registry** (`crates/engine/engine/src/commands.rs`) says when a command can run
+  (it is enabled) and names its menu; the editor does not build its menus or keys from it. The
+  editor's keys are its own (`web/src/App.tsx`, the panels and the page layer in `web/src/page/`)
+  and the SDK's (Cmd+S, Cmd+Z, Shift+Cmd+Z, Cmd+0, Cmd+=, Cmd+-), and are tested by hand in
+  `web/tests/hand/`.
+
+## Never crash
+
+Kition PDF opens files from strangers, and people trust it with their work. A malformed PDF, a bad
+tool argument, a corrupt settings file or a full disk must produce an error the user (or agent) can
+act on, never a crash and never lost work. This outranks feature work: a feature does not ship by
+adding a panic path, and a crash is fixed before anything is built on top of it.
+
+- **Fail with `Result`.** Non-test code returns errors through the crate's error type and `?`.
+  Where readers are lenient by design, they fall back gracefully and record the repair.
+- **No panicking shortcuts.** No `unwrap()`, `expect()`, `panic!`, `unreachable!`, `todo!` or
+  `unimplemented!` outside tests, unless the call is provably infallible (e.g. writing to a `Vec`),
+  with a comment saying why. `assert!` only for internal invariants that input cannot reach.
+- **No `unsafe`.** The workspace sets `unsafe_code = "forbid"`. If a platform API needs it, use a
+  maintained safe wrapper crate; a real exception needs a maintainer's sign-off.
+- **Every input-derived number is hostile.** Use `get()` instead of `[i]` or `[a..b]`. Slice
+  strings only at char boundaries. Use checked/saturating arithmetic for lengths, offsets and
+  counts. Guard against division by zero and NaN/inf casts, and never cast a negative value to
+  `usize`. Cap allocations sized by the file (decompression, images, recursion, content per page).
+- **Bound recursion.** Object graphs can be cyclic or deeply nested. Walk them with seen-sets or
+  depth limits.
+- **Don't cascade.** Handle lock poisoning, and keep a panic in a worker thread from taking the
+  kit down. Engine entry points that run untrusted-document code keep their last-resort
+  `catch_unwind` guard, and command execution and file import/export sit behind one that turns an
+  escaped panic into an error message and keeps the user's document. `panic = "unwind"` (the
+  default) stays, so the guard works. It is a safety net, not a substitute for the rules above.
+- **Prove it.** Every crash fix comes with a small synthetic regression test that panicked before
+  the fix. `crates/formats/filters/fuzz` is a cargo-fuzz target for the stream decoders.
+- **Enforced by clippy.** The root `.clippy.toml` lets tests use `unwrap`/`expect`/`panic!`. A crate
+  that is clean carries `#![deny(clippy::unwrap_used, clippy::expect_used, clippy::panic,
+  clippy::unimplemented, clippy::todo, clippy::unreachable)]` in its crate root; new crates start
+  with it.
+
+## Build and checks
+
+`cargo xtask ci` runs fmt, clippy (`-D warnings`), tests, the layering check, the WASM check,
+`xtask assets` (asset licences and hashes), `xtask parity` (checklist claims must cite real commands,
+tools and tests) and `xtask deny` (dependency licences). Other tasks: `xtask demo-pdf`, `xtask models` (OCR models),
+`xtask version`, and `xtask eval` (real-model cases; only a maintainer starts it). This repository has two
+workflows: `.github/workflows/ci.yml`, the kit's CI run (Kition's reusable kit CI: the Rust checks,
+`cargo xtask ci` and the browser tests of `web/`), and the Package workflow
+(`.github/workflows/package.yml`), which builds and publishes the kit's package on GitHub with
+Kition's reusable `kit-package.yml` and only the owner starts.
+
+## Revision history
+
+| Date | Change | Summary |
+|---|---|---|
+| 2026-11-17 | major | First public version |

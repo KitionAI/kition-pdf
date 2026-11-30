@@ -1,0 +1,28 @@
+format: 1
+id: regressions/issue-hand-menu-keys
+feature: pdf.editor.keyboard-and-view
+intent: >-
+  The menu key and Shift+F10 opened menus in the thumbnails and the bookmarks but not on the
+  pages, and the page field had no key of its own. On the pages they now open the menu a
+  right-click would (the chosen comment's, else the selection's, else the current page's, in the
+  middle of the view), and Shift+Cmd+N gives the page field the keyboard with its number chosen.
+  F4 puts the side panels away and brings them back, Shift+F4 the tool rail.
+  web/tests/hand/ribbon-and-fits.mjs presses each.
+layer: gate
+dimension: function
+source:
+  kind: issue
+  from: a hand walkthrough of the editor
+  license: owned
+input: []
+steps:
+  - exec:
+      cmd: [pnpm, --dir, web, exec, node, tests/hand/ribbon-and-fits.mjs, chromium]
+expected:
+  - actual: out:exec
+    compare: exit
+    value: 0
+requires: [chromium]
+tags: [browser]
+timeout_s: 600
+since: "2026-11-28"

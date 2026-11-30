@@ -1,0 +1,23 @@
+format: 1
+id: pdf.editor.view-rotation/engine
+feature: pdf.editor.view-rotation
+intent: >-
+  view.rotate turns how the pages are shown a quarter at a time, clockwise or back, and nothing
+  in the file: each page's area in inspect swaps its width and height (the canvas is as wide as
+  the widest turned page), viewRotation says the turn, and the revision, the unsaved state, the
+  undo history and the saved bytes stay as they were. A turn that is not a whole number of
+  quarters, an unknown key or `doc` is refused. A block at a page's top-left draws at the view's
+  top-right turned once, bottom-right twice and bottom-left three times, at 100 %, zoomed and
+  reduced; turning back draws the same pixels as before from the kept images.
+layer: unit
+source:
+  kind: synthetic
+  from: bindings/wasm/src/view.rs (a two-page PDF made by the test)
+  license: Apache-2.0
+input: []
+steps:
+  - cargo-test: { package: kition-pdf-kit, filter: "view::tests::" }
+expected:
+  - actual: out:exit
+    compare: exit
+since: "2026-11-28"

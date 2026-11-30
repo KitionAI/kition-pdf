@@ -1,0 +1,26 @@
+format: 1
+id: regressions/issue-hand-fill-step-name
+feature: pdf.editor.forms-on-page
+intent: >-
+  A fill's undo step was named after the field's internal name in English ("Undo Fill in city")
+  whatever the editor's language. It is now named in the editor's language after the name a
+  person knows the field by, its tooltip ("撤销：填写“City”" in Chinese).
+  web/tests/hand/find-highlight-menu.mjs fills a field in the Chinese editor and reads the Undo button's name.
+layer: gate
+dimension: function
+source:
+  kind: issue
+  from: a hand walkthrough of the editor
+  license: owned
+input: []
+steps:
+  - exec:
+      cmd: [pnpm, --dir, web, exec, node, tests/hand/find-highlight-menu.mjs, chromium]
+expected:
+  - actual: out:exec
+    compare: exit
+    value: 0
+requires: [chromium]
+tags: [browser]
+timeout_s: 600
+since: "2026-11-28"

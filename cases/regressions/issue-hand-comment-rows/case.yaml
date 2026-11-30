@@ -1,0 +1,28 @@
+format: 1
+id: regressions/issue-hand-comment-rows
+feature: pdf.editor.markup-and-comments
+intent: >-
+  A row of the Comments panel took no right-click and no Delete, and a double-click on a row below
+  the chosen one edited nothing: the first click chose it, the chosen row above folded up, and the
+  second click landed on whatever moved under the pointer. Now a right-click on a row opens the
+  comment's menu (the one it has on the page), a second press where the first one chose a row, at
+  once, edits that comment, and Delete deletes it. web/tests/hand/fields-bar-and-comment-rows.mjs checks it
+  with the real pointer and keys.
+layer: gate
+dimension: function
+source:
+  kind: issue
+  from: a hand walkthrough of the editor
+  license: owned
+input: []
+steps:
+  - exec:
+      cmd: [pnpm, --dir, web, exec, node, tests/hand/fields-bar-and-comment-rows.mjs, chromium]
+expected:
+  - actual: out:exec
+    compare: exit
+    value: 0
+requires: [chromium]
+tags: [browser]
+timeout_s: 600
+since: "2026-11-28"

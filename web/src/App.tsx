@@ -1,0 +1,2078 @@
+import { useCallback, useEffect, useId, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent as ReactMouseEvent, type RefObject } from 'react'
+import { Scrollbar, ZoomControl } from '@kition/tessera/ui'
+import {
+  Button,
+  CommandTab,
+  IconButton,
+  HAND_TOOL,
+  KitDocumentCanvas,
+  ToolRail,
+  KitEditorProvider,
+  EditorFrame,
+  FrameChrome,
+  createKitStrings,
+  kitLeases,
+  needsParams,
+  toast,
+  useFrameDisplay,
+  useFrameMode,
+  useKitEditorState,
+  useKitSession,
+  type DisplayModeState,
+  type FrameTab,
+  type HostConnection,
+  type KitCanvasHandle,
+  type KitCommand,
+  type KitCanvasView,
+  type KitPointer,
+  type KitTool,
+  type Phrases,
+  type ContextMenuPoint,
+  TesseraIcons,
+  isMac,
+  type RasterRect,
+  type RasterView,
+  type Strings,
+} from '@kition/sdk/editor'
+import { engineManifest } from './engine'
+import { useEngineBackdrop } from './backdrop'
+import { CATALOGS } from './strings'
+import { TABS, commandDefaults, describe, largestPageArea, pageWidthArea, pagesExtent, pagesPanBounds, wholePageArea, type Where } from './pdf'
+import { HomeTab, SelectTool } from './ribbon/HomeTab'
+import { SidePanel, type Panel } from './SidePanel'
+import { PagesTab } from './ribbon/PagesTab'
+import type { PageActions } from './Thumbnails'
+import type { BookmarkDraft } from './Bookmarks'
+import { currentAfterDelete, moveParams, orderAfterDrop, pageTargets, placeAfterMove } from './organize'
+import { commentRef, sameComment, type CommentItem } from './comments'
+import { ParamsDialog, paramLabel, type Asking } from './ParamsDialog'
+import { shownValue } from './params'
+import { pickedValue, type PickSpec } from './page/pick'
+import { usePickTool } from './page/usePickTool'
+import { PickBar, PickMarks } from './page/PickBar'
+import { CommandPalette } from './CommandPalette'
+import { keepView, keptView, viewKey, type KeptView } from './viewStore'
+import { ApplyRedactions } from './page/ApplyRedactions'
+import { useFillTool } from './page/useFillTool'
+import { FillSignGroup, type FillMark } from './ribbon/FillSignGroup'
+import { SelectionBar } from './SelectionBar'
+import { matchRuns, selectionBounds, selectionRuns, type MarkupRun, type MarkupType } from './markup'
+import { FindBar, type FindControl, type FindOptions, type Match } from './FindBar'
+import { FoundMatches, SearchHighlights } from './SearchHighlights'
+import { searchPanTarget } from './searchGeometry'
+import { SelectionHighlights } from './SelectionHighlights'
+import { useTextSelection } from './useTextSelection'
+import { selectionPoint, type SelectionRequest, type SelectionResult } from './textSelection'
+import { withRewriteLease } from './rewriteLease'
+import { newlyDropped } from './droppedEdits'
+import { focusPages, keyboardLost, pagesRegion, returnKeyboardLater } from './focus'
+import { isTextControl } from './textSelection'
+import { KEY_LINE, WHEEL_NOTCH_ZOOM, clampZoom, formatZoom, ladderStep, screenStep, scrollView, wheelNotches, zoomAround } from './view'
+import { ZoomBar, type Fit } from './ZoomBar'
+import { DEFAULT_LAYOUT, rowBox, rowIndexOf, rowPanBounds, rowStep, rowsOf, wheelTurns } from './layout'
+import { LayoutSwitches, PageDisplayGroup, type LayoutChange } from './PageDisplay'
+import type { PageLayout } from './layout'
+import { Loupe } from './Loupe'
+import { PLAY_INK, PlayInk, PlayMenu, strokeNear, usePlayTool, type PlayPen, type PlayStroke } from './Play'
+import { useLoupeTool, useMarqueeTool, type LoupeAt } from './page/useViewTools'
+import { MARKUPS, NUDGE, NUDGE_FAR, asRect, clientToDocument, hitTest, inRect, keptOnPage, movable, pageAt, pageDelta, pageSize, type PageComment, type PageLink, type Rect } from './page/geometry'
+import { MarkupBar } from './page/MarkupBar'
+import { usePageObjects } from './page/usePageObjects'
+import { usePageTool, type Dragging, type Hovering } from './page/usePageTool'
+import { CommentTip, NoteCard, SelectionFrame } from './page/PageOverlays'
+import { PageMenu, type PageMenuActions, type PageMenuTarget } from './page/PageMenu'
+import { LinkDialog } from './page/LinkDialog'
+import { FormBar, FormFields, fillableCount, type FormFieldsHandle } from './page/FormFields'
+import { useDrawTool } from './page/useDrawTool'
+import { TOOL_LABELS, ToolOptions, railTools, toolIcon } from './page/ToolOptions'
+import { DEFAULT_STYLES, fitTextBox, isToolId, styleParams, toolDef, type ToolId, type ToolStyle } from './page/tools'
+
+/**
+ * The person's history as the engine tells it (`history`): the names of the steps an undo and a
+ * redo would take, and the last undo or redo with the pages (0-based) it changed.
+ */
+type UndoHistory = { undo: string | null; redo: string | null; last: { serial: number; undo: boolean; label: string | null; pages: number[] } | null }
+
+export function App({ host, phrase }: { host: HostConnection; phrase: Phrases }) {
+  // The Undo and Redo buttons name their step ("Undo Add highlight"): the frame asks for `undo` and
+  // `redo` as it draws them, and gets the step's name while there is one.
+  const historyRef = useRef<UndoHistory | null>(null)
+  // The form's fields by name, with what a person knows them by (their tooltip): a fill's step is
+  // named after the field ("Fill in City", "填写“城市”").
+  const fieldLabels = useRef(new Map<string, string>())
+  const t = useMemo<Strings>(() => {
+    const base = createKitStrings(CATALOGS, host.init.locale)
+    const stepName = (step: string) => {
+      const fill = /^Fill in (.+)$/s.exec(step)
+      return fill ? base('fillStep', { name: fieldLabels.current.get(fill[1]) ?? fill[1] }) : phrase(step)
+    }
+    return (key, values) => {
+      const step = key === 'undo' ? historyRef.current?.undo : key === 'redo' ? historyRef.current?.redo : null
+      return step ? base(key === 'undo' ? 'undoStep' : 'redoStep', { step: stepName(step) }) : base(key, values)
+    }
+  }, [host, phrase])
+  const manifest = useMemo(engineManifest, [])
+  // An agent step that rewrites the whole file takes the whole document's lease too (UI-L2).
+  // A PDF changed outside Kition opens with its stored replica all the same: the engine records
+  // what the file changed as one import, so the document keeps its identity and object ids (UI-R1).
+  const session = useKitSession(host, manifest, describe, {
+    agentLeaseScope: (command, _params, engine) => engine.invoke<string>('leaseScope', command),
+  })
+  const [current, setCurrent] = useState(0)
+  const defaults = useMemo(() => commandDefaults({ current, click: null, selection: null }), [current])
+  const editor = useKitEditorState(session, host, t, 'pdf', phrase, defaults)
+  const { state } = session
+  const { doc } = session
+  // A command that rewrites the whole file takes the whole document's lease while it runs, and no
+  // edit runs while someone else holds it (`rewriteLease.ts`).
+  const leases = useMemo(() => kitLeases(host), [host])
+  // The comment chosen in the Comments panel: the Comments tab's commands that name one act on it.
+  const [chosen, setChosen] = useState<CommentItem | null>(null)
+  const chosenRef = useRef(chosen)
+  chosenRef.current = chosen
+  // What a parameters dialog starts from: the current page, the last press on a page, the selection.
+  const where = useRef<Where>({ current: 0, click: null, selection: null })
+  // The editor's own parameters dialog (`ParamsDialog.tsx`), in place of the SDK's.
+  const [asking, setAsking] = useState<(Asking & { key: number }) | null>(null)
+  const askCount = useRef(0)
+  // A dialog put away to point at the page: what it had, the field, what is picked so far.
+  const [picking, setPicking] = useState<{ asking: Asking & { key: number }; spec: PickSpec; texts: Record<string, string>; page: number | null; points: [number, number][] } | null>(null)
+  const pickingRef = useRef(picking)
+  pickingRef.current = picking
+  // Apply redactions asks first (the content under the marks goes for good once saved).
+  const [applyAsk, setApplyAsk] = useState<Record<string, unknown> | null>(null)
+  // The command palette (Cmd+K).
+  const [palette, setPalette] = useState(false)
+  // F4 puts the side panels away and brings them back; Shift+F4 the tool rail (session state).
+  const [sideShown, setSideShown] = useState(true)
+  const [railShown, setRailShown] = useState(true)
+  const openDialog = useCallback((command: KitCommand, values: Record<string, unknown> = {}, fixed?: Record<string, unknown>) => {
+    askCount.current += 1
+    const start = commandDefaults(where.current)(command)
+    if (fixed) for (const key of Object.keys(fixed)) delete start[key]
+    setAsking({ command, values: { ...start, ...values }, fixed, key: askCount.current })
+  }, [])
+  /** Runs an edit under the whole-document lease it needs; a refusal toasts and answers null. */
+  const runLeased = useCallback(async (id: string, edit: () => Promise<string | null>, onRefuse?: (holder: string) => void) => {
+    const command = editor.byId.get(id)
+    const scope = doc ? await doc.invoke<string>('leaseScope', id).catch(() => '') : ''
+    const refuse = onRefuse ?? ((holder: string) => toast('info', t('rewriting', { name: holder || t('someone') })))
+    return withRewriteLease(leases, scope, command?.mutates ?? true, edit, refuse)
+  }, [doc, editor.byId, leases, t])
+  const leased = useMemo(
+    () => {
+      /** The chosen comment for a command that names one and was given none (`id`, or `page` and `index`). */
+      const target = (id: string, params?: Record<string, unknown>) => {
+        const item = chosenRef.current
+        return COMMENT_COMMANDS.has(id) && item && !(params && ('id' in params || 'index' in params)) ? commentRef(item) : null
+      }
+      const ask = (id: string, values?: Record<string, unknown>) => {
+        const command = editor.byId.get(id)
+        if (!command) return
+        // A command the host or a read-only session refuses gets no dialog: running it says why.
+        if (!editor.enabledByEngine(id)) {
+          void editor.run(id, values ?? {})
+          return
+        }
+        const fixed = target(id, values) ?? undefined
+        openDialog(command, id === 'comment.edit' && fixed && !values ? { contents: chosenRef.current?.contents ?? '' } : values, fixed)
+      }
+      return {
+        ...editor,
+        dialog: null,
+        setDialog: (command: KitCommand | null, values?: Record<string, unknown>) => (command ? openDialog(command, values) : setAsking(null)),
+        ask,
+        // Commands that act on a comment wait for one to be chosen in the Comments panel.
+        enabled: (id: string) => editor.enabled(id) && (!COMMENT_COMMANDS.has(id) || chosenRef.current != null),
+        run: async (id: string, params?: Record<string, unknown>) => {
+          const command = editor.byId.get(id)
+          // Applying redactions removes what is under the marks: the person confirms it first.
+          if (id === 'redaction.apply' && editor.enabledByEngine(id)) {
+            setApplyAsk(params ?? {})
+            return null
+          }
+          const fixed = target(id, params)
+          // Editing the chosen comment asks what to change, starting from its text.
+          if (fixed && id === 'comment.edit' && !params) {
+            ask(id)
+            return null
+          }
+          const given = fixed ? { ...fixed, ...params } : params
+          // A command that needs values a person gives opens its dialog first.
+          if (command && needsParams(command) && (!given || (fixed && !hasRequired(command, given)))) {
+            if (editor.enabledByEngine(id)) {
+              openDialog(command, params ?? {}, fixed ?? undefined)
+              return null
+            }
+          }
+          try {
+            return await runLeased(id, () => editor.run(id, given ?? {}))
+          } finally {
+            // A parameters dialog that ran (or failed) leaves the keyboard on the body: the pages take it.
+            returnKeyboardLater()
+          }
+        },
+        // A shortcut the SDK asks the engine about (Cmd+Z right after an edit) runs under its
+        // lease too: an undo that crosses a rewrite takes the whole document's.
+        runWhenEnabled: (id: string) =>
+          editor.session.inOrder(async () => {
+            const open = editor.session.doc
+            if (!open) return null
+            const off = await open.disabledCommands().catch(() => null)
+            if (off == null || off.includes(id) || !editor.enabledByEngine(id)) return null
+            return runLeased(id, () => editor.run(id, {}, { inOrder: true }))
+          }),
+      }
+    },
+    // `chosen`: the commands that act on a comment turn on and off with it.
+    [editor, openDialog, runLeased, chosen],
+  )
+  /** The dialog's Run: the command runs under its lease; a failure stays in the dialog (it throws). */
+  const runDialog = useCallback(async (command: KitCommand, params: Record<string, unknown>) => {
+    let refused: string | null = null
+    await runLeased(command.id, () => editor.session.run(command.id, params), (holder) => { refused = t('rewriting', { name: holder || t('someone') }) })
+    if (refused) throw new Error(refused)
+    setAsking(null)
+  }, [editor.session, runLeased, t])
+  /** Puts the dialog away to point at the page for one field, keeping what is typed. */
+  const askingRef = useRef(asking)
+  askingRef.current = asking
+  const startPick = useCallback((spec: PickSpec, texts: Record<string, string>) => {
+    const open = askingRef.current
+    if (!open) return
+    const next = { asking: open, spec, texts, page: null, points: [] }
+    pickingRef.current = next
+    setAsking(null)
+    setPicking(next)
+  }, [])
+  /** Brings the dialog back: with what was picked in its field and its page in `page`, or as it was. */
+  const endPick = useCallback((picked: { page: number; points: [number, number][] } | null) => {
+    const open = pickingRef.current
+    if (!open) return
+    pickingRef.current = null
+    setPicking(null)
+    const texts = { ...open.texts }
+    const schema = (open.asking.command.schema ?? {}) as Record<string, { type?: string }>
+    const value = picked ? pickedValue(open.spec.kind, picked.points) : null
+    if (picked && value) {
+      texts[open.spec.key] = shownValue(schema[open.spec.key] ?? {}, value)
+      if ('page' in schema && !(open.asking.fixed && 'page' in open.asking.fixed)) texts.page = String(picked.page)
+    }
+    askCount.current += 1
+    setAsking({ ...open.asking, texts, focus: open.spec.key, key: askCount.current })
+  }, [])
+  // Edits an undo or redo of a whole-file rewrite dropped (`droppedEdits.ts`): the person is told.
+  const dropped = useRef<{ doc: unknown; count: number }>({ doc: null, count: 0 })
+  useEffect(() => {
+    if (!doc) return
+    let live = true
+    doc.invoke<number>('kdmDropped').then((now) => {
+      if (!live) return
+      const seen = dropped.current.doc === doc ? dropped.current.count : 0
+      dropped.current = { doc, count: now }
+      const lost = newlyDropped(seen, now)
+      if (lost > 0) toast('warning', t('droppedEdits', { count: String(lost) }))
+    }).catch(() => undefined)
+    return () => { live = false }
+  }, [doc, session.change.revision, t])
+  // The one tool, text selection, named in the Focus bar (the editor has no engine tools).
+  const selectTool = useMemo(() => ({ label: phrase('Select text'), icon: SelectTool }), [phrase])
+  const canvas = useRef<KitCanvasHandle>(null)
+  /** The fit the view keeps (Cmd+0, Cmd+2, Fit), with the zoom and view size it came to. */
+  const fitKept = useRef<{ to: 'page' | 'width'; zoom: number | null; width: number; height: number } | null>(null)
+  const keepFitRef = useRef<(view: KitCanvasView) => void>(() => undefined)
+  // The view as it was when the form fields bar above the pages came or went (`fieldsBar`).
+  const barAnchor = useRef<{ x: number; y: number; height: number; at: number } | null>(null)
+  const lastView = useRef<KitCanvasView | null>(null)
+  /** The open document and when it opened: its opening view is looked at for a fit. */
+  const openedFit = useRef<{ doc: unknown; at: number; done: boolean }>({ doc: null, at: 0, done: false })
+  // The view the file is at, kept a moment after it stops changing (viewStore).
+  const leftView = useRef<KeptView>({ page: 0, zoom: 1 })
+  const leftTimer = useRef(0)
+  useEngineBackdrop(doc, canvas)
+  const viewMemory = useRef<RasterView | null>(null)
+  const region = useRef<HTMLDivElement>(null)
+  const searchOpener = useRef<HTMLElement | null>(null)
+  const searchInput = useRef<HTMLInputElement>(null)
+  const findControl = useRef<FindControl>(null)
+  const [findSeed, setFindSeed] = useState('')
+  const [zoom, setZoom] = useState(1)
+  const [tab, setTab] = useState('home')
+  // The tool on the pages, session state like the view: the page layer (Select), the
+  // hand, or a comment tool; each comment tool's look; whether a one-shot tool stays on.
+  const [toolId, setToolId] = useState<ToolId>('select')
+  const toolRef = useRef(toolId)
+  toolRef.current = toolId
+  const [styles, setStyles] = useState<Record<ToolId, ToolStyle>>(DEFAULT_STYLES)
+  const stylesRef = useRef(styles)
+  stylesRef.current = styles
+  const [keepTool, setKeepTool] = useState(false)
+  // Fill & Sign (the Forms tab): text, a check or a cross put where the page is clicked.
+  const [fillMark, setFillMark] = useState<FillMark | null>(null)
+  const keepRef = useRef(keepTool)
+  keepRef.current = keepTool
+  // The opacity and width of comments this session made or changed (comment.list answers neither).
+  const knownStyles = useRef(new Map<string, { opacity?: number; width?: number }>())
+  const [finding, setFinding] = useState(false)
+  // The find options and the queries asked this session: they outlast the find bar (Up recalls one).
+  const [findOptions, setFindOptions] = useState<FindOptions>({ caseSensitive: false, wholeWords: false })
+  const [findHistory, setFindHistory] = useState<string[]>([])
+  const rememberQuery = useCallback((text: string) => setFindHistory((list) => {
+    const query = text.trim()
+    if (!query || list.at(-1) === query) return list
+    return [...list.filter((item) => item !== query), query].slice(-FIND_HISTORY)
+  }), [])
+  // Every match of the query, marked faintly on the pages in view.
+  const [foundMatches, setFoundMatches] = useState<{ doc: unknown; revision: number; matches: Match[] } | null>(null)
+  // The canvas's view and size: the search and selection highlights and the scrollbars follow it.
+  const [canvasView, setCanvasView] = useState<KitCanvasView | null>(null)
+  const viewportId = useId()
+  const [searchMatch, setSearchMatch] = useState<{ doc: typeof doc; revision: number; match: Match } | null>(null)
+  // A match chosen in the search panel, marked while the find bar is closed.
+  const [panelMatch, setPanelMatch] = useState<{ doc: typeof doc; revision: number; match: Match } | null>(null)
+  const [searchAsk, setSearchAsk] = useState<{ ask: number; seed: string }>({ ask: 0, seed: '' })
+  const selectedMatch = finding && searchMatch?.doc === doc && searchMatch.revision === session.change.revision
+    ? searchMatch.match
+    : !finding && panelMatch?.doc === doc && panelMatch.revision === session.change.revision ? panelMatch.match : null
+  const allMatches = finding && foundMatches?.doc === doc && foundMatches.revision === session.change.revision ? foundMatches.matches : null
+  const pages = state?.pages ?? []
+  const pagesRef = useRef(pages)
+  pagesRef.current = pages
+  const pathRef = useRef(session.path)
+  pathRef.current = session.path
+  // The side panel shown (session state), and the one a document asks to open with (/PageMode).
+  const [panel, setPanel] = useState<Panel>('pages')
+  const panelFor = useRef<unknown>(null)
+  useEffect(() => {
+    if (!doc || !state || panelFor.current === doc) return
+    panelFor.current = doc
+    if (state.navigation === 'bookmarks') setPanel('bookmarks')
+    else if (state.navigation === 'pages') setPanel('pages')
+  }, [doc, state])
+  // The pages selected in the thumbnails, for this document and page count: a change of
+  // either lets them go. With none selected the current page is the one page commands act on.
+  const [pageSelection, setPageSelection] = useState<{ doc: unknown; count: number; pages: number[] }>({ doc: null, count: 0, pages: [] })
+  const selectedPages = pageSelection.doc === doc && pageSelection.count === pages.length ? pageSelection.pages : NO_PAGES
+  const selectPages = useCallback((list: number[]) => setPageSelection({ doc, count: pages.length, pages: list }), [doc, pages.length])
+  const pageTargetList = pageTargets(selectedPages, current)
+  // A new bookmark asked for (Cmd+B, a menu, the Pages tab): the Bookmarks panel writes its title.
+  const [bookmarkDraft, setBookmarkDraft] = useState<BookmarkDraft | null>(null)
+  const draftCount = useRef(0)
+  const newBookmark = (page?: number) => {
+    setPanel('bookmarks')
+    draftCount.current += 1
+    setBookmarkDraft({ key: draftCount.current, parent: null, ...(page != null ? { page } : {}) })
+  }
+  // The page layout: its rows, and a row at a time, the current row is where the
+  // pages stop scrolling.
+  const layout = state?.layout ?? DEFAULT_LAYOUT
+  const rows = useMemo(() => rowsOf(state?.pages ?? []), [state?.pages])
+  const rowOfCurrent = rowIndexOf(rows, current)
+  const panBounds = useMemo(
+    () => rowPanBounds(state?.pages ?? [], rows, rows[rowOfCurrent]?.[0] ?? 0, layout) ?? pagesPanBounds((state?.pages ?? []).map((page) => page.area)),
+    [state?.pages, rows, rowOfCurrent, layout.continuous, layout.spread, layout.gaps],
+  )
+  // What the event handlers outside React's render read.
+  const live = useRef({ layout, rows, pages: state?.pages ?? [], current })
+  live.current = { layout, rows, pages: state?.pages ?? [], current }
+  const selectText = useCallback(async (request: SelectionRequest) => doc ? JSON.parse(await doc.execute('text.select', request)) as SelectionResult : null, [doc])
+  const selection = useTextSelection({ document: doc, revision: session.change.revision, pages, execute: selectText, t,
+    onStart: (at) => {
+      // A press on the pages (a drag on the text too) keeps the find bar and its current match:
+      // the next match is a Cmd+G away.
+      setChosen(null)
+      where.current.click = at
+    },
+  })
+  // A parameters dialog starts from what is in front of the person (`commandDefaults`).
+  const bounds = selectionBounds(selection.selected)
+  where.current.current = current
+  where.current.pages = selectedPages.length ? selectedPages.map((index) => index + 1) : undefined
+  where.current.selection = bounds && selection.selected ? { ...bounds, text: selection.selected.text } : null
+  // A new document starts with no comment chosen and no press remembered.
+  useEffect(() => {
+    setChosen(null)
+    where.current.click = null
+  }, [doc])
+  // The chosen comment follows the document's changes (its text, its place); gone, nothing is chosen.
+  useEffect(() => {
+    const item = chosenRef.current
+    if (!doc || !item) return undefined
+    let live = true
+    doc.execute('comment.list', {}).then((text) => {
+      if (!live) return
+      const found = ((JSON.parse(text) as { comments?: CommentItem[] }).comments ?? []).find((other) => sameComment(other, item))
+      if (!found) setChosen(null)
+      else if (JSON.stringify(found) !== JSON.stringify(item)) setChosen(found)
+    }).catch(() => undefined)
+    return () => { live = false }
+  }, [doc, session.change.revision])
+
+  /**
+   * Marks the selection (each page of it), else the find bar's current match, as a highlight,
+   * underline or strikethrough at once; answers whether there was anything to mark.
+   */
+  const mark = (type: MarkupType, contents?: string) => {
+    const runs = selection.selected?.text ? selectionRuns(selection.selected) : matchRuns(selectedMatch)
+    if (!runs.length) return false
+    selection.clear()
+    void markRuns(type, runs, contents)
+    return true
+  }
+  /**
+   * Marks the selected text for redaction: one `redaction.mark` over its lines on each
+   * page it has lines on; the marks show outlined on the page until Protect's Apply redactions.
+   */
+  const redactSelection = () => {
+    const runs = selectionRuns(selection.selected)
+    if (!runs.length) return
+    selection.clear()
+    void (async () => {
+      const done = await runAsOneStep(runs.map((run) => ({ command: 'redaction.mark', params: { page: run.page, quads: run.quads } })))
+      if (done != null) toast('info', t('redactMarked'))
+    })()
+  }
+  /**
+   * Runs `steps` as one undo step (one command alone, else `edit.batch`: all or nothing); answers
+   * the last step's result as the command alone answers it.
+   */
+  const runAsOneStep = async (steps: ReadonlyArray<{ command: string; params: Record<string, unknown> }>) => {
+    if (!steps.length) return null
+    if (steps.length === 1) return leased.run(steps[0].command, steps[0].params)
+    const done = await leased.run('edit.batch', { steps })
+    if (done == null) return null
+    const answered = (JSON.parse(done) as { steps?: unknown[] }).steps ?? []
+    return answered.length ? JSON.stringify(answered[answered.length - 1]) : null
+  }
+  /** One markup comment per run (a page each), in its tool's look, as one undo step; answers the last one's result. */
+  const markRuns = async (type: MarkupType, runs: readonly MarkupRun[], contents?: string) =>
+    runAsOneStep(runs.map((run) => ({ command: 'comment.add', params: { type, page: run.page, quads: run.quads, ...(contents ? { contents } : {}), ...styleParams(type, stylesRef.current[type]) } })))
+  /** Chooses a comment in the Comments panel and shows where it is on its page. */
+  const chooseComment = (item: CommentItem | null) => {
+    setChosen(item)
+    if (item) jump(item.page - 1, item.rect ?? null)
+  }
+  // The selection's bar shows once the drag is let go, until Copy puts it away.
+  const [barHidden, setBarHidden] = useState<unknown>(null)
+  const showBar = !!selection.selected?.text && !selection.dragging && barHidden !== selection.selected && toolId === 'select' && !picking && !fillMark
+
+  // The current page: the one in the middle of the view.
+  const follow = useCallback(
+    (view: KitCanvasView) => {
+      setZoom(view.zoom)
+      setCanvasView((previous) => previous?.x === view.x && previous.y === view.y && previous.zoom === view.zoom && previous.width === view.width && previous.height === view.height ? previous : { x: view.x, y: view.y, zoom: view.zoom, width: view.width, height: view.height })
+      const height = (region.current?.clientHeight ?? window.innerHeight) / view.zoom
+      const middle = view.y + height / 2
+      // The row in the middle of the view: the current page stays when it is in it, else its first.
+      let row = 0
+      rows.forEach((pagesOfRow, index) => {
+        const box = rowBox(pages, pagesOfRow)
+        if (box && box.y0 <= middle) row = index
+      })
+      const inRow = rows[row] ?? [0]
+      const best = inRow[0] ?? 0
+      setCurrent((previous) => (inRow.includes(previous) ? previous : best))
+      // The page and zoom the file is left at, kept for the next time it opens.
+      leftView.current = { page: best, zoom: view.zoom }
+      if (!leftTimer.current) {
+        leftTimer.current = window.setTimeout(() => {
+          leftTimer.current = 0
+          keepView(viewKey(pathRef.current, pagesRef.current), leftView.current)
+        }, 500)
+      }
+      // The fields bar made the view shorter or taller: the canvas kept its middle, which moved the
+      // pages by half the bar. They stay where they were instead.
+      lastView.current = view
+      const anchor = barAnchor.current
+      if (anchor && view.height !== anchor.height) {
+        barAnchor.current = null
+        if (performance.now() - anchor.at < 1500 && (view.x !== anchor.x || view.y !== anchor.y)) {
+          canvas.current?.panTo(anchor.x, anchor.y)
+          return
+        }
+      }
+      keepFitRef.current(view)
+    },
+    [pages, rows],
+  )
+
+  /** Goes to a page at the current zoom, its top a little below the view's top. */
+  const goTo = useCallback(
+    (index: number, rect: number[] | null = null) => {
+      const page = pages[Math.max(0, Math.min(pages.length - 1, index))]
+      const view = viewMemory.current
+      if (!page) return
+      if (!view) {
+        canvas.current?.show(pageWidthArea(page.area)!)
+        return
+      }
+      const to = Math.max(0, Math.min(pages.length - 1, index))
+      // A row at a time, another row is shown once it is the current one (where scrolling stops),
+      // fitted again when a fit is kept.
+      const now = live.current
+      if (!now.layout.continuous && rowIndexOf(now.rows, to) !== rowIndexOf(now.rows, now.current)) {
+        setCurrent(to)
+        setTurnTo({ index: to, rect })
+        return
+      }
+      const target = searchPanTarget(page.area, rect, view, { width: region.current?.clientWidth ?? window.innerWidth, height: region.current?.clientHeight ?? window.innerHeight })
+      canvas.current?.panTo(target.x, target.y)
+      setCurrent(to)
+    },
+    [pages],
+  )
+  // The row a page at a time turned to: once its bounds are the canvas's, fitted again or shown from the top.
+  const [turnTo, setTurnTo] = useState<{ index: number; rect: number[] | null } | null>(null)
+  useEffect(() => {
+    if (!turnTo) return
+    setTurnTo(null)
+    if (readingRef.current) {
+      showWholePage(turnTo.index)
+      return
+    }
+    const kept = fitKept.current
+    if (kept) {
+      zoomTo(kept.to)
+      return
+    }
+    const page = pages[turnTo.index]
+    const view = canvas.current?.view()
+    if (!page || !view) return
+    const target = searchPanTarget(page.area, turnTo.rect, view, { width: region.current?.clientWidth ?? window.innerWidth, height: region.current?.clientHeight ?? window.innerHeight })
+    canvas.current?.panTo(target.x, target.y)
+  }, [turnTo, panBounds])
+  /**
+   * Sets the page layout (`view.setLayout`): the file stays as it
+   * was, the current page stays in view, and a fit the view keeps fits the new layout.
+   */
+  const setLayout = (change: LayoutChange) => {
+    const before = state?.pages
+    const page = current
+    void editor.session.run('view.setLayout', change, null, { reads: true }).then((done) => {
+      if (done != null) setPendingPage({ index: page, before, refit: true })
+    })
+    focusPages()
+  }
+
+  // The person's history, read after every change: the Undo and Redo buttons name their steps, and
+  // an undo or redo that changed one page out of view brings it into view (page moves, inserts and
+  // deletes show in the thumbnails and move no view).
+  const [steps, setSteps] = useState<UndoHistory | null>(null)
+  historyRef.current = steps
+  useEffect(() => {
+    if (!doc) return undefined
+    let live = true
+    doc.invoke<string>('history').then((text) => {
+      if (live) setSteps(JSON.parse(text) as UndoHistory)
+    }).catch(() => undefined)
+    return () => { live = false }
+  }, [doc, session.change.revision])
+  const seenStep = useRef<{ doc: unknown; serial: number } | null>(null)
+  useEffect(() => {
+    if (!doc || !steps) return
+    const serial = steps.last?.serial ?? 0
+    const seen = seenStep.current?.doc === doc ? seenStep.current.serial : 0
+    seenStep.current = { doc, serial }
+    if (!steps.last || serial === seen) return
+    const changed = steps.last.pages.filter((index) => index >= 0 && index < pages.length)
+    const view = canvas.current?.view()
+    if (!changed.length || !view) return
+    const [x0, y0] = [view.x, view.y]
+    const [x1, y1] = [x0 + view.width / view.zoom, y0 + view.height / view.zoom]
+    const inView = changed.some((index) => {
+      const area = pages[index]?.area
+      return !!area && area.x0 < x1 && area.x1 > x0 && area.y0 < y1 && area.y1 > y0
+    })
+    if (!inView) goTo(changed[0])
+  }, [doc, steps, pages, goTo])
+
+  // The page to show once a page edit has been read back (a move or a delete changes which page
+  // is where): the page that was current follows its page.
+  // `refit`: the view was turned (view.rotate): a fit the view keeps fits the turned pages again.
+  // `whole`: the show started on a page at a time: that page whole in view. `zoom`: the show ended:
+  // the zoom from before, then the page.
+  const [pendingPage, setPendingPage] = useState<{ index: number; before: unknown; refit?: boolean; whole?: boolean; zoom?: number } | null>(null)
+  useEffect(() => {
+    if (!pendingPage || state?.pages === pendingPage.before) return
+    setPendingPage(null)
+    const kept = fitKept.current
+    if (pendingPage.whole) {
+      showWholePage(pendingPage.index)
+      return
+    }
+    if (pendingPage.zoom != null) {
+      const { zoom: to, index } = pendingPage
+      requestAnimationFrame(() => requestAnimationFrame(() => {
+        canvas.current?.zoomTo(to)
+        goTo(index)
+      }))
+      return
+    }
+    if (pendingPage.refit && kept) zoomTo(kept.to)
+    else goTo(pendingPage.index)
+    // zoomTo is this render's (it reads the new pages).
+  }, [pendingPage, state?.pages, goTo])
+  /**
+   * Turns the view a quarter, clockwise (90) or back (-90): the file stays as it was (not unsaved, no undo step), the current page stays in
+   * view, and a fit the view keeps fits the turned pages.
+   */
+  const rotateView = (degrees: 90 | -90) => {
+    const before = state?.pages
+    const page = current
+    void editor.session.run('view.rotate', { degrees }, null, { reads: true }).then((done) => {
+      if (done != null) setPendingPage({ index: page, before, refit: true })
+    })
+    focusPages()
+  }
+  const pageActions: PageActions = {
+    rotate: (list, degrees) => void leased.run('page.rotate', { pages: list.map((index) => index + 1), degrees }),
+    remove: (list) => {
+      if (!list.length || list.length >= pages.length) return
+      const before = state?.pages
+      const next = currentAfterDelete(current, list, pages.length)
+      void leased.run('page.delete', { pages: list.map((index) => index + 1) }).then((done) => {
+        if (done != null && next !== current) setPendingPage({ index: next, before })
+      })
+    },
+    insertAfter: (page) => void leased.run('page.insertBlank', { at: page + 2 }),
+    duplicate: (list) => void leased.run('page.duplicate', { pages: list.map((index) => index + 1) }),
+    move: (list, gap) => {
+      const count = pages.length
+      const params = moveParams(list, gap, count)
+      if (!params) return
+      const order = orderAfterDrop(list, gap, count)
+      const before = state?.pages
+      const was = current
+      void leased.run('page.move', params).then((done) => {
+        if (done == null) return
+        // The moved pages stay selected where they went; the current page follows its page.
+        setPageSelection({ doc, count, pages: params.pages.map((page) => placeAfterMove(order, page - 1)).sort((a, b) => a - b) })
+        const next = placeAfterMove(order, was)
+        if (next !== was) setPendingPage({ index: next, before })
+      })
+    },
+  }
+
+  // A match the person asked for (a new query, Next, Previous) is brought into view; one a
+  // document change only refreshed (an edit while the find bar is open) leaves the view alone.
+  // A jump that keeps the view in the history (`jump`, set once it is made).
+  const jumpRef = useRef<(index: number, rect: number[] | null) => void>(() => undefined)
+  const showMatch = useCallback((match: Match | null, jump: boolean) => {
+    if (match && jump) selection.clear()
+    setSearchMatch(match ? { doc, revision: session.change.revision, match } : null)
+    if (match && jump) jumpRef.current(match.page - 1, match.rects[0] ?? null)
+  }, [doc, session.change.revision, selection.clear])
+
+  const zoomTo = (to: Fit, { keepPlace = false } = {}) => {
+    const page = pages[current]?.area
+    fitKept.current = to === 'actual' ? null : { to, zoom: null, width: 0, height: 0 }
+    const row = layout.continuous ? null : rowBox(pages, rows[rowOfCurrent])
+    if (to === 'actual') canvas.current?.zoomTo(1)
+    else if (row) {
+      // A row at a time, the fits fit the row in view: its width and 24 pt each side, or
+      // the whole row and 16 pt round it.
+      const handle = canvas.current
+      const view = handle?.view()
+      if (!handle || !view || !(view.width > 0)) return
+      if (to === 'width') {
+        handle.zoomTo(clampZoom(view.width / (row.x1 - row.x0 + 48)))
+        handle.panTo(row.x0 - 24, keepPlace ? view.y : row.y0 - 24)
+      } else handle.show({ x0: row.x0 - 16, y0: row.y0 - 16, x1: row.x1 + 16, y1: row.y1 + 16 })
+    } else if (page && to === 'width') {
+      // In continuous pages the widest page and a 24 pt margin each side fill
+      // the view's width, whatever its height, so the zoom holds still while narrower or wider
+      // pages scroll past; the current page's top (and its margin) at the view's top, or, when the
+      // view changed size, the place in view kept.
+      const handle = canvas.current
+      const view = handle?.view()
+      const extent = pagesExtent(pages.map((item) => item.area))
+      if (!handle || !view || !(view.width > 0) || !extent) return
+      handle.zoomTo(clampZoom(view.width / (extent.width + 48)))
+      handle.panTo(extent.x0 - 24, keepPlace ? view.y : page.y0 - 24)
+    } else if (page) {
+      // Fit Page fits the largest page box of the document, from the current page's top.
+      canvas.current?.show(largestPageArea(pages.map((item) => item.area), page)!)
+    }
+    // The zoom the fit came to, once the canvas has drawn it: another zoom ends the fit.
+    requestAnimationFrame(() => requestAnimationFrame(() => {
+      const kept = fitKept.current
+      const view = canvas.current?.view()
+      if (kept && kept.zoom == null && view) Object.assign(kept, { zoom: view.zoom, width: view.width, height: view.height })
+    }))
+  }
+  // A fit stays while the view changes size: the window, a panel, the tool bar. It ends
+  // with any other zoom (the keys, the status bar, the wheel, a pinch).
+  const keepFit = (view: KitCanvasView) => {
+    const first = pages[0]?.area
+    if (openedFit.current.doc !== doc) openedFit.current = { doc, at: performance.now(), done: false }
+    const extent = pagesExtent(pages.map((item) => item.area))
+    if (!fitKept.current && first && extent && !openedFit.current.done && performance.now() - openedFit.current.at < 2000) {
+      // A document opens with its largest page box whole in view (Fit Page):
+      // that fit is kept too, unless the view it opened at is another (one kept from before a newer
+      // version replaced it). The frame can still be settling (Linux WebKit's view changed width
+      // after the fit): a view near the fit is fitted again now.
+      const fit = clampZoom(Math.min((view.width - 64) / (extent.width + 32), (view.height - 64) / (extent.height + 32)))
+      const off = Math.abs(view.zoom - fit) / fit
+      if (off <= 0.1) {
+        openedFit.current.done = true
+        // A file opened before goes back to the page and zoom it was left at.
+        const left = keptView(viewKey(session.path, pages))
+        if (left && left.page < pages.length && (left.page > 0 || Math.abs(left.zoom - view.zoom) > view.zoom * 0.01)) {
+          canvas.current?.zoomTo(clampZoom(left.zoom))
+          requestAnimationFrame(() => goTo(left.page))
+          return
+        }
+      }
+      if (off <= 0.005) fitKept.current = { to: 'page', zoom: view.zoom, width: view.width, height: view.height }
+      else if (off <= 0.1) zoomTo('page', { keepPlace: true })
+      return
+    }
+    const kept = fitKept.current
+    if (!kept || kept.zoom == null || readingRef.current) return
+    const resized = view.width !== kept.width || (kept.to === 'page' && view.height !== kept.height)
+    if (resized) zoomTo(kept.to, { keepPlace: true })
+    else if (Math.abs(view.zoom - kept.zoom) > kept.zoom * 1e-4) fitKept.current = null
+  }
+  keepFitRef.current = keepFit
+  const setZoomLevel = (value: number) => canvas.current?.zoomTo(clampZoom(value))
+  /** Cmd+0 and Fit: the current page whole in view. */
+  const fitPage = () => zoomTo('page')
+
+  // Full screen (Cmd+L, the Zoom group's button): Focus with the page whole in view, the arrows
+  // turning a page at a time, and the browser's full screen where the host allows it; leaving goes
+  // back to the zoom from before, at the page reached. Focus on its own (Cmd+\) keeps the view.
+  const display = useRef<DisplayModeState | null>(null)
+  const [reading, setReading] = useState(false)
+  const readingRef = useRef(false)
+  const beforeFocus = useRef<number | null>(null)
+  const fullByUs = useRef(false)
+  // Playing as slides: the layout from before (a page at a time while it plays),
+  // the show's ink, its pen and colour, the magnifier, and its right-click menu.
+  const beforePlay = useRef<PageLayout | null>(null)
+  const beforeBlack = useRef<string | null>(null)
+  const [playInk, setPlayInk] = useState<PlayStroke[]>([])
+  const [playPen, setPlayPen] = useState<PlayPen>('none')
+  const [playColor, setPlayColor] = useState(PLAY_INK[0])
+  const [magnifier, setMagnifier] = useState(false)
+  const [playMenu, setPlayMenu] = useState<ContextMenuPoint | null>(null)
+  // Reading full screen (the status bar's button): continuous pages, the chrome away, a small
+  // bar to zoom and leave; the zoom from before comes back.
+  const [readFull, setReadFull] = useState(false)
+  const readFullRef = useRef(false)
+  const showWholePage = (index: number) => {
+    const target = Math.max(0, Math.min(pages.length - 1, index))
+    const area = pages[target]?.area
+    if (!area) return
+    canvas.current?.show(wholePageArea(area)!)
+    setCurrent(target)
+  }
+  /**
+   * The show starts: on black, a page at a time (the layout from before kept for leaving),
+   * the page whole in view, the zoom from before kept for leaving.
+   */
+  const startReading = () => {
+    readingRef.current = true
+    setReading(true)
+    // Played from reading full screen: the show takes its place, the zoom from before kept.
+    readFullRef.current = false
+    setReadFull(false)
+    beforeFocus.current ??= canvas.current?.view()?.zoom ?? null
+    // Black round the page: the canvas's own colour and the engine's pasteboard both follow the
+    // root's --kit-canvas (useEngineBackdrop), given back as it was when the show ends.
+    const root = document.documentElement
+    beforeBlack.current = root.style.getPropertyValue('--kit-canvas')
+    root.style.setProperty('--kit-canvas', '#000000')
+    if (layout.continuous || layout.spread !== 'single') {
+      beforePlay.current = layout
+      const before = state?.pages
+      const page = current
+      void editor.session.run('view.setLayout', { spread: 'single', continuous: false }, null, { reads: true }).then((done) => {
+        if (done != null) setPendingPage({ index: page, before, whole: true })
+      })
+    } else showWholePage(current)
+  }
+  /** Reading full screen starts: the pages fit again, continuous as they are. */
+  const startReadFull = () => {
+    readFullRef.current = true
+    setReadFull(true)
+    beforeFocus.current = canvas.current?.view()?.zoom ?? null
+    requestAnimationFrame(() => requestAnimationFrame(() => zoomTo('page', { keepPlace: true })))
+  }
+  const focusChanged = (on: boolean) => {
+    if (on) {
+      if (readingRef.current) startReading()
+      else if (readFullRef.current) startReadFull()
+      return
+    }
+    const was = readingRef.current || readFullRef.current
+    const played = readingRef.current
+    readingRef.current = false
+    readFullRef.current = false
+    setReading(false)
+    setReadFull(false)
+    setPlayInk([])
+    setPlayPen('none')
+    setMagnifier(false)
+    setPlayMenu(null)
+    setLoupeAt(null)
+    if (fullByUs.current && document.fullscreenElement) void document.exitFullscreen?.().catch(() => undefined)
+    fullByUs.current = false
+    const zoom = beforeFocus.current
+    beforeFocus.current = null
+    if (played && beforeBlack.current != null) {
+      const root = document.documentElement
+      if (beforeBlack.current) root.style.setProperty('--kit-canvas', beforeBlack.current)
+      else root.style.removeProperty('--kit-canvas')
+      beforeBlack.current = null
+    }
+    if (!was || zoom == null) return
+    const page = current
+    const restore = played ? beforePlay.current : null
+    beforePlay.current = null
+    if (restore) {
+      // The layout from before, then the zoom, at the page reached.
+      const before = state?.pages
+      void editor.session.run('view.setLayout', restore, null, { reads: true }).then((done) => {
+        if (done != null) setPendingPage({ index: page, before, zoom })
+      })
+      return
+    }
+    // After the frame has laid its chrome out again.
+    requestAnimationFrame(() => requestAnimationFrame(() => {
+      canvas.current?.zoomTo(zoom)
+      goTo(page)
+    }))
+  }
+  /** The status bar's Full Screen: reading full screen; again, or Escape, to leave. */
+  const toggleReadFull = () => {
+    const frame = display.current
+    if (!frame) return
+    if (frame.focus) {
+      frame.exitFocus()
+      return
+    }
+    readFullRef.current = true
+    frame.toggleFocus()
+    const root = document.documentElement
+    if (document.fullscreenEnabled && !document.fullscreenElement && root.requestFullscreen) {
+      root.requestFullscreen().then(() => { fullByUs.current = true }, () => undefined)
+    }
+  }
+  const toggleFullScreen = () => {
+    const frame = display.current
+    if (!frame) return
+    if (frame.focus && readingRef.current) {
+      frame.exitFocus()
+      return
+    }
+    if (frame.focus) startReading()
+    else {
+      readingRef.current = true
+      frame.toggleFocus()
+    }
+    const root = document.documentElement
+    if (document.fullscreenEnabled && !document.fullscreenElement && root.requestFullscreen) {
+      root.requestFullscreen().then(() => { fullByUs.current = true }, () => undefined)
+    }
+  }
+  // The browser's full screen left (its own Escape): Focus goes with it.
+  useEffect(() => {
+    const left = () => {
+      if (document.fullscreenElement || !fullByUs.current) return
+      fullByUs.current = false
+      display.current?.exitFocus()
+    }
+    document.addEventListener('fullscreenchange', left)
+    return () => document.removeEventListener('fullscreenchange', left)
+  }, [])
+
+  // The keyboard is the pages' as soon as a document opens, before anything is clicked.
+  const focusedDoc = useRef<unknown>(null)
+  const ready = !!state
+  useEffect(() => {
+    if (!doc || !ready || focusedDoc.current === doc) return
+    if (keyboardLost() && focusPages()) focusedDoc.current = doc
+  }, [doc, ready])
+  // A parameters dialog closed with Escape or Cancel gives the keyboard back too.
+  const dialogOpen = !!asking
+  const wasDialogOpen = useRef(false)
+  useEffect(() => {
+    if (wasDialogOpen.current && !dialogOpen) returnKeyboardLater()
+    wasDialogOpen.current = dialogOpen
+  }, [dialogOpen])
+
+  // A mouse wheel's notch with Cmd (Ctrl) zooms one step around the pointer; a trackpad's small
+  // steps and a pinch keep the canvas's own zoom. Heard before the canvas, in the capture phase,
+  // over its whole region (a form field on the page too, as the canvas hears its wheel).
+  useEffect(() => {
+    const element = region.current
+    if (!element) return undefined
+    const wheel = (event: WheelEvent) => {
+      if (!event.ctrlKey && !event.metaKey) {
+        // A page at a time, a wheel's turn goes to the next or previous row once the row's edge
+        // that way is in view (each turn of the wheel one row); before, the canvas
+        // scrolls the row. A trackpad's run of small events turns one row and then waits.
+        const now = live.current
+        const view = canvas.current?.view()
+        if (now.layout.continuous || !view || event.deltaY === 0 || Math.abs(event.deltaX) > Math.abs(event.deltaY)) return
+        const row = rowBox(now.pages, now.rows[rowIndexOf(now.rows, now.current)])
+        if (!row || !wheelTurns(view, row, event.deltaY)) return
+        event.preventDefault()
+        event.stopPropagation()
+        const at = performance.now()
+        if (at < wheelRest.current) return
+        wheelRest.current = at + 250
+        turnRef.current(event.deltaY > 0 ? 1 : -1)
+        return
+      }
+      const surface = event.target instanceof Element ? event.target.closest('.kui-canvas')?.querySelector('[data-testid="kit-canvas-surface"]') ?? null : null
+      const notches = wheelNotches(event, window.devicePixelRatio)
+      const handle = canvas.current
+      const view = handle?.view()
+      if (!surface || notches === null || !handle || !view) return
+      event.preventDefault()
+      event.stopPropagation()
+      zoomAround(handle, surface, view.zoom * WHEEL_NOTCH_ZOOM ** -notches, event.clientX, event.clientY)
+    }
+    element.addEventListener('wheel', wheel, { capture: true, passive: false })
+    return () => element.removeEventListener('wheel', wheel, { capture: true })
+  }, [doc])
+
+  // The row turn the wheel and Space use (set once turnPage is), and when the wheel may turn again.
+  const turnRef = useRef<(by: number) => void>(() => undefined)
+  const wheelRest = useRef(0)
+  // Space scrolls a screen when it is tapped; held while dragging, it pans (the canvas's hand).
+  const spaceTap = useRef<{ up: boolean; dragged: boolean } | null>(null)
+  const scrollScreen = useCallback((direction: 1 | -1) => {
+    const view = canvas.current?.view()
+    if (!view) return
+    // A page at a time, Space turns the row once its edge is in view.
+    const now = live.current
+    const row = now.layout.continuous ? null : rowBox(now.pages, now.rows[rowIndexOf(now.rows, now.current)])
+    if (row && wheelTurns(view, row, direction)) turnRef.current(direction)
+    else scrollView(canvas.current!, 0, direction * screenStep(view.height))
+  }, [])
+  useEffect(() => {
+    const element = region.current
+    const up = (event: globalThis.KeyboardEvent) => {
+      if (event.key !== ' ') return
+      const tap = spaceTap.current
+      spaceTap.current = null
+      if (tap && !tap.dragged && !isTextControl(event.target)) scrollScreen(tap.up ? -1 : 1)
+    }
+    const press = () => { if (spaceTap.current) spaceTap.current.dragged = true }
+    document.addEventListener('keyup', up)
+    element?.addEventListener('pointerdown', press, true)
+    return () => {
+      document.removeEventListener('keyup', up)
+      element?.removeEventListener('pointerdown', press, true)
+    }
+  }, [doc, scrollScreen])
+
+  /** Goes `by` rows (pages, one a row) from the current one, its top at the view's top. */
+  const turnPage = (by: number) => goTo(rowStep(rows, current, by))
+  turnRef.current = turnPage
+
+  // The page layer (web/src/page): what is on the pages, the pointer tool that sends a
+  // press to it, the selected comment's frame, its tip, its menu, the card its text is written in.
+  const { objects, lines } = usePageObjects(doc, session.change.revision)
+  fieldLabels.current = new Map(objects.fields.map((field) => [field.name, field.tooltip?.trim() || field.name]))
+  const [drag, setDrag] = useState<Dragging | null>(null)
+  const [hover, setHover] = useState<Hovering | null>(null)
+  const [menu, setMenu] = useState<PageMenuTarget | null>(null)
+  const [card, setCard] = useState<{ kind: 'edit'; comment: PageComment } | { kind: 'new'; tool: PlaceTool; page: number; point: [number, number]; rect: Rect | null } | null>(null)
+  const [linkAsk, setLinkAsk] = useState<string | null>(null)
+  const [replyAsk, setReplyAsk] = useState(0)
+  // A drag's frame stays where the release put it until the chosen comment's new place is read back.
+  const chosenPlace = chosen?.rect?.join(',') ?? ''
+  useEffect(() => setDrag(null), [chosenPlace, doc])
+  useEffect(() => {
+    if (!drag) return undefined
+    const late = window.setTimeout(() => setDrag(null), 4000)
+    return () => window.clearTimeout(late)
+  }, [drag])
+  // A new document starts with no menu, card or link question.
+  useEffect(() => {
+    setMenu(null)
+    setCard(null)
+    setLinkAsk(null)
+    setHover(null)
+    setToolId('select')
+    setPicking(null)
+    setApplyAsk(null)
+    setFillMark(null)
+    knownStyles.current = new Map()
+  }, [doc])
+  /** Chooses a comment on the page: the Comments panel follows, the view stays. */
+  const choosePageComment = useCallback((item: PageComment | null) => {
+    const now = chosenRef.current
+    if (item && now && sameComment(now, item)) return
+    if (!item && !now) return
+    chosenRef.current = item as CommentItem | null
+    setChosen(item as CommentItem | null)
+  }, [])
+  /** One `comment.edit` for a gesture's end (a move or a resize); a refused or failed one puts the frame back. */
+  const editComment = useCallback((item: PageComment, change: Record<string, unknown>) => {
+    void leased.run('comment.edit', { ...commentRef(item), ...change }).then((done) => { if (done == null) setDrag(null) }, () => setDrag(null))
+  }, [leased])
+  const pageTool = usePageTool({
+    pages,
+    objects,
+    lines,
+    zoom: () => canvas.current?.view()?.zoom ?? 1,
+    text: selection.tool,
+    clearText: selection.clear,
+    chosen,
+    choose: choosePageComment,
+    move: (item, dx, dy) => editComment(item, { move: [round2(dx), round2(dy)] }),
+    resize: (item, rect) => editComment(item, { rect: rect.map(round2) }),
+    follow: (link) => followLink(link),
+    open: (item) => {
+      choosePageComment(item)
+      setCard({ kind: 'edit', comment: item })
+    },
+    onDrag: setDrag,
+    onHover: (next) => setHover((now) => (now?.comment === next?.comment ? now : next)),
+  })
+
+  /** Selects the comment `comment.add` answered (its page and place), remembering the look it was made with. */
+  const chooseMade = async (answer: string | null, tool: ToolId) => {
+    let made: { page?: number; index?: number } | null = null
+    try { made = (JSON.parse(answer ?? '') as { comment?: { page?: number; index?: number } }).comment ?? null } catch { made = null }
+    if (!doc || !made?.page || !made.index) return
+    const list = await doc.execute('comment.list', { page: made.page }).then((text) => JSON.parse(text) as { comments?: PageComment[] }).catch(() => null)
+    const found = (list?.comments ?? []).find((item) => item.index === made.index)
+    if (!found) return
+    const style = stylesRef.current[tool]
+    knownStyles.current.set(styleKey(found), { opacity: style.opacity, width: style.width })
+    choosePageComment(found)
+  }
+  /** A one-shot tool that has made its comment goes back to Select, unless it is kept. */
+  const finishedWith = (tool: ToolId) => {
+    if (toolRef.current === tool && toolDef(tool).oneShot && !keepRef.current) setToolId('select')
+  }
+  /** Turns a tool on; a markup tool chosen with text selected marks it at once (the tool stays on). */
+  const chooseTool = (id: ToolId) => {
+    setHover(null)
+    setMenu(null)
+    setFillMark(null)
+    setViewTool(null)
+    setLoupeAt(null)
+    if (toolDef(id).kind === 'markup' && selection.selected?.text) mark(id as MarkupType)
+    setToolId(id)
+    focusPages()
+  }
+  /** A markup tool's drag over text: what it went over is marked (each page), and the last one selected. */
+  const markDrag = (tool: ToolId, start: KitPointer, end: KitPointer) => {
+    if (Math.hypot(end.clientX - start.clientX, end.clientY - start.clientY) < 3) return
+    const anchor = selectionPoint(pages, start.x, start.y)
+    if (!anchor) return
+    const column = start.alt
+    const focus = column ? selectionPoint([pages[anchor.page - 1]], end.x, end.y, true) : selectionPoint(pages, end.x, end.y, true)
+    if (!focus) return
+    const request: SelectionRequest = { page: anchor.page, anchor: anchor.point, focus: focus.point, endPage: column ? anchor.page : focus.page, mode: column ? 'column' : 'range' }
+    void (async () => {
+      const result = await selectText(request).catch(() => null)
+      selection.clear()
+      const runs = selectionRuns(result)
+      if (!runs.length) return
+      // A new markup is neither chosen nor opens anything: the tool goes on.
+      await markRuns(tool as MarkupType, runs)
+    })()
+  }
+  /** A shape, a drawing or an area highlight: one `comment.add`, in the tool's look; a shape is selected once made. */
+  const addDrawn = (tool: ToolId, page: number, geometry: Record<string, unknown>) => {
+    const def = toolDef(tool)
+    if (!def.type) return
+    // A shape is selected once made; an area highlight, like a text one, is not.
+    const selects = def.selects && def.kind !== 'markup'
+    if (!selects) choosePageComment(null)
+    void leased.run('comment.add', { type: def.type, page, ...geometry, ...styleParams(tool, stylesRef.current[tool]) }).then((answer) => {
+      if (answer != null && selects) void chooseMade(answer, tool)
+    })
+  }
+  const drawTool = useDrawTool({
+    tool: toolId,
+    pages,
+    objects,
+    lines,
+    chosen,
+    zoom: () => canvas.current?.view()?.zoom ?? 1,
+    style: () => stylesRef.current[toolRef.current],
+    pageTool,
+    text: selection.tool,
+    place: (tool, page, point, rect) => {
+      if (tool === 'note' || tool === 'textbox' || tool === 'addText') setCard({ kind: 'new', tool, page, point, rect })
+    },
+    mark: markDrag,
+    add: addDrawn,
+  })
+  const pickTool = usePickTool({
+    spec: picking?.spec ?? null,
+    pages,
+    page: picking?.page ?? null,
+    points: picking?.points ?? [],
+    zoom: () => canvas.current?.view()?.zoom ?? 1,
+    done: (page, points) => endPick({ page, points }),
+    add: (page, point) => {
+      const open = pickingRef.current
+      if (!open || open.spec.kind !== 'points') return
+      const points = [...(open.page === page ? open.points : []), point]
+      const next = { ...open, page, points }
+      pickingRef.current = next
+      setPicking(next)
+      if (points.length >= open.spec.max) endPick({ page, points })
+    },
+    finish: () => finishPoints(),
+  })
+  /** Several points end (Enter, Done, a double click) once there are enough. */
+  const finishPoints = () => {
+    const open = pickingRef.current
+    if (!open || open.spec.kind !== 'points' || open.page == null || open.points.length < open.spec.min) return
+    endPick({ page: open.page, points: open.points })
+  }
+  // While pointing at the page: Escape goes back to the form as it was, Enter ends several
+  // points, Backspace takes the last one away. Heard first, whatever has the keyboard.
+  useEffect(() => {
+    if (!picking) return undefined
+    const key = (event: globalThis.KeyboardEvent) => {
+      if (event.metaKey || event.ctrlKey || event.altKey) return
+      const open = pickingRef.current
+      if (!open) return
+      if (event.key === 'Escape') endPick(null)
+      else if (event.key === 'Enter' && open.spec.kind === 'points') finishPoints()
+      else if ((event.key === 'Backspace' || event.key === 'Delete') && open.spec.kind === 'points' && open.points.length) {
+        const next = { ...open, points: open.points.slice(0, -1), page: open.points.length > 1 ? open.page : null }
+        pickingRef.current = next
+        setPicking(next)
+      } else return
+      event.preventDefault()
+      event.stopPropagation()
+    }
+    document.addEventListener('keydown', key, true)
+    return () => document.removeEventListener('keydown', key, true)
+  }, [picking != null, endPick])
+  /** Turns a Fill & Sign mark on (Select underneath it) or off. */
+  const chooseFill = (mark: FillMark | null) => {
+    setFillMark(mark)
+    if (mark) {
+      setToolId('select')
+      setMenu(null)
+      setHover(null)
+      choosePageComment(null)
+      selection.clear()
+    }
+    focusPages()
+  }
+  const fillTool = useFillTool({
+    mark: fillMark,
+    pages,
+    place: (mark, page, point) => {
+      if (mark === 'text') setCard({ kind: 'new', tool: 'fillText', page, point, rect: null })
+      else void leased.run('fillSign.add', { page, type: mark, at: point })
+    },
+  })
+  // The view's tools: Marquee Zoom and the Loupe, on over the tool in use until V or Escape.
+  const [viewTool, setViewTool] = useState<'marquee' | 'loupe' | null>(null)
+  const [loupeAt, setLoupeAt] = useState<LoupeAt | null>(null)
+  const marqueeTool = useMarqueeTool({
+    zoomToRect: (rect) => {
+      fitKept.current = null
+      canvas.current?.show(rect)
+    },
+    zoomStep: (by, pointer) => {
+      const handle = canvas.current
+      const view = handle?.view()
+      const surface = region.current?.querySelector('[data-testid="kit-canvas-surface"]')
+      if (!handle || !view || !surface) return
+      fitKept.current = null
+      zoomAround(handle, surface, ladderStep(view.zoom, by), pointer.clientX, pointer.clientY)
+    },
+  })
+  const loupeTool = useLoupeTool(setLoupeAt)
+  const playTool = usePlayTool({
+    pen: playPen,
+    color: playColor,
+    zoom: () => canvas.current?.view()?.zoom ?? 1,
+    turn: (by) => turnRef.current(by),
+    draw: (stroke) => setPlayInk((ink) => [...ink, stroke]),
+    erase: (x, y, reach) => setPlayInk((ink) => (ink.some((stroke) => strokeNear(stroke, x, y, reach)) ? ink.filter((stroke) => !strokeNear(stroke, x, y, reach)) : ink)),
+  })
+  const canvasTool: KitTool = reading ? (magnifier && playPen === 'none' ? loupeTool : playTool) : picking ? pickTool : fillMark ? fillTool : viewTool === 'marquee' ? marqueeTool : viewTool === 'loupe' ? loupeTool : toolId === 'select' ? pageTool : toolId === 'hand' ? HAND_TOOL : drawTool
+  /** Turns a view tool on (or off, given again); a comment tool goes back to Select under it. */
+  const chooseViewTool = (id: 'marquee' | 'loupe') => {
+    setViewTool((now) => (now === id ? null : id))
+    setLoupeAt(null)
+    setHover(null)
+    setMenu(null)
+    setFillMark(null)
+    focusPages()
+  }
+
+  // Filling the form on the page: a control over every field, the bar a document with
+  // a form opens with, and whether the fields are highlighted (on at first, then as last set).
+  const formFields = useRef<FormFieldsHandle>(null)
+  const [highlightFields, setHighlightFields] = useState(true)
+  const [formBarClosed, setFormBarClosed] = useState<unknown>(null)
+  const fieldCount = fillableCount(objects.fields)
+  const fieldsBar = fieldCount > 0 && formBarClosed !== doc
+  // Taken as the bar comes or goes, before the canvas hears of its new size.
+  const barShown = useRef(false)
+  if (barShown.current !== fieldsBar) {
+    barShown.current = fieldsBar
+    const view = lastView.current
+    barAnchor.current = view ? { x: view.x, y: view.y, height: view.height, at: performance.now() } : null
+  }
+  const fillField = useCallback((name: string, value: unknown) => leased.run('form.fill', { values: { [name]: value } }), [leased])
+  /** Brings a document rectangle into view when it is not all in it: a little below the view's top. */
+  const reveal = useCallback((rect: Rect) => {
+    const handle = canvas.current
+    const view = handle?.view()
+    if (!handle || !view || !(view.zoom > 0)) return
+    const width = view.width / view.zoom
+    const height = view.height / view.zoom
+    const margin = 16 / view.zoom
+    const across = rect[0] >= view.x + margin && rect[2] <= view.x + width - margin
+    const down = rect[1] >= view.y + margin && rect[3] <= view.y + height - margin
+    if (across && down) return
+    handle.panTo(across ? view.x : rect[0] - width * 0.2, down ? view.y : rect[1] - height * 0.3)
+  }, [])
+  /** A text box's width for its text: Helvetica at its size, as the engine sets it. */
+  const measureContext = useRef<CanvasRenderingContext2D | null>(null)
+  const measureLine = (line: string) => {
+    measureContext.current ??= document.createElement('canvas').getContext('2d')
+    const context = measureContext.current
+    if (!context) return line.length * 6
+    context.font = '12px Helvetica, Arial, sans-serif'
+    return context.measureText(line).width
+  }
+  // The options bar: a comment tool's look for what it makes next; with Select, the selected comment's.
+  const barComment = toolId === 'select' ? chosen : null
+  const restyle = (change: Partial<ToolStyle>) => {
+    const def = toolDef(toolId)
+    const item = chosen
+    if (def.kind !== 'view') {
+      setStyles((now) => ({ ...now, [toolId]: { ...now[toolId], ...change } }))
+      // A colour also goes to the selected comment of the kind this tool makes.
+      if (change.color && item && !item.locked && item.type === def.subtype && editor.enabled('comment.edit')) void leased.run('comment.edit', { ...commentRef(item), color: change.color })
+    } else if (item && !item.locked) {
+      const key = styleKey(item)
+      void leased.run('comment.edit', { ...commentRef(item), ...change }).then((done) => {
+        if (done != null && (change.opacity != null || change.width != null)) knownStyles.current.set(key, { ...knownStyles.current.get(key), ...(change.opacity != null ? { opacity: change.opacity } : {}), ...(change.width != null ? { width: change.width } : {}) })
+      })
+    }
+    focusPages()
+  }
+  const rail = useMemo(() => railTools(t), [t])
+
+  // Views a link left, for Alt+Left (Cmd+[) to go back to and Alt+Right (Cmd+]) forward again.
+  // Each kept view with the page (0-based) it showed: the status bar offers "Back to page N".
+  type KeptPlace = { x: number; y: number; page: number }
+  const history = useRef<{ back: KeptPlace[]; forward: KeptPlace[] }>({ back: [], forward: [] })
+  const [historyShown, setHistoryShown] = useState<{ back: number | null; forward: number | null }>({ back: null, forward: null })
+  const showHistory = () => setHistoryShown({ back: history.current.back.at(-1)?.page ?? null, forward: history.current.forward.at(-1)?.page ?? null })
+  useEffect(() => {
+    history.current = { back: [], forward: [] }
+    setHistoryShown({ back: null, forward: null })
+  }, [doc])
+  /** Keeps the view in the history before a jump that changes the page: a link, a bookmark, a thumbnail, a match, a typed page. */
+  const remember = (to: number) => {
+    const view = canvas.current?.view()
+    if (!view || to === current) return
+    history.current.back = [...history.current.back.slice(-199), { x: view.x, y: view.y, page: current }]
+    history.current.forward = []
+    showHistory()
+  }
+  /** Goes to a page as a jump: the view left is kept in the history. */
+  const jump = (index: number, rect: number[] | null = null) => {
+    remember(Math.max(0, Math.min(pages.length - 1, index)))
+    goTo(index, rect)
+  }
+  jumpRef.current = jump
+  const followLink = (link: PageLink) => {
+    if (typeof link.to_page === 'number') {
+      remember(link.to_page - 1)
+      goTo(link.to_page - 1)
+    } else if (link.url) setLinkAsk(link.url)
+    else toast('info', t('linkOther', { kind: link.other ?? '?' }))
+  }
+  const stepHistory = (by: -1 | 1) => {
+    const view = canvas.current?.view()
+    const { back, forward } = history.current
+    const to = by < 0 ? back.at(-1) : forward.at(-1)
+    if (!view || !to) return
+    if (by < 0) history.current = { back: back.slice(0, -1), forward: [...forward, { x: view.x, y: view.y, page: current }] }
+    else history.current = { back: [...back, { x: view.x, y: view.y, page: current }], forward: forward.slice(0, -1) }
+    showHistory()
+    // A page at a time, another row is shown once it is the current one.
+    if (!layout.continuous && rowIndexOf(rows, to.page) !== rowIndexOf(rows, current)) {
+      goTo(to.page)
+      return
+    }
+    canvas.current?.panTo(to.x, to.y)
+  }
+  /** A web address goes to the host (it opens the browser); a host that opens none says so. */
+  const openUrl = (url: string) => {
+    setLinkAsk(null)
+    focusPages()
+    if (!/^(https?:|mailto:)/i.test(url)) {
+      toast('info', t('linkRefused', { url }))
+      return
+    }
+    if (!host.init.capabilities?.includes('open-url')) {
+      toast('info', t('linkNoHost', { url }))
+      return
+    }
+    void host.peer.request('host/openUrl', { url }).catch(() => toast('error', t('linkOpenFailed')))
+  }
+
+  /** The right-click on the pages: a comment's menu (it is chosen), the selection's, or the page's. */
+  const contextMenu = (event: ReactMouseEvent<HTMLDivElement>) => {
+    const target = event.target instanceof Element ? event.target : null
+    if (pickingRef.current) {
+      event.preventDefault()
+      return
+    }
+    // The show's own menu.
+    if (readingRef.current) {
+      event.preventDefault()
+      setPlayMenu({ x: event.clientX, y: event.clientY })
+      return
+    }
+    // A field's own menu stays the browser's (the note card's text, the selection bar's).
+    if (!target || isTextControl(target) || target.closest('.pdf-selection-bar, .pdf-note-card')) return
+    event.preventDefault()
+    const surface = region.current?.querySelector('[data-testid="kit-canvas-surface"]')
+    const view = canvas.current?.view()
+    if (!surface || !view) return
+    const [x, y] = clientToDocument(event.clientX, event.clientY, surface.getBoundingClientRect(), view)
+    const at = pageAt(pages, x, y)
+    setHover(null)
+    if (!at) {
+      setMenu(null)
+      return
+    }
+    const point = { x: event.clientX, y: event.clientY }
+    const hit = hitTest(objects, chosen, at.page, at.point, view.zoom)
+    if (hit.kind === 'comment' || hit.kind === 'markup' || hit.kind === 'handle') {
+      choosePageComment(hit.comment)
+      setMenu({ kind: 'comment', at: point, comment: hit.comment })
+      return
+    }
+    const onSelection = selection.selected?.pages.some((item) => item.page === at.page && item.rects.some((rect) => {
+      const r = asRect(rect)
+      return !!r && inRect(r, at.point[0], at.point[1], 2)
+    }))
+    setMenu(onSelection ? { kind: 'selection', at: point } : { kind: 'page', at: point, page: at.page, point: at.point })
+  }
+  /**
+   * The menu key (or Shift+F10) on the pages: the chosen comment's menu, else the selection's,
+   * else the current page's, opened in the middle of the view.
+   */
+  const menuFromKeys = () => {
+    const box = region.current?.getBoundingClientRect()
+    if (!box) return
+    const point = { x: box.left + box.width / 2, y: box.top + box.height / 2 }
+    setHover(null)
+    if (chosen) {
+      setMenu({ kind: 'comment', at: point, comment: chosen as PageComment })
+      return
+    }
+    if (selection.selected?.text) {
+      setMenu({ kind: 'selection', at: point })
+      return
+    }
+    const area = pages[current]?.area
+    if (!area) return
+    const [width, height] = pageSize(area)
+    setMenu({ kind: 'page', at: point, page: current + 1, point: [width / 2, height / 2] })
+  }
+  /** The text under a markup (its rectangle's lines), copied as Copy text copies a comment's text. */
+  const copyMarkup = async (item: PageComment) => {
+    const r = asRect(item.rect)
+    const result = r ? await selectText({ page: item.page, anchor: [r[0] + 0.5, r[1] + 0.5], focus: [r[2] - 0.5, r[3] - 0.5], endPage: item.page, mode: 'range' }).catch(() => null) : null
+    const text = result?.text ?? ''
+    if (!text) return
+    try {
+      await navigator.clipboard.writeText(text)
+      toast('success', t('copied'))
+    } catch {
+      toast('error', t('commandFailed'))
+    }
+  }
+  const menuActions: PageMenuActions = {
+    copy: () => selection.copy(),
+    mark: (type) => void mark(type),
+    redact: () => redactSelection(),
+    findSelection: () => openFind(),
+    editText: (item) => setCard({ kind: 'edit', comment: item }),
+    reply: (item) => {
+      choosePageComment(item)
+      setSideShown(true)
+      setReplyAsk((n) => n + 1)
+    },
+    setStatus: (item) => {
+      choosePageComment(item)
+      leased.ask('comment.setStatus')
+    },
+    color: (item, color) => void leased.run('comment.edit', { ...commentRef(item), color }),
+    copyText: (item) => {
+      try {
+        void navigator.clipboard.writeText(item.contents ?? '').then(() => toast('success', t('copied')), () => toast('error', t('commandFailed')))
+      } catch { toast('error', t('commandFailed')) }
+    },
+    remove: (item) => {
+      choosePageComment(null)
+      void leased.run('comment.delete', commentRef(item))
+    },
+    properties: (item) => {
+      choosePageComment(item)
+      leased.ask('comment.edit')
+    },
+    addNote: (page, point) => setCard({ kind: 'new', tool: 'note', page, point, rect: null }),
+    addText: (page, point) => setCard({ kind: 'new', tool: 'addText', page, point, rect: null }),
+    flattenComments: () => void leased.run('file.flatten', { comments: true, fields: false }),
+    tool: (id) => chooseTool(id),
+    addBookmark: (page) => newBookmark(page - 1),
+    rotatePage: (page, degrees) => void leased.run('page.rotate', { pages: [page], degrees }),
+    deletePage: (page) => void leased.run('page.delete', { pages: [page] }),
+    fit: (to) => zoomTo(to),
+    rotateView: (degrees) => rotateView(degrees),
+    find: () => openFind(),
+  }
+  /** The card's Post: a comment's new text, or a new sticky note where the menu was asked for. */
+  const postCard = (text: string) => {
+    const open = card
+    setCard(null)
+    focusPages()
+    if (!open) return
+    if (open.kind === 'edit') {
+      if (text !== (open.comment.contents ?? '')) void leased.run('comment.edit', { ...commentRef(open.comment), contents: text })
+      return
+    }
+    const { tool, page, point } = open
+    if (tool === 'fillText') {
+      // Fill & Sign text: 10 pt at the click; empty text is nothing. The tool stays on.
+      if (text.trim()) void leased.run('fillSign.add', { page, type: 'text', at: point.map(round2), text })
+      return
+    }
+    const style = styleParams(tool, stylesRef.current[tool])
+    if (tool === 'note') {
+      void leased.run('comment.add', { type: 'note', page, at: point.map(round2), contents: text, ...style }).then((answer) => { if (answer != null) void chooseMade(answer, tool) })
+    } else if (tool === 'textbox') {
+      // A text box without text is nothing.
+      if (!text.trim()) return
+      const area = pages[page - 1]?.area
+      const rect = open.rect ?? fitTextBox(text, point, measureLine, ...pageSize(area))
+      void leased.run('comment.add', { type: 'textbox', page, rect, contents: text, ...style }).then((answer) => { if (answer != null) void chooseMade(answer, tool) })
+    } else {
+      if (!text.trim()) return
+      void leased.run('page.addText', { page, at: point.map(round2), text, ...(style.color ? { color: style.color } : {}) })
+    }
+    finishedWith(tool)
+  }
+  const cardPlace: { page: number; rect: Rect } | null = card
+    ? card.kind === 'edit'
+      ? (() => { const rect = asRect(card.comment.rect); return rect ? { page: card.comment.page, rect } : null })()
+      : { page: card.page, rect: card.rect ?? [card.point[0], card.point[1], card.point[0] + 20, card.point[1] + 20] }
+    : null
+  const cardTitle = !card ? '' : card.kind === 'edit' ? t('editComment') : card.tool === 'textbox' ? t('textBox') : card.tool === 'addText' ? t('pageText') : card.tool === 'fillText' ? t('fillText') : t('stickyNote')
+  const canvasBox = hover ? region.current?.querySelector('.kui-canvas')?.getBoundingClientRect() ?? null : null
+
+  /** Opens the find bar (Cmd+F, a menu's Find), with the selected text as what it looks for. */
+  const openFind = () => {
+    const picked = (selection.selected?.text ?? '').replace(/\s+/g, ' ').trim()
+    const seed = picked.length > 0 && picked.length <= 200 ? picked : ''
+    selection.clear()
+    if (!finding) {
+      searchOpener.current = document.activeElement instanceof HTMLElement ? document.activeElement : null
+      setFindSeed(seed)
+    } else {
+      if (seed) findControl.current?.seed(seed)
+      searchInput.current?.focus({ preventScroll: true })
+      searchInput.current?.select()
+    }
+    setFinding(true)
+  }
+
+  const keyDown = (event: KeyboardEvent<HTMLDivElement>) => {
+    const command = event.metaKey || event.ctrlKey
+    const key = event.key.length === 1 ? event.key.toLowerCase() : event.key
+    const plain = !command && !event.altKey && !event.shiftKey
+    // F4: the side panels away or back; Shift+F4: the tool rail.
+    if (key === 'F4' && !command && !event.altKey) {
+      if (event.shiftKey) setRailShown((shown) => !shown)
+      else setSideShown((shown) => !shown)
+      return true
+    }
+    // Cmd+K: the command palette, wherever the keyboard is.
+    if (command && !event.altKey && !event.shiftKey && key === 'k') {
+      setPalette(true)
+      return true
+    }
+    // Shift+Cmd+F: the search panel, with the selected text.
+    if (command && !event.altKey && event.shiftKey && key === 'f') {
+      setPanel('search')
+      setSideShown(true)
+      setSearchAsk((now) => ({ ask: now.ask + 1, seed: selection.selected?.text?.split('\n')[0]?.slice(0, 200) ?? '' }))
+      return true
+    }
+    if (command && !event.altKey && key === 'f') {
+      // Text selected on the page is what the find bar looks for.
+      openFind()
+      return true
+    }
+    if (finding && ((command && !event.altKey && key === 'g') || (!command && !event.altKey && key === 'F3'))) {
+      findControl.current?.step(event.shiftKey ? -1 : 1)
+      return true
+    }
+    // Escape goes back one layer at a time: the find bar, then the selection (dialogs and menus
+    // take theirs first); with nothing to cancel it is the frame's (leaving Focus).
+    if (plain && key === 'Escape') {
+      const focusMode = region.current?.closest('.kui-app')?.getAttribute('data-mode') === 'focus'
+      if (finding && !focusMode) {
+        closeSearch()
+        return true
+      }
+      if (selectedMatch) {
+        setPanelMatch(null)
+        return true
+      }
+      // Then the comment selected on the page (or in the panel), then a comment tool (back to
+      // Select), then the text selection.
+      if (fillMark) {
+        chooseFill(null)
+        return true
+      }
+      if (chosen) {
+        choosePageComment(null)
+        return true
+      }
+      if (viewTool) {
+        setViewTool(null)
+        setLoupeAt(null)
+        return true
+      }
+      if (toolId !== 'select' && toolId !== 'hand') {
+        chooseTool('select')
+        return true
+      }
+      selection.clear()
+      return !!selection.selected
+    }
+    // The menu key or Shift+F10 opens the menu a right-click would (the thumbnails and bookmarks
+    // take theirs first).
+    if ((key === 'ContextMenu' && !command) || (key === 'F10' && event.shiftKey && !command && !event.altKey)) {
+      if (event.target instanceof Element && (isTextControl(event.target) || event.target.closest('.pdf-thumbs, .pdf-bookmark-tree, [role="menu"], [role="dialog"], .pdf-side'))) return false
+      menuFromKeys()
+      return true
+    }
+    // Shift+Cmd+N: the page field, its number chosen, to type another.
+    if (command && event.shiftKey && !event.altKey && key === 'n') {
+      const field = document.querySelector<HTMLInputElement>('[data-testid="pdf-page-field"]')
+      if (!field) return false
+      field.focus()
+      field.select()
+      return true
+    }
+    // Tab from the pages goes to the form's first field (Shift+Tab its last) from the current page on.
+    if (key === 'Tab' && !command && !event.altKey && toolId === 'select' && event.target instanceof Element && (event.target === region.current || event.target.classList.contains('kui-app'))) {
+      if (formFields.current?.enter(event.shiftKey, current + 1)) return true
+    }
+    // Cmd+B: a new bookmark at the current page, its title written in the Bookmarks panel.
+    if (command && !event.altKey && !event.shiftKey && key === 'b' && !isTextControl(event.target)) {
+      if (state?.editable && editor.enabled('bookmark.add')) newBookmark()
+      return true
+    }
+    // V and H: Select and the hand (the only tools with a key of their own).
+    if (plain && (key === 'v' || key === 'h') && !isTextControl(event.target) && !(event.target instanceof Element && event.target.closest('[role="menu"], [role="listbox"], [role="dialog"]'))) {
+      chooseTool(key === 'v' ? 'select' : 'hand')
+      return true
+    }
+    // Copy with the keyboard off the pages (a button, the frame): some engines (WebKit on Linux)
+    // send no copy event there without a page selection, so the editor asks for one itself.
+    if (command && !event.altKey && !event.shiftKey && key === 'c' && selection.selected?.text && !(event.target instanceof Node && region.current?.contains(event.target))) {
+      if (!document.execCommand('copy')) selection.copy()
+      return true
+    }
+    // Delete takes the comment chosen in the Comments panel away, wherever the keyboard is but in
+    // a field, a list or a menu of its own (the thumbnails); not while a comment tool is on.
+    const viewing = toolDef(toolId).kind === 'view'
+    if (plain && viewing && (key === 'Delete' || key === 'Backspace') && chosen && event.target instanceof Element && !isTextControl(event.target) && !event.target.closest('.pdf-thumbs, [role="menu"], [role="listbox"], [role="dialog"]')) {
+      void leased.run('comment.delete', commentRef(chosen))
+      setChosen(null)
+      return true
+    }
+    // The arrow keys move the selected comment a point (Shift or Cmd: ten) while the pages (or
+    // nothing) hold the keyboard; each press is one undo step.
+    const arrow = key === 'ArrowLeft' ? [-1, 0] : key === 'ArrowRight' ? [1, 0] : key === 'ArrowUp' ? [0, -1] : key === 'ArrowDown' ? [0, 1] : null
+    const onPages = event.target instanceof Element && (event.target === document.body || event.target.classList.contains('kui-app') || !!region.current?.contains(event.target)) && !isTextControl(event.target)
+    // Shift with the arrows moves the selected text's end a character (Alt: a word; up and down: a line).
+    if (arrow && event.shiftKey && !command && onPages && toolId === 'select' && !chosen && selection.extend(arrow[0] + arrow[1], arrow[1] ? 'line' : event.altKey ? 'word' : 'glyph')) return true
+    if (arrow && chosen && viewing && !event.altKey && onPages && movable(chosen)) {
+      const rect = asRect(chosen.rect)
+      const area = pages[chosen.page - 1]?.area
+      if (rect && area && editor.enabled('comment.edit')) {
+        const step = event.shiftKey || command ? NUDGE_FAR : NUDGE
+        // The arrow's way on screen, on the page (the view may show it turned).
+        const [mx, my] = pageDelta(area, arrow[0] * step, arrow[1] * step)
+        const [dx, dy] = keptOnPage(rect, mx, my, ...pageSize(area))
+        if (dx || dy) editComment(chosen, { move: [dx, dy] })
+      }
+      return true
+    }
+    // Back and forward through the views links left (Alt+Left / Alt+Right, Cmd+[ / Cmd+]).
+    if ((event.altKey && !command && !event.shiftKey && (key === 'ArrowLeft' || key === 'ArrowRight')) || (command && !event.altKey && !event.shiftKey && (key === '[' || key === ']'))) {
+      if (isTextControl(event.target)) return false
+      stepHistory(key === 'ArrowLeft' || key === '[' ? -1 : 1)
+      return true
+    }
+    if (command && !event.altKey && !event.shiftKey && key === 'a') {
+      selection.selectAll(current)
+      return true
+    }
+    // Cmd+L: full screen (Focus, and the browser's full screen where the host allows it); again to leave.
+    if (command && !event.altKey && !event.shiftKey && key === 'l' && !isTextControl(event.target)) {
+      toggleFullScreen()
+      return true
+    }
+    // Shift+Cmd+plus and Shift+Cmd+minus turn the view clockwise and back, by the keys'
+    // places (Shift makes = a +, and - an _ on most layouts).
+    if (command && event.shiftKey && !event.altKey && ['Equal', 'Minus', 'NumpadAdd', 'NumpadSubtract'].includes(event.nativeEvent.code) && !isTextControl(event.target)) {
+      rotateView(event.nativeEvent.code === 'Equal' || event.nativeEvent.code === 'NumpadAdd' ? 90 : -90)
+      return true
+    }
+    // Zoom: Cmd+1 is 100 %, Cmd+2 fits the current page's width (Cmd+0 fits the page: the
+    // shell's `onFit`); Cmd+= and Cmd+- step the ladder.
+    if (command && !event.altKey && (key === '1' || key === '2')) {
+      zoomTo(key === '1' ? 'actual' : 'width')
+      return true
+    }
+    if (command && !event.altKey && (key === '=' || key === '+' || key === '-')) {
+      const view = canvas.current?.view()
+      if (view) setZoomLevel(ladderStep(view.zoom, key === '-' ? -1 : 1))
+      return true
+    }
+    return scrollKey(event, command)
+  }
+
+  /** The keys that scroll and turn pages; not while a menu, list box or slider has the keyboard (they move in it), nor for a key a control took (a thumbnail's arrows). */
+  const scrollKey = (event: KeyboardEvent<HTMLDivElement>, command: boolean) => {
+    if (event.isDefaultPrevented() || event.nativeEvent.defaultPrevented || event.altKey) return false
+    const target = event.target instanceof Element ? event.target : null
+    if (target?.closest('[role="menu"], [role="listbox"], [role="slider"], [role="scrollbar"], .kui-scrollbar, input, select, textarea')) return false
+    const handle = canvas.current
+    const view = handle?.view()
+    if (!handle || !view || !panBounds) return false
+    // Full screen: the arrows, Page Up and Page Down turn a whole page; Home and End go to the first and last.
+    // The show: Right, Down, Space, Page Down and Return go to the next page; Left, Up and
+    // Page Up back; Home and End to the first and last.
+    if (reading && !command && !event.shiftKey) {
+      const by = ({ ArrowRight: 1, ArrowDown: 1, PageDown: 1, ' ': 1, Enter: 1, ArrowLeft: -1, ArrowUp: -1, PageUp: -1 } as Record<string, number>)[event.key]
+      if (by != null || event.key === 'Home' || event.key === 'End') {
+        const to = event.key === 'Home' ? 0 : event.key === 'End' ? pages.length - 1 : Math.max(0, Math.min(pages.length - 1, current + (by ?? 0)))
+        if (to !== current) goTo(to)
+        return true
+      }
+    }
+    // A page at a time: Down, PageDown, Right go to the next row and Up, PageUp, Left back
+    // once the row's edge that way is in view (a row taller than the view scrolls to it first);
+    // Home and End go to the first and last row.
+    if (!layout.continuous && !command && !event.shiftKey) {
+      const by = ({ ArrowDown: 1, PageDown: 1, ArrowRight: 1, ArrowUp: -1, PageUp: -1, ArrowLeft: -1 } as Record<string, 1 | -1>)[event.key]
+      if (event.key === 'Home' || event.key === 'End') {
+        goTo(event.key === 'Home' ? rows[0]?.[0] ?? 0 : rows.at(-1)?.[0] ?? 0)
+        return true
+      }
+      const row = rowBox(pages, rows[rowOfCurrent])
+      if (by && row) {
+        const sideways = event.key === 'ArrowRight' || event.key === 'ArrowLeft'
+        const width = view.width / view.zoom
+        const more = event.key === 'ArrowRight' ? view.x + width < panBounds.x1 - 0.5 : view.x > panBounds.x0 + 0.5
+        if (sideways && panBounds.x1 - panBounds.x0 > width + 0.5 && more) scrollView(handle, by * KEY_LINE, 0)
+        else if (sideways || wheelTurns(view, row, by)) turnPage(by)
+        else scrollView(handle, 0, by * (event.key.startsWith('Page') ? view.height : KEY_LINE))
+        return true
+      }
+    }
+    switch (event.key) {
+      case ' ':
+        if (command) return false
+        // Scrolls when the key comes up (a tap); a drag while it is held pans instead.
+        if (!event.repeat) spaceTap.current = { up: event.shiftKey, dragged: false }
+        return true
+      case 'ArrowDown':
+      case 'ArrowUp': {
+        const down = event.key === 'ArrowDown'
+        if (command) handle.panTo(view.x, down ? panBounds.y1 : panBounds.y0)
+        else if (!event.shiftKey) scrollView(handle, 0, down ? KEY_LINE : -KEY_LINE)
+        else return false
+        return true
+      }
+      case 'PageDown':
+      case 'PageUp': {
+        const down = event.key === 'PageDown'
+        if (command) turnPage(down ? 1 : -1)
+        // A whole screen.
+        else scrollView(handle, 0, (down ? 1 : -1) * view.height)
+        return true
+      }
+      case 'Home':
+      case 'End':
+        handle.panTo(view.x, event.key === 'End' ? panBounds.y1 : panBounds.y0)
+        return true
+      case 'ArrowRight':
+      case 'ArrowLeft': {
+        if (event.shiftKey) return false
+        const right = event.key === 'ArrowRight'
+        // Sideways while the pages are wider than the view and there is more on that side; else the next page.
+        const width = view.width / view.zoom
+        const more = right ? view.x + width < panBounds.x1 - 0.5 : view.x > panBounds.x0 + 0.5
+        if (!command && panBounds.x1 - panBounds.x0 > width + 0.5 && more) scrollView(handle, right ? KEY_LINE : -KEY_LINE, 0)
+        else turnPage(right ? 1 : -1)
+        return true
+      }
+      default:
+        return false
+    }
+  }
+
+  const closeSearch = () => {
+    setSearchMatch(null)
+    setFinding(false)
+    const opener = searchOpener.current
+    const target = opener?.isConnected && opener !== document.body ? opener : region.current
+    target?.focus({ preventScroll: true })
+    if (document.activeElement !== target) region.current?.focus({ preventScroll: true })
+    searchOpener.current = null
+  }
+
+  const tabs: FrameTab[] = TABS.map((item) => ({
+    id: item.id,
+    label: phrase(item.label),
+    view: item.id === 'home' || item.id === 'comment',
+    ribbon:
+      item.id === 'home' ? (
+        state ? <HomeTab info={state} current={current} targets={pageTargetList} onPage={(index) => jump(index)} onZoom={zoomTo} onFullScreen={toggleFullScreen} onRotateView={rotateView} viewTool={viewTool} onViewTool={chooseViewTool} pageDisplay={<PageDisplayGroup layout={layout} onLayout={setLayout} />} selectionAvailable={!!selection.selected?.text} onCopySelection={selection.copy} onMark={mark} tool={toolId} onTool={chooseTool} /> : null
+      ) : item.id === 'forms' ? (
+        <>
+          <FillSignGroup mark={fillMark} editable={!!state?.editable} onMark={chooseFill} />
+          {item.menus.map((menu) => (
+            <CommandTab key={menu} menu={menu} primary={item.primary} />
+          ))}
+        </>
+      ) : item.id === 'pages' ? (
+        state ? <PagesTab info={state} targets={pageTargetList} onNewBookmark={() => newBookmark()} /> : null
+      ) : (
+        <>
+          {item.menus.map((menu) => (
+            <CommandTab key={menu} menu={menu} primary={item.primary} />
+          ))}
+        </>
+      ),
+  }))
+  const active = TABS.find((item) => item.id === tab) ?? TABS[0]
+
+  return (
+    <KitEditorProvider editor={leased}>
+      <EditorFrame
+        tabs={tabs}
+        tab={active.id}
+        onTab={setTab}
+        canvas={canvas}
+        onKeyDown={keyDown}
+        onFit={fitPage}
+        keyboardHome={pagesRegion}
+        focusTool={toolId === 'select' ? selectTool : { label: t(TOOL_LABELS[toolId]), icon: toolIcon(toolId) }}
+        rail={state && railShown ? <ToolRail tools={rail} active={toolId} onSelect={(id) => { if (isToolId(id)) chooseTool(id) }} /> : null}
+        options={state ? (
+          <ToolOptions
+            tool={toolId}
+            style={styles[toolId]}
+            comment={barComment}
+            known={barComment ? knownStyles.current.get(styleKey(barComment)) ?? null : null}
+            keep={keepTool}
+            onColor={(color) => restyle({ color })}
+            onOpacity={(opacity) => restyle({ opacity })}
+            onWidth={(width) => restyle({ width })}
+            onKeep={setKeepTool}
+          />
+        ) : null}
+        status={
+          state ? (
+            <>
+              <IconButton icon={ChevronLeft} iconSize={14} label={t('previousView')} title={`${t('previousView')} (Alt+←)`} disabled={historyShown.back == null} onClick={() => { stepHistory(-1); focusPages() }} data-testid="pdf-view-back" />
+              <IconButton icon={ChevronRight} iconSize={14} label={t('nextView')} title={`${t('nextView')} (Alt+→)`} disabled={historyShown.forward == null} onClick={() => { stepHistory(1); focusPages() }} data-testid="pdf-view-forward" />
+              <span data-testid="pdf-status">{t('pageOf', { page: current + 1, pages: pages.length })}</span>
+              {historyShown.back != null ? (
+                <Button variant="link" className="pdf-status-link" onClick={() => { stepHistory(-1); focusPages() }} data-testid="pdf-history-back">{t('backToPage', { page: historyShown.back + 1 })}</Button>
+              ) : historyShown.forward != null ? (
+                <Button variant="link" className="pdf-status-link" onClick={() => { stepHistory(1); focusPages() }} data-testid="pdf-history-forward">{t('forwardToPage', { page: historyShown.forward + 1 })}</Button>
+              ) : null}
+              {!state.editable && state.readOnlyReason ? <span>{t('readOnly', { reason: state.readOnlyReason })}</span> : null}
+            </>
+          ) : null
+        }
+        statusEnd={canvasView ? <ZoomBar zoom={zoom} onZoom={setZoomLevel} onFit={zoomTo} rotation={state?.viewRotation ?? 0} onRotateView={rotateView} onFullScreen={toggleReadFull} layout={<LayoutSwitches layout={layout} onLayout={setLayout} />} /> : null}
+        panels={state && sideShown ? <SidePanel info={state} current={current} onPage={(index) => jump(index)} chosen={chosen} onChoose={chooseComment} onCommentMenu={(item, at) => setMenu({ kind: 'comment', at, comment: item })} reply={replyAsk} panel={panel} onPanel={setPanel} selectedPages={selectedPages} onSelectPages={selectPages} pageActions={pageActions} bookmarkDraft={bookmarkDraft} onBookmarkDraftTaken={() => setBookmarkDraft(null)} revision={session.change.revision} search={{ ...searchAsk, onChoose: (match) => { setPanelMatch({ doc, revision: session.change.revision, match }); jump(match.page - 1, match.rects[0] ?? null) } }} /> : null}
+      >
+        {finding ? (
+          <FrameChrome>
+            <FindBar
+              document={doc}
+              revision={session.change.revision}
+              inputRef={searchInput}
+              initial={findSeed}
+              control={findControl}
+              onMatch={showMatch}
+              onMatches={(matches) => setFoundMatches(matches ? { doc, revision: session.change.revision, matches } : null)}
+              options={findOptions}
+              onOptions={setFindOptions}
+              history={findHistory}
+              onRemember={rememberQuery}
+              onClose={closeSearch}
+            />
+          </FrameChrome>
+        ) : null}
+        {fieldsBar ? (
+          // Above the pages, not over them: the view is shorter while it shows, so it hides no line
+          // of a page and takes no press meant for one.
+          <FrameChrome>
+            <FormBar count={fieldCount} highlight={highlightFields} onHighlight={setHighlightFields} onClose={() => setFormBarClosed(doc)} />
+          </FrameChrome>
+        ) : null}
+        <div className="pdf-workspace">
+          <div ref={region} id={viewportId} className="pdf-pages" tabIndex={-1} onContextMenu={contextMenu} data-playing={reading || undefined}>
+            <KitDocumentCanvas canvas={canvas} viewMemory={viewMemory} initialArea={largestPageArea(pages.map((item) => item.area), pages[0]?.area)} panBounds={panBounds} framed={false} onView={follow} tool={canvasTool}>
+              <FrameWatch display={display} onFocus={focusChanged} />
+              {reading ? <PlayInk strokes={playInk} view={canvasView} /> : null}
+              {(viewTool === 'loupe' && !reading) || (reading && magnifier) ? <Loupe doc={doc} at={loupeAt} zoom={canvasView?.zoom ?? 1} /> : null}
+              {allMatches ? <FoundMatches matches={allMatches} current={selectedMatch} pages={pages} view={canvasView} /> : null}
+              {selectedMatch ? <SearchHighlights page={pages[selectedMatch.page - 1]?.area} pageNumber={selectedMatch.page} rects={selectedMatch.rects} view={canvasView} /> : null}
+              <SelectionHighlights selected={selection.selected} pages={pages} view={canvasView} />
+              {picking?.page != null ? <PickMarks area={pages[picking.page - 1]?.area} points={picking.points} view={canvasView} /> : null}
+              <FormFields
+                fields={objects.fields}
+                pages={pages}
+                view={canvasView}
+                active={toolId === 'select' && !picking && !fillMark}
+                highlight={highlightFields}
+                canFill={leased.enabled('form.fill')}
+                fill={fillField}
+                onEnter={() => {
+                  selection.clear()
+                  choosePageComment(null)
+                  setMenu(null)
+                }}
+                onReadOnly={(field) => toast('info', t('fieldReadOnly', { name: field.tooltip || field.name }))}
+                reveal={reveal}
+                handle={formFields}
+              />
+              {chosen?.rect ? <SelectionFrame comment={chosen} area={pages[chosen.page - 1]?.area} view={canvasView} drag={drag} /> : null}
+              {hover && !drag && !menu && !card ? <CommentTip hover={hover} box={canvasBox} /> : null}
+              {card && cardPlace ? (
+                <NoteCard
+                  key={card.kind === 'edit' ? `edit-${card.comment.id ?? card.comment.index}` : `new-${card.tool}-${card.page}-${card.point.join(',')}`}
+                  area={pages[cardPlace.page - 1]?.area}
+                  rect={cardPlace.rect}
+                  view={canvasView}
+                  title={cardTitle}
+                  initial={card.kind === 'edit' ? card.comment.contents ?? '' : ''}
+                  onPost={postCard}
+                  onCancel={() => { setCard(null); focusPages() }}
+                />
+              ) : null}
+              {toolId === 'select' && chosen && MARKUPS.has(chosen.type) && !drag && !menu && !card && !picking && !fillMark && !selection.selected?.text ? (
+                <MarkupBar
+                  comment={chosen as PageComment}
+                  pages={pages}
+                  view={canvasView}
+                  onCopy={() => void copyMarkup(chosen as PageComment)}
+                  onDelete={() => {
+                    const item = chosen
+                    choosePageComment(null)
+                    void leased.run('comment.delete', commentRef(item))
+                    focusPages()
+                  }}
+                  onColor={(color) => void leased.run('comment.edit', { ...commentRef(chosen), color })}
+                  onClose={() => {
+                    choosePageComment(null)
+                    focusPages()
+                  }}
+                />
+              ) : null}
+              {showBar && selection.selected ? (
+                <SelectionBar
+                  key={JSON.stringify(selection.selected.pages.map((item) => item.rects))}
+                  selected={selection.selected}
+                  pages={pages}
+                  view={canvasView}
+                  onMark={(type, contents) => void mark(type, contents)}
+                  onRedact={redactSelection}
+                  onCopy={() => {
+                    selection.copy()
+                    setBarHidden(selection.selected)
+                    focusPages()
+                  }}
+                />
+              ) : null}
+            </KitDocumentCanvas>
+          </div>
+          {picking ? (
+            <PickBar spec={picking.spec} field={paramLabel(picking.spec.key, phrase)} count={picking.points.length} onDone={finishPoints} onCancel={() => endPick(null)} />
+          ) : fillMark ? (
+            <div className="kui-bar pdf-form-bar pdf-pick-bar" data-testid="pdf-fill-bar" role="status">
+              <span>{t(fillMark === 'text' ? 'fillHelpText' : fillMark === 'check' ? 'fillHelpCheck' : 'fillHelpCross')}</span>
+              <Button onClick={() => chooseFill(null)} data-testid="pdf-fill-stop">{t('fillStop')}</Button>
+            </div>
+          ) : null}
+          <PageMenu target={menu} onClose={() => setMenu(null)} actions={menuActions} hasSelection={!!selection.selected?.text} pageCount={pages.length} hasComments={objects.comments.length > 0} />
+          {reading && playMenu ? (
+            <PlayMenu
+              at={playMenu}
+              onClose={() => setPlayMenu(null)}
+              pages={pages.length}
+              pen={playPen}
+              magnifier={magnifier}
+              hasInk={playInk.length > 0}
+              actions={{
+                go: (to) => {
+                  const target = to === 'first' ? 0 : to === 'last' ? pages.length - 1 : Math.max(0, Math.min(pages.length - 1, current + (to === 'next' ? 1 : -1)))
+                  if (target !== current) goTo(target)
+                },
+                goToPage: (n) => { if (n - 1 !== current) goTo(n - 1) },
+                magnifier: () => {
+                  setMagnifier((on) => !on)
+                  setPlayPen('none')
+                  setLoupeAt(null)
+                },
+                pen: (pen) => {
+                  setPlayPen(pen)
+                  setMagnifier(false)
+                  setLoupeAt(null)
+                },
+                color: (color) => {
+                  setPlayColor(color)
+                  setPlayPen('pen')
+                  setMagnifier(false)
+                },
+                eraseAll: () => setPlayInk([]),
+                end: () => display.current?.exitFocus(),
+              }}
+            />
+          ) : null}
+          {readFull ? (
+            <div className="kui-bar pdf-read-bar" role="toolbar" aria-label={t('fullScreen')} data-testid="pdf-read-bar">
+              <ZoomControl
+                zoom={zoom}
+                onZoom={setZoomLevel}
+                onFit={() => zoomTo('page')}
+                fitIcon={FitPageIcon}
+                step={ladderStep}
+                iconSize={14}
+                labels={{ out: t('zoomOut'), in: t('zoomIn'), fit: t('fitPage') }}
+                shortcuts={{ out: `${zoomMod}-`, in: `${zoomMod}=`, fit: `${zoomMod}0` }}
+                parts={['fit', 'out', 'value', 'in']}
+                renderValue={() => <span className="pdf-read-zoom" data-testid="pdf-read-zoom">{formatZoom(zoom)}</span>}
+                className="pdf-read-zoom-row"
+                testId="pdf-read"
+              />
+              <Button onClick={() => display.current?.exitFocus()} data-testid="pdf-read-exit">{t('exitFullScreen')}</Button>
+            </div>
+          ) : null}
+          {linkAsk ? <LinkDialog url={linkAsk} onOpen={() => openUrl(linkAsk)} onClose={() => { setLinkAsk(null); focusPages() }} /> : null}
+          {asking ? <ParamsDialog key={asking.key} asking={asking} onRun={(params) => runDialog(asking.command, params)} onClose={() => setAsking(null)} onPick={startPick} /> : null}
+          {palette ? (
+            <CommandPalette
+              commands={editor.commands}
+              onRun={(id) => void leased.run(id)}
+              onClose={() => {
+                setPalette(false)
+                returnKeyboardLater()
+              }}
+            />
+          ) : null}
+          {applyAsk ? (
+            <ApplyRedactions
+              marks={objects.comments.filter((item) => item.type === 'Redact').length}
+              onApply={() => {
+                const params = applyAsk
+                setApplyAsk(null)
+                void runLeased('redaction.apply', () => editor.run('redaction.apply', params)).finally(returnKeyboardLater)
+              }}
+              onClose={() => setApplyAsk(null)}
+            />
+          ) : null}
+          {canvasView && panBounds ? <PageScrollbars view={canvasView} bounds={panBounds} controls={viewportId} canvas={canvas} vertical={t('verticalScroll')} horizontal={t('horizontalScroll')} /> : null}
+        </div>
+      </EditorFrame>
+    </KitEditorProvider>
+  )
+}
+
+const ChevronLeft = TesseraIcons.ChevronLeftIcon
+const ChevronRight = TesseraIcons.ChevronRightIcon
+const FitPageIcon = TesseraIcons.ScanIcon
+/** The zoom keys' modifier as the tooltips write it. */
+const zoomMod = isMac() ? '⌘' : 'Ctrl+'
+
+/** How many queries the find bar remembers. */
+const FIND_HISTORY = 20
+
+/** Tells the editor when the frame enters and leaves Focus, and hands it the frame's mode controls. */
+function FrameWatch({ display, onFocus }: { display: RefObject<DisplayModeState | null>; onFocus: (on: boolean) => void }) {
+  const mode = useFrameMode()
+  const controls = useFrameDisplay()
+  display.current = controls
+  const focus = mode === 'focus'
+  const seen = useRef(focus)
+  const report = useRef(onFocus)
+  report.current = onFocus
+  useEffect(() => {
+    if (seen.current === focus) return
+    seen.current = focus
+    report.current(focus)
+  }, [focus])
+  return null
+}
+
+/** No pages selected (one array, so the selection keeps its identity between renders). */
+const NO_PAGES: number[] = []
+
+/** A point value as a command takes it: to 1/100 pt. */
+const round2 = (value: number) => Math.round(value * 100) / 100
+
+/** The tools that open a card where they are clicked. */
+type PlaceTool = 'note' | 'textbox' | 'addText' | 'fillText'
+
+/** What the editor remembers a comment's look under: its id, else its page and place. */
+const styleKey = (item: Pick<PageComment, 'id' | 'page' | 'index'>) => item.id ?? `${item.page}/${item.index}`
+
+/** The Comments tab's commands that act on one comment (`id`, or `page` and `index`). */
+const COMMENT_COMMANDS = new Set(['comment.delete', 'comment.edit', 'comment.reply', 'comment.setStatus', 'comment.mark', 'comment.lock', 'comment.previewImage'])
+
+/** Whether `params` gives every value `command` requires. */
+function hasRequired(command: KitCommand, params: Record<string, unknown>) {
+  return Object.entries((command.schema ?? {}) as Record<string, { required?: boolean }>).every(([key, node]) => !node.required || params[key] !== undefined)
+}
+
+/** Scrollbars over the pages' bounds: the vertical one always (where the pages are in a long document), the horizontal one when the pages are wider than the view. */
+function PageScrollbars({ view, bounds, controls, canvas, vertical, horizontal }: {
+  view: KitCanvasView
+  bounds: RasterRect
+  controls: string
+  canvas: RefObject<KitCanvasHandle | null>
+  vertical: string
+  horizontal: string
+}) {
+  const height = view.height / view.zoom
+  const width = view.width / view.zoom
+  const verticalMax = Math.max(0, bounds.y1 - bounds.y0 - height)
+  const horizontalMax = Math.max(0, bounds.x1 - bounds.x0 - width)
+  return (
+    <>
+      <Scrollbar label={vertical} controls={controls} value={view.y - bounds.y0} max={verticalMax} page={height} onChange={(value) => canvas.current?.panTo(view.x, bounds.y0 + value)} />
+      {horizontalMax > 0.5 ? <Scrollbar label={horizontal} controls={controls} orientation="horizontal" value={view.x - bounds.x0} max={horizontalMax} page={width} onChange={(value) => canvas.current?.panTo(bounds.x0 + value, view.y)} /> : null}
+    </>
+  )
+}

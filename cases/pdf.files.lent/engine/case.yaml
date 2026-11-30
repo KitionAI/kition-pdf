@@ -1,0 +1,21 @@
+format: 1
+id: pdf.files.lent/engine
+feature: pdf.files.lent
+intent: >-
+  With no root and no folder, a document opens from lent bytes, takes pages from a second lent file,
+  extracts two pages as a file given back (not another document of the session) and splits into
+  files given back under a folder name; a name that climbs out, an absolute one, one nothing was
+  lent under and two files lent under one name are refused; nothing is written to the disk.
+layer: unit
+source:
+  kind: synthetic
+  from: crates/engine/automation/tests/automation.rs (the three- and two-page fixtures)
+  license: Apache-2.0
+input: []
+steps:
+  - cargo-test: { package: kition-pdf-automation, test: automation, filter: file_tools_run_on_lent_bytes_and_give_back_what_they_write }
+  - cargo-test: { package: kition-pdf-automation, filter: "lent::tests" }
+expected:
+  - actual: out:exit
+    compare: exit
+since: "2026-11-28"
