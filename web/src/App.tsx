@@ -195,7 +195,6 @@ export function App({ host, phrase }: { host: HostConnection; phrase: Phrases })
     ...session,
     run: async (command: string, params: Record<string, unknown> = {}, damage?: RasterRect | null, options?: Parameters<typeof session.run>[3]) => {
       let given = params
-      if (command === 'edit.find') given = { ...params, page: where.current.current + 1 }
       if (command === 'comment.add' && !('type' in params) && params.page === undefined && params.anchor === undefined) {
         given = { ...(pendingNew.current ?? newCommentAt.current()), ...params }
         pendingNew.current = null
@@ -937,6 +936,28 @@ export function App({ host, phrase }: { host: HostConnection; phrase: Phrases })
     focusChanged(on)
     // focusChanged is this render's (it reads the pages and the layout now).
   }, [fullScreen])
+  // The status bar's zoom field selects its text when clicked, in WebKit too (whose mouseup would
+  // put the caret back): the frame's field does it on focus only.
+  useEffect(() => {
+    const field = (event: Event) => (event.target instanceof HTMLInputElement && event.target.dataset.testid === 'kit-zoom' ? event.target : null)
+    const focus = (event: Event) => {
+      const input = field(event)
+      if (input) input.dataset.selecting = 'true'
+    }
+    const up = (event: Event) => {
+      const input = field(event)
+      if (!input || input.dataset.selecting !== 'true') return
+      delete input.dataset.selecting
+      event.preventDefault()
+      input.select()
+    }
+    document.addEventListener('focusin', focus, true)
+    document.addEventListener('mouseup', up, true)
+    return () => {
+      document.removeEventListener('focusin', focus, true)
+      document.removeEventListener('mouseup', up, true)
+    }
+  }, [])
   // Cmd+L from the find bar's field too (the frame gives the editor no keys typed in a field).
   const fullFromFind = useRef(toggleFullScreen)
   fullFromFind.current = toggleFullScreen
@@ -1398,11 +1419,12 @@ export function App({ host, phrase }: { host: HostConnection; phrase: Phrases })
   // the page stays where it is).
   heardRef.current = (command, _params, answer) => {
     if (command === 'edit.find') {
-      let found: { match?: Match | null; matches?: Match[] } = {}
+      let found: { match?: Match | null; matches?: Match[]; current?: number } = {}
       try { found = JSON.parse(answer) as typeof found } catch { return }
       setFinding(true)
       setFoundMatches(found.matches?.length ? { doc, revision: pagesKey, matches: found.matches } : null)
-      showMatch(found.match ?? null, true)
+      // The match shown is one of the matches (the same object), so it is not marked twice.
+      showMatch(found.matches?.[(found.current ?? 0) - 1] ?? found.match ?? null, true)
     } else if (command === 'comment.goto') {
       let item: CommentItem | undefined
       try {

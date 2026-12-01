@@ -45,7 +45,10 @@ try {
   // Width); it opens at Fit Page now: that view first.
   await page.keyboard.press('ControlOrMeta+2')
   await page.waitForTimeout(500)
-  await page.keyboard.press('ControlOrMeta+l')
+  // Reading full screen (the status bar's Full Screen) keeps the page's tools, as Focus did; Cmd+L
+  // is the show, where a drag turns pages.
+  await kit.getByTestId('pdf-status-full-screen').click()
+  await page.waitForTimeout(500)
   assert.equal(await fullScreen(), true)
   const surface = kit.getByTestId('kit-canvas-surface')
   const box = await surface.boundingBox()

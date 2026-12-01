@@ -181,8 +181,8 @@ try {
     await page.keyboard.press('ArrowUp')
     await until(async () => (await input.inputValue()) === 'aurora', 20)
     await step('Up brings back the last query', (await input.inputValue()) === 'aurora', await input.inputValue())
-    await until(async () => /^1\//.test((await count()) ?? ''), 60)
-    await step('and finds it again', /^1\//.test((await count()) ?? ''), await count())
+    await until(async () => /^1 of /.test((await count()) ?? ''), 60)
+    await step('and finds it again', /^1 of /.test((await count()) ?? ''), await count())
     await press('Escape')
   })
 

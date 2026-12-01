@@ -127,6 +127,10 @@ try {
   await page.waitForTimeout(800)
 
   await part('rotate', async () => {
+    // (setup) The Classic ribbon is taller than the Single line row the gestures were measured
+    // under: the third thumbnail scrolled whole into view first.
+    await kit.getByTestId('pdf-thumb-2').evaluate((item) => item.scrollIntoView({ block: 'center' }))
+    await settle(300)
     const visible = await visibleThumbs()
     await step('thumbnail 3 is in view with others', visible.includes(2) && visible.length >= 3, JSON.stringify(visible))
     await watch()
