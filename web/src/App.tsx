@@ -777,7 +777,6 @@ export function App({ host, phrase }: { host: HostConnection; phrase: Phrases })
   // (Cmd+L), `reading` reading full screen (the status bar's button).
   const [fullScreen, setFullScreen] = useState<'reading' | 'playing' | null>(null)
   const fullShown = useRef(false)
-  const escapeCancelled = useRef(0)
   const leaveFullScreen = () => setFullScreen(null)
   const [reading, setReading] = useState(false)
   const readingRef = useRef(false)
@@ -887,7 +886,11 @@ export function App({ host, phrase }: { host: HostConnection; phrase: Phrases })
       root.requestFullscreen().then(() => { fullByUs.current = true }, () => undefined)
     }
   }
-  /** The status bar's Full Screen: reading full screen; again, or Escape, to leave. */
+  /**
+   * The status bar's Full Screen: reading full screen, over the whole editor window but not the
+   * browser's own full screen: WebKit leaves that on any Escape without telling the page, and
+   * Escape here first cancels what the page holds (a selection), then leaves.
+   */
   const toggleReadFull = () => {
     if (fullScreen) {
       leaveFullScreen()
@@ -895,7 +898,6 @@ export function App({ host, phrase }: { host: HostConnection; phrase: Phrases })
     }
     readFullRef.current = true
     setFullScreen('reading')
-    browserFullScreen()
   }
   const toggleFullScreen = () => {
     if (fullScreen && readingRef.current) {
@@ -935,7 +937,6 @@ export function App({ host, phrase }: { host: HostConnection; phrase: Phrases })
     const left = () => {
       if (document.fullscreenElement || !fullByUs.current) return
       fullByUs.current = false
-      if (performance.now() - escapeCancelled.current < 500) return
       setFullScreen(null)
     }
     document.addEventListener('fullscreenchange', left)
@@ -1584,6 +1585,8 @@ export function App({ host, phrase }: { host: HostConnection; phrase: Phrases })
     if (open) return
     setSearchMatch(null)
     setFoundMatches(null)
+    // The engine forgets the search: the query found again later starts at its first match.
+    void doc?.execute('edit.find', { text: '' }).catch(() => undefined)
     focusPages()
   }
 
@@ -1608,9 +1611,6 @@ export function App({ host, phrase }: { host: HostConnection; phrase: Phrases })
     // (dialogs, menus and the find bar take theirs first); with nothing else to cancel it leaves full
     // screen.
     if (plain && key === 'Escape') {
-      // An Escape that cancels a layer here keeps the editor's full screen, even where the browser
-      // leaves its own full screen on the same key (`escapeCancelled`).
-      escapeCancelled.current = performance.now()
       if (selectedMatch && !finding) {
         setPanelMatch(null)
         return true
@@ -1638,7 +1638,6 @@ export function App({ host, phrase }: { host: HostConnection; phrase: Phrases })
         selection.clear()
         return true
       }
-      escapeCancelled.current = 0
       if (fullScreen) {
         leaveFullScreen()
         return true
