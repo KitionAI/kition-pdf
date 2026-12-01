@@ -155,21 +155,6 @@ try {
     await step('and it goes back', /^Page 1 of/.test((await status()) ?? ''), await status())
     await step('then Go to page 7 is offered', ((await kit.getByTestId('pdf-history-forward').textContent().catch(() => '')) ?? '').includes('7'))
   })
-
-  await part('tooltip keys', async () => {
-    // The ribbon opens in Classic (labels under the icons): the row of
-    // icons and its tooltips are Single line's, chosen as a person does from the mode button.
-    await kit.getByTestId('pdf-mode').click()
-    await kit.getByTestId('pdf-mode-line').click()
-    await settle(400)
-    await kit.getByTestId('ribbon-tab-home').click()
-    const box = await kit.getByTestId('pdf-fit-width').boundingBox()
-    await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2)
-    await until(async () => (await kit.getByTestId('pdf-ribbon-tip').count()) > 0, 30)
-    const tip = (await kit.getByTestId('pdf-ribbon-tip').first().textContent().catch(() => '')) ?? ''
-    await step('a button\'s tooltip names its shortcut', /\((⌘|Ctrl\+)2\)/.test(tip), tip)
-    await page.mouse.move(10, 10)
-  })
 } catch (error) {
   await step('ran to the end', false, error instanceof Error ? error.message.split('\n').slice(0, 6).join(' / ') : String(error))
 }

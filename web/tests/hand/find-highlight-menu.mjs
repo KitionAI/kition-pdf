@@ -127,21 +127,10 @@ try {
   })
 
   await part('tooltips', async () => {
-    // The ribbon opens in Classic (labels under the icons): the row of
-    // icons and its tooltips are Single line's, chosen as a person does from the mode button.
-    await kit.getByTestId('pdf-mode').click()
-    await kit.getByTestId('pdf-mode-line').click()
-    await settle(400)
+    // (Single line, whose row of icons and tooltips this part checked, is gone from the frame: what
+    // still applies in Classic.)
     await kit.getByTestId('ribbon-tab-home').click()
-    const fit = kit.getByTestId('pdf-fit-width')
-    await step('the Home tab\'s buttons have no browser title', (await fit.getAttribute('title')) === null, String(await fit.getAttribute('title')))
-    const box = await fit.boundingBox()
-    await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2)
-    await until(async () => (await kit.getByTestId('pdf-ribbon-tip').count()) > 0, 30)
-    const tip = await kit.getByTestId('pdf-ribbon-tip').first().textContent().catch(() => 'none')
-    await step('resting on one shows its name in the kit\'s tooltip', /fit width/i.test(tip ?? ''), tip)
     await step('First page and Last page are in the row', (await kit.getByTestId('pdf-first-page').isVisible()) && (await kit.getByTestId('pdf-last-page').isVisible()))
-    await page.mouse.move(10, 10)
   })
 
   await part('thumbnails tab stop', async () => {

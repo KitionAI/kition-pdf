@@ -1,0 +1,12 @@
+format: 1
+id: pdf.file.print/answers-the-pdf
+feature: pdf.file.print
+intent: file.print without a path answers the document as it is now, every edit in it, as a PDF in base64 for the host's print dialog; with pages it answers only those pages; the document is not marked saved.
+layer: gate
+source: { kind: synthetic, from: "the automation tests", license: owned }
+input: []
+steps:
+  - cargo-test: { package: kition-pdf-automation, test: automation, filter: file_print_answers_the_pdf_to_print }
+expected:
+  - { actual: "out:exit", compare: exit }
+since: "2026-12-01"

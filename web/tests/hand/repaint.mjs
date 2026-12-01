@@ -118,12 +118,8 @@ const others = (drawn, page) => drawn.filter((index) => index !== page)
 
 try {
   await openFixture(handPdf())
-  // (setup) Measured under the single-line ribbon, the one the editor opened with before;
-  // the labelled (Classic) ribbon it opens with now is taller, and where its
-  // labels set taller (Linux WebKit) the third thumbnail's middle is behind the status bar. The
-  // ribbon the test assumes first, chosen from the mode button.
-  await kit.getByTestId('pdf-mode').click()
-  await kit.getByTestId('pdf-mode-line').click()
+  // (setup) Single line, which this setup chose, is gone from the frame: the editor stays in
+  // Classic, as it opens.
   await settle(400)
   if ((await kit.getByTestId('pdf-thumbs').count()) === 0) await kit.getByTestId('pdf-panel-pages').click()
   await kit.getByTestId('pdf-thumb-2').waitFor({ timeout: 10_000 })

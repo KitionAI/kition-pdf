@@ -197,7 +197,7 @@ try {
 
   await part('find: Escape from the pages', async () => {
     await press(`${mod}+f`)
-    await kit.getByTestId('pdf-find-text').waitFor({ timeout: 5000 })
+    await kit.getByTestId('pdf-find-bar-input').waitFor({ timeout: 5000 })
     await page.keyboard.type('aurora')
     await page.keyboard.press('Enter')
     await settle(400)
@@ -208,9 +208,9 @@ try {
     await until(async () => (await kit.getByTestId('pdf-find-bar').count()) === 0, 20)
     await step('(setup) Escape on the pages closes the find bar', (await kit.getByTestId('pdf-find-bar').count()) === 0)
     await press(`${mod}+f`)
-    await kit.getByTestId('pdf-find-text').waitFor({ timeout: 5000 })
+    await kit.getByTestId('pdf-find-bar-input').waitFor({ timeout: 5000 })
     await press('ArrowUp')
-    await step('Up in the find field brings back the word', (await kit.getByTestId('pdf-find-text').inputValue()) === 'aurora', await kit.getByTestId('pdf-find-text').inputValue())
+    await step('Up in the find field brings back the word', (await kit.getByTestId('pdf-find-bar-input').inputValue()) === 'aurora', await kit.getByTestId('pdf-find-bar-input').inputValue())
     await press('Escape')
   })
 

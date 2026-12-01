@@ -1,0 +1,20 @@
+format: 1
+id: pdf.editor.common/shared-editor-test
+feature: pdf.editor.common
+intent: The editor passes the shared editor test of KitCommon 1.0 on its sample document — the frame's status bar, the File menu's rows in their order, no export button (the kit exports no format), the comments button and Mod+Alt+M opening a new thread, the command palette on Mod+Shift+P, the find bar on Mod+F and the zoom control with its typed percentage.
+layer: gate
+source:
+  kind: probe
+  from: web/tests/common.mjs
+  license: owned
+input: []
+steps:
+  - exec:
+      cmd: [pnpm, --dir, web, exec, node, tests/common.mjs, chromium]
+expected:
+  - actual: out:exec
+    compare: exit
+    value: 0
+requires: [chromium]
+timeout_s: 90
+since: "2026-12-01"

@@ -167,12 +167,8 @@ try {
     await step('one undo takes it away', JSON.stringify(await titles()) === JSON.stringify(before))
   })
 
-  // (setup) The thumbnails' gestures were measured under the single-line ribbon, the one the editor
-  // opened with before; it opens with the labelled (Classic) ribbon now, which is taller, and where its labels set taller (Linux WebKit) the third
-  // thumbnail's middle is behind the status bar. The ribbon those gestures assume first, as a
-  // person chooses it from the mode button.
-  await kit.getByTestId('pdf-mode').click()
-  await kit.getByTestId('pdf-mode-line').click()
+  // (setup) Single line, which this setup chose, is gone from the frame: the editor stays in
+  // Classic, as it opens.
   await settle(400)
   await kit.getByTestId('pdf-panel-pages').click()
   await showPage(1)
@@ -270,22 +266,13 @@ try {
   })
 
   await part('Pages tab', async () => {
-    // The ribbon opens in Classic (labels under the icons): the row of
-    // icons and its tooltips are Single line's, chosen as a person does from the mode button.
-    await kit.getByTestId('pdf-mode').click()
-    await kit.getByTestId('pdf-mode-line').click()
-    await settle(400)
+    // (Single line, whose tooltips this part checked, is gone from the frame: Classic's buttons.)
     await kit.getByTestId('ribbon-tab-pages').click()
     await settle(300)
     const ids = ['pdf-pages-rotate-left', 'pdf-pages-rotate-right', 'pdf-pages-insert', 'pdf-pages-duplicate', 'pdf-pages-delete', 'pdf-cmd-page.move', 'pdf-pages-number', 'pdf-pages-new-bookmark']
     const icons = []
     for (const id of ids) icons.push(await kit.getByTestId(id).first().locator('svg').evaluate((svg) => svg.innerHTML).catch(() => 'missing'))
     await step('every page button of the Pages tab has its own icon', !icons.includes('missing') && new Set(icons).size === icons.length, `${new Set(icons).size} of ${icons.length}`)
-    const button = kit.getByTestId('pdf-cmd-page.move').first()
-    await step('no browser title on the row\'s buttons', (await button.getAttribute('title')) === null)
-    await button.hover()
-    await until(async () => (await kit.getByTestId('pdf-ribbon-tip').count()) > 0, 30)
-    await step('resting on one shows its name in the kit\'s tooltip', ((await kit.getByTestId('pdf-ribbon-tip').first().textContent()) ?? '').startsWith('Move Pages'), await kit.getByTestId('pdf-ribbon-tip').first().textContent().catch(() => 'none'))
     await kit.getByTestId('pdf-thumb-3').click()
     await kit.getByTestId('pdf-cmd-page.move').first().click()
     await kit.locator('[role="dialog"]').waitFor({ timeout: 3000 })

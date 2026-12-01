@@ -10,7 +10,7 @@ import {
   KitEditorProvider,
   EditorFrame,
   createKitStrings,
-  fileMenu,
+  fileTab,
   useConfirm,
   useFrameComments,
   kitLeases,
@@ -45,7 +45,7 @@ import { PagesTab } from './ribbon/PagesTab'
 import type { PageActions } from './Thumbnails'
 import type { BookmarkDraft } from './Bookmarks'
 import { currentAfterDelete, moveParams, orderAfterDrop, pageTargets, placeAfterMove } from './organize'
-import { commentItems, commentRef, sameComment, shownDate, type CommentItem } from './comments'
+import { STATUSES, commentItems, commentRef, sameComment, shownDate, statusOf, type CommentItem } from './comments'
 import { ParamsDialog, paramLabel, type Asking } from './ParamsDialog'
 import { shownValue } from './params'
 import { pickedValue, type PickSpec } from './page/pick'
@@ -66,7 +66,7 @@ import { withRewriteLease } from './rewriteLease'
 import { newlyDropped } from './droppedEdits'
 import { focusPages, keyboardLost, pagesRegion, returnKeyboardLater } from './focus'
 import { isTextControl } from './textSelection'
-import { KEY_LINE, WHEEL_NOTCH_ZOOM, clampZoom, formatZoom, ladderStep, screenStep, scrollView, wheelNotches, zoomAround } from './view'
+import { KEY_LINE, MAX_ZOOM, MIN_ZOOM, WHEEL_NOTCH_ZOOM, ZOOM_LADDER, clampZoom, formatZoom, ladderStep, screenStep, scrollView, wheelNotches, zoomAround } from './view'
 import { ViewSwitches, type Fit } from './ViewSwitches'
 import { DEFAULT_LAYOUT, rowBox, rowIndexOf, rowPanBounds, rowStep, rowsOf, wheelTurns } from './layout'
 import { LayoutSwitches, PageDisplayGroup, type LayoutChange } from './PageDisplay'
@@ -79,7 +79,7 @@ import { MarkupBar } from './page/MarkupBar'
 import { usePageObjects } from './page/usePageObjects'
 import { usePageTool, type Dragging, type Hovering } from './page/usePageTool'
 import { CommentTip, NoteCard, SelectionFrame } from './page/PageOverlays'
-import { PageMenu, type PageMenuActions, type PageMenuTarget } from './page/PageMenu'
+import { CommentMenuRows, PageMenu, type PageMenuActions, type PageMenuTarget } from './page/PageMenu'
 import { LinkDialog } from './page/LinkDialog'
 import { FormBar, FormFields, fillableCount, type FormFieldsHandle } from './page/FormFields'
 import { useDrawTool } from './page/useDrawTool'
@@ -140,9 +140,22 @@ export function App({ host, phrase }: { host: HostConnection; phrase: Phrases })
   pickingRef.current = picking
   // Apply redactions asks first (the content under the marks goes for good once saved): the frame's
   // confirm (`useConfirm`), naming the action on its button (KitCommon CM-S6).
-  const confirm = useConfirm()
+  const confirmRef = useRef<ReturnType<typeof useConfirm> | null>(null)
   // The editor frame's comments (its panel, the threads, the selected one), once the frame is drawn.
   const frameComments = useRef<CommentsController | null>(null)
+  // The thread whose text is edited in place in the Comments panel (a double-click on its row).
+  const [rowEditing, setRowEditing] = useState<string | null>(null)
+  useEffect(() => {
+    const twice = (event: MouseEvent) => {
+      const row = event.target instanceof Element ? event.target.closest<HTMLElement>('[data-testid="pdf-comments-panel-thread"]') : null
+      const id = row?.dataset.thread
+      if (!id || !leased.enabled('comment.edit')) return
+      frameComments.current?.select(id)
+      setRowEditing(id)
+    }
+    document.addEventListener('dblclick', twice)
+    return () => document.removeEventListener('dblclick', twice)
+  })
   // A thread chosen on the page and selected in the panel to follow: its `comment.goto` moves no view.
   const quietGoto = useRef<string | null>(null)
   // Whether the frame's find bar is open (it shows the matches on the pages while it is).
@@ -1822,6 +1835,8 @@ export function App({ host, phrase }: { host: HostConnection; phrase: Phrases })
   // first, the button naming the action (KitCommon CM-S6).
   applyRef.current = (params) => {
     const marks = objects.comments.filter((item) => item.type === 'Redact').length
+    const confirm = confirmRef.current
+    if (!confirm) return
     void confirm({
       title: t('applyRedactionsTitle'),
       message: marks === 1 ? t('applyRedactionsOne') : t('applyRedactionsMany', { count: String(marks) }),
@@ -1850,6 +1865,16 @@ export function App({ host, phrase }: { host: HostConnection; phrase: Phrases })
   // The frame's comments (KitCommon CM-C): the selection's place names the new thread's field, and
   // fixes where it goes (the selection may be gone by the time the comment is sent); the times as
   // the rest of the editor writes them.
+  // The frame's find bar: Mod+F puts the selected text in it; while it is open its matches show.
+  const findOptions = {
+    selectionText: () => {
+      const picked = (selection.selected?.text ?? '').replace(/\s+/g, ' ').trim()
+      return picked.length > 0 && picked.length <= 200 ? picked : null
+    },
+    onOpenChange: findShown,
+  }
+  // The frame's zoom control, on this editor's ladder and limits (300 % among its steps).
+  const zoomControl = { presets: ZOOM_LADDER, min: MIN_ZOOM, max: MAX_ZOOM, step: ladderStep, onActualSize: () => zoomTo('actual') }
   const commentOptions = {
     selectionAnchor: (): CommentAnchor | null => {
       const at = newCommentAt.current()
@@ -1859,10 +1884,50 @@ export function App({ host, phrase }: { host: HostConnection; phrase: Phrases })
       return { label: t('commentPlace', { page }), ...(quote ? { quote: quote.slice(0, 200) } : {}) }
     },
     formatTime: (created: string) => shownDate(created, host.init.locale) || created,
+    // A PDF's comments are anyone's to change: what the engine allows (a locked one keeps its look).
+    canEdit: () => leased.enabled('comment.edit'),
+    canDelete: () => leased.enabled('comment.delete'),
+    // The selected thread's review state (and its text edited in place after a double-click on its
+    // row), and the comment's own menu on a right-click: what the page's comment menu has.
+    threadActions: (thread: { id: string }) => {
+      if (chosen?.id !== thread.id) return null
+      const item = chosen
+      return (
+        <>
+          <select className="kui-select pdf-comment-status" aria-label={t('commentStatus')} value={statusOf(item)} disabled={!leased.enabled('comment.setReviewState')} onChange={(event) => void leased.run('comment.setReviewState', { ...commentRef(item), state: event.target.value })} data-testid="pdf-comment-set-status">
+            {STATUSES.map((status) => <option key={status} value={status}>{t(`status_${status}`)}</option>)}
+          </select>
+          {rowEditing === thread.id ? (
+            <textarea
+              className="kui-input pdf-comment-edit"
+              autoFocus
+              defaultValue={item.contents ?? ''}
+              aria-label={t('editComment')}
+              onKeyDown={(event) => {
+                if (event.key === 'Escape') {
+                  event.preventDefault()
+                  event.stopPropagation()
+                  setRowEditing(null)
+                } else if (event.key === 'Enter' && !event.shiftKey) {
+                  event.preventDefault()
+                  const body = event.currentTarget.value
+                  setRowEditing(null)
+                  if (body !== (item.contents ?? '')) void leased.run('comment.edit', { ...commentRef(item), body })
+                }
+              }}
+              data-testid="pdf-comment-edit-text"
+            />
+          ) : null}
+        </>
+      )
+    },
+    threadMenu: (thread: { id: string }) => {
+      const item = objects.comments.find((each) => each.id === thread.id)
+      return item ? <CommentMenuRows comment={item} actions={menuActions} onClose={() => undefined} /> : null
+    },
   }
   // The File menu (KitCommon CM-S1): Print… where the host prints, then Properties….
-  const fileTab: FrameTab = { id: 'File', label: t('file'), menu: { rows: fileMenu(editor) } }
-  const tabs: FrameTab[] = [fileTab, ...TABS.map((item) => ({
+  const tabs: FrameTab[] = [fileTab(editor), ...TABS.map((item) => ({
     id: item.id,
     label: phrase(item.label),
     view: item.id === 'home' || item.id === 'comment',
@@ -1901,6 +1966,8 @@ export function App({ host, phrase }: { host: HostConnection; phrase: Phrases })
         onFitWidth={() => zoomTo('width')}
         keyboardHome={pagesRegion}
         commentOptions={commentOptions}
+        findOptions={findOptions}
+        zoomControl={zoomControl}
         rail={state && railShown ? <ToolRail tools={rail} active={toolId} onSelect={(id) => { if (isToolId(id)) chooseTool(id) }} /> : null}
         options={state ? (
           <ToolOptions
@@ -1933,7 +2000,7 @@ export function App({ host, phrase }: { host: HostConnection; phrase: Phrases })
         statusEnd={canvasView ? <ViewSwitches rotation={state?.viewRotation ?? 0} onRotateView={rotateView} onFullScreen={toggleReadFull} layout={<LayoutSwitches layout={layout} onLayout={setLayout} />} /> : null}
         sidebar={state && sideShown ? <SidePanel info={state} current={current} onPage={(index) => jump(index)} panel={panel} onPanel={setPanel} selectedPages={selectedPages} onSelectPages={selectPages} pageActions={pageActions} bookmarkDraft={bookmarkDraft} onBookmarkDraftTaken={() => setBookmarkDraft(null)} revision={session.change.revision} search={{ ...searchAsk, onChoose: (match) => { setPanelMatch({ doc, revision: session.change.revision, match }); jump(match.page - 1, match.rects[0] ?? null) } }} /> : null}
       >
-        <FindWatch onOpen={findShown} />
+        <ConfirmWatch into={confirmRef} />
         <CommentsWatch into={frameComments} onSelected={panelSelected} />
         {fieldsBar && !fullScreen ? (
           // Above the pages, not over them: the view is shorter while it shows, so it hides no line
@@ -2093,30 +2160,10 @@ const FitPageIcon = TesseraIcons.ScanIcon
 /** The zoom keys' modifier as the tooltips write it. */
 const zoomMod = isMac() ? '⌘' : 'Ctrl+'
 
-/**
- * Hears when the editor frame's find bar opens and closes (`useFind` keeps that to itself): the bar
- * is drawn in the frame's main area, beside the editor's own content.
- */
-function FindWatch({ onOpen }: { onOpen: (open: boolean) => void }) {
-  const here = useRef<HTMLSpanElement>(null)
-  const report = useRef(onOpen)
-  report.current = onOpen
-  useEffect(() => {
-    const main = here.current?.closest('.kui-frame-main')
-    if (!main) return undefined
-    let open = false
-    const check = () => {
-      const now = !!main.querySelector(':scope > .kui-find-host')
-      if (now === open) return
-      open = now
-      report.current(now)
-    }
-    const observer = new MutationObserver(check)
-    observer.observe(main, { childList: true })
-    check()
-    return () => observer.disconnect()
-  }, [])
-  return <span ref={here} hidden />
+/** The editor frame's confirm (`useConfirm`, its `ConfirmProvider`), handed to the editor. */
+function ConfirmWatch({ into }: { into: RefObject<ReturnType<typeof useConfirm> | null> }) {
+  into.current = useConfirm()
+  return null
 }
 
 /**

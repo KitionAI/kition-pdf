@@ -133,7 +133,7 @@ try {
 
   await part('sideways', async () => {
     await kit.getByTestId('kit-zoom-menu').click()
-    await kit.getByTestId('pdf-zoom-300').click()
+    await kit.getByTestId('kit-zoom-menu-300').click()
     await settle()
     // The keyboard back on the pages, the way a person does: a click on the page.
     const box = await surface()

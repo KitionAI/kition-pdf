@@ -185,6 +185,32 @@ features:
     target: "Adobe Acrobat"
     gap: "The engine has these commands; no case yet shows the area working end to end in the editor and surviving save and reopen."
     since: "2026-11-17"
+  - id: pdf.file.print
+    title: "Print: the document as it is now (or some of its pages) as a PDF for the host's print dialog"
+    dimension: [function]
+    priority: P1
+    status: has
+    commands: [file.print]
+    paths: [crates/engine/automation/src/lib.rs, web/src/App.tsx]
+    cases: [pdf.file.print/answers-the-pdf]
+    since: "2026-12-01"
+  - id: pdf.editor.find
+    title: "Find: the frame's find bar over edit.find, the match shown on its page and every match marked; Mod+G and F3 step, the selection seeds it"
+    dimension: [function]
+    priority: P1
+    status: has
+    commands: [edit.find]
+    paths: [crates/engine/automation/src/find.rs, web/src/App.tsx, web/tests/hand/keys.mjs, web/tests/hand/find-highlight-menu.mjs]
+    cases: [pdf.editor.find/steps-and-searches-again]
+    since: "2026-12-01"
+  - id: pdf.editor.common
+    title: "KitCommon 1.0: the shared File menu, find bar, zoom control, comments panel and command palette, checked by the shared editor test"
+    dimension: [function]
+    priority: P1
+    status: has
+    paths: [web/src/App.tsx, web/tests/common.mjs]
+    cases: [pdf.editor.common/shared-editor-test]
+    since: "2026-12-01"
   - id: pdf.editor.display-modes
     title: The editor in Menus, Single line, Classic and Focus; Focus names the tool, hides the find bar, and Escape clears a selection first
     dimension: [function]
@@ -240,7 +266,7 @@ features:
     dimension: [function]
     priority: P0
     status: has
-    paths: [web/src/App.tsx, web/src/focus.ts, web/src/view.ts, web/src/view.test.mjs, web/src/ZoomBar.tsx, web/src/FindBar.tsx, web/src/ribbon/HomeTab.tsx, web/src/SidePanel.tsx, web/src/useTextSelection.ts, web/src/textSelection.ts, web/src/devHost.ts, web/src/app.css, web/tests/hand/harness.mjs, web/tests/hand/fixture.mjs, web/tests/hand/keys.mjs, web/tests/hand/zoom.mjs, web/tests/hand/first-ten-minutes.mjs, web/tests/hand/fields-bar-and-comment-rows.mjs, bindings/wasm/src/history_tests.rs]
+    paths: [web/src/App.tsx, web/src/focus.ts, web/src/view.ts, web/src/view.test.mjs, web/src/ViewSwitches.tsx, web/src/ribbon/HomeTab.tsx, web/src/SidePanel.tsx, web/src/useTextSelection.ts, web/src/textSelection.ts, web/src/devHost.ts, web/src/app.css, web/tests/hand/harness.mjs, web/tests/hand/fixture.mjs, web/tests/hand/keys.mjs, web/tests/hand/zoom.mjs, web/tests/hand/first-ten-minutes.mjs, web/tests/hand/fields-bar-and-comment-rows.mjs, bindings/wasm/src/history_tests.rs]
     gap: "Measured in dev.html only (whether Kition Desktop gives the editor's frame the keyboard on open is not checked here). Select All takes every page up to 64 (the engine's text.select span) and the current page beyond. A mouse wheel's notch is told from a trackpad by its delta (whole 100 px or lines); real wheels and trackpads are not measured. Cmd+1 and Cmd+2 may be taken by a browser's own tab keys outside Kition."
     cases: [regressions/issue-hand-first-key, regressions/issue-hand-focus-after-dialog, regressions/issue-hand-page-down, regressions/issue-hand-wheel-zoom-step, regressions/issue-hand-fit-page, regressions/issue-hand-find-jump, regressions/issue-hand-fit-kept, regressions/issue-hand-undo-step, regressions/issue-hand-find-and-zoom, regressions/issue-hand-ribbon-tips, regressions/issue-hand-menu-keys, regressions/issue-hand-command-palette, regressions/issue-hand-fit-and-open, regressions/issue-hand-classic-ribbon]
     since: "2026-11-27"
@@ -335,7 +361,7 @@ features:
     priority: P1
     status: has
     commands: [text.select, text.find]
-    paths: [crates/engine/automation/src/text_selection.rs, crates/engine/automation/src/tools.rs, crates/engine/automation/src/lib.rs, crates/engine/automation/tests/text_selection.rs, crates/engine/automation/tests/automation.rs, web/src/useTextSelection.ts, web/src/textSelection.ts, web/src/textSelection.test.mjs, web/src/FindBar.tsx, web/src/SearchHighlights.tsx, web/src/App.tsx, web/src/page/usePageTool.ts, web/src/ribbon/HomeTab.tsx, web/src/strings.ts, web/src/app.css, web/tests/hand/reading.mjs]
+    paths: [crates/engine/automation/src/text_selection.rs, crates/engine/automation/src/tools.rs, crates/engine/automation/src/lib.rs, crates/engine/automation/tests/text_selection.rs, crates/engine/automation/tests/automation.rs, web/src/useTextSelection.ts, web/src/textSelection.ts, web/src/textSelection.test.mjs, web/src/App.tsx, web/src/SearchHighlights.tsx, web/src/page/usePageTool.ts, web/src/ribbon/HomeTab.tsx, web/src/strings.ts, web/src/app.css, web/tests/hand/reading.mjs]
     gap: "The find bar opens empty: an earlier query comes back with Up, not by itself. Four quick clicks do not select the page (the canvas counts clicks one to three, then starts again; text.select takes unit page). The page layouts are pdf.editor.page-layout and turning the view pdf.editor.view-rotation. Focus on its own (Cmd+\\) keeps the view; only Full screen fits the page. The search panel (Shift+Cmd+F) and the find bar search on their own. Measured in dev.html only (Kition Desktop's frame and full screen are not checked here)."
     cases: [regressions/issue-hand-double-click-word, regressions/issue-hand-autoscroll, regressions/issue-hand-all-matches, regressions/issue-hand-find-kept-on-drag, regressions/issue-cjk-whole-words, regressions/issue-hand-search-panel]
     since: "2026-11-27"
@@ -345,7 +371,7 @@ features:
     priority: P1
     status: has
     commands: [view.rotate]
-    paths: [bindings/wasm/src/view.rs, bindings/wasm/src/rendering.rs, bindings/wasm/src/lib.rs, web/src/page/viewRotation.ts, web/src/page/geometry.ts, web/src/searchGeometry.ts, web/src/textSelection.ts, web/src/page/FormFields.tsx, web/src/App.tsx, web/src/ZoomBar.tsx, web/src/ribbon/HomeTab.tsx, web/src/page/PageMenu.tsx, web/tests/hand/view-rotation.mjs]
+    paths: [bindings/wasm/src/view.rs, bindings/wasm/src/rendering.rs, bindings/wasm/src/lib.rs, web/src/page/viewRotation.ts, web/src/page/geometry.ts, web/src/searchGeometry.ts, web/src/textSelection.ts, web/src/page/FormFields.tsx, web/src/App.tsx, web/src/ViewSwitches.tsx, web/src/ribbon/HomeTab.tsx, web/src/page/PageMenu.tsx, web/tests/hand/view-rotation.mjs]
     gap: "One turn for every page. The turn is the open document's: reopening the file or a newer version of it shows it straight. The thumbnails show the pages turned as the view does. Measured in dev.html only."
     cases: [pdf.editor.view-rotation/engine, pdf.editor.view-rotation/by-hand, regressions/issue-hand-thumbnails-redraw]
     since: "2026-11-28"
@@ -355,7 +381,7 @@ features:
     priority: P1
     status: has
     commands: [view.setLayout]
-    paths: [bindings/wasm/src/layout.rs, bindings/wasm/src/lib.rs, web/src/layout.ts, web/src/layout.test.mjs, web/src/PageDisplay.tsx, web/src/ZoomBar.tsx, web/src/App.tsx, web/src/pdf.ts, web/tests/hand/layouts.mjs]
+    paths: [bindings/wasm/src/layout.rs, bindings/wasm/src/lib.rs, web/src/layout.ts, web/src/layout.test.mjs, web/src/PageDisplay.tsx, web/src/ViewSwitches.tsx, web/src/App.tsx, web/src/pdf.ts, web/tests/hand/layouts.mjs]
     gap: "The layout is the open document's (a file's /PageLayout and the last layout are not taken up). A page at a time keeps the pages a row apart on one canvas: zoomed far out, the next row can show. A trackpad's run of small events turns one row and then waits a quarter of a second. Measured in dev.html only."
     cases: [pdf.editor.page-layout/engine, pdf.editor.page-layout/by-hand]
     since: "2026-11-28"
@@ -364,7 +390,7 @@ features:
     dimension: [function]
     priority: P1
     status: has
-    paths: [web/src/Play.tsx, web/src/Loupe.tsx, web/src/page/useViewTools.ts, web/src/App.tsx, web/src/ZoomBar.tsx, web/src/ribbon/HomeTab.tsx, web/src/app.css, web/tests/hand/viewtools.mjs]
+    paths: [web/src/Play.tsx, web/src/Loupe.tsx, web/src/page/useViewTools.ts, web/src/App.tsx, web/src/ViewSwitches.tsx, web/src/ribbon/HomeTab.tsx, web/src/app.css, web/tests/hand/viewtools.mjs]
     gap: "The show has no automatic turning, loop or the file's page transitions (/Trans, /Dur), does not hide a resting pointer, and its magnifier is the Loupe's lens, not a zoomed view with a navigator. Two turns within a few hundredths of a second can land on the first (the canvas holds a view until its frame is drawn). No fit-visible or fit-height. The view history is the session's. Measured in dev.html only (the browser's full screen is the host's to allow)."
     cases: [pdf.editor.view-tools/by-hand]
     since: "2026-11-28"
@@ -384,7 +410,7 @@ features:
     priority: P1
     status: has
     commands: [redaction.mark, redaction.apply]
-    paths: [crates/engine/automation/src/redact.rs, crates/engine/automation/src/tools.rs, crates/engine/automation/tests/automation.rs, web/src/SelectionBar.tsx, web/src/page/PageMenu.tsx, web/src/page/ApplyRedactions.tsx, web/src/App.tsx, web/src/strings.ts, web/tests/hand/pick.mjs]
+    paths: [crates/engine/automation/src/redact.rs, crates/engine/automation/src/tools.rs, crates/engine/automation/tests/automation.rs, web/src/SelectionBar.tsx, web/src/page/PageMenu.tsx, web/src/App.tsx, web/src/strings.ts, web/tests/hand/pick.mjs]
     gap: "No Redact tool that marks text or a box with one drag (text is selected first, a box goes through the dialog), no double-click to mark a word, no redaction properties (overlay text, codes, fill) by hand (the dialog takes them), no list of the marks to step through before applying. A selection across pages makes one mark per page, all one undo step. Measured in dev.html only."
     cases: [regressions/issue-hand-redact-selection]
     since: "2026-11-28"

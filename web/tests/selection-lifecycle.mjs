@@ -186,7 +186,7 @@ export async function selectionLifecycle(harness) {
     assert.equal(await kit.getByTestId('pdf-find-bar-count').textContent(), '1 of 8', 'A drag on the text keeps the current match')
     assert.ok(await kit.getByTestId('pdf-search-highlight').count() > 0, 'The current match stays marked')
     await page.keyboard.press('ControlOrMeta+g')
-    await frame.waitForFunction(() => document.querySelector('[data-testid="pdf-find-count"]')?.textContent === '2/8')
+    await frame.waitForFunction(() => document.querySelector('[data-testid="pdf-find-bar-count"]')?.textContent === '2 of 8')
     await page.keyboard.press('Escape')
     await kit.getByTestId('pdf-find-bar').waitFor({ state: 'hidden' }); await settle()
   })

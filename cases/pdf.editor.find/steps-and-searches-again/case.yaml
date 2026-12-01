@@ -1,0 +1,12 @@
+format: 1
+id: pdf.editor.find/steps-and-searches-again
+feature: pdf.editor.find
+intent: edit.find answers how many matches there are and which one is shown (from 1) with its page and rectangles; the same query goes to the next match, backward to the previous, round the ends; another query, other options or an edit search again from the page given.
+layer: gate
+source: { kind: synthetic, from: "the automation tests", license: owned }
+input: []
+steps:
+  - cargo-test: { package: kition-pdf-automation, test: automation, filter: edit_find_steps_through_matches_and_searches_again_after_a_change }
+expected:
+  - { actual: "out:exit", compare: exit }
+since: "2026-12-01"

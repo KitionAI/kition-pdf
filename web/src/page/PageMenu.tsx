@@ -62,24 +62,8 @@ export function PageMenu({ target, onClose, actions, hasSelection, pageCount, ha
   )
   const rows = (() => {
     switch (target.kind) {
-      case 'comment': {
-        const item = target.comment
-        const canEdit = enabled('comment.edit') && !item.locked
-        return (
-          <>
-            <MenuItem icon={TesseraIcons.PencilIcon} label={t('menuEditText')} onSelect={() => actions.editText(item)} disabled={!canEdit} testId="pdf-menu-edit-text" />
-            <MenuItem icon={TesseraIcons.MessageSquareIcon} label={t('reply')} onSelect={() => actions.reply(item)} disabled={!enabled('comment.reply')} testId="pdf-menu-reply" />
-            <MenuItem label={t('menuSetStatus')} onSelect={() => actions.setStatus(item)} disabled={!enabled('comment.setReviewState')} testId="pdf-menu-status" />
-            <MenuItem icon={TesseraIcons.CopyIcon} label={t('menuCopyText')} onSelect={() => actions.copyText(item)} disabled={!item.contents} testId="pdf-menu-copy-text" />
-            <MenuSeparator />
-            <div className="pdf-menu-label" aria-hidden="true">{t('menuColor')}</div>
-            {canEdit ? <ColorGrid colors={COMMENT_COLORS} onPick={(color) => { actions.color(item, color); onClose() }} testId="pdf-menu-colors" /> : null}
-            <MenuSeparator />
-            <MenuItem icon={TesseraIcons.TrashIcon} label={t('deleteComment')} shortcut="Delete" onSelect={() => actions.remove(item)} disabled={!enabled('comment.delete') || !!item.locked} testId="pdf-menu-delete" />
-            <MenuItem label={t('menuProperties')} onSelect={() => actions.properties(item)} disabled={!canEdit} testId="pdf-menu-properties" />
-          </>
-        )
-      }
+      case 'comment':
+        return <CommentMenuRows comment={target.comment} actions={actions} onClose={onClose} />
       case 'selection':
         return (
           <>
@@ -130,5 +114,28 @@ export function PageMenu({ target, onClose, actions, hasSelection, pageCount, ha
     <ContextMenu at={target.at} onClose={onClose} label={target.kind === 'comment' ? t('menuComment') : target.kind === 'selection' ? t('selectionActions') : t('menuPage')} testId={`pdf-menu-${target.kind}`}>
       {rows}
     </ContextMenu>
+  )
+}
+
+/**
+ * A comment's menu rows: on the page (a right-click on it) and in the Comments panel (a right-click
+ * on its thread, or its More button).
+ */
+export function CommentMenuRows({ comment: item, actions, onClose }: { comment: PageComment; actions: PageMenuActions; onClose: () => void }) {
+  const { t, enabled } = useKitEditor()
+  const canEdit = enabled('comment.edit') && !item.locked
+  return (
+    <>
+      <MenuItem icon={TesseraIcons.PencilIcon} label={t('menuEditText')} onSelect={() => actions.editText(item)} disabled={!canEdit} testId="pdf-menu-edit-text" />
+      <MenuItem icon={TesseraIcons.MessageSquareIcon} label={t('reply')} onSelect={() => actions.reply(item)} disabled={!enabled('comment.reply')} testId="pdf-menu-reply" />
+      <MenuItem label={t('menuSetStatus')} onSelect={() => actions.setStatus(item)} disabled={!enabled('comment.setReviewState')} testId="pdf-menu-status" />
+      <MenuItem icon={TesseraIcons.CopyIcon} label={t('menuCopyText')} onSelect={() => actions.copyText(item)} disabled={!item.contents} testId="pdf-menu-copy-text" />
+      <MenuSeparator />
+      <div className="pdf-menu-label" aria-hidden="true">{t('menuColor')}</div>
+      {canEdit ? <ColorGrid colors={COMMENT_COLORS} onPick={(color) => { actions.color(item, color); onClose() }} testId="pdf-menu-colors" /> : null}
+      <MenuSeparator />
+      <MenuItem icon={TesseraIcons.TrashIcon} label={t('deleteComment')} shortcut="Delete" onSelect={() => actions.remove(item)} disabled={!enabled('comment.delete') || !!item.locked} testId="pdf-menu-delete" />
+      <MenuItem label={t('menuProperties')} onSelect={() => actions.properties(item)} disabled={!canEdit} testId="pdf-menu-properties" />
+    </>
   )
 }
