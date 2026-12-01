@@ -827,3 +827,9 @@ input.pdf-form-control[type='radio'][data-focused] {
   min-width: 48px;
   text-align: center;
 }
+
+/* The status bar's zoom slider runs over the whole zoom range (6.25 % to 6400 %, a log scale): long
+   enough that 30 px of it change the zoom by less than three times. */
+.kui-status-bar .kui-zoom input[type='range'] {
+  width: 220px;
+}

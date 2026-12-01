@@ -143,6 +143,8 @@ export function App({ host, phrase }: { host: HostConnection; phrase: Phrases })
   // confirm (`useConfirm`), naming the action on its button (KitCommon CM-S6).
   const confirmRef = useRef<ReturnType<typeof useConfirm> | null>(null)
   const frameFind = useRef<ReturnType<typeof useFrameFind> | null>(null)
+  // What is on the pages (`usePageObjects`), for callbacks made before it is read.
+  const objectsRef = useRef<{ comments: PageComment[] }>({ comments: [] })
   const toggleFullRef = useRef<() => void>(() => undefined)
   // The editor frame's comments (its panel, the threads, the selected one), once the frame is drawn.
   const frameComments = useRef<CommentsController | null>(null)
@@ -1032,6 +1034,7 @@ export function App({ host, phrase }: { host: HostConnection; phrase: Phrases })
   // The page layer (web/src/page): what is on the pages, the pointer tool that sends a
   // press to it, the selected comment's frame, its tip, its menu, the card its text is written in.
   const { objects, lines } = usePageObjects(doc, session.change.revision)
+  objectsRef.current = objects
   fieldLabels.current = new Map(objects.fields.map((field) => [field.name, field.tooltip?.trim() || field.name]))
   const [drag, setDrag] = useState<Dragging | null>(null)
   const [hover, setHover] = useState<Hovering | null>(null)
@@ -1081,6 +1084,12 @@ export function App({ host, phrase }: { host: HostConnection; phrase: Phrases })
     }
     // A thread chosen on the page is selected in the panel to follow: the view stays.
     if (now?.id === id || !doc) return
+    // Chosen at once from what the page holds (a key pressed next acts on it), then read whole.
+    const quick = objectsRef.current.comments.find((item) => item.id === id)
+    if (quick) {
+      chosenRef.current = quick as CommentItem
+      setChosen(quick as CommentItem)
+    }
     void doc.execute('comment.list', {}).then((text) => {
       const found = commentItems(JSON.parse(text)).find((item) => item.id === id)
       if (!found) return
