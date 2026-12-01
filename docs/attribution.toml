@@ -18,8 +18,8 @@ source = "Contributor-original: translations of the upstream English UI labels, 
 licence = "MIT"
 licence_file = "NOTICE"
 kind = "translation"
-usage = "Simplified Chinese UI strings, loaded by web/src/main.tsx; Kition changed every redaction term (密文) to 涂黑 (2026-11-28)"
-sha256 = "346d7d1024ef6126f968283e4ef7b530bd895a81bead8a9d54db5d3e9109db82"
+usage = "Simplified Chinese UI strings, loaded by web/src/main.tsx; Kition changed every redaction term (密文) to 涂黑 (2026-11-28) and every comment term (注释) to 批注 (2026-12-01)"
+sha256 = "717aacf7b24e58234bbd739209042974f9c36205731db38284c78a50e176ba69"
 
 [[asset]]
 path = "web/src/i18n/upstream/zh-hant.tsv"
