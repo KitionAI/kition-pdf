@@ -50,8 +50,8 @@ try {
     await step('the drag selects the line', (await kit.getByTestId('pdf-selection-highlight').count()) > 0)
     await step('a drag on the text keeps the find bar and its current match', (await kit.getByTestId('pdf-find-bar').count()) === 1 && (await count()) === `1 of ${TOTAL}` && (await kit.getByTestId('pdf-search-highlight').count()) > 0, await count())
     await press(`${mod}+g`)
-    await until(async () => (await count()) === `2/${TOTAL}`, 40)
-    await step('Cmd+G goes on to the next match', (await count()) === `2/${TOTAL}`, await count())
+    await until(async () => (await count()) === `2 of ${TOTAL}`, 40)
+    await step('Cmd+G goes on to the next match', (await count()) === `2 of ${TOTAL}`, await count())
     await press('Escape')
     await until(async () => (await kit.getByTestId('pdf-find-bar').count()) === 0, 30)
     // The next Escape lets the selection go.

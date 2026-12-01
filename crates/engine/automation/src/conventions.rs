@@ -332,7 +332,7 @@ fn file_size(bytes: usize) -> String {
         let digits = bytes.to_string();
         let mut out = String::new();
         for (n, c) in digits.chars().enumerate() {
-            if n > 0 && (digits.len() - n) % 3 == 0 {
+            if n > 0 && (digits.len() - n).is_multiple_of(3) {
                 out.push(',');
             }
             out.push(c);

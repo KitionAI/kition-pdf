@@ -147,7 +147,7 @@ try {
     shown = await marks()
     await step('and its marks', shown.length === AURORA_PER_PAGE - 1, JSON.stringify(shown))
     await press(`${mod}+g`)
-    await step('Cmd+G still steps after the click', (await count()) === `2/${total}`, await count())
+    await step('Cmd+G still steps after the click', (await count()) === `2 of ${total}`, await count())
   })
 
   await part('find options', async () => {

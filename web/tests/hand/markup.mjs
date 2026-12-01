@@ -131,7 +131,7 @@ try {
       await step(`Highlight with the find bar open opens no dialog (${index})`, (await dialogs()) === 0)
       await step(`marking a match keeps it current (${index})`, (await count()) === `${index} of ${total}`, await count())
       await page.keyboard.press(`${mod}+g`)
-      await until(async () => (await count()) === `${index + 1}/${total}`, 40)
+      await until(async () => (await count()) === `${index + 1} of ${total}`, 40)
     }
     await until(async () => (await added(before)).length === 2, 60)
     const made = await added(before)

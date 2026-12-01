@@ -33,20 +33,26 @@ impl Automation {
             self.finds.remove(&id);
             return Ok(json!({ "count": 0, "current": 0, "match": null, "matches": [] }));
         }
-        let same = self.finds.get(&id).is_some_and(|state| {
-            state.text == text && state.match_case == match_case && state.whole_word == whole_word && state.generation == generation
-        });
-        if same {
+        let same_query =
+            self.finds.get(&id).is_some_and(|state| state.text == text && state.match_case == match_case && state.whole_word == whole_word);
+        // The same query after an edit: searched again, the match shown kept (the same place, else the
+        // first after it), then stepped from there as a Next or Previous goes.
+        if same_query && self.finds.get(&id).is_some_and(|state| state.generation != generation) {
+            let matches = self.find_matches(id, text, match_case, whole_word)?;
+            if let Some(state) = self.finds.get_mut(&id) {
+                let kept = state.matches.get(state.current).map(|previous| kept_match(&matches, previous)).unwrap_or(0);
+                state.matches = matches;
+                state.current = kept;
+                state.generation = generation;
+            }
+        }
+        if same_query {
             if let Some(state) = self.finds.get_mut(&id).filter(|state| !state.matches.is_empty()) {
                 let n = state.matches.len();
                 state.current = if backward { (state.current + n - 1) % n } else { (state.current + 1) % n };
             }
         } else {
-            let found = self.text_find(&Args(&json!({
-                "doc": id.0, "query": text, "caseSensitive": match_case, "wholeWords": whole_word, "limit": MAX_MATCHES,
-            })))?;
-            let matches: Vec<Value> =
-                found["matches"].as_array().into_iter().flatten().map(|found| json!({ "page": found["page"], "rects": found["rects"] })).collect();
+            let matches = self.find_matches(id, text, match_case, whole_word)?;
             let page_of = |found: &Value| found["page"].as_i64().unwrap_or(0);
             let current = match (backward, page) {
                 (false, Some(page)) => matches.iter().position(|found| page_of(found) >= page).unwrap_or(0),
@@ -66,4 +72,30 @@ impl Automation {
             "matches": state.matches,
         }))
     }
+
+    /// Every match of `text` as `text.find` gives it: its page and rectangles.
+    fn find_matches(&mut self, id: kition_pdf_engine::DocId, text: &str, match_case: bool, whole_word: bool) -> Result<Vec<Value>> {
+        let found = self.text_find(&Args(&json!({
+            "doc": id.0, "query": text, "caseSensitive": match_case, "wholeWords": whole_word, "limit": MAX_MATCHES,
+        })))?;
+        Ok(found["matches"].as_array().into_iter().flatten().map(|found| json!({ "page": found["page"], "rects": found["rects"] })).collect())
+    }
+}
+
+/// The match a search again keeps: the one at the same place (page, and its first rectangle's
+/// top-left within 2 pt), else the first at or after it in reading order, else the last.
+fn kept_match(matches: &[Value], previous: &Value) -> usize {
+    let page = |found: &Value| found["page"].as_i64().unwrap_or(0);
+    let corner = |found: &Value, at: usize| found["rects"][0][at].as_f64().unwrap_or(0.0);
+    let (left, top) = (corner(previous, 0), corner(previous, 1));
+    if let Some(same) = matches
+        .iter()
+        .position(|found| page(found) == page(previous) && (corner(found, 0) - left).abs() < 2.0 && (corner(found, 1) - top).abs() < 2.0)
+    {
+        return same;
+    }
+    matches
+        .iter()
+        .position(|found| page(found) > page(previous) || (page(found) == page(previous) && corner(found, 1) >= top - 2.0))
+        .unwrap_or(matches.len().saturating_sub(1))
 }

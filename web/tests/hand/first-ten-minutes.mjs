@@ -446,7 +446,7 @@ try {
     await act(() => press('Shift+Enter'))
     await check('Shift+Enter goes back, and round from the first to the last', (await findCount()) === `${total} of ${total}`, await findCount())
     await act(() => press(`${mod}+g`))
-    await check('Cmd+G goes on (round to the first)', (await findCount()) === `1/${total}`, await findCount())
+    await check('Cmd+G goes on (round to the first)', (await findCount()) === `1 of ${total}`, await findCount())
     await act(() => press('Escape'))
     await check('Escape closes the bar and its marks', (await kit.getByTestId('pdf-find-bar').count()) === 0 && (await kit.getByTestId('pdf-search-match').count()) === 0 && (await kit.getByTestId('pdf-search-highlight').count()) === 0)
   })

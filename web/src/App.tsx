@@ -366,18 +366,21 @@ export function App({ host, phrase }: { host: HostConnection; phrase: Phrases })
   // The opacity and width of comments this session made or changed (comment.list answers neither).
   const knownStyles = useRef(new Map<string, { opacity?: number; width?: number }>())
   // Every match of the query, marked faintly on the pages in view.
-  const [foundMatches, setFoundMatches] = useState<{ doc: unknown; revision: number; matches: Match[] } | null>(null)
+  const [foundMatches, setFoundMatches] = useState<{ doc: unknown; revision: string; matches: Match[] } | null>(null)
   // The canvas's view and size: the search and selection highlights and the scrollbars follow it.
   const [canvasView, setCanvasView] = useState<KitCanvasView | null>(null)
   const viewportId = useId()
-  const [searchMatch, setSearchMatch] = useState<{ doc: typeof doc; revision: number; match: Match } | null>(null)
+  const [searchMatch, setSearchMatch] = useState<{ doc: typeof doc; revision: string; match: Match } | null>(null)
   // A match chosen in the search panel, marked while the find bar is closed.
   const [panelMatch, setPanelMatch] = useState<{ doc: typeof doc; revision: number; match: Match } | null>(null)
   const [searchAsk, setSearchAsk] = useState<{ ask: number; seed: string }>({ ask: 0, seed: '' })
-  const selectedMatch = finding && searchMatch?.doc === doc && searchMatch.revision === session.change.revision
+  // The find bar's matches stay while the pages keep their places (a comment added keeps them; a
+  // page edit moves them, and the bar's next step searches again).
+  const pagesKey = useMemo(() => JSON.stringify((state?.pages ?? []).map((item) => [item.area.x0, item.area.y0, item.area.x1, item.area.y1, item.area.turns])), [state?.pages])
+  const selectedMatch = finding && searchMatch?.doc === doc && searchMatch.revision === pagesKey
     ? searchMatch.match
     : !finding && panelMatch?.doc === doc && panelMatch.revision === session.change.revision ? panelMatch.match : null
-  const allMatches = finding && foundMatches?.doc === doc && foundMatches.revision === session.change.revision ? foundMatches.matches : null
+  const allMatches = finding && foundMatches?.doc === doc && foundMatches.revision === pagesKey ? foundMatches.matches : null
   const pages = state?.pages ?? []
   const pagesRef = useRef(pages)
   pagesRef.current = pages
@@ -697,9 +700,9 @@ export function App({ host, phrase }: { host: HostConnection; phrase: Phrases })
   const jumpRef = useRef<(index: number, rect: number[] | null) => void>(() => undefined)
   const showMatch = useCallback((match: Match | null, jump: boolean) => {
     if (match && jump) selection.clear()
-    setSearchMatch(match ? { doc, revision: session.change.revision, match } : null)
+    setSearchMatch(match ? { doc, revision: pagesKey, match } : null)
     if (match && jump) jumpRef.current(match.page - 1, match.rects[0] ?? null)
-  }, [doc, session.change.revision, selection.clear])
+  }, [doc, pagesKey, selection.clear])
 
   const zoomTo = (to: Fit, { keepPlace = false } = {}) => {
     const page = pages[current]?.area
@@ -934,6 +937,20 @@ export function App({ host, phrase }: { host: HostConnection; phrase: Phrases })
     focusChanged(on)
     // focusChanged is this render's (it reads the pages and the layout now).
   }, [fullScreen])
+  // Cmd+L from the find bar's field too (the frame gives the editor no keys typed in a field).
+  const fullFromFind = useRef(toggleFullScreen)
+  fullFromFind.current = toggleFullScreen
+  useEffect(() => {
+    const key = (event: globalThis.KeyboardEvent) => {
+      if (!(event.metaKey || event.ctrlKey) || event.altKey || event.shiftKey || event.key.toLowerCase() !== 'l') return
+      if (!(event.target instanceof Element) || !event.target.closest('.kui-find-host')) return
+      event.preventDefault()
+      event.stopPropagation()
+      fullFromFind.current()
+    }
+    document.addEventListener('keydown', key, true)
+    return () => document.removeEventListener('keydown', key, true)
+  }, [])
   // The browser's full screen left (its own Escape): the editor's full screen goes with it.
   useEffect(() => {
     const left = () => {
@@ -1069,8 +1086,9 @@ export function App({ host, phrase }: { host: HostConnection; phrase: Phrases })
     setChosen(item as CommentItem | null)
     const comments = frameComments.current
     if (!comments) return
+    if (comments.selected === (item?.id ?? null)) return
     quietGoto.current = item?.id ?? null
-    if (comments.selected !== (item?.id ?? null)) comments.select(item?.id ?? null)
+    comments.select(item?.id ?? null)
   }, [])
   /** A thread selected in the frame's Comments panel (or its Previous and Next): chosen on the page too. */
   const panelSelected = useCallback((id: string | null) => {
@@ -1382,11 +1400,15 @@ export function App({ host, phrase }: { host: HostConnection; phrase: Phrases })
     if (command === 'edit.find') {
       let found: { match?: Match | null; matches?: Match[] } = {}
       try { found = JSON.parse(answer) as typeof found } catch { return }
-      setFoundMatches(found.matches?.length ? { doc, revision: session.change.revision, matches: found.matches } : null)
+      setFinding(true)
+      setFoundMatches(found.matches?.length ? { doc, revision: pagesKey, matches: found.matches } : null)
       showMatch(found.match ?? null, true)
     } else if (command === 'comment.goto') {
       let item: CommentItem | undefined
-      try { item = commentItems({ threads: [JSON.parse(answer)] })[0] } catch { item = undefined }
+      try {
+        const read = JSON.parse(answer) as { thread?: unknown }
+        item = commentItems({ threads: [read.thread ?? read] })[0]
+      } catch { item = undefined }
       if (!item) return
       const quiet = quietGoto.current === item.id
       quietGoto.current = null
@@ -1725,8 +1747,8 @@ export function App({ host, phrase }: { host: HostConnection; phrase: Phrases })
       return true
     }
     // Cmd+L: full screen (the pages over the editor, and the browser's full screen where the host
-    // allows it), from the pages or the find bar; again to leave.
-    if (command && !event.altKey && !event.shiftKey && key === 'l' && (!isTextControl(event.target) || (event.target instanceof Element && !!event.target.closest('.kui-find-host')))) {
+    // allows it); again to leave. From the find bar's field: the listener above.
+    if (command && !event.altKey && !event.shiftKey && key === 'l' && !isTextControl(event.target)) {
       toggleFullScreen()
       return true
     }

@@ -254,9 +254,9 @@ fn edit_find_steps_through_matches_and_searches_again_after_a_change() {
     assert!(found["match"].is_null());
     assert_eq!(find(&mut a, json!({ "text": "Page", "matchCase": true, "backward": true, "page": 3 })), (3, 2, Some(2)));
     assert_eq!(find(&mut a, json!({ "text": "Page", "matchCase": true, "wholeWord": true })), (3, 1, Some(1)));
-    // An edit searches again.
+    // An edit searches again, keeps the match shown where it was (page 1's place) and goes on from it.
     ok(&mut a, "page.delete", json!({ "doc": doc, "pages": [1] }));
-    assert_eq!(find(&mut a, json!({ "text": "Page", "matchCase": true, "wholeWord": true })), (2, 1, Some(1)));
+    assert_eq!(find(&mut a, json!({ "text": "Page", "matchCase": true, "wholeWord": true })), (2, 2, Some(2)));
     // Empty text clears the search.
     assert_eq!(find(&mut a, json!({ "text": "" })), (0, 0, None));
     assert_eq!(find(&mut a, json!({ "text": "Page", "page": 2 })), (2, 2, Some(2)));

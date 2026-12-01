@@ -234,9 +234,9 @@ try {
     // Cmd+G and Shift+Cmd+G with the pages holding the keyboard.
     await step('(setup) the pages have the keyboard after the dialog', (await focused()) === 'pages', await focused())
     await press(`${mod}+g`)
-    await step('Cmd+G goes to the next match', (await count()) === `6/${total}`, await count())
+    await step('Cmd+G goes to the next match', (await count()) === `6 of ${total}`, await count())
     await press(`${mod}+Shift+g`)
-    await step('Shift+Cmd+G goes back', (await count()) === `5/${total}`, await count())
+    await step('Shift+Cmd+G goes back', (await count()) === `5 of ${total}`, await count())
     await press('Escape')
     await step('Escape with the pages holding the keyboard closes the find bar', (await kit.getByTestId('pdf-find-bar').count()) === 0)
   })
