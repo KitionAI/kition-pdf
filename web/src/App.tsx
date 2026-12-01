@@ -203,8 +203,9 @@ export function App({ host, phrase }: { host: HostConnection; phrase: Phrases })
       const ask = (id: string, values?: Record<string, unknown>) => {
         const command = editor.byId.get(id)
         if (!command) return
-        // A command the frame opens itself (Find, Properties, New Comment) opens it.
-        if (FRAME_OPENS.has(id) && !(values && Object.keys(values).length)) {
+        // A command the frame opens itself (Find, Properties) opens it; a sticky note's own
+        // parameters (More ▸ Sticky Note…) stay this editor's dialog.
+        if (FRAME_OPENS.has(id) && id !== 'comment.add' && !(values && Object.keys(values).length)) {
           editor.ask(id)
           return
         }
