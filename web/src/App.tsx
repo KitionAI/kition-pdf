@@ -245,9 +245,7 @@ export function App({ host, phrase }: { host: HostConnection; phrase: Phrases })
             ask(id)
             return null
           }
-          // A command that writes an author is given the host's person (CM-C5).
-          const person = personOf(host, command)
-          const given = fixed || Object.keys(person).length ? { ...person, ...fixed, ...params } : params
+          const given = fixed ? { ...fixed, ...params } : params
           // A command that needs values a person gives opens its dialog first.
           if (command && needsParams(command) && (!given || (fixed && !hasRequired(command, given)))) {
             if (editor.enabledByEngine(id)) {
@@ -256,7 +254,8 @@ export function App({ host, phrase }: { host: HostConnection; phrase: Phrases })
             }
           }
           try {
-            return await runLeased(id, () => editor.run(id, given ?? {}))
+            // A command that writes an author is given the host's person (CM-C5).
+            return await runLeased(id, () => editor.run(id, { ...personOf(host, command), ...given }))
           } finally {
             // A parameters dialog that ran (or failed) leaves the keyboard on the body: the pages take it.
             returnKeyboardLater()
@@ -280,7 +279,7 @@ export function App({ host, phrase }: { host: HostConnection; phrase: Phrases })
   /** The dialog's Run: the command runs under its lease; a failure stays in the dialog (it throws). */
   const runDialog = useCallback(async (command: KitCommand, params: Record<string, unknown>) => {
     let refused: string | null = null
-    await runLeased(command.id, () => editor.session.run(command.id, params), (holder) => { refused = t('rewriting', { name: holder || t('someone') }) })
+    await runLeased(command.id, () => editor.session.run(command.id, { ...personOf(host, command), ...params }), (holder) => { refused = t('rewriting', { name: holder || t('someone') }) })
     if (refused) throw new Error(refused)
     setAsking(null)
   }, [editor.session, runLeased, t])
