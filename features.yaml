@@ -1,6 +1,6 @@
 format: 1
 kit: pdf
-updated: "2026-11-28"
+updated: "2026-12-01"
 gate_budget_s: 600
 protected: []
 features:
@@ -92,7 +92,7 @@ features:
     dimension: [function, data-safety]
     priority: P0
     status: has
-    commands: [comment.list, comment.add, comment.reply, comment.setStatus, comment.mark, comment.lock, comment.edit, comment.previewImage, comment.delete, comment.hide]
+    commands: [comment.list, comment.add, comment.reply, comment.edit, comment.resolve, comment.setReviewState, comment.move, comment.delete, comment.goto, comment.next, comment.previous, comment.mark, comment.lock, comment.previewImage, comment.hide, view.comments]
     paths: [bindings/wasm/src/collab.rs, web/tests/hand/annotation-tools.mjs, web/tests/hand/annotations.mjs, web/tests/hand/markup.mjs]
     gap: "In the editor comments are drawn with the rail's tools, chosen, moved, resized, recoloured and deleted on the page, and edited, replied to, given a status and deleted in the Comments panel (web/tests/hand/annotation-tools.mjs, annotations.mjs, markup.mjs); marking, locking and hiding a comment go only through the parameters dialog."
     target: "Adobe Acrobat"
@@ -263,7 +263,7 @@ features:
     cases: [regressions/issue-hand-pages-input, regressions/issue-hand-field-after-undo, regressions/issue-hand-zh-labels]
     since: "2026-11-27"
   - id: pdf.editor.annotation-select
-    title: "Comments on the page: a press goes to the selected comment's handles, a form field, a comment, a link, a highlight, then the text; a click selects a comment (framed, eight handles on a square, oval, text box, stamp or drawing; the Comments panel follows), hovering shows its author and text, a drag moves it and a handle resizes it (Shift keeps the ratio) with one comment.edit at the release (one undo step; Escape during the drag sends nothing), the arrow keys move it a point (Shift or Cmd ten), Delete deletes it, Escape lets go, a double-click opens its text to edit; the cursor says what is under it; right-click menus for a comment, selected text and the page"
+    title: "Comments on the page: a press goes to the selected comment's handles, a form field, a comment, a link, a highlight, then the text; a click selects a comment (framed, eight handles on a square, oval, text box, stamp or drawing; the Comments panel follows), hovering shows its author and text, a drag moves it and a handle resizes it (Shift keeps the ratio) with one comment.move or comment.edit at the release (one undo step; Escape during the drag sends nothing), the arrow keys move it a point (Shift or Cmd ten), Delete deletes it, Escape lets go, a double-click opens its text to edit; the cursor says what is under it; right-click menus for a comment, selected text and the page"
     dimension: [function]
     priority: P0
     status: has

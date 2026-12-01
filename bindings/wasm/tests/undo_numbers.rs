@@ -49,12 +49,12 @@ fn open() -> PdfDocument {
 
 /// A: a note (an annotation and the objects drawing it).
 fn a(doc: &mut PdfDocument) {
-    doc.execute("comment.add", json!({ "page": 1, "type": "note", "at": [100, 100], "contents": "first" })).unwrap();
+    doc.execute("comment.add", json!({ "page": 1, "type": "note", "at": [100, 100], "body": "first" })).unwrap();
 }
 
 /// B: a rectangle comment (more new objects, after A's).
 fn b(doc: &mut PdfDocument) {
-    doc.execute("comment.add", json!({ "page": 1, "type": "rectangle", "rect": [72, 300, 300, 360], "contents": "second" })).unwrap();
+    doc.execute("comment.add", json!({ "page": 1, "type": "rectangle", "rect": [72, 300, 300, 360], "body": "second" })).unwrap();
 }
 
 /// C: text on the page (a new content stream and its font), no new ids.

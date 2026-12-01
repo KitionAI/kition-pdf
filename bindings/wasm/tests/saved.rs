@@ -37,7 +37,7 @@ fn fixtures() -> Vec<(String, Vec<u8>)> {
     }
     for n in 1..=3 {
         doc.execute("page.addText", json!({ "page": n, "at": [72, 60], "text": format!("Page {n}") })).unwrap();
-        doc.execute("comment.add", json!({ "page": n, "type": "note", "at": [100, 100], "contents": format!("note {n}") })).unwrap();
+        doc.execute("comment.add", json!({ "page": n, "type": "note", "at": [100, 100], "body": format!("note {n}") })).unwrap();
         doc.execute("form.addField", json!({ "page": n, "type": "text", "rect": [72, 600, 300, 624], "name": format!("F{n}") })).unwrap();
         doc.execute("bookmark.add", json!({ "page": n, "title": format!("B{n}") })).unwrap();
         doc.execute("link.add", json!({ "page": n, "rect": [100, 300, 200, 320], "url": format!("https://example.com/{n}") })).unwrap();
@@ -47,12 +47,14 @@ fn fixtures() -> Vec<(String, Vec<u8>)> {
 }
 
 /// Representative writes: a property, a move, a structural write, a creation of each kind, a value.
+/// A comment thread is written `comment:<page>/<place in /Annots>` and `moveBy` is a move by an
+/// offset from where it is; [`resolved`] turns them into the thread's id and `comment.move`'s point.
 fn writes() -> Vec<(&'static str, Value)> {
     vec![
-        ("comment.add", json!({ "page": 1, "type": "note", "at": [123.456, 77.7], "contents": "added" })),
-        ("comment.edit", json!({ "page": 1, "index": 1, "contents": "edited", "color": "blue" })),
-        ("comment.edit", json!({ "page": 1, "index": 1, "move": [33.333, 44.444] })),
-        ("comment.setStatus", json!({ "page": 1, "index": 1, "status": "accepted" })),
+        ("comment.add", json!({ "page": 1, "type": "note", "at": [123.456, 77.7], "body": "added" })),
+        ("comment.edit", json!({ "id": "comment:1/1", "body": "edited", "color": "blue" })),
+        ("comment.move", json!({ "id": "comment:1/1", "moveBy": [33.333, 44.444] })),
+        ("comment.setReviewState", json!({ "id": "comment:1/1", "state": "accepted" })),
         ("form.fill", json!({ "values": { "F1": "filled" } })),
         ("form.setProps", json!({ "field": "F1", "tooltip": "tip", "required": true })),
         ("page.rotate", json!({ "pages": [1], "degrees": 90 })),
@@ -68,14 +70,31 @@ fn writes() -> Vec<(&'static str, Value)> {
     ]
 }
 
+/// `params` of [`writes`] for `doc`: `None` when the thread they name is not there.
+fn resolved(doc: &mut PdfDocument, params: &Value) -> Option<Value> {
+    let mut params = params.clone();
+    let Some((page, index)) = params.get("id").and_then(Value::as_str).and_then(|id| id.strip_prefix("comment:")?.split_once('/')) else {
+        return Some(params);
+    };
+    let (page, index): (u64, u64) = (page.parse().ok()?, index.parse().ok()?);
+    let listed = doc.execute("comment.list", json!({ "page": page })).ok()?;
+    let thread = listed["threads"].as_array()?.iter().find(|thread| thread["index"] == index)?.clone();
+    params["id"] = thread["id"].clone();
+    if let Some(by) = params.as_object_mut().unwrap().remove("moveBy") {
+        let (x, y) = (thread["rect"][0].as_f64()? + by[0].as_f64()?, thread["rect"][1].as_f64()? + by[1].as_f64()?);
+        params["anchor"] = json!({ "point": { "x": x, "y": y } });
+    }
+    Some(params)
+}
+
 fn reads(doc: &mut PdfDocument) -> Value {
     let mut out = serde_json::Map::new();
     for reader in READERS {
         let mut answer = doc.execute(reader, json!({})).unwrap_or_else(|error| json!({ "error": error }));
         // When a comment changed is the clock's, not the file's: compare it as stored.
-        if let Some(comments) = answer["comments"].as_array_mut() {
-            for comment in comments {
-                comment.as_object_mut().unwrap().remove("modified");
+        if let Some(threads) = answer["threads"].as_array_mut() {
+            for comment in threads.iter_mut().flat_map(|thread| thread["comments"].as_array_mut().into_iter().flatten()) {
+                comment.as_object_mut().unwrap().remove("created");
             }
         }
         out.insert((*reader).to_owned(), answer);
@@ -92,6 +111,7 @@ fn every_write_on_every_fixture_is_what_its_saved_file_opens_as() {
     for (name, bytes) in fixtures() {
         for (command, params) in writes() {
             let mut doc = PdfDocument::open("f.pdf", &bytes).unwrap();
+            let Some(params) = resolved(&mut doc, &params) else { continue };
             if doc.execute(command, params.clone()).is_err() {
                 // Not applicable to this file (no comment, no field F1, one page to delete).
                 continue;

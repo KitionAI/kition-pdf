@@ -13,6 +13,8 @@ enum Address {
     PageNumber,
     PageRange,
     CommentNm,
+    /// Was a comment by page and index; comment threads have no address but their id since
+    /// `KitCommon 1.0`, so this is the id of the comment the agent read at that place.
     CommentIndex,
     FieldName,
     LinkIndex,
@@ -36,12 +38,8 @@ fn mine(bytes: &[u8], address: Address) -> Value {
         PageRange => step("page.rotate", json!({"pages":[2,3],"degrees":180})),
         CommentNm | CommentIndex => {
             let notes = doc.execute("comment.list", json!({"page":2})).unwrap();
-            let note = notes["comments"].as_array().unwrap().iter().find(|n| n["contents"] == "note 2").unwrap();
-            if address == CommentNm {
-                step("comment.edit", json!({"id":note["id"],"contents":"mine"}))
-            } else {
-                step("comment.edit", json!({"page":2,"index":note["index"],"contents":"mine"}))
-            }
+            let note = notes["threads"].as_array().unwrap().iter().find(|n| n["comments"][0]["body"] == "note 2").unwrap();
+            step("comment.edit", json!({"id":note["id"],"body":"mine"}))
         }
         FieldName => step("form.fill", json!({"values":{"F2":"mine"}})),
         LinkIndex => {
@@ -55,7 +53,7 @@ fn mine(bytes: &[u8], address: Address) -> Value {
         ImageIndex => step("image.edit", json!({"page":2,"image":1,"action":"rotate"})),
         ParagraphIndex => step("text.edit", json!({"page":2,"paragraph":1,"text":"Mine"})),
         FigureNumber => step("accessibility.setAlt", json!({"figure":figure(&cos,2).num,"alt":"Mine"})),
-        Point => step("comment.add", json!({"page":2,"type":"note","at":[220,180],"contents":"mine"})),
+        Point => step("comment.add", json!({"page":2,"type":"note","at":[220,180],"body":"mine"})),
         Rectangle => step("redaction.mark", json!({"page":2,"rect":[60,40,260,90]})),
         Whole => step("file.protect", json!({"openPassword":"matrix-password"})),
     }
@@ -78,7 +76,7 @@ fn want(a: Address, c: Change) -> Expected {
     if c.kind == Property || c.kind == Incremental {
         return A;
     }
-    let page_address = !matches!(a, CommentNm | FieldName | FigureNumber);
+    let page_address = !matches!(a, CommentNm | CommentIndex | FieldName | FigureNumber);
     let target = n == 2 || (a == PageRange && n == 3);
     if page_address {
         let displaced = match c.kind {
@@ -97,7 +95,7 @@ fn want(a: Address, c: Change) -> Expected {
             return R;
         }
     }
-    if a == CommentNm && c.kind == DeletePage && n == 2 {
+    if matches!(a, CommentNm | CommentIndex) && c.kind == DeletePage && n == 2 {
         return D;
     }
     if a == FieldName && c.kind == DeletePage && n == 2 {
@@ -115,8 +113,6 @@ fn want(a: Address, c: Change) -> Expected {
         CommentNm | CommentIndex if n == 2 => match c.kind {
             CommentText => C, // same-field rule: contents is replaced
             DeleteComment => D,
-            MoveComment if a == CommentIndex => R,
-            Slot { before: true, .. } if a == CommentIndex => R,
             _ => A,
         },
         FieldName if n == 2 && c.kind == FieldRename => R,

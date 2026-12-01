@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { TesseraIcons } from '@kition/sdk/editor'
 import { Button, Checkbox, IconButton, Select, TextInput, Textarea, useEngineQuery, useKitEditor } from '@kition/sdk/editor'
 import { ComboInput, ListBox, Panel as SidePanelFrame, RadioGroup } from '@kition/tessera/ui'
@@ -8,7 +8,7 @@ import { Bookmarks, type BookmarkDraft } from './Bookmarks'
 import { focusPages } from './focus'
 import { SearchPanel } from './SearchPanel'
 import type { Match } from './FindBar'
-import { STATUSES, commentRef, sameComment, shownDate, statusOf, type CommentItem } from './comments'
+import { STATUSES, commentItems, commentRef, sameComment, shownDate, statusOf, type CommentItem } from './comments'
 
 
 const Bookmark = TesseraIcons.BookmarkIcon
@@ -123,7 +123,8 @@ function Comments({ chosen, onChoose, onMenu, reply: replyAsked, onReplying }: {
   onReplying: () => void
 }) {
   const { t, phrase: p, run, enabled, host } = useKitEditor()
-  const items = useEngineQuery<{ comments: CommentItem[] }>('comment.list')?.comments ?? []
+  const answer = useEngineQuery<unknown>('comment.list')
+  const items = useMemo(() => commentItems(answer), [answer])
   const [editing, setEditing] = useState<{ item: CommentItem; text: string } | null>(null)
   const [reply, setReply] = useState('')
   // The chosen comment (on the page too) is scrolled into view; a reply asked for from its menu takes the keyboard.
@@ -155,13 +156,13 @@ function Comments({ chosen, onChoose, onMenu, reply: replyAsked, onReplying }: {
     if (!editing) return
     const { item, text } = editing
     setEditing(null)
-    if (text !== (item.contents ?? '')) await run('comment.edit', { ...commentRef(item), contents: text })
+    if (text !== (item.contents ?? '')) await run('comment.edit', { ...commentRef(item), body: text })
   }
   const send = async (item: CommentItem) => {
     const text = reply.trim()
     if (!text) return
     setReply('')
-    await run('comment.reply', { ...commentRef(item), text })
+    await run('comment.reply', { ...commentRef(item), body: text })
   }
   const remove = async (item: CommentItem) => {
     onChoose(null)
@@ -212,8 +213,8 @@ function Comments({ chosen, onChoose, onMenu, reply: replyAsked, onReplying }: {
           className="pdf-comment-status-field"
           aria-label={t('status')}
           value={statusOf(item)}
-          disabled={!enabled('comment.setStatus')}
-          onChange={(event) => void run('comment.setStatus', { ...commentRef(item), status: event.target.value })}
+          disabled={!enabled('comment.setReviewState')}
+          onChange={(event) => void run('comment.setReviewState', { ...commentRef(item), state: event.target.value })}
           data-testid="pdf-comment-set-status"
         >
           {STATUSES.map((status) => <option key={status} value={status}>{t(`status_${status}`)}</option>)}

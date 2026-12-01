@@ -1,7 +1,7 @@
 //! The kit's declarations for the premise guard, checked against the commands' schemas and their effects:
 //!
-//! - every integer parameter that says it takes ids is marked (a comment's `page` and `index` are
-//!   places), `kition_kit::testing::check_id_params`; the one allowed is a read's;
+//! - every integer parameter that says it takes ids is marked (an item's `page` and `index` are
+//!   places; a comment thread is named by its string `id`), `kition_kit::testing::check_id_params`;
 //! - every parameter that addresses something (a page, a comment, a field, an item of a list)
 //!   changes what the write holds when it names something else (`premises::under`), or is
 //!   allowed with why;
@@ -78,7 +78,7 @@ pub fn fixture() -> PdfDocument {
     }
     for n in 1..=3 {
         doc.execute("page.addText", json!({ "page": n, "at": [72, 60], "text": format!("Page {n}") })).unwrap();
-        doc.execute("comment.add", json!({ "page": n, "type": "note", "at": [100, 100], "contents": format!("note {n}") })).unwrap();
+        doc.execute("comment.add", json!({ "page": n, "type": "note", "at": [100, 100], "body": format!("note {n}") })).unwrap();
         doc.execute("form.addField", json!({ "page": n, "type": "text", "rect": [72, 600, 300, 624], "name": format!("F{n}") })).unwrap();
         doc.execute("bookmark.add", json!({ "page": n, "title": format!("B{n}") })).unwrap();
         doc.execute("link.add", json!({ "page": n, "rect": [100, 300, 200, 320], "url": format!("https://example.com/{n}") })).unwrap();
@@ -90,9 +90,9 @@ pub fn fixture() -> PdfDocument {
 #[test]
 fn every_integer_id_parameter_is_marked() {
     let commands = fixture().commands();
-    // Reads hold nothing, so they are not marked (a place on a read would hold the objects there).
-    let allow = [("comment.previewImage", "page")];
-    kition_kit::testing::check_id_params(&commands, &allow).unwrap_or_else(|problems| panic!("{problems:#?}"));
+    // Reads hold nothing, so they are not marked (a place on a read would hold the objects there);
+    // none takes integer ids now that comments are named by their string id.
+    kition_kit::testing::check_id_params(&commands, &[]).unwrap_or_else(|problems| panic!("{problems:#?}"));
 }
 
 /// Two values of an address parameter that name two different things on [`fixture`], with the
@@ -172,17 +172,33 @@ fn the_kit_keeps_no_editor_state_and_no_command_reads_one() {
     assert!(reading.is_empty(), "{reading:?}");
 }
 
-/// Writes with parameters valid on [`fixture`].
+/// A comment named in a row as `comment:<page>/<place in /Annots>` (the names [`as_expected`]
+/// gives), as its id on `objects`: comment threads take only their id.
+fn comment_named(name: &str, objects: &kition_pdf_engine::projection::Projection) -> Option<String> {
+    let (page, index) = name.strip_prefix("comment:")?.split_once('/')?;
+    Some(objects.comment_at(page.parse().ok()?, index.parse().ok()?)?.1.id.clone())
+}
+
+/// `params` with an `id` written as `comment:<page>/<index>` replaced by that comment's id.
+fn with_ids(params: &Value, objects: &kition_pdf_engine::projection::Projection) -> Value {
+    let mut params = params.clone();
+    if let Some(id) = params.get("id").and_then(Value::as_str).and_then(|name| comment_named(name, objects)) {
+        params["id"] = json!(id);
+    }
+    params
+}
+
+/// Writes with parameters valid on [`fixture`] (a comment's `id` as [`with_ids`] reads it).
 fn writes() -> Vec<(&'static str, Value)> {
     vec![
-        ("comment.edit", json!({ "page": 2, "index": 1, "contents": "x" })),
-        ("comment.edit", json!({ "page": 2, "index": 1, "color": "blue" })),
-        ("comment.edit", json!({ "page": 2, "index": 1, "move": [10, 10] })),
-        ("comment.setStatus", json!({ "page": 1, "index": 1, "status": "accepted" })),
-        ("comment.mark", json!({ "page": 1, "index": 1, "marked": true })),
-        ("comment.lock", json!({ "page": 3, "index": 1, "locked": true })),
-        ("comment.delete", json!({ "page": 3, "index": 1 })),
-        ("comment.reply", json!({ "page": 2, "index": 1, "text": "r" })),
+        ("comment.edit", json!({ "id": "comment:2/1", "body": "x" })),
+        ("comment.edit", json!({ "id": "comment:2/1", "color": "blue" })),
+        ("comment.move", json!({ "id": "comment:2/1", "anchor": { "point": { "x": 110, "y": 110 } } })),
+        ("comment.setReviewState", json!({ "id": "comment:1/1", "state": "accepted" })),
+        ("comment.mark", json!({ "id": "comment:1/1", "marked": true })),
+        ("comment.lock", json!({ "id": "comment:3/1", "locked": true })),
+        ("comment.delete", json!({ "id": "comment:3/1" })),
+        ("comment.reply", json!({ "id": "comment:2/1", "body": "r" })),
         ("form.fill", json!({ "values": { "F2": "x" } })),
         ("form.setProps", json!({ "field": "F3", "tooltip": "t" })),
         ("form.setProps", json!({ "field": "F1", "required": true })),
@@ -198,7 +214,7 @@ fn writes() -> Vec<(&'static str, Value)> {
         ("link.edit", json!({ "page": 1, "index": 3, "url": "https://example.com/z" })),
         ("link.delete", json!({ "page": 2, "index": 3 })),
         ("bookmark.add", json!({ "page": 1, "title": "New", "position": 1 })),
-        ("comment.add", json!({ "page": 2, "type": "note", "at": [300, 300], "contents": "n" })),
+        ("comment.add", json!({ "page": 2, "type": "note", "at": [300, 300], "body": "n" })),
         ("page.addText", json!({ "page": 3, "at": [72, 200], "text": "t" })),
         ("form.addField", json!({ "page": 1, "type": "text", "rect": [72, 400, 300, 424], "name": "New" })),
         ("file.setInitialView", json!({ "layout": "single" })),
@@ -257,7 +273,7 @@ fn a_seeded_sample_of_writes_holds_every_object_it_changes() {
     for (command, params) in shuffled(writes()).into_iter().take(20) {
         println!("sampled: {command} {params}");
         let mut doc = fixture();
-        let mut params = params;
+        let mut params = with_ids(&params, &doc.objects());
         if command.starts_with("link.") {
             // A link's index counts every annotation of its page: read it.
             let links = doc.execute("link.list", json!({})).unwrap();
@@ -309,15 +325,8 @@ fn a_seeded_sample_of_writes_holds_every_object_it_changes() {
                     changed_any = true;
                     let holds = premise.and_then(|premise| premise.fields.clone());
                     // Check the supplied output as well as the hold on the value replaced.
-                    if command == "comment.edit"
-                        && id
-                            == before
-                                .comment_at(params["page"].as_u64().unwrap_or(0), params["index"].as_u64().unwrap_or(0))
-                                .map(|(_, c)| c.id.as_str())
-                                .unwrap_or_default()
-                        && params.get("contents").is_some()
-                    {
-                        assert_eq!(now[id].0["contents"], params["contents"]);
+                    if command == "comment.edit" && params["id"].as_str() == Some(id.as_str()) && params.get("body").is_some() {
+                        assert_eq!(now[id].0["contents"], params["body"]);
                     }
                     let unheld: Vec<&String> = match (premise, &holds) {
                         (None, _) => fields.iter().collect(),
@@ -345,7 +354,7 @@ fn a_seeded_sample_of_writes_holds_every_object_it_changes() {
 /// What one write holds, as the independent check writes it down from the handler: for each
 /// object (`page:N` for the page at N now, `comment:P/I` for the comment at page P, annotation I,
 /// `field:<name>`), the fields held (`*`: the object only, no field), and the content facts by
-/// kind.
+/// kind. A comment's `id` in the parameters is written by the same name ([`with_ids`]).
 type Expected = (&'static str, Value, &'static [(&'static str, &'static [&'static str])], &'static [&'static str]);
 
 /// 41 commands with parameters valid on [`fixture`], each with what its handler (in
@@ -355,27 +364,23 @@ type Expected = (&'static str, Value, &'static [(&'static str, &'static [&'stati
 fn expected() -> Vec<Expected> {
     const G: &[&str] = &["width", "height", "rotation", "boxes"];
     vec![
-        // comments.rs comment.edit: comment_target (id, or page + index), then each set member.
-        ("comment.edit", json!({ "page": 2, "index": 1, "contents": "x" }), &[("page:2", &["*"]), ("comment:2/1", &["contents", "type"])], &[]),
-        ("comment.edit", json!({ "page": 2, "index": 1, "move": [5, 5] }), &[("page:2", G), ("comment:2/1", &["rect"])], &[]),
+        // comments.rs comment.edit: comment_target (the thread's id; no page is named), then each
+        // set member. comment.move converts its point through the page's geometry.
+        ("comment.edit", json!({ "id": "comment:2/1", "body": "x" }), &[("comment:2/1", &["contents", "type"])], &[]),
         (
-            "comment.edit",
-            json!({ "page": 1, "index": 1, "opacity": 0.5, "width": 2 }),
-            &[("page:1", &["*"]), ("comment:1/1", &["opacity", "width"])],
+            "comment.move",
+            json!({ "id": "comment:2/1", "anchor": { "point": { "x": 105, "y": 105 } } }),
+            &[("page:2", G), ("comment:2/1", &["rect"])],
             &[],
         ),
-        (
-            "comment.setStatus",
-            json!({ "page": 1, "index": 1, "status": "accepted" }),
-            &[("page:1", &["*"]), ("comment:1/1", &["status", "rect", "color"])],
-            &[],
-        ),
-        ("comment.mark", json!({ "page": 3, "index": 1, "marked": true }), &[("page:3", &["*"]), ("comment:3/1", &["marked", "rect"])], &[]),
-        ("comment.lock", json!({ "page": 3, "index": 1, "locked": true }), &[("page:3", &["*"]), ("comment:3/1", &["locked"])], &[]),
-        ("comment.delete", json!({ "page": 3, "index": 1 }), &[("page:3", &["*"]), ("comment:3/1", &["*"])], &[]),
-        ("comment.reply", json!({ "page": 2, "index": 1, "text": "r" }), &[("page:2", &["*"]), ("comment:2/1", &["rect", "color"])], &[]),
+        ("comment.edit", json!({ "id": "comment:1/1", "opacity": 0.5, "width": 2 }), &[("comment:1/1", &["opacity", "width"])], &[]),
+        ("comment.setReviewState", json!({ "id": "comment:1/1", "state": "accepted" }), &[("comment:1/1", &["status", "rect", "color"])], &[]),
+        ("comment.mark", json!({ "id": "comment:3/1", "marked": true }), &[("comment:3/1", &["marked", "rect"])], &[]),
+        ("comment.lock", json!({ "id": "comment:3/1", "locked": true }), &[("comment:3/1", &["locked"])], &[]),
+        ("comment.delete", json!({ "id": "comment:3/1" }), &[("comment:3/1", &["*"])], &[]),
+        ("comment.reply", json!({ "id": "comment:2/1", "body": "r" }), &[("comment:2/1", &["rect", "color"])], &[]),
         // comments.rs comment.add: the page, a point converted through its geometry; `find` reads its text.
-        ("comment.add", json!({ "page": 2, "type": "note", "at": [300, 300], "contents": "n" }), &[("page:2", G)], &[]),
+        ("comment.add", json!({ "page": 2, "type": "note", "at": [300, 300], "body": "n" }), &[("page:2", G)], &[]),
         ("comment.add", json!({ "page": 1, "type": "highlight", "find": "Page" }), &[("page:1", G)], &["text"]),
         // forms.rs form.fill: each named field's value (and the check box states showing it).
         (
@@ -496,6 +501,7 @@ fn an_independent_seeded_check_of_thirty_declarations() {
     let mut wrong = Vec::new();
     let sample: Vec<Expected> = shuffled(expected()).into_iter().take(30).collect();
     for (command, params, holds, kinds) in &sample {
+        let params = &with_ids(params, &objects);
         let (got, got_kinds) = as_expected(&under(command, params, &objects), &objects);
         let want: BTreeMap<String, BTreeSet<String>> =
             holds.iter().map(|(id, fields)| ((*id).to_owned(), fields.iter().map(|f| (*f).to_owned()).collect())).collect();

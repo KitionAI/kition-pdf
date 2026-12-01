@@ -84,7 +84,7 @@ export async function saveScenarios({ page, kit, bytes, manifest, result, snapsh
     try { const evidence = await action(); Object.assign(check, { status: 'passed', ...(evidence ?? {}) }) }
     catch (error) { Object.assign(check, { status: 'failed', error: safe(error) }); throw error }
   }
-  await run(0, async () => { await open(bytes); await bookmarks(0); assert.equal((await ask('comment.list')).result.comments.length, 0) })
+  await run(0, async () => { await open(bytes); await bookmarks(0); assert.equal((await ask('comment.list')).result.threads.length, 0) })
   await run(1, async () => {
     // The bookmark is the agent's step (ai.run), so it is in the agent's undo scope (KitModel M12a,
     // engine rule E14a): the person's history, which inspect's canUndo and canRedo describe, has
@@ -149,14 +149,14 @@ export async function saveScenarios({ page, kit, bytes, manifest, result, snapsh
   })
   await run(10, async () => { await open(held.data); await bookmarks(3) })
   await run(11, async () => { await open(latest.data); await bookmarks(4) })
-  const annotation = { page: 1, rect: [170, 150, 210, 180], width: 2, color: '#ff0000', contents: 'Original save rectangle' }
+  const annotation = { page: 1, rect: [170, 150, 210, 180], width: 2, color: '#ff0000', body: 'Original save rectangle' }
   const comment = async () => {
-    const comments = (await ask('comment.list')).result.comments
+    const comments = (await ask('comment.list')).result.threads
     assert.equal(comments.length, 1)
     const item = comments[0]
-    assert.equal(item.page, annotation.page); assert.equal(item.contents, annotation.contents)
+    assert.equal(item.page, annotation.page); assert.equal(item.comments[0].body, annotation.body)
     assert.deepEqual(item.rect, annotation.rect)
-    return { page: item.page, rect: item.rect, type: item.type, contents: item.contents }
+    return { page: item.page, rect: item.rect, type: item.type, body: item.comments[0].body }
   }
   await run(12, async () => {
     assert.equal((await ask('comment.add', { ...annotation, type: 'rectangle' })).changed, true)

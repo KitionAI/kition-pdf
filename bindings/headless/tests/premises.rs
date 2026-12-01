@@ -7,27 +7,40 @@
 mod common;
 
 use common::*;
-use serde_json::json;
+use serde_json::{Value, json};
 
 const CHANGED: Want = Want::Refused("changed");
 
-/// A comment addressed by page and index rests on which comment that is and the members it sets.
+/// The id of page `page`'s first comment thread, as `comment.list` gives it.
+fn comment_id(f: &Fixture, page: u64) -> Value {
+    read_on_disk(&f.file(), "comment.list", json!({ "page": page }))["threads"][0]["id"].clone()
+}
+
+/// A comment thread (named by its id: threads have no other address) rests on which comment that
+/// is and the members it sets; a write that names a page by its number (a comment at a point of
+/// it) rests on which page that is.
 #[tokio::test(flavor = "multi_thread")]
 async fn comments_by_index_hold_the_comment_there_and_the_members_set() {
     let f = Fixture::new(3);
-    let mine = |text: &str| step("comment.edit", json!({ "page": 2, "index": 1, "contents": text }));
+    let (two, three) = (comment_id(&f, 2), comment_id(&f, 3));
+    let mine = |text: &str| step("comment.edit", json!({ "id": two, "body": text }));
     // Another comment's change, on another page: applies.
-    case(&f, &[("comment.edit", json!({ "page": 3, "index": 1, "contents": "theirs" }))], mine("a"), Want::Applies).await;
+    case(&f, &[("comment.edit", json!({ "id": three, "body": "theirs" }))], mine("a"), Want::Applies).await;
     // The same comment's colour: a member the write does not set.
-    case(&f, &[("comment.edit", json!({ "page": 2, "index": 1, "color": "blue" }))], mine("b"), Want::Applies).await;
+    case(&f, &[("comment.edit", json!({ "id": two, "color": "blue" }))], mine("b"), Want::Applies).await;
     // The same comment's text: refused.
-    case(&f, &[("comment.edit", json!({ "page": 2, "index": 1, "contents": "theirs" }))], mine("c"), CHANGED).await;
+    case(&f, &[("comment.edit", json!({ "id": two, "body": "theirs" }))], mine("c"), CHANGED).await;
     // A page put before: page 2 is another page now. Two pages are listed: the one pushed out of
     // the place the write names and the one that moved into it.
-    case(&f, &[("page.insertBlank", json!({ "at": 1 }))], mine("d"), Want::Refused("relocated+relocated")).await;
+    case(
+        &f,
+        &[("page.insertBlank", json!({ "at": 1 }))],
+        step("comment.add", json!({ "page": 2, "type": "note", "at": [200, 200], "body": "d" })),
+        Want::Refused("relocated+relocated"),
+    )
+    .await;
     // A page put after: applies.
-    case(&f, &[("page.insertBlank", json!({ "at": 5 }))], step("comment.edit", json!({ "page": 3, "index": 1, "contents": "e" })), Want::Applies)
-        .await;
+    case(&f, &[("page.insertBlank", json!({ "at": 5 }))], step("comment.edit", json!({ "id": three, "body": "e" })), Want::Applies).await;
     f.shutdown().await;
 }
 
@@ -35,10 +48,10 @@ async fn comments_by_index_hold_the_comment_there_and_the_members_set() {
 #[tokio::test(flavor = "multi_thread")]
 async fn comments_by_id_follow_the_comment() {
     let f = Fixture::new(3);
-    let id = read_on_disk(&f.file(), "comment.list", json!({ "page": 2 }))["comments"][0]["id"].clone();
-    let mine = |text: &str| step("comment.edit", json!({ "id": id, "contents": text }));
+    let id = comment_id(&f, 2);
+    let mine = |text: &str| step("comment.edit", json!({ "id": id, "body": text }));
     case(&f, &[("page.insertBlank", json!({ "at": 1 }))], mine("a"), Want::Applies).await;
-    case(&f, &[("comment.edit", json!({ "id": id, "contents": "theirs" }))], mine("b"), CHANGED).await;
+    case(&f, &[("comment.edit", json!({ "id": id, "body": "theirs" }))], mine("b"), CHANGED).await;
     case(&f, &[("comment.delete", json!({ "id": id }))], mine("c"), Want::Refused("deleted")).await;
     f.shutdown().await;
 }
@@ -72,7 +85,7 @@ async fn page_writes_hold_the_page_the_index_names() {
         .await;
     case(
         &f,
-        &[("comment.add", json!({ "page": 1, "type": "note", "at": [300, 300], "contents": "theirs" }))],
+        &[("comment.add", json!({ "page": 1, "type": "note", "at": [300, 300], "body": "theirs" }))],
         step("page.delete", json!({ "pages": [2] })),
         Want::Applies,
     )
@@ -84,8 +97,8 @@ async fn page_writes_hold_the_page_the_index_names() {
 #[tokio::test(flavor = "multi_thread")]
 async fn writes_at_a_point_hold_the_page_and_its_geometry() {
     let f = Fixture::new(3);
-    let mine = || step("comment.add", json!({ "page": 2, "type": "note", "at": [200, 200], "contents": "mine" }));
-    case(&f, &[("comment.add", json!({ "page": 2, "type": "note", "at": [300, 300], "contents": "theirs" }))], mine(), Want::Applies).await;
+    let mine = || step("comment.add", json!({ "page": 2, "type": "note", "at": [200, 200], "body": "mine" }));
+    case(&f, &[("comment.add", json!({ "page": 2, "type": "note", "at": [300, 300], "body": "theirs" }))], mine(), Want::Applies).await;
     case(&f, &[("page.setBox", json!({ "pages": [2], "box": "crop", "margins": [36, 36, 36, 36] }))], mine(), CHANGED).await;
     case(&f, &[("page.rotate", json!({ "pages": [2], "degrees": 90 }))], mine(), CHANGED).await;
     // Page 2 moved away and page 3 moved into its place: both are listed.
@@ -99,7 +112,7 @@ async fn writes_at_a_point_hold_the_page_and_its_geometry() {
 async fn page_insertion_holds_its_neighbours() {
     let f = Fixture::new(3);
     let mine = || step("page.insertBlank", json!({ "at": 2 }));
-    case(&f, &[("comment.add", json!({ "page": 3, "type": "note", "at": [300, 300], "contents": "theirs" }))], mine(), Want::Applies).await;
+    case(&f, &[("comment.add", json!({ "page": 3, "type": "note", "at": [300, 300], "body": "theirs" }))], mine(), Want::Applies).await;
     case(&f, &[("page.delete", json!({ "pages": [4] }))], mine(), Want::Applies).await;
     // The two pages either side: the first deleted, the second moved to where the first was.
     case(&f, &[("page.delete", json!({ "pages": [1] }))], mine(), Want::Refused("relocated+relocated+deleted")).await;
@@ -124,7 +137,7 @@ async fn content_items_hold_the_item_at_the_index() {
 async fn bookmarks_hold_the_parents_children() {
     let f = Fixture::new(3);
     let mine = || step("bookmark.add", json!({ "page": 2, "title": "Mine", "position": 2 }));
-    case(&f, &[("comment.add", json!({ "page": 2, "type": "note", "at": [300, 300], "contents": "theirs" }))], mine(), Want::Applies).await;
+    case(&f, &[("comment.add", json!({ "page": 2, "type": "note", "at": [300, 300], "body": "theirs" }))], mine(), Want::Applies).await;
     case(&f, &[("bookmark.add", json!({ "page": 3, "title": "Theirs", "position": 1 }))], mine(), Want::Refused("relocated+relocated+relocated"))
         .await;
     case(&f, &[("bookmark.add", json!({ "page": 3, "title": "After" }))], mine(), Want::Applies).await;
@@ -162,11 +175,11 @@ async fn links_hold_the_link_at_the_index() {
 async fn document_settings_hold_the_whole_document() {
     let f = Fixture::new(2);
     let mine = || step("file.setInitialView", json!({ "layout": "single" }));
-    case(&f, &[("comment.add", json!({ "page": 2, "type": "note", "at": [300, 300], "contents": "theirs" }))], mine(), Want::Applies).await;
+    case(&f, &[("comment.add", json!({ "page": 2, "type": "note", "at": [300, 300], "body": "theirs" }))], mine(), Want::Applies).await;
     case(&f, &[("file.setInitialView", json!({ "layout": "two_up" }))], mine(), CHANGED).await;
     case(&f, &[], mine(), Want::Applies).await;
     let protect = || step("file.protect", json!({ "openPassword": "secret" }));
-    case(&f, &[("comment.add", json!({ "page": 1, "type": "note", "at": [300, 300], "contents": "theirs" }))], protect(), CHANGED).await;
+    case(&f, &[("comment.add", json!({ "page": 1, "type": "note", "at": [300, 300], "body": "theirs" }))], protect(), CHANGED).await;
     f.shutdown().await;
 }
 
@@ -224,7 +237,7 @@ async fn a_field_without_a_name_holds_every_name() {
 async fn a_footer_with_the_number_of_pages_holds_every_page() {
     let f = Fixture::new(3);
     let mine = || step("file.setHeaderFooter", json!({ "pages": [1], "footerCenter": "<<1>> of <<n>>" }));
-    case(&f, &[("comment.edit", json!({ "page": 3, "index": 1, "contents": "theirs" }))], mine(), Want::Applies).await;
+    case(&f, &[("comment.edit", json!({ "id": comment_id(&f, 3), "body": "theirs" }))], mine(), Want::Applies).await;
     case(&f, &[("page.insertBlank", json!({ "at": 4 }))], mine(), CHANGED).await;
     f.shutdown().await;
 }
@@ -256,9 +269,10 @@ async fn a_measurement_holds_the_pages_scale() {
 #[tokio::test(flavor = "multi_thread")]
 async fn a_reply_holds_what_it_copies() {
     let f = Fixture::new(2);
-    let mine = || step("comment.reply", json!({ "page": 1, "index": 1, "text": "mine" }));
-    case(&f, &[("comment.edit", json!({ "page": 1, "index": 1, "contents": "theirs" }))], mine(), Want::Applies).await;
-    case(&f, &[("comment.edit", json!({ "page": 1, "index": 1, "color": "blue" }))], mine(), CHANGED).await;
+    let id = comment_id(&f, 1);
+    let mine = || step("comment.reply", json!({ "id": id, "body": "mine" }));
+    case(&f, &[("comment.edit", json!({ "id": id, "body": "theirs" }))], mine(), Want::Applies).await;
+    case(&f, &[("comment.edit", json!({ "id": id, "color": "blue" }))], mine(), CHANGED).await;
     f.shutdown().await;
 }
 
@@ -279,7 +293,7 @@ async fn a_redaction_by_a_rectangle_holds_the_content_it_covers() {
 #[tokio::test(flavor = "multi_thread")]
 async fn a_note_at_a_point_holds_only_the_page() {
     let f = Fixture::new(2);
-    let mine = || step("comment.add", json!({ "page": 1, "type": "note", "at": [80, 62], "contents": "mine" }));
+    let mine = || step("comment.add", json!({ "page": 1, "type": "note", "at": [80, 62], "body": "mine" }));
     case(&f, &[("content.set", json!({ "page": 1, "index": 1, "text": "Other text" }))], mine(), Want::Applies).await;
     case(&f, &[("page.rotate", json!({ "pages": [1], "degrees": 90 }))], mine(), CHANGED).await;
     f.shutdown().await;

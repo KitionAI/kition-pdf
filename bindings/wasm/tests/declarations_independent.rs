@@ -30,13 +30,13 @@ pub fn fixture() -> PdfDocument {
     }
     for n in 1..=3 {
         doc.execute("page.addText", json!({ "page": n, "at": [72, 60], "text": format!("Page {n}") })).unwrap();
-        doc.execute("comment.add", json!({ "page": n, "type": "note", "at": [100, 100], "contents": format!("note {n}") })).unwrap();
+        doc.execute("comment.add", json!({ "page": n, "type": "note", "at": [100, 100], "body": format!("note {n}") })).unwrap();
         doc.execute("form.addField", json!({ "page": n, "type": "text", "rect": [72, 600, 300, 624], "name": format!("F{n}") })).unwrap();
         doc.execute("bookmark.add", json!({ "page": n, "title": format!("B{n}") })).unwrap();
         doc.execute("link.add", json!({ "page": n, "rect": [100, 300, 200, 320], "url": format!("https://example.com/{n}") })).unwrap();
     }
     doc.execute("form.addField", json!({ "page": 1, "type": "radio", "rect": [72, 650, 90, 668], "name": "R" })).unwrap();
-    doc.execute("comment.add", json!({ "page": 3, "type": "textbox", "rect": [300, 400, 450, 450], "contents": "box" })).unwrap();
+    doc.execute("comment.add", json!({ "page": 3, "type": "textbox", "rect": [300, 400, 450, 450], "body": "box" })).unwrap();
     let bytes = doc.save(None).unwrap();
     PdfDocument::open("Report.pdf", &bytes).unwrap()
 }
@@ -75,8 +75,8 @@ fn row(command: &'static str, params: Value, holds: &[(&str, &[&'static str])], 
     }
 }
 
-/// An annotation by `page` and `index` holds where the comments and links before it are: the index
-/// counts every annotation of the page (comments.rs `comment_target`, links.rs), so one of them
+/// A link by `page` and `index` holds where the comments and links before it are: the index
+/// counts every annotation of the page (links.rs), so one of them
 /// gone or come names another annotation (added after the extended table's first run:
 /// a link by index after the comment before it was deleted failed at the kit instead of
 /// being refused).
@@ -87,6 +87,11 @@ fn row(command: &'static str, params: Value, holds: &[(&str, &[&'static str])], 
 fn readings(doc: &mut PdfDocument) -> Vec<Row> {
     let (l1, l2) = (link(doc, 1), link(doc, 2));
     let tb = text_box(doc);
+    // Comment threads are named by their id (comments.rs `comment_target`): the thread at page P,
+    // place I in /Annots (`comment:P/I`).
+    let objects = doc.objects();
+    let comment = |page: u64, index: u64| objects.comment_at(page, index).unwrap().1.id.clone();
+    let (c11, c21, c31, ctb) = (comment(1, 1), comment(2, 1), comment(3, 1), comment(3, tb));
     let pages = |fields: &'static [&'static str]| -> Vec<(&'static str, &'static [&'static str])> {
         vec![("page:1", fields), ("page:2", fields), ("page:3", fields)]
     };
@@ -163,8 +168,9 @@ fn readings(doc: &mut PdfDocument) -> Vec<Row> {
         row("bookmark_delete", json!({ "path": [2] }), &[], &[], &["all"]),
         row("bookmark_move", json!({ "path": [3], "position": 1 }), &[], &[], &["all"]),
         row("bookmark_set_page", json!({ "path": [1], "page": 2 }), &[], &[], &["all"]),
-        // ---- Comments (comments.rs comment_target: `index` is the place in /Annots).
-        row("comment.add", json!({ "page": 2, "type": "note", "at": [300, 300], "contents": "n" }), &[("page:2", G)], &[("pdf", "pages")], &[]),
+        // ---- Comments (comments.rs comment_target: a thread by its id, wherever its page is; no
+        // page or place in /Annots is named, so none is held).
+        row("comment.add", json!({ "page": 2, "type": "note", "at": [300, 300], "body": "n" }), &[("page:2", G)], &[("pdf", "pages")], &[]),
         row("comment.add", json!({ "page": 1, "type": "highlight", "find": "Page" }), &[("page:1", G)], &[("pdf", "pages")], &["text"]),
         // `all`: every match on the page (comments.rs), not every page. was: the whole document.
         row("comment.add", json!({ "page": 1, "type": "highlight", "find": "Page", "all": true }), &[("page:1", G)], &[("pdf", "pages")], &["text"]),
@@ -177,70 +183,34 @@ fn readings(doc: &mut PdfDocument) -> Vec<Row> {
             &["covered"],
         ),
         // annot reply: copies the comment's /Rect and /C. was: only that it is there.
-        row(
-            "comment.reply",
-            json!({ "page": 2, "index": 1, "text": "r" }),
-            &[("page:2", STAR), ("comment:2/1", &["rect", "color"])],
-            &[("pdf", "pages"), ("page:2", "comments")],
-            &[],
-        ),
-        row(
-            "comment.setStatus",
-            json!({ "page": 1, "index": 1, "status": "accepted" }),
-            &[("page:1", STAR), ("comment:1/1", &["status", "rect", "color"])],
-            &[("pdf", "pages"), ("page:1", "comments")],
-            &[],
-        ),
+        row("comment.reply", json!({ "id": c21, "body": "r" }), &[("comment:2/1", &["rect", "color"])], &[], &[]),
+        row("comment.setReviewState", json!({ "id": c11, "state": "accepted" }), &[("comment:1/1", &["status", "rect", "color"])], &[], &[]),
+        // comment.resolve: reads the state the thread has, then writes a state reply like
+        // comment.setReviewState.
+        row("comment.resolve", json!({ "id": c11 }), &[("comment:1/1", &["status", "rect", "color"])], &[], &[]),
         // annot set_marked: copies /Rect.
-        row(
-            "comment.mark",
-            json!({ "page": 3, "index": 1, "marked": true }),
-            &[("page:3", STAR), ("comment:3/1", &["marked", "rect"])],
-            &[("pdf", "pages"), ("page:3", "comments")],
-            &[],
-        ),
-        row(
-            "comment.lock",
-            json!({ "page": 3, "index": 1, "locked": true }),
-            &[("page:3", STAR), ("comment:3/1", &["locked"])],
-            &[("pdf", "pages"), ("page:3", "comments")],
-            &[],
-        ),
-        row(
-            "comment.edit",
-            json!({ "page": 2, "index": 1, "contents": "x" }),
-            &[("page:2", STAR), ("comment:2/1", &["contents", "type"])],
-            &[("pdf", "pages"), ("page:2", "comments")],
-            &[],
-        ),
+        row("comment.mark", json!({ "id": c31, "marked": true }), &[("comment:3/1", &["marked", "rect"])], &[], &[]),
+        row("comment.lock", json!({ "id": c31, "locked": true }), &[("comment:3/1", &["locked"])], &[], &[]),
+        row("comment.edit", json!({ "id": c21, "body": "x" }), &[("comment:2/1", &["contents", "type"])], &[], &[]),
         // New text in a text box refits the box (annot set_contents fitted_box: /Rect, /BS).
         // was: the text only.
         row(
             "comment.edit",
-            json!({ "page": 3, "index": tb, "contents": "longer text" }),
-            &[
-                ("page:3", STAR),
-                (&format!("comment:3/{tb}"), &["contents", "type", "rect", "width"]),
-                ("comment:3/1", STAR),
-                (&format!("link:3/{}", link(doc, 3)), STAR),
-            ],
-            &[("pdf", "pages"), ("page:3", "comments")],
+            json!({ "id": ctb, "body": "longer text" }),
+            &[(&format!("comment:3/{tb}"), &["contents", "type", "rect", "width"])],
+            &[],
             &[],
         ),
+        // comment.move: the point through the page's geometry to a displacement (annot
+        // move_annotation).
         row(
-            "comment.edit",
-            json!({ "page": 2, "index": 1, "move": [5, 5] }),
+            "comment.move",
+            json!({ "id": c21, "anchor": { "point": { "x": 105, "y": 105 } } }),
             &[("page:2", G), ("comment:2/1", &["rect"])],
-            &[("pdf", "pages"), ("page:2", "comments")],
+            &[],
             &[],
         ),
-        row(
-            "comment.delete",
-            json!({ "page": 3, "index": 1 }),
-            &[("page:3", STAR), ("comment:3/1", STAR)],
-            &[("pdf", "pages"), ("page:3", "comments")],
-            &[],
-        ),
+        row("comment.delete", json!({ "id": c31 }), &[("comment:3/1", STAR)], &[], &[]),
         // comment.hide: a view setting of the session (engine set_hide_comments); the file does
         // not change. was: the whole document.
         row("comment.hide", json!({ "hidden": true }), &[], &[], &[]),

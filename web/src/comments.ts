@@ -1,4 +1,22 @@
-/** A comment as `comment.list` answers it, and what the Comments panel needs from one. */
+/** One comment of a thread as `comment.list` answers it. */
+export type ThreadComment = { id: string | null; author?: string | null; name?: string | null; body?: string | null; created?: string | null }
+
+/** A comment thread as `comment.list` answers it: `KitCommon`'s thread with this kit's own fields. */
+export type Thread = {
+  id: string | null
+  page: number
+  index: number
+  type: string
+  rect?: number[] | null
+  color?: string | null
+  reviewState?: string | null
+  resolved?: boolean
+  marked?: boolean
+  locked?: boolean
+  comments?: ThreadComment[]
+}
+
+/** What the Comments panel and the page layer need from a thread: its first comment's author, text and time, and its replies. */
 export type CommentItem = {
   id: string | null
   page: number
@@ -14,19 +32,45 @@ export type CommentItem = {
   replies?: CommentItem[]
 }
 
-/** The review statuses `comment.setStatus` takes, in its order. */
+/** A thread as the panel and the page layer show it. */
+export function commentItem(thread: Thread): CommentItem {
+  const [first, ...replies] = thread.comments ?? []
+  const reply = (comment: ThreadComment): CommentItem => ({ id: comment.id, page: thread.page, index: thread.index, type: 'Text', author: comment.author ?? null, contents: comment.body ?? null, modified: comment.created ?? null })
+  return {
+    id: thread.id,
+    page: thread.page,
+    index: thread.index,
+    type: thread.type,
+    author: first?.author ?? null,
+    contents: first?.body ?? null,
+    modified: first?.created ?? null,
+    rect: thread.rect,
+    color: thread.color,
+    status: thread.reviewState ?? null,
+    locked: thread.locked,
+    replies: replies.map(reply),
+  }
+}
+
+/** The threads of a `comment.list` answer, as the panel and the page layer show them. */
+export function commentItems(answer: unknown): CommentItem[] {
+  const threads = answer && typeof answer === 'object' ? (answer as { threads?: unknown }).threads : null
+  return Array.isArray(threads) ? (threads as Thread[]).filter((thread) => thread && typeof thread.page === 'number').map(commentItem) : []
+}
+
+/** The review states `comment.setReviewState` takes, in its order. */
 export const STATUSES = ['none', 'accepted', 'rejected', 'cancelled', 'completed'] as const
 
-/** What names a comment to the commands that act on one: its id, else its page and place on it. */
-export function commentRef(item: Pick<CommentItem, 'id' | 'page' | 'index'>): Record<string, unknown> {
-  return item.id ? { id: item.id } : { page: item.page, index: item.index }
+/** What names a comment thread to the commands that act on one: its id. */
+export function commentRef(item: Pick<CommentItem, 'id'>): Record<string, unknown> {
+  return { id: item.id }
 }
 
 export function sameComment(a: Pick<CommentItem, 'id' | 'page' | 'index'>, b: Pick<CommentItem, 'id' | 'page' | 'index'>) {
   return a.id && b.id ? a.id === b.id : !a.id && !b.id && a.page === b.page && a.index === b.index
 }
 
-/** A comment's status as one of `STATUSES` (the list answers the state's name, `Accepted`). */
+/** A thread's review state as one of `STATUSES`. */
 export function statusOf(item: Pick<CommentItem, 'status'>): (typeof STATUSES)[number] {
   const status = (item.status ?? 'none').toLowerCase()
   return (STATUSES as readonly string[]).includes(status) ? (status as (typeof STATUSES)[number]) : 'none'

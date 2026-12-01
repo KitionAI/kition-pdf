@@ -155,18 +155,19 @@ Opened `report.pdf`: 692 × 872
 
 > pdf_run {"path":"report.pdf","basis":"wja0","steps":[{"command":"comment.list","params":{"page":1}}]}
 Ran 1 commands on `report.pdf` (saved): 692 × 872 Changes: no object changed.
-{…"comments":[…,{"author":"Tomas Bekele","contents":"Say how many days the recall cost in total, not per bike.",
-  "id":"3173ca78-99bf-4a3b-8384-ef4acf67217a","page":1,"replies":[],"status":null,"type":"Text",…}, …],"count":9…}
+{"count":9,"threads":[…,{"id":"3173ca78-99bf-4a3b-8384-ef4acf67217a","anchor":{"label":"Page 1","page":"1",…},
+  "comments":[{"author":"Tomas Bekele","body":"Say how many days the recall cost in total, not per bike.",…}],
+  "resolved":false,"reviewState":null,"type":"Text",…}, …]}
 
 > pdf_run {"path":"report.pdf","basis":"wja0","steps":[
     {"command":"comment.reply","params":{"id":"3173ca78-99bf-4a3b-8384-ef4acf67217a","author":"Assistant",
-      "text":"Forty bikes for nine days: 360 bike-days in total."}},
-    {"command":"comment.setStatus","params":{"id":"3173ca78-99bf-4a3b-8384-ef4acf67217a","author":"Assistant","status":"accepted"}}]}
+      "body":"Forty bikes for nine days: 360 bike-days in total."}},
+    {"command":"comment.resolve","params":{"id":"3173ca78-99bf-4a3b-8384-ef4acf67217a","author":"Assistant"}}]}
 Ran 2 commands on `report.pdf` (saved): 692 × 872 Changes: objects 2 created, 2 changed.
 
 > pdf_run {"path":"report.pdf","steps":[{"command":"comment.list","params":{"page":1}}]}
-{…{"author":"Tomas Bekele","contents":"Say how many days the recall cost in total, not per bike.",…,
-  "replies":[{"author":"Assistant","contents":"Forty bikes for nine days: 360 bike-days in total.",…}],"status":"Accepted",…}…}
+{…{"id":"3173ca78-99bf-4a3b-8384-ef4acf67217a",…,"comments":[{"author":"Tomas Bekele","body":"Say how many days the recall cost in total, not per bike.",…},
+  {"author":"Assistant","body":"Forty bikes for nine days: 360 bike-days in total.",…}],"resolved":true,"reviewState":"completed",…}…}
 
 > pdf_check {"path":"report.pdf"}
 Checked `report.pdf`: the kit found nothing wrong.

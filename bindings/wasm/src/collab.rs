@@ -378,11 +378,11 @@ mod tests {
     }
 
     fn note(doc: &mut PdfDocument, page: u32, text: &str) {
-        doc.execute("comment.add", json!({ "page": page, "type": "note", "at": [100, 100], "contents": text })).unwrap();
+        doc.execute("comment.add", json!({ "page": page, "type": "note", "at": [100, 100], "body": text })).unwrap();
     }
 
     fn comment_count(doc: &mut PdfDocument) -> usize {
-        doc.execute("comment.list", json!({})).unwrap()["comments"].as_array().map_or(0, Vec::len)
+        doc.execute("comment.list", json!({})).unwrap()["threads"].as_array().map_or(0, Vec::len)
     }
 
     #[test]
@@ -418,7 +418,7 @@ mod tests {
     fn execute_as_records_the_given_origin() {
         let mut doc = PdfDocument::open("Report.pdf", &fixture()).unwrap();
         let agent = Origin::agent("agent:test");
-        doc.execute_as("comment.add", json!({ "page": 1, "type": "note", "at": [10, 10], "contents": "agent" }), &agent).unwrap();
+        doc.execute_as("comment.add", json!({ "page": 1, "type": "note", "at": [10, 10], "body": "agent" }), &agent).unwrap();
         assert_eq!(comment_count(&mut doc), 1);
         // Engine rule E14a: canUndo is the person's, who has no step; the agent's undo takes it back.
         assert!(!doc.can_undo());
@@ -552,7 +552,7 @@ mod tests {
     fn contents(doc: &mut PdfDocument) -> Vec<String> {
         let listed = doc.execute("comment.list", json!({})).unwrap();
         let mut out: Vec<String> =
-            listed["comments"].as_array().unwrap().iter().filter_map(|comment| comment["contents"].as_str().map(str::to_owned)).collect();
+            listed["threads"].as_array().unwrap().iter().filter_map(|comment| comment["comments"][0]["body"].as_str().map(str::to_owned)).collect();
         out.sort();
         out
     }
@@ -695,7 +695,7 @@ mod tests {
     /// The id the kit lists for the comment whose contents are `text`.
     fn listed_id(doc: &mut PdfDocument, text: &str) -> String {
         let listed = doc.execute("comment.list", json!({})).unwrap();
-        let found = listed["comments"].as_array().unwrap().iter().find(|comment| comment["contents"] == text).cloned();
+        let found = listed["threads"].as_array().unwrap().iter().find(|comment| comment["comments"][0]["body"] == text).cloned();
         found.and_then(|comment| comment["id"].as_str().map(str::to_owned)).unwrap_or_else(|| panic!("no comment {text}: {listed}"))
     }
 
@@ -774,7 +774,8 @@ mod tests {
         assert_eq!(described["capability"], "KitObjectModel 1.0");
         assert!(described["commands"].as_array().unwrap().iter().any(|command| command["id"] == "comment.add"));
 
-        let command = json!({ "ops": [{ "op": "command", "id": "comment.add", "params": { "page": 1, "type": "note", "at": [10, 10], "contents": "agent" } }] });
+        let command =
+            json!({ "ops": [{ "op": "command", "id": "comment.add", "params": { "page": 1, "type": "note", "at": [10, 10], "body": "agent" } }] });
         assert_eq!(exchange.batch(&mut doc, &command, true).unwrap_err().code, ModelErrorCode::ReadOnly);
         let before = doc.version().unwrap();
         exchange.batch(&mut doc, &command, false).unwrap();

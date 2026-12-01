@@ -63,7 +63,7 @@ export function PageMenu({ target, onClose, actions, hasSelection, pageCount, ha
           <>
             <MenuItem icon={TesseraIcons.PencilIcon} label={t('menuEditText')} onSelect={() => actions.editText(item)} disabled={!canEdit} testId="pdf-menu-edit-text" />
             <MenuItem icon={TesseraIcons.MessageSquareIcon} label={t('reply')} onSelect={() => actions.reply(item)} disabled={!enabled('comment.reply')} testId="pdf-menu-reply" />
-            <MenuItem label={t('menuSetStatus')} onSelect={() => actions.setStatus(item)} disabled={!enabled('comment.setStatus')} testId="pdf-menu-status" />
+            <MenuItem label={t('menuSetStatus')} onSelect={() => actions.setStatus(item)} disabled={!enabled('comment.setReviewState')} testId="pdf-menu-status" />
             <MenuItem icon={TesseraIcons.CopyIcon} label={t('menuCopyText')} onSelect={() => actions.copyText(item)} disabled={!item.contents} testId="pdf-menu-copy-text" />
             <MenuSeparator />
             <div className="pdf-menu-label" aria-hidden="true">{t('menuColor')}</div>

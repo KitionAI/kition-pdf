@@ -33,7 +33,7 @@ has no `pdf_export`.
   the top. `rect` is `[x0, y0, x1, y1]` in the same space.
 - **Lists give numbers:** links, comments, fields and figures are addressed by what their list
   command answers. Run [`link.list`](/kits/pdf/commands/link.list/),
-  [`comment.list`](/kits/pdf/commands/comment.list/), [`form.listFields`](/kits/pdf/commands/form.listFields/)
+  [`comment.list`](/kits/pdf/commands/comment.list/) (by the thread's `id`), [`form.listFields`](/kits/pdf/commands/form.listFields/)
   (by `name`) or [`accessibility.listFigures`](/kits/pdf/commands/accessibility.listFigures/) first, then
   use the `index` (counted from 1), `name` or `id` it gave. Don't guess a number.
 - The host's document is the open file, so leave out a command's `doc` parameter.
@@ -53,8 +53,9 @@ has no `pdf_export`.
 | `Bookmark` (in the root's `bookmarks`, its children in `children`) | `bookmark:<id>` | `title`, `page` (the page's tool id), `open` |
 
 The objects are read-only through `pdf_batch`: write with commands. Receipts (`changes`) and
-`others` name these objects. A comment's id is also what `comment.*` commands take as `id`;
-links, fields and bookmarks are addressed as their commands say (page and index, name, path).
+`others` name these objects. A comment's id is also what `comment.*` commands take as `id` (a thread's)
+and `comment` (one reply of it); links, fields and bookmarks are addressed as their commands say
+(page and index, name, path).
 
 Ids that survive another program's save:
 
@@ -98,8 +99,7 @@ value. A change to a different, unused field still merges.
 
 | Write | Rests on |
 |---|---|
-| Comments by `id`: `comment.edit`, `comment.setStatus`, `comment.mark`, `comment.lock`, `comment.reply`, `comment.delete` | The comment identity, written fields and consumed inputs (contents assignment holds old contents and subtype; new text in a text box also holds its `rect` and `width`, which it refits), for `move`/`rect` its page's geometry; a reply, status or check also the `rect` (and `color`) it copies |
-| The same by `page` and `index` | The page at that number, the comment at that index, and where the comments and links before it on the page are (the index counts every annotation): one of them gone or come refuses `relocated` |
+| Comment threads by `id`: `comment.edit`, `comment.move`, `comment.resolve`, `comment.setReviewState`, `comment.mark`, `comment.lock`, `comment.reply`, `comment.delete` | The thread's identity (and with `comment`, that reply's), written fields and consumed inputs (a `body` holds the old contents and subtype; new text in a text box also holds its `rect` and `width`, which it refits), for `comment.move` and `rect` its page's geometry; a reply, review state, resolve or check also the `status` it reads and the `rect` (and `color`) it copies |
 | `comment.add`, `page.addText`, `fillSign.add`, `measure.setScale` | The page and its geometry (size, rotation, boxes); `comment.add` that finds text: the page's text; a highlight (or other mark of text) by quads: the content under them |
 | `measure.distance`, `measure.perimeter`, `measure.area` | The page, its geometry and its scales (`/VP`, which the reading uses) |
 | `redaction.mark` | By `rect`: the page, its geometry and **the content under the rectangle** (the text lines and images it touches). Finding text: the text of `pages` (every page without). `wholePages`: the pages' geometry |
@@ -169,7 +169,8 @@ Where the guard is blind or coarse:
 | Place text on a page | [`page.addText`](/kits/pdf/commands/page.addText/) `{ "page": 1, "at": [x, y], "text": "..." }` |
 | List and fill form fields | [`form.listFields`](/kits/pdf/commands/form.listFields/), then [`form.fill`](/kits/pdf/commands/form.fill/) `{ "values": { "<field name>": "..." } }` |
 | List and delete links | [`link.list`](/kits/pdf/commands/link.list/), then [`link.delete`](/kits/pdf/commands/link.delete/) `{ "page": 1, "index": 1 }` |
-| List comments | [`comment.list`](/kits/pdf/commands/comment.list/) |
+| List comments | [`comment.list`](/kits/pdf/commands/comment.list/) `{ "resolved": false }` (open threads only) |
+| Comment, reply, resolve | [`comment.add`](/kits/pdf/commands/comment.add/) `{ "anchor": { "page": "1", "point": { "x": 72, "y": 60 } }, "body": "..." }`, then [`comment.reply`](/kits/pdf/commands/comment.reply/) `{ "id": "<thread id>", "body": "..." }` and [`comment.resolve`](/kits/pdf/commands/comment.resolve/) `{ "id": "<thread id>" }` |
 | Alternative text for a figure | [`accessibility.listFigures`](/kits/pdf/commands/accessibility.listFigures/), then [`accessibility.setAlt`](/kits/pdf/commands/accessibility.setAlt/) `{ "figure": 1, "alt": "..." }` |
 
 ## Example 1: rotate a page and add a title

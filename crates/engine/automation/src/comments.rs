@@ -1,4 +1,8 @@
-//! Comment tools: list, add, reply, set status, edit and delete (docs/architecture.md, Agent control).
+//! Comment tools: the `KitCommon` thread commands (list, add, reply, edit, resolve, move, delete, goto,
+//! next, previous) and this kit's own (review state, checkmark, lock) (docs/architecture.md, Agent control).
+//!
+//! A thread is a native PDF annotation and its replies (`/IRT`); its id is the annotation's `/NM`, or
+//! for one without, the id the object model gives it.
 //!
 //! Geometry follows the automation convention: points from the top-left of the displayed page,
 //! y down. It is converted to PDF user space (crop box, `/Rotate`) here.
@@ -144,39 +148,50 @@ impl Automation {
         ])
     }
 
-    /// Comments of a document, optionally only of one 0-based page.
+    /// Comments of a document (every annotation but pop-ups).
     fn comments(&self, a: &Args) -> Result<Vec<Annotation>> {
         let doc = self.doc(a)?;
         Ok(doc.info.annotations.iter().filter(|x| x.subtype != "Popup").cloned().collect())
     }
 
-    /// The (0-based page, index) a comment tool call refers to: `id`, or `page` + `index`.
-    fn comment_target(&self, a: &Args) -> Result<(usize, usize)> {
+    /// The (0-based page, index) of the comment with this id: the id `comment.list` gives, its
+    /// `/NM`, or for one without, the id the object model gives it (`kition_pdf_engine::projection`).
+    fn comment_by_id(&self, a: &Args, id: &str) -> Result<(usize, usize)> {
+        let objects = self.doc(a)?.projection().unwrap_or_default();
+        if let Some((page, _, comment)) = objects.comment(id) {
+            return Ok((page, comment.index.saturating_sub(1)));
+        }
         let all = self.comments(a)?;
-        if let Some(id) = a.opt_str("id")? {
-            // The comment's id as `comment.list` gives it: its `/NM`, or for one without, the id
-            // the object model gives it (`kition_pdf_engine::projection`).
-            let objects = self.doc(a)?.projection().unwrap_or_default();
-            if let Some((page, _, comment)) = objects.comment(id) {
-                return Ok((page, comment.index.saturating_sub(1)));
-            }
-            let c =
-                all.iter().find(|c| c.name.as_deref() == Some(id)).ok_or_else(|| failed(format!("no comment with id {id:?} (see comment.list)")))?;
-            return Ok((c.page, c.index));
-        }
-        let (Some(page), Some(index)) = (a.opt_int("page")?, a.opt_int("index")?) else {
-            return Err(ToolError::InvalidArgs("pass the comment's id, or page and index".into()));
-        };
-        let (page, index) = ((page.max(1) - 1) as usize, (index.max(1) - 1) as usize);
-        if !all.iter().any(|c| c.page == page && c.index == index) {
-            return Err(failed(format!("there is no comment {} on page {} (see comment.list)", index + 1, page + 1)));
-        }
-        Ok((page, index))
+        let c = all.iter().find(|c| c.name.as_deref() == Some(id)).ok_or_else(|| failed(format!("no comment with id {id:?} (see comment.list)")))?;
+        Ok((c.page, c.index))
     }
 
-    pub(crate) fn comment_list(&self, a: &Args) -> Result<Value> {
+    /// The (0-based page, index) of the thread a comment tool call names by `id`.
+    fn comment_target(&self, a: &Args) -> Result<(usize, usize)> {
+        self.comment_by_id(a, a.str("id")?)
+    }
+
+    /// The (0-based page, index) of the comment `comment` names in the thread `id` names: the
+    /// thread's own annotation when `comment` is absent (or is the thread's id), else a reply under
+    /// it at any depth.
+    fn comment_in_thread(&self, a: &Args) -> Result<(usize, usize)> {
+        let thread = self.comment_target(a)?;
+        let Some(comment) = a.opt_str("comment")?.filter(|c| Some(*c) != a.opt_str("id").ok().flatten()) else { return Ok(thread) };
+        let target = self.comment_by_id(a, comment)?;
+        let all = self.comments(a)?;
+        let at = |(page, index): (usize, usize)| all.iter().find(|c| c.page == page && c.index == index);
+        let root = at(thread).and_then(|c| c.name.clone());
+        if let (Some(root), Some(reply)) = (root, at(target))
+            && descends_from(&all, reply, &root)
+        {
+            return Ok(target);
+        }
+        Err(failed(format!("comment {comment:?} is not a reply in thread {:?} (see comment.list)", a.opt_str("id")?.unwrap_or_default())))
+    }
+
+    /// Every thread of the document in document order, as `comment.list` answers them.
+    fn threads(&self, a: &Args) -> Result<Vec<Value>> {
         let doc = self.doc(a)?;
-        let only = a.opt_int("page")?.map(|p| (p.max(1) - 1) as usize);
         let all = self.comments(a)?;
         let objects = doc.projection().unwrap_or_default();
         // A comment's id: the object model's (its `/NM` when it has a unique one).
@@ -187,57 +202,117 @@ impl Automation {
                 .map(|o| o.id.clone())
                 .or_else(|| c.name.clone())
         };
-        let view = |c: &Annotation| -> Value {
-            let p = &doc.info.pages[c.page.min(doc.info.pages.len().saturating_sub(1))];
+        let comment = |c: &Annotation| -> Value {
             json!({
                 "id": id_of(c),
-                "page": c.page + 1,
-                "index": c.index + 1,
-                "type": c.subtype,
                 "author": c.author,
-                "contents": c.contents,
-                "modified": c.modified,
-                "rect": rect_to_view(p, c.rect),
-                "color": c.color.map(hex),
+                "name": c.author,
+                "body": c.contents.clone().unwrap_or_default(),
+                "created": c.modified,
             })
         };
-        let roots: Vec<Value> = all
+        Ok(all
             .iter()
-            .filter(|c| c.in_reply_to.is_none() && only.is_none_or(|p| c.page == p))
+            .filter(|c| c.in_reply_to.is_none())
             .map(|c| {
-                let mut v = view(c);
+                let p = &doc.info.pages[c.page.min(doc.info.pages.len().saturating_sub(1))];
+                let rect = rect_to_view(p, c.rect);
                 // Every reply under this comment, at any depth, in document order. A reply to a
                 // reply keeps its `/IRT` on the direct parent, so following one level would drop it.
-                let descends_from = |r: &Annotation, root: &str| -> bool {
-                    let mut parent = r.in_reply_to.as_deref();
-                    for _ in 0..64 {
-                        let Some(nm) = parent else { return false };
-                        if nm == root {
-                            return true;
-                        }
-                        parent = all.iter().find(|x| x.name.as_deref() == Some(nm)).and_then(|x| x.in_reply_to.as_deref());
-                    }
-                    false
-                };
                 let thread: Vec<&Annotation> = match c.name.as_deref() {
-                    Some(nm) => all.iter().filter(|r| r.in_reply_to.is_some() && descends_from(r, nm)).collect(),
+                    Some(nm) => all.iter().filter(|r| r.in_reply_to.is_some() && descends_from(&all, r, nm)).collect(),
                     None => Vec::new(),
                 };
-                let status = thread.iter().rev().filter(|r| !r.is_mark()).find_map(|r| r.state.clone());
-                v["status"] = json!(status);
-                v["marked"] = json!(thread.iter().rev().find(|r| r.is_mark()).is_some_and(|r| r.state.as_deref() == Some("Marked")));
-                v["locked"] = json!(c.locked);
-                v["replies"] = thread.iter().filter(|r| r.state.is_none()).map(|r| view(r)).collect();
-                v
+                let state = thread.iter().rev().filter(|r| !r.is_mark()).find_map(|r| r.state.as_deref()).and_then(ReviewState::from_name);
+                let mut comments = vec![comment(c)];
+                comments.extend(thread.iter().filter(|r| r.state.is_none()).map(|r| comment(r)));
+                json!({
+                    "id": id_of(c),
+                    "anchor": {
+                        "page": (c.page + 1).to_string(),
+                        "point": { "x": rect[0], "y": rect[1] },
+                        "label": format!("Page {}", c.page + 1),
+                    },
+                    "resolved": state.is_some_and(resolves),
+                    "comments": comments,
+                    "page": c.page + 1,
+                    "index": c.index + 1,
+                    "type": c.subtype,
+                    "rect": rect,
+                    "color": c.color.map(hex),
+                    "reviewState": state.map(|s| s.name().to_ascii_lowercase()),
+                    "marked": thread.iter().rev().find(|r| r.is_mark()).is_some_and(|r| r.state.as_deref() == Some("Marked")),
+                    "locked": c.locked,
+                })
             })
+            .collect())
+    }
+
+    pub(crate) fn comment_list(&self, a: &Args) -> Result<Value> {
+        let only = a.opt_int("page")?.map(|p| p.max(1) as u64);
+        let resolved = a.opt_bool("resolved")?;
+        let author = a.opt_str("author")?;
+        let threads: Vec<Value> = self
+            .threads(a)?
+            .into_iter()
+            .filter(|t| only.is_none_or(|p| t["page"].as_u64() == Some(p)))
+            .filter(|t| resolved.is_none_or(|r| t["resolved"].as_bool() == Some(r)))
+            .filter(|t| author.is_none_or(|who| t["comments"].as_array().into_iter().flatten().any(|c| c["author"].as_str() == Some(who))))
             .collect();
-        Ok(json!({ "count": roots.len(), "comments": roots }))
+        Ok(json!({ "count": threads.len(), "threads": threads }))
+    }
+
+    /// `comment.goto`, `comment.next` and `comment.previous`: the thread to show (`step` 0, 1 or -1
+    /// from the one `id` names, round the document's threads).
+    pub(crate) fn comment_go(&self, a: &Args, step: i64) -> Result<Value> {
+        let threads = self.threads(a)?;
+        let id = a.opt_str("id")?;
+        let at = match id {
+            Some(id) => {
+                let (page, index) = self.comment_by_id(a, id)?;
+                Some(
+                    threads
+                        .iter()
+                        .position(|t| t["page"].as_u64() == Some(page as u64 + 1) && t["index"].as_u64() == Some(index as u64 + 1))
+                        .ok_or_else(|| failed(format!("{id:?} is not a thread (see comment.list)")))?,
+                )
+            }
+            None if step == 0 => return Err(ToolError::InvalidArgs("comment.goto needs the thread's id".into())),
+            None => None,
+        };
+        if threads.is_empty() {
+            return Err(failed("the document has no comments"));
+        }
+        let n = threads.len() as i64;
+        let to = match at {
+            Some(at) => (at as i64 + step).rem_euclid(n),
+            None if step > 0 => 0,
+            None => n - 1,
+        };
+        Ok(json!({ "thread": threads[to as usize] }))
     }
 
     pub(crate) fn comment_add(&mut self, a: &Args) -> Result<Value> {
-        let page = self.page(a)?;
+        let anchor = Anchor::read(a)?;
+        let page = match (anchor.page, a.opt_int("page")?) {
+            (Some(p), Some(q)) if p != q => return Err(ToolError::InvalidArgs(format!("page {q} and anchor.page {p} differ"))),
+            (Some(p), _) | (None, Some(p)) => p,
+            (None, None) => return Err(ToolError::InvalidArgs("pass anchor (its page and point), or page".into())),
+        };
+        let n = self.doc(a)?.info.pages.len();
+        if page < 1 || page as usize > n {
+            return Err(ToolError::InvalidArgs(format!("page {page} is out of range: the document has {n} pages")));
+        }
+        let page = page as usize - 1;
         let info = self.doc(a)?.info.pages[page].clone();
-        let kind = a.str("type")?;
+        let kind = a.opt_str("type")?.unwrap_or("note");
+        // A note, stamp, caret or attachment is placed at `at`, or at the anchor's point.
+        let at = |why: &str| -> Result<[f64; 2]> {
+            match (a.nums::<2>("at")?, anchor.point) {
+                (Some(at), _) | (None, Some(at)) => Ok(at),
+                (None, None) => Err(ToolError::InvalidArgs(format!("{why} needs `at` or anchor.point"))),
+            }
+        };
         let endings = line_endings(a)?;
         if endings.is_some() && !matches!(kind, "line" | "arrow" | "polyline" | "callout") {
             return Err(ToolError::InvalidArgs("endings apply to a line, arrow, polyline or callout".into()));
@@ -286,7 +361,7 @@ impl Automation {
         } else {
             match kind {
                 "note" => {
-                    let [x, y] = a.need::<2>("at", "a note")?;
+                    let [x, y] = at("a note")?;
                     let icon = match a.opt_str("icon")? {
                         Some(n) => NoteIcon::from_name(n).ok_or_else(|| ToolError::InvalidArgs(format!("unknown icon {n:?}")))?,
                         None => NoteIcon::Comment,
@@ -301,7 +376,7 @@ impl Automation {
                         .find(|k| k.label().to_ascii_lowercase().replace(' ', "") == want && ((k.group() == StampGroup::Dynamic) == dynamic))
                         .ok_or_else(|| ToolError::InvalidArgs(format!("unknown stamp {want:?} (see the tool description)")))?;
                     let (w, h) = stamp.size();
-                    let [x, y] = a.need::<2>("at", "a stamp (its centre)")?;
+                    let [x, y] = at("a stamp (its centre)")?;
                     let rect = rect_to_user(&info, [x - w / 2.0, y - h / 2.0, x + w / 2.0, y + h / 2.0]);
                     let author = a.opt_str("author")?.unwrap_or(DEFAULT_AUTHOR).to_string();
                     let by = dynamic.then(|| self.session.stamp_by_line(&author));
@@ -380,7 +455,7 @@ impl Automation {
                     }
                 }
                 "attachment" => {
-                    let [x, y] = a.need::<2>("at", "an attachment (its icon's top-left)")?;
+                    let [x, y] = at("an attachment (its icon's top-left)")?;
                     let path = self.resolve(a.str("path")?, false)?;
                     let data = crate::read_file(&path)?;
                     let file = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
@@ -392,7 +467,7 @@ impl Automation {
                     Shape::Attachment { at: icon_anchor(&info, x, y), icon, file, data }
                 }
                 "caret" => {
-                    let [x, y] = a.need::<2>("at", "a caret (the insertion point on the baseline)")?;
+                    let [x, y] = at("a caret (the insertion point on the baseline)")?;
                     Shape::Caret { rect: rect_to_user(&info, [x - 4.0, y, x + 4.0, y + 8.0]) }
                 }
                 other => return Err(ToolError::InvalidArgs(format!("unknown comment type {other:?}"))),
@@ -409,7 +484,7 @@ impl Automation {
         if let Some(w) = a.opt_num("width")? {
             style.width = w.max(0.0);
         }
-        let contents = a.opt_str("contents")?.unwrap_or_default().to_string();
+        let contents = a.opt_str("body")?.unwrap_or_default().to_string();
         let author = a.opt_str("author")?.unwrap_or(DEFAULT_AUTHOR).to_string();
         // Replace Text: the struck-out text and a grouped caret holding `contents`.
         if kind == "replace" {
@@ -417,22 +492,26 @@ impl Automation {
                 return Err(ToolError::InvalidArgs("replace marks text: give it text to replace".into()));
             };
             if contents.trim().is_empty() {
-                return Err(ToolError::InvalidArgs("replace needs `contents`: the replacement text".into()));
+                return Err(ToolError::InvalidArgs("replace needs `body`: the replacement text".into()));
             }
             let strike = style;
             let caret = Style::default_for(&Shape::Caret { rect: [0.0; 4] });
+            let before = self.comment_names(a)?;
             let mut out = self.apply(a, Edit::ReplaceText { page, quads, text: contents, author, strike, caret })?;
-            out["comment"] = json!({ "page": page + 1, "type": "replace" });
+            // The thread is the strikeout; the caret holding the text replies to it.
+            let added = self.added_since(a, &before, |c| c.page == page && c.in_reply_to.is_none())?;
+            out["comment"] =
+                json!({ "id": added.as_ref().map(|c| c.0.clone()), "page": page + 1, "index": added.map(|c| c.1 + 1), "type": "replace" });
             return Ok(out);
         }
         let marked = match &shape {
             Shape::TextMarkup { quads, .. } => Some(quads.len()),
             _ => None,
         };
-        let before: Vec<Option<String>> = self.doc(a)?.info.annotations.iter().map(|c| c.name.clone()).collect();
+        let before = self.comment_names(a)?;
         let mut out = self.apply(a, Edit::AddAnnotation(NewAnnotation { page, shape, style, contents, author }))?;
-        let added = self.doc(a)?.info.annotations.iter().find(|c| c.page == page && c.subtype != "Popup" && !before.contains(&c.name));
-        out["comment"] = json!({ "id": added.and_then(|c| c.name.clone()), "page": page + 1, "index": added.map(|c| c.index + 1) });
+        let added = self.added_since(a, &before, |c| c.page == page)?;
+        out["comment"] = json!({ "id": added.as_ref().map(|c| c.0.clone()), "page": page + 1, "index": added.map(|c| c.1 + 1) });
         if let Some(n) = marked {
             out["comment"]["lines"] = json!(n);
         }
@@ -532,13 +611,46 @@ impl Automation {
     pub(crate) fn comment_reply(&mut self, a: &Args) -> Result<Value> {
         let (page, index) = self.comment_target(a)?;
         let author = a.opt_str("author")?.unwrap_or(DEFAULT_AUTHOR).to_string();
-        self.apply(a, Edit::ReplyToAnnotation { page, index, text: a.str("text")?.to_string(), author })
+        let before = self.comment_names(a)?;
+        let mut out = self.apply(a, Edit::ReplyToAnnotation { page, index, text: a.str("body")?.to_string(), author })?;
+        let added = self.added_since(a, &before, |c| c.page == page && c.in_reply_to.is_some())?;
+        out["comment"] = json!({ "id": added.map(|c| c.0) });
+        Ok(out)
     }
 
-    pub(crate) fn comment_set_status(&mut self, a: &Args) -> Result<Value> {
+    /// The review state a thread's latest state reply records (checkmarks aside), if any.
+    fn review_state(&self, a: &Args, page: usize, index: usize) -> Result<Option<ReviewState>> {
+        let all = self.comments(a)?;
+        let Some(nm) = all.iter().find(|c| c.page == page && c.index == index).and_then(|c| c.name.clone()) else { return Ok(None) };
+        Ok(all
+            .iter()
+            .rev()
+            .filter(|r| r.in_reply_to.is_some() && !r.is_mark() && descends_from(&all, r, &nm))
+            .find_map(|r| r.state.as_deref())
+            .and_then(ReviewState::from_name))
+    }
+
+    /// `comment.resolve`: resolved is a review state that closes the thread (accepted, rejected,
+    /// cancelled, completed); resolving an open thread records completed, reopening records none.
+    pub(crate) fn comment_resolve(&mut self, a: &Args) -> Result<Value> {
         let (page, index) = self.comment_target(a)?;
-        let status = a.str("status")?;
-        let state = ReviewState::from_name(status).ok_or_else(|| ToolError::InvalidArgs(format!("unknown status {status:?}")))?;
+        let resolved = a.opt_bool("resolved")?.unwrap_or(true);
+        if self.review_state(a, page, index)?.is_some_and(resolves) == resolved {
+            let mut out = crate::summary(self.doc(a)?);
+            out["resolved"] = json!(resolved);
+            return Ok(out);
+        }
+        let state = if resolved { ReviewState::Completed } else { ReviewState::None };
+        let author = a.opt_str("author")?.unwrap_or(DEFAULT_AUTHOR).to_string();
+        let mut out = self.apply(a, Edit::SetAnnotationStatus { page, index, state, author })?;
+        out["resolved"] = json!(resolved);
+        Ok(out)
+    }
+
+    pub(crate) fn comment_set_review_state(&mut self, a: &Args) -> Result<Value> {
+        let (page, index) = self.comment_target(a)?;
+        let name = a.str("state")?;
+        let state = ReviewState::from_name(name).ok_or_else(|| ToolError::InvalidArgs(format!("unknown review state {name:?}")))?;
         let author = a.opt_str("author")?.unwrap_or(DEFAULT_AUTHOR).to_string();
         self.apply(a, Edit::SetAnnotationStatus { page, index, state, author })
     }
@@ -575,10 +687,10 @@ impl Automation {
     }
 
     pub(crate) fn comment_edit(&mut self, a: &Args) -> Result<Value> {
-        let (page, index) = self.comment_target(a)?;
+        let (page, index) = self.comment_in_thread(a)?;
         let info = self.doc(a)?.info.pages[page].clone();
         let mut edits = Vec::new();
-        if let Some(text) = a.opt_str("contents")? {
+        if let Some(text) = a.opt_str("body")? {
             edits.push(Edit::SetAnnotationContents { page, index, text: text.to_string() });
         }
         let (color, opacity, width) = (a.color("color")?, a.opt_num("opacity")?, a.opt_num("width")?);
@@ -592,20 +704,58 @@ impl Automation {
         if let Some(r) = a.nums::<4>("rect")? {
             edits.push(Edit::ResizeAnnotation { page, index, rect: rect_to_user(&info, r) });
         }
-        if let Some([dx, dy]) = a.nums::<2>("move")? {
-            let (o, d) = (to_user(&info, 0.0, 0.0), to_user(&info, dx, dy));
-            edits.push(Edit::MoveAnnotation { page, index, dx: d[0] - o[0], dy: d[1] - o[1] });
-        }
         if edits.is_empty() {
-            return Err(ToolError::InvalidArgs("nothing to change: pass contents, color, opacity, width, rect or move".into()));
+            return Err(ToolError::InvalidArgs("nothing to change: pass body, color, opacity, width, fill or rect".into()));
         }
         let edit = if edits.len() == 1 { edits.remove(0) } else { Edit::Batch { label: "Edit comment".into(), edits } };
         self.apply(a, edit)
     }
 
-    pub(crate) fn comment_delete(&mut self, a: &Args) -> Result<Value> {
+    /// `comment.move`: the thread's annotation moves so the top-left of its rectangle (as
+    /// `comment.list` gives it) is at `anchor.point`, on its own page.
+    pub(crate) fn comment_move(&mut self, a: &Args) -> Result<Value> {
         let (page, index) = self.comment_target(a)?;
+        let anchor = Anchor::read(a)?;
+        if let Some(to) = anchor.page.filter(|p| *p != page as i64 + 1) {
+            return Err(ToolError::InvalidArgs(format!("a comment stays on its page: it is on page {}, not {to}", page + 1)));
+        }
+        let [x, y] = anchor.point.ok_or_else(|| ToolError::InvalidArgs("comment.move needs anchor.point".into()))?;
+        let doc = self.doc(a)?;
+        let info = doc.info.pages[page].clone();
+        let rect = doc
+            .info
+            .annotations
+            .iter()
+            .find(|c| c.page == page && c.index == index)
+            .map(|c| rect_to_view(&info, c.rect))
+            .ok_or_else(|| failed("no such comment"))?;
+        let (dx, dy) = (x - f64::from(rect[0]), y - f64::from(rect[1]));
+        let (o, d) = (to_user(&info, 0.0, 0.0), to_user(&info, dx, dy));
+        self.apply(a, Edit::MoveAnnotation { page, index, dx: d[0] - o[0], dy: d[1] - o[1] })
+    }
+
+    pub(crate) fn comment_delete(&mut self, a: &Args) -> Result<Value> {
+        let (page, index) = self.comment_in_thread(a)?;
         self.apply(a, Edit::DeleteAnnotation { page, index })
+    }
+
+    /// The `/NM` of every annotation now, to find the ones an edit adds.
+    fn comment_names(&self, a: &Args) -> Result<Vec<Option<String>>> {
+        Ok(self.doc(a)?.info.annotations.iter().map(|c| c.name.clone()).collect())
+    }
+
+    /// The id (as `comment.list` gives it) and 0-based index of the first comment `keep` accepts
+    /// that was not there `before`.
+    fn added_since(&self, a: &Args, before: &[Option<String>], keep: impl Fn(&Annotation) -> bool) -> Result<Option<(String, usize)>> {
+        let doc = self.doc(a)?;
+        let Some(added) = doc.info.annotations.iter().find(|c| c.subtype != "Popup" && keep(c) && !before.contains(&c.name)) else { return Ok(None) };
+        let objects = doc.projection().unwrap_or_default();
+        let id = objects
+            .page(added.page as u64 + 1)
+            .and_then(|p| p.comments.iter().find(|o| o.index == added.index + 1))
+            .map(|o| o.id.clone())
+            .or_else(|| added.name.clone());
+        Ok(id.map(|id| (id, added.index)))
     }
 }
 
@@ -633,6 +783,51 @@ impl Automation {
             author: a.opt_str("author")?.unwrap_or(DEFAULT_AUTHOR).to_string(),
         };
         self.apply(a, edit)
+    }
+}
+
+/// Whether a review state closes a thread (`comment.list`'s `resolved`).
+fn resolves(state: ReviewState) -> bool {
+    !matches!(state, ReviewState::None)
+}
+
+/// Whether `reply` is under the comment whose `/NM` is `root`, at any depth.
+fn descends_from(all: &[Annotation], reply: &Annotation, root: &str) -> bool {
+    let mut parent = reply.in_reply_to.as_deref();
+    for _ in 0..64 {
+        let Some(nm) = parent else { return false };
+        if nm == root {
+            return true;
+        }
+        parent = all.iter().find(|x| x.name.as_deref() == Some(nm)).and_then(|x| x.in_reply_to.as_deref());
+    }
+    false
+}
+
+/// A `KitCommon` anchor as this kit reads it: a page (from 1) and a point on it.
+struct Anchor {
+    page: Option<i64>,
+    point: Option<[f64; 2]>,
+}
+
+impl Anchor {
+    fn read(a: &Args) -> Result<Self> {
+        let Some(v) = a.get("anchor") else { return Ok(Self { page: None, point: None }) };
+        let wrong = |what: &str| ToolError::InvalidArgs(format!("anchor.{what}"));
+        let obj = v.as_object().ok_or_else(|| ToolError::InvalidArgs("anchor must be an object: { page, point: { x, y } }".into()))?;
+        let page = match obj.get("page").filter(|p| !p.is_null()) {
+            None => None,
+            Some(Value::String(s)) => Some(s.trim().parse::<i64>().map_err(|_| wrong("page must be a page number, such as \"3\""))?),
+            Some(p) => Some(p.as_i64().ok_or_else(|| wrong("page must be a page number, such as \"3\""))?),
+        };
+        let point = match obj.get("point").filter(|p| !p.is_null()) {
+            None => None,
+            Some(p) => {
+                let n = |k: &str| p.get(k).and_then(Value::as_f64).filter(|f| f.is_finite());
+                Some([n("x").ok_or_else(|| wrong("point needs a number x"))?, n("y").ok_or_else(|| wrong("point needs a number y"))?])
+            }
+        };
+        Ok(Self { page, point })
     }
 }
 

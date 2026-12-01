@@ -227,10 +227,7 @@ pub static TOOL_GROUPS: &[ToolGroup] = &[
             },
             ToolSection {
                 title: "Review",
-                items: &[
-                    item("Comment list", "message-square-text", "comment.list", Ready),
-                    item("Flatten comments", "layers", "comment.flatten", Ready),
-                ],
+                items: &[item("Comments", "message-square", "view.comments", Ready), item("Flatten comments", "layers", "comment.flatten", Ready)],
             },
         ],
     },

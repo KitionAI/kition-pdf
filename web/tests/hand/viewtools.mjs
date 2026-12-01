@@ -31,7 +31,7 @@ const edgePixel = () => frame().evaluate(() => {
   const canvas = document.querySelector('[data-testid="kit-canvas-surface"]')
   return Array.from(canvas.getContext('2d').getImageData(3, Math.floor(canvas.height / 2), 1, 1).data)
 })
-const comments = async () => (await ask('comment.list')).comments?.length ?? 0
+const comments = async () => (await ask('comment.list')).threads?.length ?? 0
 const centre = async () => {
   const box = await surface()
   return { x: box.x + box.width / 2, y: box.y + box.height / 2 }

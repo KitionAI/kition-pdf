@@ -44,7 +44,7 @@ import { PagesTab } from './ribbon/PagesTab'
 import type { PageActions } from './Thumbnails'
 import type { BookmarkDraft } from './Bookmarks'
 import { currentAfterDelete, moveParams, orderAfterDrop, pageTargets, placeAfterMove } from './organize'
-import { commentRef, sameComment, type CommentItem } from './comments'
+import { commentItems, commentRef, sameComment, type CommentItem } from './comments'
 import { ParamsDialog, paramLabel, type Asking } from './ParamsDialog'
 import { shownValue } from './params'
 import { pickedValue, type PickSpec } from './page/pick'
@@ -161,10 +161,10 @@ export function App({ host, phrase }: { host: HostConnection; phrase: Phrases })
   }, [doc, editor.byId, leases, t])
   const leased = useMemo(
     () => {
-      /** The chosen comment for a command that names one and was given none (`id`, or `page` and `index`). */
+      /** The chosen comment for a command that names one (`id`) and was given none. */
       const target = (id: string, params?: Record<string, unknown>) => {
         const item = chosenRef.current
-        return COMMENT_COMMANDS.has(id) && item && !(params && ('id' in params || 'index' in params)) ? commentRef(item) : null
+        return COMMENT_COMMANDS.has(id) && item && !(params && 'id' in params) ? commentRef(item) : null
       }
       const ask = (id: string, values?: Record<string, unknown>) => {
         const command = editor.byId.get(id)
@@ -175,7 +175,7 @@ export function App({ host, phrase }: { host: HostConnection; phrase: Phrases })
           return
         }
         const fixed = target(id, values) ?? undefined
-        openDialog(command, id === 'comment.edit' && fixed && !values ? { contents: chosenRef.current?.contents ?? '' } : values, fixed)
+        openDialog(command, id === 'comment.edit' && fixed && !values ? { body: chosenRef.current?.contents ?? '' } : values, fixed)
       }
       return {
         ...editor,
@@ -401,7 +401,7 @@ export function App({ host, phrase }: { host: HostConnection; phrase: Phrases })
     let live = true
     doc.execute('comment.list', {}).then((text) => {
       if (!live) return
-      const found = ((JSON.parse(text) as { comments?: CommentItem[] }).comments ?? []).find((other) => sameComment(other, item))
+      const found = commentItems(JSON.parse(text)).find((other) => sameComment(other, item))
       if (!found) setChosen(null)
       else if (JSON.stringify(found) !== JSON.stringify(item)) setChosen(found)
     }).catch(() => undefined)
@@ -445,8 +445,8 @@ export function App({ host, phrase }: { host: HostConnection; phrase: Phrases })
     return answered.length ? JSON.stringify(answered[answered.length - 1]) : null
   }
   /** One markup comment per run (a page each), in its tool's look, as one undo step; answers the last one's result. */
-  const markRuns = async (type: MarkupType, runs: readonly MarkupRun[], contents?: string) =>
-    runAsOneStep(runs.map((run) => ({ command: 'comment.add', params: { type, page: run.page, quads: run.quads, ...(contents ? { contents } : {}), ...styleParams(type, stylesRef.current[type]) } })))
+  const markRuns = async (type: MarkupType, runs: readonly MarkupRun[], body?: string) =>
+    runAsOneStep(runs.map((run) => ({ command: 'comment.add', params: { type, page: run.page, quads: run.quads, ...(body ? { body } : {}), ...styleParams(type, stylesRef.current[type]) } })))
   /** Chooses a comment in the Comments panel and shows where it is on its page. */
   const chooseComment = (item: CommentItem | null) => {
     setChosen(item)
@@ -1011,9 +1011,16 @@ export function App({ host, phrase }: { host: HostConnection; phrase: Phrases })
     chosenRef.current = item as CommentItem | null
     setChosen(item as CommentItem | null)
   }, [])
-  /** One `comment.edit` for a gesture's end (a move or a resize); a refused or failed one puts the frame back. */
+  /** One `comment.edit` for a resize's end; a refused or failed one puts the frame back. */
   const editComment = useCallback((item: PageComment, change: Record<string, unknown>) => {
     void leased.run('comment.edit', { ...commentRef(item), ...change }).then((done) => { if (done == null) setDrag(null) }, () => setDrag(null))
+  }, [leased])
+  /** One `comment.move` for a move's end (by dx, dy on the page): its rectangle's new top-left; a refused or failed one puts the frame back. */
+  const moveComment = useCallback((item: PageComment, dx: number, dy: number) => {
+    const rect = asRect(item.rect)
+    if (!rect) return
+    const point = { x: round2(rect[0] + dx), y: round2(rect[1] + dy) }
+    void leased.run('comment.move', { ...commentRef(item), anchor: { page: String(item.page), point } }).then((done) => { if (done == null) setDrag(null) }, () => setDrag(null))
   }, [leased])
   const pageTool = usePageTool({
     pages,
@@ -1024,7 +1031,7 @@ export function App({ host, phrase }: { host: HostConnection; phrase: Phrases })
     clearText: selection.clear,
     chosen,
     choose: choosePageComment,
-    move: (item, dx, dy) => editComment(item, { move: [round2(dx), round2(dy)] }),
+    move: (item, dx, dy) => moveComment(item, round2(dx), round2(dy)),
     resize: (item, rect) => editComment(item, { rect: rect.map(round2) }),
     follow: (link) => followLink(link),
     open: (item) => {
@@ -1040,8 +1047,8 @@ export function App({ host, phrase }: { host: HostConnection; phrase: Phrases })
     let made: { page?: number; index?: number } | null = null
     try { made = (JSON.parse(answer ?? '') as { comment?: { page?: number; index?: number } }).comment ?? null } catch { made = null }
     if (!doc || !made?.page || !made.index) return
-    const list = await doc.execute('comment.list', { page: made.page }).then((text) => JSON.parse(text) as { comments?: PageComment[] }).catch(() => null)
-    const found = (list?.comments ?? []).find((item) => item.index === made.index)
+    const list = await doc.execute('comment.list', { page: made.page }).then((text) => JSON.parse(text) as unknown).catch(() => null)
+    const found = commentItems(list).find((item) => item.index === made.index)
     if (!found) return
     const style = stylesRef.current[tool]
     knownStyles.current.set(styleKey(found), { opacity: style.opacity, width: style.width })
@@ -1413,7 +1420,7 @@ export function App({ host, phrase }: { host: HostConnection; phrase: Phrases })
     },
     setStatus: (item) => {
       choosePageComment(item)
-      leased.ask('comment.setStatus')
+      leased.ask('comment.setReviewState')
     },
     color: (item, color) => void leased.run('comment.edit', { ...commentRef(item), color }),
     copyText: (item) => {
@@ -1447,7 +1454,7 @@ export function App({ host, phrase }: { host: HostConnection; phrase: Phrases })
     focusPages()
     if (!open) return
     if (open.kind === 'edit') {
-      if (text !== (open.comment.contents ?? '')) void leased.run('comment.edit', { ...commentRef(open.comment), contents: text })
+      if (text !== (open.comment.contents ?? '')) void leased.run('comment.edit', { ...commentRef(open.comment), body: text })
       return
     }
     const { tool, page, point } = open
@@ -1458,13 +1465,13 @@ export function App({ host, phrase }: { host: HostConnection; phrase: Phrases })
     }
     const style = styleParams(tool, stylesRef.current[tool])
     if (tool === 'note') {
-      void leased.run('comment.add', { type: 'note', page, at: point.map(round2), contents: text, ...style }).then((answer) => { if (answer != null) void chooseMade(answer, tool) })
+      void leased.run('comment.add', { type: 'note', page, at: point.map(round2), body: text, ...style }).then((answer) => { if (answer != null) void chooseMade(answer, tool) })
     } else if (tool === 'textbox') {
       // A text box without text is nothing.
       if (!text.trim()) return
       const area = pages[page - 1]?.area
       const rect = open.rect ?? fitTextBox(text, point, measureLine, ...pageSize(area))
-      void leased.run('comment.add', { type: 'textbox', page, rect, contents: text, ...style }).then((answer) => { if (answer != null) void chooseMade(answer, tool) })
+      void leased.run('comment.add', { type: 'textbox', page, rect, body: text, ...style }).then((answer) => { if (answer != null) void chooseMade(answer, tool) })
     } else {
       if (!text.trim()) return
       void leased.run('page.addText', { page, at: point.map(round2), text, ...(style.color ? { color: style.color } : {}) })
@@ -1617,7 +1624,7 @@ export function App({ host, phrase }: { host: HostConnection; phrase: Phrases })
         // The arrow's way on screen, on the page (the view may show it turned).
         const [mx, my] = pageDelta(area, arrow[0] * step, arrow[1] * step)
         const [dx, dy] = keptOnPage(rect, mx, my, ...pageSize(area))
-        if (dx || dy) editComment(chosen, { move: [dx, dy] })
+        if (dx || dy) moveComment(chosen, dx, dy)
       }
       return true
     }
@@ -2048,8 +2055,8 @@ type PlaceTool = 'note' | 'textbox' | 'addText' | 'fillText'
 /** What the editor remembers a comment's look under: its id, else its page and place. */
 const styleKey = (item: Pick<PageComment, 'id' | 'page' | 'index'>) => item.id ?? `${item.page}/${item.index}`
 
-/** The Comments tab's commands that act on one comment (`id`, or `page` and `index`). */
-const COMMENT_COMMANDS = new Set(['comment.delete', 'comment.edit', 'comment.reply', 'comment.setStatus', 'comment.mark', 'comment.lock', 'comment.previewImage'])
+/** The Comments tab's commands that act on one comment thread (`id`). */
+const COMMENT_COMMANDS = new Set(['comment.delete', 'comment.edit', 'comment.reply', 'comment.resolve', 'comment.setReviewState', 'comment.move', 'comment.mark', 'comment.lock', 'comment.previewImage', 'comment.goto'])
 
 /** Whether `params` gives every value `command` requires. */
 function hasRequired(command: KitCommand, params: Record<string, unknown>) {

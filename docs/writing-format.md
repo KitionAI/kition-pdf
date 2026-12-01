@@ -55,13 +55,16 @@ Themes, layouts and every other parameter that takes one of a fixed list of valu
 | `rotation` | `0`, `90`, `180`, `270` | `form.setProps` |
 | `rule` | `primary-language`, `title`, `tab-order` | `accessibility.fix` |
 | `scope` | `person`, `agent` | `edit.undo`, `edit.redo` |
-| `status` | `none`, `accepted`, `rejected`, `cancelled`, `completed` | `comment.setStatus` |
+| `spread` | `single`, `two`, `cover` | `view.setLayout` |
+| `state` | `none`, `accepted`, `rejected`, `cancelled`, `completed` | `comment.setReviewState` |
+| `stepBy` | `glyph`, `word`, `line` | `text.select` |
 | `style` | `decimal`, `upper-roman`, `lower-roman`, `upper-alpha`, `lower-alpha`, `none` | `page.number` |
 | `subset` | `all`, `even`, `odd` | `page.rotate` |
 | `type` | `note`, `highlight`, `underline`, `strikeout`, `squiggly`, `replace`, `rectangle`, `oval`, `line`, `arrow`, `ink`, `textbox`, `stamp`, `polygon`, `cloud`, `polyline`, `callout`, `caret`, `attachment` | `comment.add` |
 | `type` | `text`, `check`, `cross`, `dot`, `line`, `date`, `signature`, `initials` | `fillSign.add` |
 | `type` | `text`, `date`, `checkbox`, `radio`, `combo`, `list`, `button`, `image`, `signature` | `form.addField` |
 | `type` | `distance`, `perimeter`, `area` | `measure.getInfo` |
+| `unit` | `glyph`, `word`, `line`, `page` | `text.select` |
 
 ## Defaults
 
@@ -69,13 +72,22 @@ Defaults the engine states in its schemas (other defaults are named in the param
 
 | Command | Parameter | Default |
 |---|---|---|
+| `text.find` | `caseSensitive` | `false` |
+| `text.find` | `wholeWords` | `false` |
+| `text.select` | `ends` | `false` |
 | `text.select` | `mode` | `"range"` |
+| `text.select` | `step` | `0` |
+| `text.select` | `stepBy` | `"glyph"` |
+| `text.select` | `unit` | `"glyph"` |
+| `comment.add` | `type` | `"note"` |
+| `comment.resolve` | `resolved` | `true` |
 | `comment.previewImage` | `dpi` | `96` |
 | `comment.previewImage` | `layer` | `"background"` |
+| `view.rotate` | `degrees` | `90` |
 
 ## Commands
 
-98 commands, by menu.
+110 commands, by menu.
 
 ### Document
 
@@ -249,15 +261,24 @@ Defaults the engine states in its schemas (other defaults are named in the param
 - `text.extract` (reads): Extract the text of some or all pages, in reading order. With rect, only the text inside that rectangle on each page, as Column select takes it: one row per visual line, side-by-side pieces (table cells) separated by a tab.
   - `pages` integer[], 1-based page numbers to extract (default: all). (minItems 1)
   - `rect` number[], Column select: [x0, y0, x1, y1] in points from the top-left of the displayed page; a glyph counts when its centre is inside. (maxItems 4, minItems 4)
-- `text.find` (reads): Find a phrase (case-insensitive, whitespace-normalised) and return each match with its page and line rectangles in points (origin top-left).
+- `text.find` (reads): Find a phrase (whitespace-normalised; case-insensitive unless caseSensitive) and return each match with its page and line rectangles in points (origin top-left). With wholeWords, a match may not touch a letter or digit on either side.
+  - `caseSensitive` boolean, default `false`, Match upper and lower case as written.
+  - `context` integer, With each match, up to this many characters of the page's text before it (before) and after it (after), for a list of results. (maximum 80, minimum 0)
   - `limit` integer, Maximum matches (default 500). (minimum 1)
   - `query` string, required, (minLength 1)
-- `text.select` (reads): Read text and highlight rectangles between inclusive nearest-glyph endpoints in displayed page-local top-left points (rotation and crop already applied). Range selection normalizes direction and page order; intermediate pages are complete. Column selection includes glyph centers inside the rectangle and requires one page. Returns {text,pages:[{page,text,rects}]}, retaining blank pages and joining page text with a newline. Refuses spans over 64 pages, text over 1 MiB UTF-8 including page separators, or over 16384 rectangles; never returns a partial selection.
-  - `anchor` number[], required, (maxItems 2, minItems 2)
+  - `wholeWords` boolean, default `false`, Only matches with no letter or digit right before or after them (in Chinese, Japanese and Thai, which have no spaces between words, any character boundary counts).
+- `text.select` (reads): Read text and highlight rectangles between inclusive nearest-glyph endpoints in displayed page-local top-left points (rotation and crop already applied). Range selection normalizes direction and page order; intermediate pages are complete. Column selection includes glyph centers inside the rectangle and requires one page. Returns {text,pages:[{page,text,rects}]}, retaining blank pages and joining page text with a newline. Refuses spans over 64 pages, text over 1 MiB UTF-8 including page separators, or over 16384 rectangles; never returns a partial selection. A range end is a point (anchor, focus) or a glyph index (anchorGlyph, focusGlyph, as a previous answer's ends gave it); unit widens both ends to whole words, lines or the page (double, triple and quadruple clicks); step moves the focus end by stepBy glyphs, words or lines on its page (Shift with the arrow keys). With ends, a range answer also gives its ends: {anchor:{page,glyph},head:{page,glyph}}, null on a page without text.
+  - `anchor` number[], Anchor point; or give anchorGlyph. (maxItems 2, minItems 2)
+  - `anchorGlyph` integer, The anchor's glyph index on page, in place of anchor (range only). (minimum 0)
   - `endPage` integer, Focus page; defaults to page. (minimum 1)
-  - `focus` number[], required, (maxItems 2, minItems 2)
+  - `ends` boolean, default `false`, Also answer where the range's ends are, as glyphs (range only).
+  - `focus` number[], Focus point; or give focusGlyph. (maxItems 2, minItems 2)
+  - `focusGlyph` integer, The focus's glyph index on endPage, in place of focus (range only). (minimum 0)
   - `mode` string, default `"range"`, one of `range` | `column`
   - `page` integer, required, (minimum 1)
+  - `step` integer, default `0`, Move the focus end this many stepBy units on its page, back when negative (range only).
+  - `stepBy` string, default `"glyph"`, one of `glyph` | `word` | `line`
+  - `unit` string, default `"glyph"`, one of `glyph` | `word` | `line` | `page`, Widen both ends to whole units (range only).
 - `text.listLines` (reads): The lines of existing text on a page (Edit a PDF ▸ Edit text): number, text, box (top-left-origin points), font and size. Use the number with text.edit.
   - `page` integer, required, (minimum 1)
 - `text.listParagraphs` (reads): The paragraphs on a page (lines grouped by font, size, alignment and spacing): number, text, its line numbers, box (top-left-origin points), font and size. Use the number with text.edit's paragraph.
@@ -291,11 +312,23 @@ Defaults the engine states in its schemas (other defaults are named in the param
   - `parent` integer[], Parent bookmark (omit for the top level): 1-based positions from the top level, e.g. [2, 1] = the first child of the second bookmark.
   - `position` integer, 1-based position among the parent's children (default: last). (minimum 1)
   - `title` string, required, (minLength 1)
+- `bookmark_rename` (writes): Change a bookmark's title. Undoable.
+  - `path` integer[], required, The bookmark: 1-based positions from the top level, e.g. [2, 1] = the first child of the second bookmark.
+  - `title` string, required, (minLength 1)
+- `bookmark_delete` (writes): Delete a bookmark and the bookmarks under it. Undoable.
+  - `path` integer[], required, The bookmark: 1-based positions from the top level, e.g. [2, 1] = the first child of the second bookmark.
+- `bookmark_move` (writes): Move a bookmark (with its children) under another parent, or within its level. Undoable.
+  - `parent` integer[], New parent (omit for the top level): 1-based positions from the top level, e.g. [2, 1] = the first child of the second bookmark.
+  - `path` integer[], required, The bookmark to move: 1-based positions from the top level, e.g. [2, 1] = the first child of the second bookmark.
+  - `position` integer, 1-based position among the new parent's children, counted after the bookmark is removed (default: last). (minimum 1)
+- `bookmark_set_page` (writes): Point a bookmark at another page. Undoable.
+  - `page` integer, required, (minimum 1)
+  - `path` integer[], required, The bookmark: 1-based positions from the top level, e.g. [2, 1] = the first child of the second bookmark.
 - `bookmark.addFromStructure` (writes): Make bookmarks from the document's tagged headings (H, H1-H6), nested by level under a new first bookmark titled "Untitled". Fails if the document has no tagged headings. Returns the first page of the bookmark tree (see bookmark.list). Undoable. No parameters.
 
 ### Forms
 
-- `form.listFields` (reads): Every interactive form field: name, type (text, checkbox, radio, combo, list, button, signature), value, options, page, rect (top-left-origin points) and rotation (0, 90, 180 or 270 degrees counterclockwise), read-only and required flags. No parameters.
+- `form.listFields` (reads): Every interactive form field: name, type (text, checkbox, radio, combo, list, button, signature), value, options, page, rect (top-left-origin points) and rotation (0, 90, 180 or 270 degrees counterclockwise) of its first widget, read-only and required flags, font_size (0: auto), and widgets: every widget's page, rect, rotation, tab (its place in the document's tab order), appearance (whether it has one to show) and, for check boxes and radio buttons, its export value and whether it is on. No parameters.
 - `form.fill` (writes): Set several fields at once (one undo step). values maps field names (from form.listFields) to: a string for text fields, combo boxes and radio groups (an option), true/false for check boxes, an array of strings for multi-select lists. Appearances are regenerated so every viewer shows the values.
   - `values` object, required, Field name → value.
 - `form.reset` (writes): Reset fields to their default values: all of them, or only those listed. Undoable.
@@ -367,7 +400,7 @@ Defaults the engine states in its schemas (other defaults are named in the param
 
 ### Redact
 
-- `redaction.mark` (writes): Mark content for redaction (nothing is removed until redaction.apply). One of: rect [x0, y0, x1, y1] (points from the top-left of the displayed page) with page; find (text, every match); words (a list of words or phrases, every match of each; the result's matched_words says how many marks each made); pattern (phone, email, credit-card, ssn, date: every match, the Search & Redact patterns); wholePages: true. find, words, pattern and wholePages work on pages (default all). overlay: text shown on the box once applied, or codeSet (foia: U.S. FOIA (b)(1)(A)…(b)(9); privacy-act: U.S. Privacy Act (d)(5), (j)(1)…(k)(7)) with codes, shown as "(b)(6), (b)(7)(C)"; fill: box colour (default black). Undoable.
+- `redaction.mark` (writes): Mark content for redaction (nothing is removed until redaction.apply). One of: rect [x0, y0, x1, y1] (points from the top-left of the displayed page) with page; quads (selected text: one mark over its lines, each [x1, y1, x2, y2, x3, y3, x4, y4], the corners upper-left, upper-right, lower-left, lower-right in the same space, as text.select answers its rects and comment.add takes quads) with page; find (text, every match); words (a list of words or phrases, every match of each; the result's matched_words says how many marks each made); pattern (phone, email, credit-card, ssn, date: every match, the Search & Redact patterns); wholePages: true. find, words, pattern and wholePages work on pages (default all). overlay: text shown on the box once applied, or codeSet (foia: U.S. FOIA (b)(1)(A)…(b)(9); privacy-act: U.S. Privacy Act (d)(5), (j)(1)…(k)(7)) with codes, shown as "(b)(6), (b)(7)(C)"; fill: box colour (default black). Undoable.
   - `author` string
   - `codeSet` string, one of `foia` | `privacy-act`
   - `codes` string[], Redaction codes from codeSet, e.g. ["(b)(6)"]. (minItems 1)
@@ -377,6 +410,7 @@ Defaults the engine states in its schemas (other defaults are named in the param
   - `page` integer, (minimum 1)
   - `pages` integer[], 1-based page numbers to search or mark (default: all). (minItems 1)
   - `pattern` string, one of `phone` | `email` | `credit-card` | `ssn` | `date`
+  - `quads` array[], (maxItems 4096, minItems 1)
   - `rect` number[], (maxItems 4, minItems 4)
   - `wholePages` boolean
   - `words` string[], (maxItems 1000, minItems 1)
@@ -455,14 +489,17 @@ Defaults the engine states in its schemas (other defaults are named in the param
 
 ### Comment
 
-- `comment.list` (reads): Every comment (annotation other than links, form widgets and pop-ups) with its page, index, id, type, author, text, date, rectangle, colour, review status and replies.
+- `comment.list` (reads): Every comment thread (an annotation other than links, form widgets, pop-ups and replies) in document order: its id, anchor { page, point, label } (page as a string, point the top-left of its rectangle), resolved (its review state is accepted, rejected, cancelled or completed), comments (the thread's first comment, then its replies, each with id, author, name, body and created), and this kit's own page, index, type, rectangle, colour, reviewState (none, accepted, rejected, cancelled, completed or null), marked and locked.
+  - `author` string, Only threads with a comment by this author.
   - `page` integer, Only this page. (minimum 1)
-- `comment.add` (writes): Add a comment. Geometry is in points with the origin at the top-left of the displayed page, y down (as in page.render images at 72 dpi and text.find rects). note: `at` [x, y] (icon top-left). stamp: `at` [x, y] (its centre) and `stamp`: approved, completed, confidential, draft, final, for comment, for public release, information only, not approved, not for public release, preliminary results, void, accepted, initial here, rejected, sign here, witness; dynamic: true for the dynamic approved/confidential/received/reviewed/revised stamps with a By … at … line. highlight/underline/strikeout/squiggly: `find` (text on the page to mark; every match with all: true) or `quads`. rectangle/oval/textbox: `rect` [x0, y0, x1, y1]. line/arrow: `from`, `to`. Optional `endings` (two names: start, end) for a line, arrow or polyline, or one name for a callout: None, Square, Circle, Diamond, OpenArrow, ClosedArrow, Butt, ROpenArrow, RClosedArrow, Slash. An arrow without endings is None then OpenArrow. ink: `strokes` [[[x, y], …], …]. polygon/cloud/polyline (connected lines): `points` [[x, y], …]. callout: `rect` (its text box), `to` (the point the arrow touches), optional `knee` (where the leader bends before it runs into the side of the box facing it; outside the box, else placed for you). caret (inserted text): `at`, the insertion point on the baseline. replace (Replace Text): `find` or `quads` like highlight, `contents` the replacement. attachment: `path` (the file), `at`, optional `icon` (PushPin, Paperclip, Graph, Tag). Undoable.
+  - `resolved` boolean, Only resolved threads (true) or only open ones (false). Default: both.
+- `comment.add` (writes): Start a comment thread: by default a note (type note) with `body` at `anchor` { page, point }; `page` and `at` say the same. type picks another kind of markup this kit makes. Geometry is in points with the origin at the top-left of the displayed page, y down (as in page.render images at 72 dpi and text.find rects). note: `at` [x, y] (icon top-left). stamp: `at` [x, y] (its centre) and `stamp`: approved, completed, confidential, draft, final, for comment, for public release, information only, not approved, not for public release, preliminary results, void, accepted, initial here, rejected, sign here, witness; dynamic: true for the dynamic approved/confidential/received/reviewed/revised stamps with a By … at … line. highlight/underline/strikeout/squiggly: `find` (text on the page to mark; every match with all: true) or `quads`. rectangle/oval/textbox: `rect` [x0, y0, x1, y1]. line/arrow: `from`, `to`. Optional `endings` (two names: start, end) for a line, arrow or polyline, or one name for a callout: None, Square, Circle, Diamond, OpenArrow, ClosedArrow, Butt, ROpenArrow, RClosedArrow, Slash. An arrow without endings is None then OpenArrow. ink: `strokes` [[[x, y], …], …]. polygon/cloud/polyline (connected lines): `points` [[x, y], …]. callout: `rect` (its text box), `to` (the point the arrow touches), optional `knee` (where the leader bends before it runs into the side of the box facing it; outside the box, else placed for you). caret (inserted text): `at`, the insertion point on the baseline. replace (Replace Text): `find` or `quads` like highlight, `body` the replacement. attachment: `path` (the file), `at`, optional `icon` (PushPin, Paperclip, Graph, Tag). Undoable.
   - `all` boolean, Mark every match of `find` on the page, not just the first.
+  - `anchor` object, Where the thread is: page (the page number, from 1) and point {x, y} (points from the top-left of the displayed page).
   - `at` number[], [x, y] in points from the top-left of the displayed page. (maxItems 2, minItems 2)
   - `author` string
+  - `body` string, The comment's text (what a text box shows).
   - `color` string, #RRGGBB or a name: yellow, red, orange, green, blue, purple, pink, black, gray, white.
-  - `contents` string, The comment text (what a text box shows).
   - `dynamic` boolean
   - `endings` string[], Line endings. Two names (start, end) for a line, arrow or polyline; one name for a callout. (maxItems 2, minItems 1)
   - `fill` string, #RRGGBB or a name: yellow, red, orange, green, blue, purple, pink, black, gray, white.
@@ -472,61 +509,61 @@ Defaults the engine states in its schemas (other defaults are named in the param
   - `icon` string, note: Comment, Note, Help, Insert, Key, NewParagraph, Paragraph; attachment: PushPin, Paperclip, Graph, Tag.
   - `knee` number[], [x, y] in points from the top-left of the displayed page. (maxItems 2, minItems 2)
   - `opacity` number, (maximum 1, minimum 0)
-  - `page` integer, required, (minimum 1)
+  - `page` integer, The page (from 1), instead of anchor's. (minimum 1)
   - `points` array[], (minItems 2)
   - `quads` array[]
   - `rect` number[], (maxItems 4, minItems 4)
   - `stamp` string
   - `strokes` array[]
   - `to` number[], [x, y] in points from the top-left of the displayed page. (maxItems 2, minItems 2)
-  - `type` string, required, one of `note` | `highlight` | `underline` | `strikeout` | `squiggly` | `replace` | `rectangle` | `oval` | `line` | `arrow` | `ink` | `textbox` | `stamp` | `polygon` | `cloud` | `polyline` | `callout` | `caret` | `attachment`
+  - `type` string, default `"note"`, one of `note` | `highlight` | `underline` | `strikeout` | `squiggly` | `replace` | `rectangle` | `oval` | `line` | `arrow` | `ink` | `textbox` | `stamp` | `polygon` | `cloud` | `polyline` | `callout` | `caret` | `attachment`
   - `width` number, Line width in points. (minimum 0)
-- `comment.reply` (writes): Add a reply to a comment's thread. Undoable.
+- `comment.reply` (writes): Add a reply to a thread; answers the reply's id. Undoable.
   - `author` string
-  - `id` string, The comment's id (from comment.list).
-  - `index` integer, 1-based position on the page, as comment.list reports. (minimum 1)
-  - `page` integer, With `index`, instead of `id`. (minimum 1)
-  - `text` string, required, (minLength 1)
-- `comment.setStatus` (writes): Set a comment's review status (Set status), recorded as a status reply. Undoable.
+  - `body` string, required, (minLength 1)
+  - `id` string, required, The thread's id (from comment.list): its annotation's /NM, or for one without, the id the object model gives it.
+- `comment.resolve` (writes): Resolve a thread (resolved true, the default) or reopen it (false). Resolving records the review state completed, unless the thread already has a resolving state (accepted, rejected, cancelled, completed); reopening records none. Undoable.
   - `author` string
-  - `id` string, The comment's id (from comment.list).
-  - `index` integer, 1-based position on the page, as comment.list reports. (minimum 1)
-  - `page` integer, With `index`, instead of `id`. (minimum 1)
-  - `status` string, required, one of `none` | `accepted` | `rejected` | `cancelled` | `completed`
-- `comment.mark` (writes): Mark or unmark a comment with a checkmark (Mark with checkmark), recorded as a private reply. Undoable.
+  - `id` string, required, The thread's id (from comment.list): its annotation's /NM, or for one without, the id the object model gives it.
+  - `resolved` boolean, default `true`
+- `comment.setReviewState` (writes): Set a thread's review state (none, accepted, rejected, cancelled, completed), recorded as a state reply. accepted, rejected, cancelled and completed resolve the thread. Undoable.
   - `author` string
-  - `id` string, The comment's id (from comment.list).
-  - `index` integer, 1-based position on the page, as comment.list reports. (minimum 1)
+  - `id` string, required, The thread's id (from comment.list): its annotation's /NM, or for one without, the id the object model gives it.
+  - `state` string, required, one of `none` | `accepted` | `rejected` | `cancelled` | `completed`
+- `comment.mark` (writes): Mark or unmark a thread with a checkmark (Mark with checkmark), recorded as a private reply. Undoable.
+  - `author` string
+  - `id` string, required, The thread's id (from comment.list): its annotation's /NM, or for one without, the id the object model gives it.
   - `marked` boolean, Default true.
-  - `page` integer, With `index`, instead of `id`. (minimum 1)
-- `comment.lock` (writes): Lock or unlock a comment (Properties ▸ Locked). Locked comments can't be moved, resized, restyled or deleted; their text stays editable. Undoable.
-  - `id` string, The comment's id (from comment.list).
-  - `index` integer, 1-based position on the page, as comment.list reports. (minimum 1)
+- `comment.lock` (writes): Lock or unlock a thread's annotation (Properties ▸ Locked). Locked comments can't be moved, resized, restyled or deleted; their text stays editable. Undoable.
+  - `id` string, required, The thread's id (from comment.list): its annotation's /NM, or for one without, the id the object model gives it.
   - `locked` boolean, Default true.
-  - `page` integer, With `index`, instead of `id`. (minimum 1)
 - `comment.hide` (writes): Hide or show every comment on the page (fields and links still draw). A view setting: the file doesn't change.
   - `hidden` boolean, Default true.
-- `comment.edit` (writes): Change a comment's text, colour, opacity, line width, fill (rectangle/oval/polygon; "none" removes it), rectangle (rectangle/oval/text box/stamp) or position (`move` [dx, dy] in points). Stamps keep their original appearance when resized. One undo step.
+- `comment.edit` (writes): Change a comment's text (`body`; `comment` names a reply of the thread, else the thread's first comment), or the thread's colour, opacity, line width, fill (rectangle/oval/polygon; "none" removes it) or rectangle (rectangle/oval/text box/stamp). Stamps keep their original appearance when resized. comment.move moves a thread. One undo step.
+  - `body` string
   - `color` string, #RRGGBB or a name: yellow, red, orange, green, blue, purple, pink, black, gray, white.
-  - `contents` string
+  - `comment` string, One comment of the thread (its id in comment.list's comments). Default: the thread's first comment.
   - `fill` string, Interior colour of a rectangle, oval or polygon: #RRGGBB, a colour name, or "none" for no fill.
-  - `id` string, The comment's id (from comment.list).
-  - `index` integer, 1-based position on the page, as comment.list reports. (minimum 1)
-  - `move` number[], [x, y] in points from the top-left of the displayed page. (maxItems 2, minItems 2)
+  - `id` string, required, The thread's id (from comment.list): its annotation's /NM, or for one without, the id the object model gives it.
   - `opacity` number, (maximum 1, minimum 0)
-  - `page` integer, With `index`, instead of `id`. (minimum 1)
   - `rect` number[], (maxItems 4, minItems 4)
   - `width` number, (minimum 0)
+- `comment.move` (writes): Move a thread's annotation so the top-left of its rectangle is at anchor.point {x, y} (points from the top-left of the displayed page). A thread stays on its page: anchor.page, when given, is its page. Undoable.
+  - `anchor` object, required, Where the thread is: page (the page number, from 1) and point {x, y} (points from the top-left of the displayed page).
+  - `id` string, required, The thread's id (from comment.list): its annotation's /NM, or for one without, the id the object model gives it.
+- `comment.goto` (reads): The thread with this id, as comment.list answers it, to show its anchor and select it.
+  - `id` string, required, The thread's id (from comment.list): its annotation's /NM, or for one without, the id the object model gives it.
+- `comment.next` (reads): The thread after the one with this id in document order (the first when id is absent, the first again after the last), as comment.list answers it.
+  - `id` string, The thread's id (from comment.list): its annotation's /NM, or for one without, the id the object model gives it.
+- `comment.previous` (reads): The thread before the one with this id in document order (the last when id is absent, the last again before the first), as comment.list answers it.
+  - `id` string, The thread's id (from comment.list): its annotation's /NM, or for one without, the id the object model gives it.
 - `comment.previewImage` (reads): Return a PNG of the page without the selected image signature/initials (layer=background, default), or its embedded image with alpha (layer=image). Includes the displayed rectangle, document rotation, image_rotation (how far clockwise the image is shown turned) and annotation opacity. Cache these layers for live placement/resizing; commit once with comment.edit. Does not change the document or undo history.
   - `dpi` number, default `96`, (maximum 600, minimum 1)
-  - `id` string, The comment's id (from comment.list).
-  - `index` integer, 1-based position on the page, as comment.list reports. (minimum 1)
+  - `id` string, required, The thread's id (from comment.list): its annotation's /NM, or for one without, the id the object model gives it.
   - `layer` string, default `"background"`, one of `background` | `image`
-  - `page` integer, With `index`, instead of `id`. (minimum 1)
-- `comment.delete` (writes): Delete a comment with its pop-up and replies. Undoable.
-  - `id` string, The comment's id (from comment.list).
-  - `index` integer, 1-based position on the page, as comment.list reports. (minimum 1)
-  - `page` integer, With `index`, instead of `id`. (minimum 1)
+- `comment.delete` (writes): Delete a thread with its pop-up and replies, or, with `comment`, one reply of it (with the replies to that reply). Undoable.
+  - `comment` string, One reply of the thread (its id in comment.list's comments). Default: the whole thread.
+  - `id` string, required, The thread's id (from comment.list): its annotation's /NM, or for one without, the id the object model gives it.
 
 ### Protect
 
@@ -580,9 +617,18 @@ Defaults the engine states in its schemas (other defaults are named in the param
 
 ### (no menu)
 
+- `edit.batch` (writes): Run several commands on one document as one undo step, all or nothing: steps (1-1000), each a command id (as the document's command list names it, e.g. comment.add) and its params (doc is the batch's). A step that fails takes back the steps before it, and the batch changes nothing and leaves no undo step. label names the undo step (default: the first step's name). Undo, redo, batches and commands that open, close or save documents cannot be steps.
+  - `label` string, The undo step's name.
+  - `steps` object[], required, (maxItems 1000, minItems 1)
 - `file.render` (reads): Render a PNG bounded by maxSide (default 1024), without changing or saving the document. Page defaults to 1; doc may be omitted when exactly one document is open.
   - `maxSide` integer, (maximum 4096, minimum 1)
   - `page` integer, (minimum 1)
+- `view.rotate` (reads): Turns how the pages are shown by a multiple of 90 degrees, clockwise or back, without changing the file: no page is rotated, nothing becomes unsaved and there is no undo step. Answers the view's rotation now.
+  - `degrees` integer, default `90`, How far to turn the view: a multiple of 90, clockwise; negative turns it counterclockwise (-90 is a quarter turn back). Defaults to 90.
+- `view.setLayout` (reads): Sets how the pages are laid out in the view: one or two a row (with the first page alone as a cover), continuous or a row at a time, with or without gaps between them. Changes no file: nothing becomes unsaved and there is no undo step. Answers the layout now.
+  - `continuous` boolean, true: the rows one under the other, scrolled through; false: a row at a time. Unchanged when left out.
+  - `gaps` boolean, Whether there is space between the pages. Unchanged when left out.
+  - `spread` string, one of `single` | `two` | `cover`, single: one page a row; two: two pages a row (1-2, 3-4); cover: the first page alone, then 2-3, 4-5. Unchanged when left out.
 
 ## Examples
 

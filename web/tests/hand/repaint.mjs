@@ -154,7 +154,7 @@ try {
   })
 
   await part('comment', async () => {
-    const before = (await ask('comment.list')).comments?.length ?? 0
+    const before = (await ask('comment.list')).threads?.length ?? 0
     await kit.getByTestId('pdf-tool-rectangle').click()
     await watch()
     const shares = await frames(async () => {
@@ -165,13 +165,13 @@ try {
       await page.mouse.move((a.x + b.x) / 2, (a.y + b.y) / 2, { steps: 8 })
       await page.mouse.move(b.x, b.y, { steps: 8 })
       await page.mouse.up()
-      await until(async () => ((await ask('comment.list')).comments?.length ?? 0) > before, 40)
+      await until(async () => ((await ask('comment.list')).threads?.length ?? 0) > before, 40)
       await page.waitForTimeout(1200)
     })
     const result = await seen()
     await press('Escape')
     await press('v')
-    const comments = (await ask('comment.list')).comments ?? []
+    const comments = (await ask('comment.list')).threads ?? []
     await step('the rectangle was made on page 1', comments.length === before + 1 && comments.some((item) => item.type === 'Square' && item.page === 1), JSON.stringify(comments.map((item) => [item.type, item.page])))
     await step('page 1\'s thumbnail was drawn again', result.drawn.includes(0), JSON.stringify(result.drawn))
     await step('no other visible thumbnail was drawn again for the comment', others(result.drawn, 0).length === 0, JSON.stringify(result.drawn))

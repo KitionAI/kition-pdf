@@ -39,7 +39,7 @@ const until = async (check, message) => {
 const shown = async () => (await kit.getByTestId('pdf-comment').allTextContents()).map((text) => text.trim())
 const showsText = async (text) => (await shown()).some((item) => item.endsWith(text))
 /** The comments' contents as the engine answers them, sorted (the draft's with `draft`). */
-const contents = async (draft = false) => ((await run('comment.list', {}, draft ? { draft: true } : {})).comments ?? []).map((item) => item.contents ?? '').sort()
+const contents = async (draft = false) => ((await run('comment.list', {}, draft ? { draft: true } : {})).threads ?? []).map((item) => item.comments[0]?.body ?? '').sort()
 const version = () => page.evaluate(() => window.devHost.connection().ai.version())
 const fileVersion = () => page.evaluate((path) => window.devHost.files.get(path)?.version ?? 0, path)
 /** The person adds a sticky note on `at` page with the parameters dialog under the Home tab's More. */
@@ -50,7 +50,7 @@ const noteByHand = async (pageNumber, text) => {
   await kit.getByTestId('pdf-comment-more').click()
   await kit.getByTestId('pdf-note-dialog').click()
   await kit.locator('#param-page').fill(String(pageNumber))
-  await kit.locator('#param-contents').fill(text)
+  await kit.locator('#param-body').fill(text)
   await kit.getByTestId('command-dialog-run').click()
   await until(async () => (await shown()).length === before + 1 && (await showsText(text)), async () => `the person's comment "${text}" shows: ${JSON.stringify(await shown())}`)
 }
@@ -78,7 +78,7 @@ try {
 
   // a. The person comments; the agent's draft comments on another page and is compared.
   await noteByHand(1, 'Person first')
-  await run('comment.add', { page: 2, type: 'note', at: [40, 40], contents: 'From the draft' }, { draft: true })
+  await run('comment.add', { page: 2, type: 'note', at: [40, 40], body: 'From the draft' }, { draft: true })
   assert.ok((await contents(true)).includes('From the draft'), 'the draft holds the agent\'s comment')
   const beforeCompare = await version()
   const comparison = await page.evaluate(() => window.devHost.connection().draft.compare({ maxSize: 256 }))
@@ -107,7 +107,7 @@ try {
   console.log(`PASS ${which}: one Undo takes the draft back, Redo brings it again`)
 
   // c. A draft and the person both comment on page 1: the merge is refused and says why.
-  await run('comment.add', { page: 1, type: 'note', at: [60, 60], contents: 'Draft same page' }, { draft: true })
+  await run('comment.add', { page: 1, type: 'note', at: [60, 60], body: 'Draft same page' }, { draft: true })
   await noteByHand(1, 'Person same page')
   const listed = await shown()
   const at = await version()

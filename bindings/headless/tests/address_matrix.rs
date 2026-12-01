@@ -70,7 +70,7 @@ fn annotation(bytes: &[u8], writer: Writer, subtype: &str, remove: bool, at: usi
 fn normalize(value: &mut Value) {
     match value {
         Value::Object(o) => {
-            for key in ["modified", "generation", "doc"] {
+            for key in ["modified", "created", "generation", "doc"] {
                 o.remove(key);
             }
             for v in o.values_mut() {
@@ -103,6 +103,8 @@ fn reads(doc: &mut kition_pdf_kit::PdfDocument) -> Value {
 async fn annotation_slots_include_popups_and_widgets() {
     // A positional index names its observed occupant. Adding/removing before it must refuse
     // relocated; adding/removing after it must apply and preserve the complete saved merge.
+    // A comment thread is named by its id (it has no positional address since `KitCommon 1.0`):
+    // it follows its comment, so its write applies, before or after, with the same saved merge.
     let mut failures = Vec::new();
     let mut cells = 0;
     for writer in [Writer::Engine, Writer::Lopdf] {
@@ -117,16 +119,13 @@ async fn annotation_slots_include_popups_and_widgets() {
                         let slot = if before { 0 } else { count };
                         let initial = if remove { annotation(&base, writer, subtype, false, slot) } else { base };
                         let f = Fixture::from_bytes(&initial, Default::default());
-                        let index = if link {
-                            let links = read_on_disk(&f.file(), "link.list", json!({}));
-                            links["links"].as_array().unwrap().iter().find(|l| l["page"] == 2).unwrap()["index"].clone()
-                        } else {
-                            read_on_disk(&f.file(), "comment.list", json!({"page": 2}))["comments"][0]["index"].clone()
-                        };
                         let mine = if link {
+                            let links = read_on_disk(&f.file(), "link.list", json!({}));
+                            let index = links["links"].as_array().unwrap().iter().find(|l| l["page"] == 2).unwrap()["index"].clone();
                             step("link.edit", json!({"page": 2, "index": index, "url": "https://example.com/mine"}))
                         } else {
-                            step("comment.edit", json!({"page": 2, "index": index, "contents": "mine"}))
+                            let id = read_on_disk(&f.file(), "comment.list", json!({"page": 2}))["threads"][0]["id"].clone();
+                            step("comment.edit", json!({"id": id, "body": "mine"}))
                         };
                         let (_, basis) = f.inspect().await;
                         let theirs = annotation(&initial, writer, subtype, remove, slot);
@@ -134,7 +133,7 @@ async fn annotation_slots_include_popups_and_widgets() {
                         let got = f.call("run", json!({"basis": basis, "steps": [mine.clone()]})).await;
                         let label = format!("{writer:?}/{subtype}/link={link}/before={before}/remove={remove}");
                         cells += 1;
-                        if before {
+                        if before && link {
                             match got {
                                 Err(refused) if reasons(&refused).split('+').all(|r| r == "relocated") && !reasons(&refused).is_empty() => {}
                                 other => failures.push(format!("{label}: expected relocated, got {other:?}")),

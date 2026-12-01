@@ -98,7 +98,7 @@ fn moving_and_turning_pages_keep_the_stamps_of_what_did_not_change() {
 #[test]
 fn a_save_starts_new_stamps_that_stay_stable() {
     let mut doc = document();
-    doc.execute("comment.add", json!({ "page": 1, "type": "note", "contents": "Saved", "at": [40, 40] })).unwrap();
+    doc.execute("comment.add", json!({ "page": 1, "type": "note", "body": "Saved", "at": [40, 40] })).unwrap();
     let edited = stamps(&doc);
     doc.save(None).unwrap();
     doc.mark_saved();

@@ -47,6 +47,13 @@ fn auto(dir: &Path) -> Automation {
     Automation::new().with_root(dir).unwrap().with_clock(|| 1_700_000_000)
 }
 
+/// The id of the comment thread at `page` and `index` (from 1, as comment.list numbers them).
+fn thread_id(a: &mut Automation, doc: u64, page: u64, index: u64) -> String {
+    let list = ok(a, "comment.list", json!({ "doc": doc }));
+    let thread = list["threads"].as_array().unwrap().iter().find(|t| t["page"] == page && t["index"] == index).cloned();
+    thread.unwrap_or_else(|| panic!("no thread {index} on page {page}: {list}"))["id"].as_str().unwrap().to_owned()
+}
+
 fn ok(a: &mut Automation, tool: &str, args: Value) -> Value {
     match a.call(tool, &args) {
         Ok(mut c) => match c.remove(0) {
@@ -687,66 +694,173 @@ fn numbering_pages_through_tools() {
     assert!(matches!(a.call("page.number", &json!({ "doc": doc, "from": 1, "to": 1, "style": "klingon" })), Err(ToolError::InvalidArgs(_))));
 }
 
+/// The `KitCommon` thread commands: a note thread by its anchor, replies, edits and deletes by
+/// thread and comment id, resolve and reopen (the review state), moving, the list's filters, and
+/// going from thread to thread.
+#[test]
+fn comment_threads_follow_kit_common() {
+    let dir = workdir("comment-threads");
+    let mut a = auto(&dir);
+    let doc = ok(&mut a, "doc_open", json!({ "path": "a.pdf" }))["doc"].as_u64().unwrap();
+    // A plain note thread: the anchor names the page (a string) and the point.
+    let made =
+        ok(&mut a, "comment.add", json!({ "doc": doc, "anchor": { "page": "2", "point": { "x": 40, "y": 30 } }, "body": "First", "author": "Ada" }));
+    let first = made["comment"]["id"].as_str().unwrap().to_owned();
+    assert_eq!(made["comment"]["page"], 2);
+    let second = ok(&mut a, "comment.add", json!({ "doc": doc, "page": 1, "at": [20, 20], "body": "Second", "author": "Bob" }))["comment"]["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    assert!(matches!(a.call("comment.add", &json!({ "doc": doc, "body": "Nowhere" })), Err(ToolError::InvalidArgs(_))));
+    assert!(matches!(
+        a.call("comment.add", &json!({ "doc": doc, "page": 1, "anchor": { "page": "2", "point": { "x": 1, "y": 1 } }, "body": "Two pages" })),
+        Err(ToolError::InvalidArgs(_))
+    ));
+
+    let list = ok(&mut a, "comment.list", json!({ "doc": doc }));
+    assert_eq!(list["count"], 2, "{list}");
+    let thread = list["threads"].as_array().unwrap().iter().find(|t| t["id"] == first.as_str()).unwrap().clone();
+    assert_eq!((thread["type"].as_str(), thread["page"].as_u64()), (Some("Text"), Some(2)));
+    assert_eq!((thread["anchor"]["page"].as_str(), thread["anchor"]["label"].as_str()), (Some("2"), Some("Page 2")));
+    assert_eq!((thread["anchor"]["point"]["x"].as_f64(), thread["anchor"]["point"]["y"].as_f64()), (Some(40.0), Some(30.0)), "{thread}");
+    assert_eq!((thread["resolved"].as_bool(), thread["reviewState"].as_str()), (Some(false), None));
+    let only = &thread["comments"][0];
+    assert_eq!(
+        (only["id"].as_str(), only["author"].as_str(), only["name"].as_str(), only["body"].as_str()),
+        (Some(first.as_str()), Some("Ada"), Some("Ada"), Some("First"))
+    );
+    assert!(only["created"].is_string(), "{only}");
+
+    // A reply answers its id; it can be edited and deleted as one comment of the thread.
+    let reply = ok(&mut a, "comment.reply", json!({ "doc": doc, "id": first, "body": "A reply", "author": "Bob" }))["comment"]["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    ok(&mut a, "comment.edit", json!({ "doc": doc, "id": first, "comment": reply, "body": "An edited reply" }));
+    ok(&mut a, "comment.edit", json!({ "doc": doc, "id": first, "body": "First, edited" }));
+    let thread = ok(&mut a, "comment.goto", json!({ "doc": doc, "id": first }))["thread"].clone();
+    let bodies: Vec<&str> = thread["comments"].as_array().unwrap().iter().filter_map(|c| c["body"].as_str()).collect();
+    assert_eq!(bodies, ["First, edited", "An edited reply"]);
+    assert_eq!(thread["comments"][1]["id"], reply.as_str());
+    // A comment of another thread is not one of this thread's.
+    assert!(a.call("comment.edit", &json!({ "doc": doc, "id": second, "comment": reply, "body": "Wrong thread" })).is_err());
+    ok(&mut a, "comment.delete", json!({ "doc": doc, "id": first, "comment": reply }));
+    let thread = ok(&mut a, "comment.goto", json!({ "doc": doc, "id": first }))["thread"].clone();
+    assert_eq!(thread["comments"].as_array().unwrap().len(), 1, "the reply alone is gone: {thread}");
+
+    // Resolve and reopen: the review state, read back by the list and its filter.
+    ok(&mut a, "comment.resolve", json!({ "doc": doc, "id": first }));
+    let thread = ok(&mut a, "comment.goto", json!({ "doc": doc, "id": first }))["thread"].clone();
+    assert_eq!((thread["resolved"].as_bool(), thread["reviewState"].as_str()), (Some(true), Some("completed")));
+    assert_eq!(thread["comments"].as_array().unwrap().len(), 1, "a state reply is not a comment: {thread}");
+    let open = ok(&mut a, "comment.list", json!({ "doc": doc, "resolved": false }));
+    assert_eq!((open["count"].as_u64(), open["threads"][0]["id"].as_str()), (Some(1), Some(second.as_str())));
+    assert_eq!(ok(&mut a, "comment.list", json!({ "doc": doc, "resolved": true }))["threads"][0]["id"], first.as_str());
+    ok(&mut a, "comment.resolve", json!({ "doc": doc, "id": first, "resolved": false }));
+    let thread = ok(&mut a, "comment.goto", json!({ "doc": doc, "id": first }))["thread"].clone();
+    assert_eq!((thread["resolved"].as_bool(), thread["reviewState"].as_str()), (Some(false), Some("none")));
+    // Every review state but none resolves; resolving a resolved thread keeps its state.
+    ok(&mut a, "comment.setReviewState", json!({ "doc": doc, "id": first, "state": "rejected" }));
+    ok(&mut a, "comment.resolve", json!({ "doc": doc, "id": first }));
+    let thread = ok(&mut a, "comment.goto", json!({ "doc": doc, "id": first }))["thread"].clone();
+    assert_eq!((thread["resolved"].as_bool(), thread["reviewState"].as_str()), (Some(true), Some("rejected")));
+    assert!(matches!(a.call("comment.setReviewState", &json!({ "doc": doc, "id": first, "state": "maybe" })), Err(ToolError::InvalidArgs(_))));
+
+    // The author filter: threads with a comment by that author.
+    let by_bob = ok(&mut a, "comment.list", json!({ "doc": doc, "author": "Bob" }));
+    assert_eq!((by_bob["count"].as_u64(), by_bob["threads"][0]["id"].as_str()), (Some(1), Some(second.as_str())));
+
+    // Moving puts the rectangle's top-left at the anchor's point, on its own page.
+    ok(&mut a, "comment.move", json!({ "doc": doc, "id": second, "anchor": { "point": { "x": 50, "y": 60 } } }));
+    let thread = ok(&mut a, "comment.goto", json!({ "doc": doc, "id": second }))["thread"].clone();
+    assert_eq!((thread["rect"][0].as_f64(), thread["rect"][1].as_f64()), (Some(50.0), Some(60.0)), "{thread}");
+    assert!(matches!(
+        a.call("comment.move", &json!({ "doc": doc, "id": second, "anchor": { "page": "3", "point": { "x": 1, "y": 1 } } })),
+        Err(ToolError::InvalidArgs(_))
+    ));
+
+    // Next and previous go round the threads in document order (page 1's, then page 2's).
+    let next = |a: &mut Automation, tool: &str, id: Option<&str>| -> String {
+        let args = match id {
+            Some(id) => json!({ "doc": doc, "id": id }),
+            None => json!({ "doc": doc }),
+        };
+        ok(a, tool, args)["thread"]["id"].as_str().unwrap().to_owned()
+    };
+    assert_eq!(next(&mut a, "comment.next", None), second);
+    assert_eq!(next(&mut a, "comment.next", Some(&second)), first);
+    assert_eq!(next(&mut a, "comment.next", Some(&first)), second);
+    assert_eq!(next(&mut a, "comment.previous", None), first);
+    assert_eq!(next(&mut a, "comment.previous", Some(&second)), first);
+    assert!(matches!(a.call("comment.goto", &json!({ "doc": doc })), Err(ToolError::InvalidArgs(_))));
+    assert!(a.call("comment.goto", &json!({ "doc": doc, "id": "no-such-thread" })).is_err());
+
+    // Deleting without `comment` deletes the thread.
+    ok(&mut a, "comment.delete", json!({ "doc": doc, "id": first }));
+    assert_eq!(ok(&mut a, "comment.list", json!({ "doc": doc }))["count"], 1);
+}
+
 #[test]
 fn comments_through_tools() {
     let dir = workdir("comments");
     let mut a = auto(&dir);
     let doc = ok(&mut a, "doc_open", json!({ "path": "a.pdf" }))["doc"].as_u64().unwrap();
     // "Page 2" sits at y = 150 (user space) = 150 from the top of the 300 pt page.
-    let hl = ok(&mut a, "comment.add", json!({ "doc": doc, "page": 2, "type": "highlight", "find": "page 2", "contents": "check", "author": "Ada" }));
+    let hl = ok(&mut a, "comment.add", json!({ "doc": doc, "page": 2, "type": "highlight", "find": "page 2", "body": "check", "author": "Ada" }));
     assert_eq!(hl["comment"]["lines"], 1);
     let id = hl["comment"]["id"].as_str().unwrap().to_string();
-    ok(&mut a, "comment.add", json!({ "doc": doc, "page": 2, "type": "note", "at": [150, 20], "contents": "Sticky" }));
+    ok(&mut a, "comment.add", json!({ "doc": doc, "page": 2, "type": "note", "at": [150, 20], "body": "Sticky" }));
     ok(&mut a, "comment.add", json!({ "doc": doc, "page": 1, "type": "rectangle", "rect": [10, 10, 60, 40], "color": "blue", "width": 3 }));
-    ok(&mut a, "comment.add", json!({ "doc": doc, "page": 1, "type": "textbox", "rect": [10, 200, 190, 240], "contents": "Hello", "fontSize": 10 }));
+    ok(&mut a, "comment.add", json!({ "doc": doc, "page": 1, "type": "textbox", "rect": [10, 200, 190, 240], "body": "Hello", "fontSize": 10 }));
     ok(&mut a, "comment.add", json!({ "doc": doc, "page": 1, "type": "ink", "strokes": [[[10, 280], [50, 260], [90, 285]]] }));
     ok(&mut a, "comment.add", json!({ "doc": doc, "page": 3, "type": "arrow", "from": [10, 10], "to": [100, 100] }));
-    ok(&mut a, "comment.reply", json!({ "doc": doc, "id": id, "text": "Looks right", "author": "Bob" }));
-    ok(&mut a, "comment.setStatus", json!({ "doc": doc, "id": id, "status": "accepted", "author": "Bob" }));
+    ok(&mut a, "comment.reply", json!({ "doc": doc, "id": id, "body": "Looks right", "author": "Bob" }));
+    ok(&mut a, "comment.setReviewState", json!({ "doc": doc, "id": id, "state": "accepted", "author": "Bob" }));
 
     let list = ok(&mut a, "comment.list", json!({ "doc": doc }));
     assert_eq!(list["count"], 6, "{list}");
-    let c = list["comments"].as_array().unwrap().iter().find(|c| c["id"] == id.as_str()).unwrap().clone();
-    assert_eq!((c["type"].as_str(), c["author"].as_str(), c["contents"].as_str()), (Some("Highlight"), Some("Ada"), Some("check")));
-    assert_eq!(c["status"], "Accepted");
-    assert_eq!(c["replies"].as_array().unwrap().len(), 1);
-    assert_eq!(c["replies"][0]["contents"], "Looks right");
+    let c = list["threads"].as_array().unwrap().iter().find(|c| c["id"] == id.as_str()).unwrap().clone();
+    assert_eq!(
+        (c["type"].as_str(), c["comments"][0]["author"].as_str(), c["comments"][0]["body"].as_str()),
+        (Some("Highlight"), Some("Ada"), Some("check"))
+    );
+    assert_eq!(c["reviewState"], "accepted");
+    assert_eq!(c["comments"].as_array().unwrap()[1..].len(), 1);
+    assert_eq!(c["comments"][1]["body"], "Looks right");
     // The highlight covers the found text, reported in top-left-origin points.
     let r: Vec<f64> = c["rect"].as_array().unwrap().iter().map(|v| v.as_f64().unwrap()).collect();
     assert!(r[0] >= 15.0 && r[0] <= 25.0 && r[1] > 120.0 && r[3] < 160.0, "{r:?}");
-    let rect = list["comments"].as_array().unwrap().iter().find(|c| c["type"] == "Square").unwrap().clone();
+    let rect = list["threads"].as_array().unwrap().iter().find(|c| c["type"] == "Square").unwrap().clone();
     assert_eq!(rect["color"], "#0078D6");
     assert_eq!(rect["rect"], json!([10.0, 10.0, 60.0, 40.0]));
-    let note = list["comments"].as_array().unwrap().iter().find(|c| c["type"] == "Text").unwrap().clone();
+    let note = list["threads"].as_array().unwrap().iter().find(|c| c["type"] == "Text").unwrap().clone();
     assert_eq!(note["rect"], json!([150.0, 20.0, 170.0, 40.0]), "note icon hangs from its top-left point");
 
-    // Edit by page + index; several changes are one undo step.
-    let (page, index) = (rect["page"].as_u64().unwrap(), rect["index"].as_u64().unwrap());
-    ok(&mut a, "comment.edit", json!({ "doc": doc, "page": page, "index": index, "color": "#FF0000", "move": [5, 5], "contents": "moved" }));
+    // Edit by id; several changes are one undo step. A move is its own command (comment.move).
+    let rect_id = rect["id"].as_str().unwrap().to_string();
+    ok(&mut a, "comment.move", json!({ "doc": doc, "id": rect_id, "anchor": { "point": { "x": 15, "y": 15 } } }));
+    ok(&mut a, "comment.edit", json!({ "doc": doc, "id": rect_id, "color": "#FF0000", "body": "moved" }));
     let list = ok(&mut a, "comment.list", json!({ "doc": doc, "page": 1 }));
-    let rect = list["comments"].as_array().unwrap().iter().find(|c| c["type"] == "Square").unwrap().clone();
-    assert_eq!((rect["color"].as_str(), rect["contents"].as_str()), (Some("#FF0000"), Some("moved")));
+    let rect = list["threads"].as_array().unwrap().iter().find(|c| c["type"] == "Square").unwrap().clone();
+    assert_eq!((rect["color"].as_str(), rect["comments"][0]["body"].as_str()), (Some("#FF0000"), Some("moved")));
     assert_eq!(rect["rect"], json!([15.0, 15.0, 65.0, 45.0]));
     let undo = ok(&mut a, "edit_undo", json!({ "doc": doc }));
     assert_eq!(undo["undone"], "Edit comment");
     ok(&mut a, "edit_redo", json!({ "doc": doc }));
     // Rectangles, ovals and polygons take a fill; "none" removes it. Lines have none.
-    ok(&mut a, "comment.edit", json!({ "doc": doc, "page": page, "index": index, "fill": "yellow" }));
-    ok(&mut a, "comment.edit", json!({ "doc": doc, "page": page, "index": index, "fill": "none" }));
-    assert!(matches!(a.call("comment.edit", &json!({ "doc": doc, "page": page, "index": index, "fill": "mauve" })), Err(ToolError::InvalidArgs(_))));
-    let arrow = ok(&mut a, "comment.list", json!({ "doc": doc, "page": 3 }))["comments"][0].clone();
-    assert!(matches!(
-        a.call("comment.edit", &json!({ "doc": doc, "page": arrow["page"], "index": arrow["index"], "fill": "red" })),
-        Err(ToolError::Failed(_))
-    ));
+    ok(&mut a, "comment.edit", json!({ "doc": doc, "id": rect_id, "fill": "yellow" }));
+    ok(&mut a, "comment.edit", json!({ "doc": doc, "id": rect_id, "fill": "none" }));
+    assert!(matches!(a.call("comment.edit", &json!({ "doc": doc, "id": rect_id, "fill": "mauve" })), Err(ToolError::InvalidArgs(_))));
+    let arrow = ok(&mut a, "comment.list", json!({ "doc": doc, "page": 3 }))["threads"][0].clone();
+    assert!(matches!(a.call("comment.edit", &json!({ "doc": doc, "id": arrow["id"], "fill": "red" })), Err(ToolError::Failed(_))));
 
     // Editing a text box re-fits its rectangle to the new text: the wrap width and top edge
     // stay, the height follows the wrapped lines.
-    let tb = list["comments"].as_array().unwrap().iter().find(|c| c["type"] == "FreeText").unwrap().clone();
+    let tb = list["threads"].as_array().unwrap().iter().find(|c| c["type"] == "FreeText").unwrap().clone();
     let long = "the quick brown fox jumps over the lazy dog ".repeat(3);
-    ok(&mut a, "comment.edit", json!({ "doc": doc, "page": tb["page"], "index": tb["index"], "contents": long.trim_end() }));
+    ok(&mut a, "comment.edit", json!({ "doc": doc, "id": tb["id"], "body": long.trim_end() }));
     let list = ok(&mut a, "comment.list", json!({ "doc": doc, "page": 1 }));
-    let tb = list["comments"].as_array().unwrap().iter().find(|c| c["type"] == "FreeText").unwrap().clone();
+    let tb = list["threads"].as_array().unwrap().iter().find(|c| c["type"] == "FreeText").unwrap().clone();
     let r: Vec<f64> = tb["rect"].as_array().unwrap().iter().map(|v| v.as_f64().unwrap()).collect();
     assert_eq!((r[0], r[1], r[2] - r[0]), (10.0, 200.0, 180.0), "width and top edge stay: {r:?}");
     assert!(r[3] - r[1] > 40.0, "the box grew to fit the wrapped lines: {r:?}");
@@ -764,7 +878,7 @@ fn comments_through_tools() {
         a.call("comment.add", &json!({ "doc": doc, "page": 1, "type": "note", "at": [1, 1], "color": "mauve" })),
         Err(ToolError::InvalidArgs(_))
     ));
-    assert!(matches!(a.call("comment.edit", &json!({ "doc": doc, "page": 1, "index": 1 })), Err(ToolError::InvalidArgs(_))));
+    assert!(matches!(a.call("comment.edit", &json!({ "doc": doc, "id": rect_id })), Err(ToolError::InvalidArgs(_))));
 
     // Comments survive a save and reopen.
     ok(&mut a, "doc_save", json!({ "doc": doc, "path": "commented.pdf" }));
@@ -779,20 +893,20 @@ fn nested_replies_stay_in_the_listing() {
     let dir = workdir("nested-replies");
     let mut a = auto(&dir);
     let doc = ok(&mut a, "doc_open", json!({ "path": "a.pdf" }))["doc"].as_u64().unwrap();
-    let root = ok(&mut a, "comment.add", json!({ "doc": doc, "page": 1, "type": "note", "at": [40, 40], "contents": "ROOT_NOTE", "author": "A" }));
+    let root = ok(&mut a, "comment.add", json!({ "doc": doc, "page": 1, "type": "note", "at": [40, 40], "body": "ROOT_NOTE", "author": "A" }));
     let root_id = root["comment"]["id"].as_str().unwrap().to_string();
-    ok(&mut a, "comment.reply", json!({ "doc": doc, "id": root_id, "text": "DIRECT_REPLY", "author": "B" }));
+    ok(&mut a, "comment.reply", json!({ "doc": doc, "id": root_id, "body": "DIRECT_REPLY", "author": "B" }));
     let listed = ok(&mut a, "comment.list", json!({ "doc": doc }));
-    let root_comment = listed["comments"].as_array().unwrap().iter().find(|c| c["contents"] == "ROOT_NOTE").unwrap().clone();
+    let root_comment = listed["threads"].as_array().unwrap().iter().find(|c| c["comments"][0]["body"] == "ROOT_NOTE").unwrap().clone();
     let direct_id =
-        root_comment["replies"].as_array().unwrap().iter().find(|r| r["contents"] == "DIRECT_REPLY").unwrap()["id"].as_str().unwrap().to_string();
-    ok(&mut a, "comment.reply", json!({ "doc": doc, "id": direct_id, "text": "NESTED_REPLY", "author": "C" }));
-    ok(&mut a, "comment.add", json!({ "doc": doc, "page": 1, "type": "note", "at": [120, 120], "contents": "CONTROL_NOTE", "author": "D" }));
+        root_comment["comments"].as_array().unwrap()[1..].iter().find(|r| r["body"] == "DIRECT_REPLY").unwrap()["id"].as_str().unwrap().to_string();
+    ok(&mut a, "comment.reply", json!({ "doc": doc, "id": direct_id, "body": "NESTED_REPLY", "author": "C" }));
+    ok(&mut a, "comment.add", json!({ "doc": doc, "page": 1, "type": "note", "at": [120, 120], "body": "CONTROL_NOTE", "author": "D" }));
 
     let list = ok(&mut a, "comment.list", json!({ "doc": doc }));
     assert_eq!(list["count"], 2, "the two notes stay roots: {list}");
-    let root = list["comments"].as_array().unwrap().iter().find(|c| c["contents"] == "ROOT_NOTE").unwrap().clone();
-    let replies: Vec<&str> = root["replies"].as_array().unwrap().iter().filter_map(|r| r["contents"].as_str()).collect();
+    let root = list["threads"].as_array().unwrap().iter().find(|c| c["comments"][0]["body"] == "ROOT_NOTE").unwrap().clone();
+    let replies: Vec<&str> = root["comments"].as_array().unwrap()[1..].iter().filter_map(|r| r["body"].as_str()).collect();
     assert!(replies.contains(&"DIRECT_REPLY") && replies.contains(&"NESTED_REPLY"), "the nested reply is listed: {replies:?}");
 }
 
@@ -821,7 +935,7 @@ fn protecting_through_tools() {
     let re = ok(&mut b, "doc_open", json!({ "path": "locked.pdf", "password": "open" }))["doc"].as_u64().unwrap();
     assert!(matches!(b.call("page.delete", &json!({ "doc": re, "pages": [1] })), Err(ToolError::Failed(_))));
     assert!(matches!(b.call("file.unprotect", &json!({ "doc": re })), Err(ToolError::Failed(_))));
-    ok(&mut b, "comment.add", json!({ "doc": re, "page": 1, "type": "note", "at": [10, 10], "contents": "allowed" }));
+    ok(&mut b, "comment.add", json!({ "doc": re, "page": 1, "type": "note", "at": [10, 10], "body": "allowed" }));
     // With the permissions password everything is possible, including removing security.
     let owner = ok(&mut b, "doc_open", json!({ "path": "locked.pdf", "password": "boss" }))["doc"].as_u64().unwrap();
     assert_eq!(ok(&mut b, "file.unprotect", json!({ "doc": owner }))["security"]["protected"], false);
@@ -1433,14 +1547,15 @@ fn image_signatures_through_tools_preserve_transparency_and_survive_save() {
     assert_eq!(ok(&mut a, "comment.list", json!({ "doc": doc }))["count"], 1);
     ok(&mut a, "edit_redo", json!({ "doc": doc }));
     // The same resize edit the selection handles use must keep the imported appearance.
+    let first = thread_id(&mut a, doc, 1, 1);
     for rect in [json!([20, 40, 20, 88]), json!([20, 40, 100000000, 88])] {
-        assert!(a.call("comment.edit", &json!({ "doc": doc, "page": 1, "index": 1, "rect": rect })).is_err());
+        assert!(a.call("comment.edit", &json!({ "doc": doc, "id": first, "rect": rect })).is_err());
     }
-    ok(&mut a, "comment.lock", json!({ "doc": doc, "page": 1, "index": 1 }));
-    assert!(a.call("comment.edit", &json!({ "doc": doc, "page": 1, "index": 1, "rect": [20, 40, 164, 88] })).is_err());
-    ok(&mut a, "comment.lock", json!({ "doc": doc, "page": 1, "index": 1, "locked": false }));
+    ok(&mut a, "comment.lock", json!({ "doc": doc, "id": first }));
+    assert!(a.call("comment.edit", &json!({ "doc": doc, "id": first, "rect": [20, 40, 164, 88] })).is_err());
+    ok(&mut a, "comment.lock", json!({ "doc": doc, "id": first, "locked": false }));
     assert_eq!(render(&mut a, doc), before, "invalid and locked resizes leave the image intact");
-    ok(&mut a, "comment.edit", json!({ "doc": doc, "page": 1, "index": 1, "rect": [20, 40, 164, 88] }));
+    ok(&mut a, "comment.edit", json!({ "doc": doc, "id": first, "rect": [20, 40, 164, 88] }));
     let resized = render(&mut a, doc);
     assert_eq!(resized.get_pixel(110, 64).0, [0, 0, 0, 255], "resizing scales the original ink");
     assert_eq!(resized.get_pixel(25, 64).0, [255, 255, 255, 255], "resizing retains alpha");
@@ -1490,18 +1605,20 @@ fn image_signature_preview_layers_are_read_only_and_survive_encrypted_save() {
     let Content::Png { data: expected, .. } = &background[0] else { panic!() };
     let expected = image::load_from_memory(expected).unwrap().to_rgba8();
     ok(&mut a, "fillSign.add", json!({ "doc": doc, "page": 1, "type": "signature", "at": [120, 100], "path": "signature.png" }));
-    ok(&mut a, "comment.edit", json!({ "doc": doc, "page": 1, "index": 2, "opacity": 0.5 }));
+    let second = thread_id(&mut a, doc, 1, 2);
+    ok(&mut a, "comment.edit", json!({ "doc": doc, "id": second, "opacity": 0.5 }));
     ok(&mut a, "file.protect", json!({ "doc": doc, "openPassword": "preview-test" }));
     ok(&mut a, "doc_save", json!({ "doc": doc, "path": "signed.pdf" }));
     let reopened = ok(&mut a, "doc_open", json!({ "path": "signed.pdf", "password": "preview-test" }))["doc"].as_u64().unwrap();
     for doc in [doc, reopened] {
+        let second = thread_id(&mut a, doc, 1, 2);
         let before = ok(&mut a, "file.getInfo", json!({ "doc": doc }));
         let d = a.session().docs().iter().find(|d| d.id.0 == doc).unwrap();
         let generation = d.edit_generation();
         let bytes = d.bytes.clone();
-        let output = a.call("comment.previewImage", &json!({ "doc": doc, "page": 1, "index": 2, "dpi": 72 })).unwrap();
+        let output = a.call("comment.previewImage", &json!({ "doc": doc, "id": second, "dpi": 72 })).unwrap();
         let [Content::Json(meta), Content::Png { data: background, .. }] = output.as_slice() else { panic!("labeled background layer") };
-        let image = a.call("comment.previewImage", &json!({ "doc": doc, "page": 1, "index": 2, "layer": "image" })).unwrap();
+        let image = a.call("comment.previewImage", &json!({ "doc": doc, "id": second, "layer": "image" })).unwrap();
         let [Content::Json(image_meta), Content::Png { data: signature, width, height }] = image.as_slice() else { panic!("labeled image layer") };
         assert_eq!(meta["layer"], "background");
         assert_eq!(image_meta["layer"], "image");
@@ -1521,14 +1638,13 @@ fn image_signature_preview_layers_are_read_only_and_survive_encrypted_save() {
         assert!(d.image_signature_preview(0, 999).is_err());
     }
     assert!(tools().iter().find(|t| t.name == "comment.previewImage").unwrap().read_only);
+    let second = thread_id(&mut a, reopened, 1, 2);
     for dpi in [0, 601] {
-        assert!(matches!(
-            a.call("comment.previewImage", &json!({ "doc": reopened, "page": 1, "index": 2, "dpi": dpi })),
-            Err(ToolError::InvalidArgs(_))
-        ));
+        assert!(matches!(a.call("comment.previewImage", &json!({ "doc": reopened, "id": second, "dpi": dpi })), Err(ToolError::InvalidArgs(_))));
     }
     ok(&mut a, "fillSign.add", json!({ "doc": reopened, "page": 1, "type": "check", "at": [10, 10] }));
-    assert!(a.call("comment.previewImage", &json!({ "doc": reopened, "page": 1, "index": 3 })).is_err());
+    let third = thread_id(&mut a, reopened, 1, 3);
+    assert!(a.call("comment.previewImage", &json!({ "doc": reopened, "id": third })).is_err());
 }
 
 #[test]
@@ -1644,18 +1760,18 @@ fn saving_with_flatten_fill_sign_bakes_marks_and_leaves_other_comments() {
     let mut a = auto(&dir);
     let doc = ok(&mut a, "doc_open", json!({ "path": "a.pdf" }))["doc"].as_u64().unwrap();
     ok(&mut a, "fillSign.add", json!({ "doc": doc, "page": 1, "type": "text", "at": [40.0, 80.0], "text": "Hello" }));
-    ok(&mut a, "comment.add", json!({ "doc": doc, "page": 1, "type": "highlight", "find": "Page", "contents": "keep" }));
+    ok(&mut a, "comment.add", json!({ "doc": doc, "page": 1, "type": "highlight", "find": "Page", "body": "keep" }));
     ok(&mut a, "form.addField", json!({ "doc": doc, "page": 1, "type": "text", "rect": [20.0, 120.0, 180.0, 142.0] }));
     ok(&mut a, "doc_save", json!({ "doc": doc, "path": "kept.pdf" }));
     let kept = ok(&mut a, "doc_open", json!({ "path": "kept.pdf" }))["doc"].as_u64().unwrap();
-    let kept_comments = ok(&mut a, "comment.list", json!({ "doc": kept }))["comments"].as_array().unwrap().clone();
-    assert!(kept_comments.iter().any(|c| c["contents"] == "Hello"), "without the flag the typewriter stays: {kept_comments:?}");
+    let kept_comments = ok(&mut a, "comment.list", json!({ "doc": kept }))["threads"].as_array().unwrap().clone();
+    assert!(kept_comments.iter().any(|c| c["comments"][0]["body"] == "Hello"), "without the flag the typewriter stays: {kept_comments:?}");
 
     ok(&mut a, "doc_save", json!({ "doc": doc, "path": "flat.pdf", "flatten_fill_sign": true }));
     let flat = ok(&mut a, "doc_open", json!({ "path": "flat.pdf" }))["doc"].as_u64().unwrap();
-    let comments = ok(&mut a, "comment.list", json!({ "doc": flat }))["comments"].as_array().unwrap().clone();
-    assert!(comments.iter().all(|c| c["contents"] != "Hello"), "the typewriter was baked in: {comments:?}");
-    assert!(comments.iter().any(|c| c["contents"] == "keep"), "the highlight stays: {comments:?}");
+    let comments = ok(&mut a, "comment.list", json!({ "doc": flat }))["threads"].as_array().unwrap().clone();
+    assert!(comments.iter().all(|c| c["comments"][0]["body"] != "Hello"), "the typewriter was baked in: {comments:?}");
+    assert!(comments.iter().any(|c| c["comments"][0]["body"] == "keep"), "the highlight stays: {comments:?}");
     let fields = ok(&mut a, "form.listFields", json!({ "doc": flat }))["fields"].as_array().unwrap().clone();
     assert_eq!(fields.len(), 1, "the form field stays");
 }
@@ -1665,7 +1781,7 @@ fn flattening_through_tools() {
     let dir = workdir("flatten");
     let mut a = auto(&dir);
     let doc = ok(&mut a, "doc_open", json!({ "path": "a.pdf" }))["doc"].as_u64().unwrap();
-    ok(&mut a, "comment.add", json!({ "doc": doc, "page": 1, "type": "textbox", "rect": [10, 200, 190, 240], "contents": "Approved" }));
+    ok(&mut a, "comment.add", json!({ "doc": doc, "page": 1, "type": "textbox", "rect": [10, 200, 190, 240], "body": "Approved" }));
     ok(&mut a, "file.flatten", json!({ "doc": doc }));
     assert_eq!(ok(&mut a, "comment.list", json!({ "doc": doc }))["count"], 0);
     assert!(page_text(&mut a, doc)[0].contains("Approved"), "the text box is now page text");
@@ -1810,7 +1926,7 @@ fn redacting_selected_text_through_quads() {
     assert_eq!((r["marked"].as_u64(), r["marks_pending"].as_u64()), (Some(1), Some(1)), "{r}");
     // The mark is listed where the text was (comment.list answers the same page-local space).
     let marks: Vec<Value> =
-        ok(&mut a, "comment.list", json!({ "doc": doc }))["comments"].as_array().unwrap().iter().filter(|c| c["type"] == "Redact").cloned().collect();
+        ok(&mut a, "comment.list", json!({ "doc": doc }))["threads"].as_array().unwrap().iter().filter(|c| c["type"] == "Redact").cloned().collect();
     assert_eq!(marks.len(), 1);
     let at: Vec<f64> = marks[0]["rect"].as_array().unwrap().iter().map(|n| n.as_f64().unwrap()).collect();
     assert!(at.iter().zip(&rect).all(|(x, y)| (x - y).abs() < 1.5), "{at:?} vs {rect:?}");
@@ -1880,7 +1996,7 @@ fn removing_hidden_information_through_tools() {
     let dir = workdir("hidden");
     let mut a = auto(&dir);
     let doc = ok(&mut a, "doc_open", json!({ "path": "a.pdf" }))["doc"].as_u64().unwrap();
-    ok(&mut a, "comment.add", json!({ "doc": doc, "page": 1, "type": "note", "at": [20, 20], "contents": "internal note" }));
+    ok(&mut a, "comment.add", json!({ "doc": doc, "page": 1, "type": "note", "at": [20, 20], "body": "internal note" }));
     ok(&mut a, "doc_set_info", json!({ "doc": doc, "key": "Title", "value": "Secret plan" }));
     let info = ok(&mut a, "file.getHiddenInfo", json!({ "doc": doc }));
     let count = |v: &Value, c: &str| v["categories"].as_array().unwrap().iter().find(|x| x["category"] == c).unwrap()["count"].as_u64().unwrap();
@@ -2069,7 +2185,7 @@ fn comments_and_form_data_travel_as_xfdf_fdf_and_text() {
     let dir = workdir("xfdf");
     let mut a = auto(&dir);
     let doc = ok(&mut a, "doc_open", json!({ "path": "a.pdf" }))["doc"].as_u64().unwrap();
-    ok(&mut a, "comment.add", json!({ "doc": doc, "page": 2, "type": "note", "at": [30, 30], "contents": "Please review", "author": "Ada" }));
+    let note = ok(&mut a, "comment.add", json!({ "doc": doc, "page": 2, "type": "note", "at": [30, 30], "body": "Please review", "author": "Ada" }));
     ok(&mut a, "form.addField", json!({ "doc": doc, "page": 1, "type": "text", "rect": [20, 20, 180, 42], "name": "City" }));
     ok(&mut a, "form.fill", json!({ "doc": doc, "values": { "City": "Paris" } }));
     ok(&mut a, "doc_save", json!({ "doc": doc, "path": "reviewed.pdf" }));
@@ -2078,12 +2194,12 @@ fn comments_and_form_data_travel_as_xfdf_fdf_and_text() {
     assert_eq!(std::fs::read_to_string(dir.join("data.txt")).unwrap(), "City\nParis\n");
     assert!(matches!(a.call("doc_export_data", &json!({ "doc": doc, "path": "c.csv", "what": "comments" })), Err(ToolError::InvalidArgs(_))));
     // A copy without the comment and with the field empty takes both back.
-    ok(&mut a, "comment.delete", json!({ "doc": doc, "page": 2, "index": 1 }));
+    ok(&mut a, "comment.delete", json!({ "doc": doc, "id": note["comment"]["id"] }));
     ok(&mut a, "form.reset", json!({ "doc": doc }));
     let r = ok(&mut a, "doc_import_data", json!({ "doc": doc, "path": "all.xfdf" }));
     assert_eq!(r["filled_fields"], 1);
     let list = ok(&mut a, "comment.list", json!({ "doc": doc }));
-    assert_eq!(list["comments"][0]["contents"], "Please review", "{list}");
+    assert_eq!(list["threads"][0]["comments"][0]["body"], "Please review", "{list}");
     assert_eq!(r["undo"], "Import all.xfdf");
 }
 
@@ -2243,11 +2359,7 @@ fn doc_info_rects_are_displayed_page_coordinates() {
     let doc = ok(&mut a, "file.new", json!({ "from": "blank", "width": 612, "height": 792, "pages": 2 }))["doc"].as_u64().unwrap();
     ok(&mut a, "page.rotate", json!({ "doc": doc, "pages": [2], "degrees": 90 }));
     for page in 1..=2 {
-        ok(
-            &mut a,
-            "comment.add",
-            json!({ "doc": doc, "page": page, "type": "note", "at": [72, 72], "author": "Example", "contents": "Fixture note" }),
-        );
+        ok(&mut a, "comment.add", json!({ "doc": doc, "page": page, "type": "note", "at": [72, 72], "author": "Example", "body": "Fixture note" }));
         ok(&mut a, "link.add", json!({ "doc": doc, "page": page, "rect": [72, 100, 200, 120], "url": "https://example.com" }));
     }
     ok(&mut a, "doc_save", json!({ "doc": doc, "path": "fixture.pdf" }));
@@ -2262,7 +2374,7 @@ fn doc_info_rects_are_displayed_page_coordinates() {
     for page in 1..=2 {
         let page = json!(page);
         let find = |items: &Value| items.as_array().unwrap().iter().find(|x| x["page"] == page).unwrap()["rect"].clone();
-        let (info_note, note) = (find(&info["annotations"]), find(&comments["comments"]));
+        let (info_note, note) = (find(&info["annotations"]), find(&comments["threads"]));
         assert!(close(&info_note, &note), "page {page}: file.getInfo note {info_note} vs comment.list {note}");
         if page == 1 {
             assert!(close(&note, &json!([72.0, 72.0, 92.0, 92.0])), "note {note}");
@@ -2294,11 +2406,11 @@ fn note_icons_anchor_at_the_requested_corner_on_rotated_pages() {
         ok(&mut a, "page.rotate", json!({ "doc": doc, "pages": [page], "degrees": degrees }));
     }
     for page in 1..=4 {
-        ok(&mut a, "comment.add", json!({ "doc": doc, "page": page, "type": "note", "at": [72, 72], "contents": "Fixture note" }));
+        ok(&mut a, "comment.add", json!({ "doc": doc, "page": page, "type": "note", "at": [72, 72], "body": "Fixture note" }));
         ok(&mut a, "comment.add", json!({ "doc": doc, "page": page, "type": "attachment", "at": [200, 300], "path": "note.txt" }));
     }
     let comments = ok(&mut a, "comment.list", json!({ "doc": doc }));
-    let comments = comments["comments"].as_array().unwrap();
+    let comments = comments["threads"].as_array().unwrap();
     assert_eq!(comments.len(), 8);
     for c in comments {
         let want = if c["type"] == "Text" { [72.0, 72.0, 92.0, 92.0] } else { [200.0, 300.0, 220.0, 320.0] };
@@ -2418,20 +2530,20 @@ fn comment_checkmarks_locks_hiding_and_summaries_through_tools() {
     let dir = workdir("comment-polish");
     let mut a = auto(&dir);
     let doc = ok(&mut a, "doc_open", json!({ "path": "a.pdf" }))["doc"].as_u64().unwrap();
-    let c = ok(&mut a, "comment.add", json!({ "doc": doc, "page": 1, "type": "note", "at": [20, 20], "contents": "Sticky", "author": "Ada" }));
+    let c = ok(&mut a, "comment.add", json!({ "doc": doc, "page": 1, "type": "note", "at": [20, 20], "body": "Sticky", "author": "Ada" }));
     let id = c["comment"]["id"].as_str().unwrap().to_string();
-    ok(&mut a, "comment.setStatus", json!({ "doc": doc, "id": id, "status": "accepted" }));
+    ok(&mut a, "comment.setReviewState", json!({ "doc": doc, "id": id, "state": "accepted" }));
     ok(&mut a, "comment.mark", json!({ "doc": doc, "id": id }));
     ok(&mut a, "comment.lock", json!({ "doc": doc, "id": id }));
     let list = ok(&mut a, "comment.list", json!({ "doc": doc }));
     assert_eq!(list["count"], 1, "{list}");
-    let c = &list["comments"][0];
-    assert_eq!((c["status"].as_str(), c["marked"].as_bool(), c["locked"].as_bool()), (Some("Accepted"), Some(true), Some(true)));
+    let c = &list["threads"][0];
+    assert_eq!((c["reviewState"].as_str(), c["marked"].as_bool(), c["locked"].as_bool()), (Some("accepted"), Some(true), Some(true)));
     assert!(matches!(a.call("comment.delete", &json!({ "doc": doc, "id": id })), Err(ToolError::Failed(_))), "locked");
     ok(&mut a, "comment.mark", json!({ "doc": doc, "id": id, "marked": false }));
     ok(&mut a, "comment.lock", json!({ "doc": doc, "id": id, "locked": false }));
     let list = ok(&mut a, "comment.list", json!({ "doc": doc }));
-    assert_eq!((list["comments"][0]["marked"].as_bool(), list["comments"][0]["locked"].as_bool()), (Some(false), Some(false)));
+    assert_eq!((list["threads"][0]["marked"].as_bool(), list["threads"][0]["locked"].as_bool()), (Some(false), Some(false)));
 
     assert_eq!(ok(&mut a, "comment.hide", json!({ "doc": doc }))["hidden"], true);
     ok(&mut a, "comment.hide", json!({ "doc": doc, "hidden": false }));
@@ -2458,7 +2570,7 @@ fn line_endings_through_the_tool() {
     ok(
         &mut a,
         "comment.add",
-        json!({ "doc": doc, "page": 1, "type": "callout", "rect": [110, 200, 190, 240], "to": [40, 160], "contents": "Look", "endings": ["Square"] }),
+        json!({ "doc": doc, "page": 1, "type": "callout", "rect": [110, 200, 190, 240], "to": [40, 160], "body": "Look", "endings": ["Square"] }),
     );
     assert!(matches!(
         a.call("comment.add", &json!({ "doc": doc, "page": 1, "type": "line", "from": [20, 40], "to": [120, 80], "endings": ["Sparkle", "None"] })),
@@ -2519,20 +2631,20 @@ fn drawing_comments_through_tools() {
         ("polygon", json!({ "points": [[20, 20], [80, 20], [50, 70]] })),
         ("cloud", json!({ "points": [[100, 20], [180, 20], [180, 80], [100, 80]], "color": "red" })),
         ("polyline", json!({ "points": [[20, 120], [60, 100], [100, 120]] })),
-        ("callout", json!({ "rect": [110, 200, 190, 240], "to": [40, 160], "contents": "Look" })),
-        ("caret", json!({ "at": [60, 150], "contents": "insert this" })),
+        ("callout", json!({ "rect": [110, 200, 190, 240], "to": [40, 160], "body": "Look" })),
+        ("caret", json!({ "at": [60, 150], "body": "insert this" })),
     ] {
         let mut args = json!({ "doc": doc, "page": 1, "type": ty });
         args.as_object_mut().unwrap().extend(extra.as_object().unwrap().clone());
         ok(&mut a, "comment.add", args);
     }
     let list = ok(&mut a, "comment.list", json!({ "doc": doc }));
-    let types: Vec<&str> = list["comments"].as_array().unwrap().iter().map(|c| c["type"].as_str().unwrap()).collect();
+    let types: Vec<&str> = list["threads"].as_array().unwrap().iter().map(|c| c["type"].as_str().unwrap()).collect();
     for t in ["Polygon", "PolyLine", "FreeText", "Caret"] {
         assert!(types.contains(&t), "{types:?}");
     }
     assert_eq!(types.iter().filter(|t| **t == "Polygon").count(), 2);
-    let callout = list["comments"].as_array().unwrap().iter().find(|c| c["type"] == "FreeText").unwrap();
+    let callout = list["threads"].as_array().unwrap().iter().find(|c| c["type"] == "FreeText").unwrap();
     let r: Vec<f64> = callout["rect"].as_array().unwrap().iter().map(|v| v.as_f64().unwrap()).collect();
     assert!(r[0] < 40.0 && r[3] > 159.0, "the rect holds the leader line: {r:?}");
     assert!(matches!(
@@ -2540,10 +2652,10 @@ fn drawing_comments_through_tools() {
         Err(ToolError::Failed(_) | ToolError::InvalidArgs(_))
     ));
     // Replace Text: a strikeout over the found text and a grouped caret.
-    ok(&mut a, "comment.add", json!({ "doc": doc, "page": 2, "type": "replace", "find": "page 2", "contents": "second page" }));
+    ok(&mut a, "comment.add", json!({ "doc": doc, "page": 2, "type": "replace", "find": "page 2", "body": "second page" }));
     let list = ok(&mut a, "comment.list", json!({ "doc": doc, "page": 2 }));
-    let strike = list["comments"].as_array().unwrap().iter().find(|c| c["type"] == "StrikeOut").unwrap().clone();
-    assert_eq!(strike["replies"][0]["contents"], "second page", "the caret threads under the strikeout");
+    let strike = list["threads"].as_array().unwrap().iter().find(|c| c["type"] == "StrikeOut").unwrap().clone();
+    assert_eq!(strike["comments"][1]["body"], "second page", "the caret threads under the strikeout");
     assert!(matches!(a.call("comment.add", &json!({ "doc": doc, "page": 2, "type": "replace", "find": "page 2" })), Err(ToolError::InvalidArgs(_))));
     // A file attached as a comment.
     std::fs::write(dir.join("notes.txt"), b"remember").unwrap();
@@ -2602,7 +2714,7 @@ fn digital_ids_signing_and_validation_through_tools() {
     assert_eq!(t["trusted"].as_array().unwrap().len(), 1);
     let list = ok(&mut a, "signature.list", json!({ "doc": doc }));
     assert_eq!((list["all_valid"].as_bool(), list["signatures"][0]["status"].as_str()), (Some(true), Some("valid")));
-    ok(&mut a, "comment.add", json!({ "doc": doc, "page": 1, "type": "note", "at": [20, 20], "contents": "ok" }));
+    ok(&mut a, "comment.add", json!({ "doc": doc, "page": 1, "type": "note", "at": [20, 20], "body": "ok" }));
     let s = &ok(&mut a, "signature.list", json!({ "doc": doc }))["signatures"][0];
     assert_eq!((s["status"].as_str(), s["modification"].as_str()), (Some("valid"), Some("allowed")));
     // A full rewrite is refused for a signed document.
@@ -2613,7 +2725,7 @@ fn digital_ids_signing_and_validation_through_tools() {
     assert_eq!(revs.len(), 3, "{revs:?}");
     assert!(revs[0]["signed_by"].as_array().unwrap().is_empty() && revs[1]["signed_by"].as_array().unwrap().len() == 1, "{revs:?}");
     let old = ok(&mut a, "doc_open_revision", json!({ "doc": doc, "revision": 2 }))["doc"].as_u64().unwrap();
-    assert_eq!(ok(&mut a, "comment.list", json!({ "doc": old }))["comments"].as_array().map(Vec::len), Some(0), "before the comment");
+    assert_eq!(ok(&mut a, "comment.list", json!({ "doc": old }))["threads"].as_array().map(Vec::len), Some(0), "before the comment");
     assert_eq!(ok(&mut a, "signature.list", json!({ "doc": old }))["count"], 1);
     assert!(matches!(a.call("doc_open_revision", &json!({ "doc": doc, "revision": 4 })), Err(ToolError::Failed(_))));
     assert_eq!(ok(&mut a, "sign_trust", json!({ "clear": true }))["trusted"].as_array().unwrap().len(), 0);
@@ -3613,7 +3725,7 @@ fn a_batch_is_one_undo_step_and_all_or_nothing() {
     let doc = ok(&mut a, "doc_open", json!({ "path": "a.pdf" }))["doc"].as_u64().unwrap();
     let steps = json!([
         { "command": "page.rotate", "params": { "pages": [1], "degrees": 90 } },
-        { "command": "comment.add", "params": { "page": 2, "type": "note", "at": [20, 20], "contents": "Batched" } },
+        { "command": "comment.add", "params": { "page": 2, "type": "note", "at": [20, 20], "body": "Batched" } },
         { "command": "page.delete", "params": { "pages": [3] } },
     ]);
     let done = ok(&mut a, "edit.batch", json!({ "doc": doc, "steps": steps, "label": "Tidy up" }));
@@ -3624,7 +3736,7 @@ fn a_batch_is_one_undo_step_and_all_or_nothing() {
     let undone = ok(&mut a, "edit_undo", json!({ "doc": doc }));
     assert_eq!(undone["undone"], "Tidy up");
     assert_eq!(page_text(&mut a, doc), ["Page 1", "Page 2", "Page 3"]);
-    assert!(ok(&mut a, "comment.list", json!({ "doc": doc }))["comments"].as_array().unwrap().is_empty());
+    assert!(ok(&mut a, "comment.list", json!({ "doc": doc }))["threads"].as_array().unwrap().is_empty());
     assert!(a.session().get(kition_pdf_engine::DocId(doc)).unwrap().can_undo().is_none());
     // And one redo brings them all.
     ok(&mut a, "edit_redo", json!({ "doc": doc }));

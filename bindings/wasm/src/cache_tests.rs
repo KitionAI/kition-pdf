@@ -115,7 +115,7 @@ fn real_oversized_page_views_use_colored_tiles_without_retaining_a_full_raster()
     fixture.execute("page.insertBlank", json!({ "at": 2, "width": 300, "height": 300 })).unwrap();
     fixture.execute("file.setBackground", json!({ "color": "#20c040" })).unwrap();
     let mut doc = PdfDocument::open("RendererLimit.pdf", &fixture.save(None).unwrap()).unwrap();
-    doc.execute("comment.add", json!({ "page": 2, "type": "note", "contents": "Retained edit", "at": [80, 80] })).unwrap();
+    doc.execute("comment.add", json!({ "page": 2, "type": "note", "body": "Retained edit", "at": [80, 80] })).unwrap();
     let before = doc.save(None).unwrap();
     // Observe the immutable display and prepared-save state rather than saving again.
     let display_before = doc.doc().unwrap().display.clone();

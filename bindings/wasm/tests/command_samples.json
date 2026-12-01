@@ -56,6 +56,41 @@
  "comment.previewImage": {
   "skip": "needs a comment with an image appearance"
  },
+ "comment.goto": {
+  "skip": "needs the id of a thread, which a sample cannot know before the thread is made"
+ },
+ "comment.next": {
+  "setup": [
+   [
+    "comment.add",
+    {
+     "page": 1,
+     "at": [
+      72,
+      72
+     ],
+     "body": "Sample"
+    }
+   ]
+  ],
+  "params": {}
+ },
+ "comment.previous": {
+  "setup": [
+   [
+    "comment.add",
+    {
+     "page": 1,
+     "at": [
+      72,
+      72
+     ],
+     "body": "Sample"
+    }
+   ]
+  ],
+  "params": {}
+ },
  "action.list": {
   "params": {}
  },

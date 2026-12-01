@@ -20,7 +20,7 @@ const hand = await openHand('hand-fields-bar-and-comment-rows', which)
 const { page, kit, frame, step, until, part, finish, mod, openFixture, ask, pages, view, surface, toScreen, settle, press } = hand
 
 const near = (a, b, tolerance = 1.5) => Math.abs(a - b) <= tolerance
-const comments = async () => (await ask('comment.list')).comments ?? []
+const comments = async () => (await ask('comment.list')).threads ?? []
 const pressed = async (id) => (await kit.getByTestId(`pdf-tool-${id}`).getAttribute('aria-pressed')) === 'true'
 const tool = async (id) => {
   await kit.getByTestId(`pdf-tool-${id}`).click()
@@ -130,7 +130,7 @@ try {
       await page.keyboard.press(`${mod}+Enter`)
       await until(async () => (await comments()).length > before.length, 60)
       const made = (await comments()).find((comment) => !before.some((old) => old.id === comment.id))
-      await step(`the text box holds "${item.text}"`, made?.type === 'FreeText' && made.contents === item.text, JSON.stringify(made && [made.type, made.contents]))
+      await step(`the text box holds "${item.text}"`, made?.type === 'FreeText' && made.comments[0].body === item.text, JSON.stringify(made && [made.type, made.comments[0].body]))
       await press('Escape')
     }
     await page.mouse.move(2, 2)
@@ -180,18 +180,18 @@ try {
     // The text box chosen (its row opens up), then a double-click on the note's row below it.
     await boxRow.click()
     await settle(500)
-    const note = list.find((item) => item.contents === 'Fixture note')
+    const note = list.find((item) => item.comments[0].body === 'Fixture note')
     const noteBox = await row('Fixture note').boundingBox()
     await page.mouse.dblclick(noteBox.x + noteBox.width / 2, noteBox.y + noteBox.height / 2)
     const editor = kit.getByTestId('pdf-comment-edit-text')
     await until(async () => (await editor.count()) > 0, 20)
-    await step('a double-click edits the row\'s comment, even after another one was chosen', (await editor.count()) > 0 && (await editor.inputValue()) === note?.contents, (await editor.count()) ? await editor.inputValue() : 'no editor')
+    await step('a double-click edits the row\'s comment, even after another one was chosen', (await editor.count()) > 0 && (await editor.inputValue()) === note?.comments[0].body, (await editor.count()) ? await editor.inputValue() : 'no editor')
     await press('Escape')
     const before = (await comments()).length
     await boxRow.click()
     await press('Delete')
     await until(async () => (await comments()).length === before - 1, 40)
-    await step('Delete on a row deletes its comment', (await comments()).length === before - 1 && !(await comments()).some((item) => item.contents === '文本框 Text box 测试'))
+    await step('Delete on a row deletes its comment', (await comments()).length === before - 1 && !(await comments()).some((item) => item.comments[0].body === '文本框 Text box 测试'))
   })
 
   await part('find: Escape from the pages', async () => {

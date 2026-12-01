@@ -22,7 +22,7 @@ fn form() -> PdfDocument {
 
 fn counts(doc: &mut PdfDocument) -> (usize, usize) {
     let fields = run(doc, "form.listFields", json!({}))["fields"].as_array().map_or(0, Vec::len);
-    let comments = run(doc, "comment.list", json!({}))["comments"].as_array().map_or(0, Vec::len);
+    let comments = run(doc, "comment.list", json!({}))["threads"].as_array().map_or(0, Vec::len);
     (fields, comments)
 }
 

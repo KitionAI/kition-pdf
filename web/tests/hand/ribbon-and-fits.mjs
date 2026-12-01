@@ -16,7 +16,7 @@ const { page, kit, step, until, part, finish, mod, openFixture, ask, focused, to
 
 /** The middle of line `i` (1-based) of a fixture page, page-local points from the top-left. */
 const lineMiddle = (i) => 792 - (690 - 15 * (i - 1)) - 4
-const comments = async () => (await ask('comment.list')).comments ?? []
+const comments = async () => (await ask('comment.list')).threads ?? []
 const added = async (before) => (await comments()).filter((item) => !before.some((old) => old.id === item.id))
 
 try {

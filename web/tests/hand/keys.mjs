@@ -22,7 +22,7 @@ const bounds = async () => {
   const list = (await pages()).map((item) => item.area)
   return { y0: Math.min(...list.map((a) => a.y)) - 24, y1: Math.max(...list.map((a) => a.y + a.height)) + 24 }
 }
-const comments = async () => (await ask('comment.list')).comments?.length ?? 0
+const comments = async () => (await ask('comment.list')).threads?.length ?? 0
 /** The screen pixels the view moved down by since `before`. */
 const moved = (before, after) => (after.y - before.y) * after.zoom
 
@@ -99,8 +99,8 @@ try {
     // The parameters dialog of a sticky note is under the Comment group's More (Sticky Note is the note tool).
     await kit.getByTestId('pdf-comment-more').click()
     await kit.getByTestId('pdf-note-dialog').click()
-    await kit.locator('#param-contents').waitFor({ timeout: 10_000 })
-    await kit.locator('#param-contents').click()
+    await kit.locator('#param-body').waitFor({ timeout: 10_000 })
+    await kit.locator('#param-body').click()
     await page.keyboard.type('Hand note')
     const count = await comments()
     await kit.getByTestId('command-dialog-run').click()
@@ -119,9 +119,9 @@ try {
     // The parameters dialog of a sticky note is under the Comment group's More (Sticky Note is the note tool).
     await kit.getByTestId('pdf-comment-more').click()
     await kit.getByTestId('pdf-note-dialog').click()
-    await kit.locator('#param-contents').waitFor({ timeout: 10_000 })
+    await kit.locator('#param-body').waitFor({ timeout: 10_000 })
     await page.keyboard.press('Escape')
-    await until(async () => (await kit.locator('#param-contents').count()) === 0, 30)
+    await until(async () => (await kit.locator('#param-body').count()) === 0, 30)
     await page.waitForTimeout(200)
     const where = await focused()
     await step('after Escape closed a dialog, the editor has the keyboard', where !== 'body', where)
@@ -221,8 +221,8 @@ try {
     // The parameters dialog of a sticky note is under the Comment group's More (Sticky Note is the note tool).
     await kit.getByTestId('pdf-comment-more').click()
     await kit.getByTestId('pdf-note-dialog').click()
-    await kit.locator('#param-contents').waitFor({ timeout: 10_000 })
-    await kit.locator('#param-contents').click()
+    await kit.locator('#param-body').waitFor({ timeout: 10_000 })
+    await kit.locator('#param-body').click()
     await page.keyboard.type('While finding')
     await kit.getByTestId('command-dialog-run').click()
     await until(async () => (await comments()) === notes + 1, 60)

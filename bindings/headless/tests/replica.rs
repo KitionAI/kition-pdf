@@ -40,11 +40,11 @@ fn decode(text: &str) -> Vec<u8> {
 
 fn notes(doc: &mut PdfDocument) -> Vec<String> {
     let listed = doc.execute("comment.list", json!({})).unwrap();
-    listed["comments"].as_array().unwrap().iter().filter_map(|comment| comment["contents"].as_str().map(str::to_owned)).collect()
+    listed["threads"].as_array().unwrap().iter().filter_map(|thread| thread["comments"][0]["body"].as_str().map(str::to_owned)).collect()
 }
 
 fn note(page: u32, text: &str) -> Value {
-    json!({ "page": page, "type": "note", "at": [100, 100], "contents": text })
+    json!({ "page": page, "type": "note", "at": [100, 100], "body": text })
 }
 
 /// The room's document, as a collaborator holds it.

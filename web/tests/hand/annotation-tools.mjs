@@ -18,7 +18,7 @@ const { page, kit, step, until, part, finish, mod, openFixture, ask, view, toScr
 
 /** The middle of line `i` (1-based) of a fixture page, page-local points from the top-left. */
 const lineMiddle = (i) => 792 - (690 - 15 * (i - 1)) - 4
-const comments = async () => (await ask('comment.list')).comments ?? []
+const comments = async () => (await ask('comment.list')).threads ?? []
 const added = async (before) => (await comments()).filter((item) => !before.some((old) => old.id === item.id))
 const near = (a, b, tolerance = 1.5) => Math.abs(a - b) <= tolerance
 const outline = () => kit.getByTestId('pdf-comment-outline')
@@ -85,7 +85,7 @@ try {
     await page.keyboard.press(`${mod}+Enter`)
     const note = await made(before)
     await step('a click places the note where the pointer was', !!note && note.type === 'Text' && note.page === 1 && near(note.rect[0], 450, 2) && near(note.rect[1], 60, 2), JSON.stringify(note && [note.type, note.rect]))
-    await step('what was written (Chinese) is the note\'s text', note?.contents === '中文便签', String(note?.contents))
+    await step('what was written (Chinese) is the note\'s text', note?.comments[0].body === '中文便签', String(note?.comments[0].body))
     await until(async () => (await outline().count()) === 1, 30)
     await step('the new note is selected', (await outline().count()) === 1)
     await step('the tool goes back to Select', await pressed('select'))
@@ -105,7 +105,7 @@ try {
     await step('a second Escape goes back to Select', await pressed('select'))
     await press(`${mod}+z`)
     await until(async () => (await comments()).length === count - 1, 60)
-    await step('a cancelled note leaves no undo step (Cmd+Z takes back the note before it)', !(await comments()).some((item) => item.contents === '中文便签'))
+    await step('a cancelled note leaves no undo step (Cmd+Z takes back the note before it)', !(await comments()).some((item) => item.comments[0].body === '中文便签'))
   })
 
   await part('highlighter', async () => {
@@ -190,7 +190,7 @@ try {
     await page.keyboard.type('Box text')
     await page.keyboard.press(`${mod}+Enter`)
     const box = await made(before)
-    await step('a dragged text box has its text and the dragged size', !!box && box.type === 'FreeText' && box.contents === 'Box text' && near(box.rect[0], 100, 3) && near(box.rect[2], 260, 3), JSON.stringify(box && [box.contents, box.rect]))
+    await step('a dragged text box has its text and the dragged size', !!box && box.type === 'FreeText' && box.comments[0].body === 'Box text' && near(box.rect[0], 100, 3) && near(box.rect[2], 260, 3), JSON.stringify(box && [box.comments[0].body, box.rect]))
     await step('the text box tool goes back to Select', await pressed('select'))
     before = await comments()
     await tool('textbox')

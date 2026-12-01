@@ -8,12 +8,24 @@
 mod common;
 
 use common::*;
-use serde_json::json;
+use serde_json::{Value, json};
 
-/// The contents of the comments on `page` (from 1) in the file on disk.
+/// The text of the comment threads on `page` (from 1) in the file on disk.
 fn comment_on(f: &Fixture, page: u64) -> Vec<String> {
     let listed = read_on_disk(&f.file(), "comment.list", json!({ "page": page }));
-    listed["comments"].as_array().unwrap().iter().map(|comment| comment["contents"].as_str().unwrap_or_default().to_owned()).collect()
+    listed["threads"].as_array().unwrap().iter().map(|thread| thread["comments"][0]["body"].as_str().unwrap_or_default().to_owned()).collect()
+}
+
+/// `comment.edit` of the text of page `page`'s first thread in the file on disk.
+fn edit_on(f: &Fixture, page: u64, body: &str) -> (&'static str, Value) {
+    let id = read_on_disk(&f.file(), "comment.list", json!({ "page": page }))["threads"][0]["id"].clone();
+    ("comment.edit", json!({ "id": id, "body": body }))
+}
+
+/// [`edit_on`] as the agent's step.
+fn step_on(f: &Fixture, page: u64, body: &str) -> Value {
+    let (command, params) = edit_on(f, page, body);
+    step(command, params)
 }
 
 /// The agent writes, another program saves an unrelated edit, the agent observes again and
@@ -21,9 +33,9 @@ fn comment_on(f: &Fixture, page: u64) -> Vec<String> {
 #[tokio::test(flavor = "multi_thread")]
 async fn reread_keeps_the_agents_undo_and_the_outside_edit() {
     let f = Fixture::new(3);
-    f.ok("run", json!({ "steps": [step("comment.edit", json!({ "page": 1, "index": 1, "contents": "mine" }))] })).await;
+    f.ok("run", json!({ "steps": [step_on(&f, 1, "mine")] })).await;
     assert_eq!(comment_on(&f, 1), ["mine"]);
-    f.colleague(&[("comment.edit", json!({ "page": 3, "index": 1, "contents": "theirs" }))]);
+    f.colleague(&[edit_on(&f, 3, "theirs")]);
 
     let (_, basis) = f.inspect().await;
     let undone = f.ok("run", json!({ "basis": basis, "steps": [{ "command": "edit.undo", "params": {} }] })).await;
@@ -44,10 +56,10 @@ async fn reread_keeps_the_agents_undo_and_the_outside_edit() {
 #[tokio::test(flavor = "multi_thread")]
 async fn rereads_in_a_row_keep_every_step() {
     let f = Fixture::new(3);
-    f.ok("run", json!({ "steps": [step("comment.edit", json!({ "page": 1, "index": 1, "contents": "mine 1" }))] })).await;
-    f.colleague(&[("comment.edit", json!({ "page": 3, "index": 1, "contents": "theirs 1" }))]);
+    f.ok("run", json!({ "steps": [step_on(&f, 1, "mine 1")] })).await;
+    f.colleague(&[edit_on(&f, 3, "theirs 1")]);
     let (_, basis) = f.inspect().await;
-    f.ok("run", json!({ "basis": basis, "steps": [step("comment.edit", json!({ "page": 2, "index": 1, "contents": "mine 2" }))] })).await;
+    f.ok("run", json!({ "basis": basis, "steps": [step_on(&f, 2, "mine 2")] })).await;
     f.colleague(&[("form.fill", json!({ "values": { "F3": "theirs 2" } }))]);
 
     let (_, basis) = f.inspect().await;
@@ -70,7 +82,7 @@ async fn rereads_in_a_row_keep_every_step() {
 #[tokio::test(flavor = "multi_thread")]
 async fn a_rewrite_by_another_program_with_history_is_refused() {
     let f = Fixture::new(2);
-    f.ok("run", json!({ "steps": [step("comment.edit", json!({ "page": 1, "index": 1, "contents": "mine" }))] })).await;
+    f.ok("run", json!({ "steps": [step_on(&f, 1, "mine")] })).await;
     let at = std::fs::metadata(f.file()).unwrap().modified().unwrap();
     let mut doc = lopdf::Document::load_mem(&std::fs::read(f.file()).unwrap()).unwrap();
     doc.renumber_objects_with(100);

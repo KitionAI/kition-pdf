@@ -471,7 +471,7 @@ pub fn mutate(bytes: &[u8], writer: Writer, change: Change) -> Vec<u8> {
 fn normalize(v: &mut Value) {
     match v {
         Value::Object(o) => {
-            for key in ["modified", "generation", "doc"] {
+            for key in ["modified", "created", "generation", "doc"] {
                 o.remove(key);
             }
             for v in o.values_mut() {

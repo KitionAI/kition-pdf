@@ -58,7 +58,7 @@ test('values show without brackets and come back the same', () => {
 })
 
 test('an engine error names its field', () => {
-  const keys = ['page', 'pages', 'to', 'at', 'contents']
+  const keys = ['page', 'pages', 'to', 'at', 'body']
   assert.equal(errorField('pages must be an array of integers', keys), 'pages')
   assert.equal(errorField('at must be an array of 2 numbers', keys), 'at')
   assert.equal(errorField('page.move: unknown argument "to"', keys), 'to')
@@ -97,22 +97,22 @@ test('list bounds are read back from the description the editor\'s schema carrie
 
 test('a dialog starts from what is in front of the person: the selection, the last press, the current page', async () => {
   const { commandDefaults } = await import('./pdf.ts')
-  const add = { id: 'comment.add', schema: { page: {}, at: {}, rect: {}, find: {}, type: {}, contents: {} } }
+  const add = { id: 'comment.add', schema: { page: {}, at: {}, rect: {}, find: {}, type: {}, body: {} } }
   const move = { id: 'page.move', schema: { pages: {}, to: {} } }
   const blank = { id: 'page.insertBlank', schema: { at: {} } }
   const plain = commandDefaults({ current: 2, click: null, selection: null })
-  assert.deepEqual(plain(add), { page: 3, at: [72, 72], type: 'note', contents: '' })
+  assert.deepEqual(plain(add), { page: 3, at: [72, 72], type: 'note', body: '' })
   assert.deepEqual(plain(move), { pages: [3] })
   assert.deepEqual(plain(blank), { at: 4 })
   const clicked = commandDefaults({ current: 2, click: { page: 3, point: [300.4, 410.6] }, selection: null })
   assert.deepEqual(clicked(add).at, [300, 411])
   assert.deepEqual(commandDefaults({ current: 0, click: { page: 3, point: [300, 400] }, selection: null })(add).at, [72, 72])
   const selected = commandDefaults({ current: 0, click: null, selection: { page: 5, rect: [72.2, 100, 300, 112.6], text: 'quiet  aurora\n' } })
-  assert.deepEqual(selected(add), { page: 5, at: [72, 72], rect: [72, 100, 300, 113], find: 'quiet aurora', type: 'note', contents: '' })
+  assert.deepEqual(selected(add), { page: 5, at: [72, 72], rect: [72, 100, 300, 113], find: 'quiet aurora', type: 'note', body: '' })
 })
 
 test('a comment\'s time reads the forms the engine answers', async () => {
-  const { pdfDate, shownDate, statusOf, sameComment, commentRef } = await import('./comments.ts')
+  const { pdfDate, shownDate, statusOf, sameComment, commentRef, commentItems } = await import('./comments.ts')
   assert.equal(pdfDate('D:20261120100000Z').toISOString(), '2026-11-20T10:00:00.000Z')
   assert.equal(pdfDate("D:20261120100000+01'00'").toISOString(), '2026-11-20T09:00:00.000Z')
   assert.equal(pdfDate('2026-11-20 10:00').getHours(), 10)
@@ -123,5 +123,10 @@ test('a comment\'s time reads the forms the engine answers', async () => {
   assert.equal(statusOf({ status: 'Odd' }), 'none')
   assert.equal(sameComment({ id: 'a', page: 1, index: 1 }, { id: 'a', page: 2, index: 3 }), true)
   assert.equal(sameComment({ id: null, page: 1, index: 1 }, { id: null, page: 1, index: 1 }), true)
-  assert.deepEqual(commentRef({ id: null, page: 2, index: 3 }), { page: 2, index: 3 })
+  assert.deepEqual(commentRef({ id: 'a2', page: 2, index: 3 }), { id: 'a2' })
+  // A `comment.list` thread: its first comment is the item's text, the rest its replies.
+  const [item] = commentItems({ threads: [{ id: 'n1', page: 2, index: 1, type: 'Text', reviewState: 'accepted', comments: [{ id: 'n1', author: 'Ada', body: 'Root', created: '2026-11-20 10:00' }, { id: 'r1', author: 'Bob', body: 'Reply' }] }] })
+  assert.deepEqual([item.id, item.author, item.contents, item.modified, statusOf(item)], ['n1', 'Ada', 'Root', '2026-11-20 10:00', 'accepted'])
+  assert.deepEqual(item.replies.map((reply) => [reply.id, reply.author, reply.contents]), [['r1', 'Bob', 'Reply']])
+  assert.deepEqual(commentItems({ comments: [] }), [])
 })

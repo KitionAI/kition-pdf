@@ -111,14 +111,15 @@ fn pages_survive_save_and_reopen() {
 fn comments_and_replies_survive_save_and_reopen() {
     let mut doc = new_doc();
     run(&mut doc, "page.addText", json!({ "page": 1, "text": "Review this sentence", "at": [20, 40], "size": 14 }));
-    run(
+    let note = run(
         &mut doc,
         "comment.add",
-        json!({ "page": 1, "type": "note", "at": [30, 30], "contents": "Check 中文 ✓", "author": "Ana", "color": "yellow" }),
-    );
+        json!({ "page": 1, "type": "note", "at": [30, 30], "body": "Check 中文 ✓", "author": "Ana", "color": "yellow" }),
+    )["comment"]["id"]
+        .clone();
     run(&mut doc, "comment.add", json!({ "page": 1, "type": "highlight", "find": "this sentence", "author": "Ana" }));
-    run(&mut doc, "comment.reply", json!({ "page": 1, "index": 1, "text": "Done", "author": "Ben" }));
-    run(&mut doc, "comment.setStatus", json!({ "page": 1, "index": 1, "status": "completed", "author": "Ben" }));
+    run(&mut doc, "comment.reply", json!({ "id": note, "body": "Done", "author": "Ben" }));
+    run(&mut doc, "comment.setReviewState", json!({ "id": note, "state": "completed", "author": "Ben" }));
     let comments = run(&mut doc, "comment.list", json!({}));
     assert!(comments.to_string().contains("Check 中文 ✓"), "{comments}");
     assert_round_trip(&mut doc);

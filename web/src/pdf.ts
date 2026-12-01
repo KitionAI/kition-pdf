@@ -121,7 +121,7 @@ export function commandDefaults({ current, click, selection, pages }: Where) {
     if ('rect' in schema && selection) values.rect = selection.rect.map(round)
     const text = selection?.text.replace(/\s+/g, ' ').trim() ?? ''
     if ('find' in schema && text && text.length <= 200) values.find = text
-    if (command.id === 'comment.add') Object.assign(values, { type: 'note', contents: '' })
+    if (command.id === 'comment.add') Object.assign(values, { type: 'note', body: '' })
     return values
   }
 }
@@ -133,7 +133,7 @@ export function commandDefaults({ current, click, selection, pages }: Where) {
  */
 export const TABS: Array<{ id: string; label: string; menus: string[]; primary: readonly string[] }> = [
   { id: 'home', label: 'Home', menus: [], primary: [] },
-  { id: 'comment', label: 'Comments', menus: ['Comment'], primary: ['comment.add', 'comment.reply', 'comment.edit', 'comment.delete', 'comment.setStatus', 'comment.hide'] },
+  { id: 'comment', label: 'Comments', menus: ['Comment'], primary: ['comment.add', 'comment.reply', 'comment.edit', 'comment.delete', 'comment.resolve', 'comment.setReviewState', 'comment.hide'] },
   { id: 'edit', label: 'Edit', menus: ['Edit PDF', 'Text', 'Links'], primary: ['content.set', 'image.edit', 'object.move', 'text.find', 'text.select', 'text.edit', 'link.add', 'link.edit', 'link.delete'] },
   { id: 'pages', label: 'Pages', menus: ['Pages', 'Bookmarks'], primary: ['page.insertBlank', 'page.duplicate', 'page.delete', 'page.rotate', 'page.move', 'page.number', 'page.addText', 'bookmark.add', 'bookmark_rename', 'bookmark_delete'] },
   { id: 'forms', label: 'Forms', menus: ['Forms'], primary: ['form.addField', 'form.fill', 'form.reset', 'form.detectFields', 'form.setProps', 'form.deleteField', 'fillSign.add'] },

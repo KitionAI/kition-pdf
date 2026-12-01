@@ -26,7 +26,7 @@ const lineMiddle = (i) => 792 - (690 - 15 * (i - 1)) - 4
 /** A user-space rectangle of an unturned Letter page as the page-local one (y down). */
 const local = ([x0, y0, x1, y1]) => [x0, 792 - y1, x1, 792 - y0]
 const middle = (rect) => [(rect[0] + rect[2]) / 2, (rect[1] + rect[3]) / 2]
-const comments = async () => (await ask('comment.list')).comments ?? []
+const comments = async () => (await ask('comment.list')).threads ?? []
 const added = async (before) => (await comments()).filter((item) => !before.some((old) => old.id === item.id))
 const fields = async () => (await ask('form.listFields')).fields ?? []
 const value = async (name) => (await fields()).find((item) => item.name === name)?.value ?? null
@@ -535,7 +535,7 @@ try {
     await act(() => kit.getByTestId('pdf-note-post').click())
     await until(async () => (await added(before)).length === 1, 60)
     const note = (await added(before))[0]
-    await check('Post makes the note where the page was clicked, with its text', !!note && note.type === 'Text' && near(note.rect[0], 470, 2) && near(note.rect[1], 300, 2) && note.contents === '第一次的便签', JSON.stringify(note && [note.type, note.rect, note.contents]))
+    await check('Post makes the note where the page was clicked, with its text', !!note && note.type === 'Text' && near(note.rect[0], 470, 2) && near(note.rect[1], 300, 2) && note.comments[0].body === '第一次的便签', JSON.stringify(note && [note.type, note.rect, note.comments[0].body]))
     await check('the tool goes back to Select', await pressed('select'))
     await press('Escape')
     await kit.getByTestId('pdf-tool-note').click()
@@ -765,8 +765,8 @@ try {
     await kit.getByTestId('pdf-note-text').waitFor({ timeout: 5000 })
     await act(() => page.keyboard.type('Signed here'))
     await act(() => kit.getByTestId('pdf-note-post').click())
-    await until(async () => (await made()).some((item) => item.contents === 'Signed here'), 60)
-    await check('Text puts what is typed where the page was clicked', (await made()).some((item) => item.contents === 'Signed here'))
+    await until(async () => (await made()).some((item) => item.comments[0].body === 'Signed here'), 60)
+    await check('Text puts what is typed where the page was clicked', (await made()).some((item) => item.comments[0].body === 'Signed here'))
     await page.keyboard.press('Escape')
     await kit.getByTestId('ribbon-tab-home').click()
   })

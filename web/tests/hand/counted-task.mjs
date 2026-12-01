@@ -32,7 +32,7 @@ const stick = (where) => {
   log.push(`     ** stuck ${stuck.length}: ${where}`)
 }
 const near = (a, b, within = 1) => Math.abs(a - b) <= within
-const comments = async () => (await ask('comment.list')).comments ?? []
+const comments = async () => (await ask('comment.list')).threads ?? []
 const dirty = () => page.evaluate(async () => { const answer = await window.devHost.connection().ai.inspect(); return answer.dirty ?? answer.details?.dirty })
 const city = async () => (await ask('form.listFields')).fields?.find((item) => item.name === 'city')?.value ?? null
 /** The heading of each page, in order ("Page N heading" names the page it was made as). */
@@ -102,9 +102,9 @@ try {
   await act('type the sentence (an input method\'s text)', () => page.keyboard.insertText('这一段需要补充观测地点。'))
   await act('Cmd+Enter (Post)', async () => {
     await page.keyboard.press(`${mod}+Enter`)
-    await until(async () => (await comments()).some((item) => item.contents === '这一段需要补充观测地点。'), 60)
+    await until(async () => (await comments()).some((item) => item.comments[0].body === '这一段需要补充观测地点。'), 60)
   })
-  if (!(await comments()).some((item) => item.contents === '这一段需要补充观测地点。')) stick('the note was not made')
+  if (!(await comments()).some((item) => item.comments[0].body === '这一段需要补充观测地点。')) stick('the note was not made')
 
   // 5. Page 3 to the front: drag its thumbnail above the first.
   const start = await order()
@@ -190,7 +190,7 @@ try {
   await step('the three highlights lie on matches of "aurora"', highlights.length === 3 && highlights.every(onMatch), JSON.stringify(highlights.map((item) => [item.page, item.rect.map(Math.round)])))
   const note = made.find((item) => item.type === 'Text')
   // Page 6 stays page 6 when page 3 moves to the front (pages 1 to 3 change places only).
-  await step('the note is on page 6 where it was clicked, with its sentence', !!note && note.page === 6 && near(note.rect[0], 540, 2) && near(note.rect[1], lineMiddle(5), 2) && note.contents === '这一段需要补充观测地点。', JSON.stringify(note && [note.page, note.rect, note.contents]))
+  await step('the note is on page 6 where it was clicked, with its sentence', !!note && note.page === 6 && near(note.rect[0], 540, 2) && near(note.rect[1], lineMiddle(5), 2) && note.comments[0].body === '这一段需要补充观测地点。', JSON.stringify(note && [note.page, note.rect, note.comments[0].body]))
   await step('page 3 is first, the others in order', JSON.stringify(await order()) === JSON.stringify([3, 1, 2, 4, 5, 6, 7, 8]) && JSON.stringify(moved) === JSON.stringify(await order()), `${start.join(',')} -> ${(await order()).join(',')}`)
   await step('the two undos took back the field and the turn', (await city()) == null && (await pages())[1].area.width < (await pages())[1].area.height, `city ${await city()}`)
   const saved = await page.evaluate((name) => {

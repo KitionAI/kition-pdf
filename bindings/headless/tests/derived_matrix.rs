@@ -123,7 +123,7 @@ fn fixture() -> Vec<u8> {
         ("form.setProps", json!({"field":"F2","format":{"type":"number","decimals":2}})),
         ("form.addField", json!({"page":2,"type":"radio","name":"R","rect":[320,600,338,618]})),
         ("form.addField", json!({"page":2,"type":"text","name":"S","rect":[350,600,400,618]})),
-        ("comment.add", json!({"page":2,"type":"textbox","rect":[300,400,460,450],"contents":"box"})),
+        ("comment.add", json!({"page":2,"type":"textbox","rect":[300,400,460,450],"body":"box"})),
         ("measure.setScale", json!({"page":2,"unitsPerPoint":0.5,"unit":"m"})),
         ("redaction.mark", json!({"page":1,"rect":[60,40,260,90]})),
         ("page.addText", json!({"page":2,"at":[72,150],"text":"https://example.com/old"})),
@@ -312,9 +312,9 @@ fn mine(bytes: &[u8], d: Derived) -> Value {
         RadioGroup => step("form.addField", json!({"page":2,"type":"radio","group":"R","name":"R","export":"next","rect":[400,600,420,620]})),
         TabMove => step("form.setTabOrder", json!({"field":"F2","move":"later"})),
         TabSet => step("form.setTabOrder", json!({"pages":[2],"order":"row"})),
-        Reply => step("comment.reply", json!({"id":note,"text":"mine"})),
-        Status => step("comment.setStatus", json!({"id":note,"status":"accepted"})),
-        TextBox => step("comment.edit", json!({"id":textbox,"contents":"mine refits this text box"})),
+        Reply => step("comment.reply", json!({"id":note,"body":"mine"})),
+        Status => step("comment.setReviewState", json!({"id":note,"state":"accepted"})),
+        TextBox => step("comment.edit", json!({"id":textbox,"body":"mine refits this text box"})),
         Distance | Perimeter | Area => step(
             match d {
                 Distance => "measure.distance",
@@ -589,10 +589,7 @@ fn outside_inputs_really_change_the_mark_and_widget() {
     for writer in WRITERS {
         let changed = mutate(&bytes, writer, Input::Redaction);
         let comments = kition_pdf_kit::PdfDocument::open(FILE, &changed).unwrap().execute("comment.list", json!({})).unwrap();
-        assert!(
-            comments["comments"].as_array().unwrap().iter().any(|c| c["id"] == "colleague-redaction" && c["page"] == 3),
-            "{writer:?}: {comments}"
-        );
+        assert!(comments["threads"].as_array().unwrap().iter().any(|c| c["id"] == "colleague-redaction" && c["page"] == 3), "{writer:?}: {comments}");
         let changed = open(&mutate(&bytes, writer, Input::Group));
         let fields = kition_pdf_forms::fields(&changed);
         let widget = fields.iter().find(|f| f.name == "R").unwrap().widgets[0].obj;

@@ -64,18 +64,30 @@ fn color() -> Value {
     json!({ "type": "string", "description": "#RRGGBB or a name: yellow, red, orange, green, blue, purple, pink, black, gray, white." })
 }
 
-/// Properties that pick one comment: its `id` (from comment.list), or `page` + `index`.
+/// Properties that pick one comment thread: its `id` (from comment.list).
 fn comment_ref(mut extra: Value) -> Value {
     if let Some(props) = extra.as_object_mut() {
         props.insert("doc".into(), doc());
-        props.insert("id".into(), json!({ "type": "string", "description": "The comment's id (from comment.list)." }));
-        props.insert("page".into(), json!({ "type": "integer", "minimum": 1, "description": "With `index`, instead of `id`." }));
-        props.insert(
-            "index".into(),
-            json!({ "type": "integer", "minimum": 1, "description": "1-based position on the page, as comment.list reports." }),
-        );
+        props.insert("id".into(), json!({ "type": "string", "description": "The thread's id (from comment.list): its annotation's /NM, or for one without, the id the object model gives it." }));
     }
     extra
+}
+
+/// A place in the document a comment thread is on (`KitCommon` anchor): the page, and a point on it.
+fn anchor() -> Value {
+    json!({
+        "type": "object",
+        "description": "Where the thread is: page (the page number, from 1) and point {x, y} (points from the top-left of the displayed page).",
+        "properties": {
+            "page": { "type": "string", "description": "The page number, from 1 (\"3\")." },
+            "point": { "type": "object", "properties": { "x": { "type": "number" }, "y": { "type": "number" } }, "required": ["x", "y"] },
+        },
+    })
+}
+
+/// One comment of a thread: its id (from comment.list's `comments`); the thread's first when absent.
+fn comment_in_thread() -> Value {
+    json!({ "type": "string", "description": "One comment of the thread (its id in comment.list's comments). Default: the thread's first comment." })
 }
 
 fn schema(props: Value, required: &[&str]) -> Value {
@@ -600,26 +612,35 @@ pub fn tools() -> Vec<ToolDef> {
             .ro().cmd("measure.snap").with(schema(json!({"doc":doc(),"page":{"type":"integer","minimum":1},"at":point(),"tolerance":{"type":"number","minimum":0,"maximum":10000},"endpoints":{"type":"boolean"},"midpoints":{"type":"boolean"},"intersections":{"type":"boolean"},"paths":{"type":"boolean"}}), &["doc","page","at"])),
         t("measure_export", "Export measurements as CSV", "Atomically write saved measurement values, labels, authors and scale ratios as spreadsheet-safe CSV. Returns how many unsupported measurements were left out.")
             .cmd("measure.export").with(schema(json!({"doc":doc(),"out":path_arg()}), &["doc","out"])),
-        t("comment.list", "List comments", "Every comment (annotation other than links, form widgets and pop-ups) with its page, index, id, type, author, text, date, rectangle, colour, review status and replies.")
+        t("comment.list", "List comments", "Every comment thread (an annotation other than links, form widgets, pop-ups and replies) in document order: its id, anchor { page, point, label } (page as a string, point the top-left of its rectangle), resolved (its review state is accepted, rejected, cancelled or completed), comments (the thread's first comment, then its replies, each with id, author, name, body and created), and this kit's own page, index, type, rectangle, colour, reviewState (none, accepted, rejected, cancelled, completed or null), marked and locked.")
             .ro()
-            .with(schema(json!({ "doc": doc(), "page": { "type": "integer", "minimum": 1, "description": "Only this page." } }), &["doc"])),
+            .with(schema(
+                json!({
+                    "doc": doc(),
+                    "page": { "type": "integer", "minimum": 1, "description": "Only this page." },
+                    "resolved": { "type": "boolean", "description": "Only resolved threads (true) or only open ones (false). Default: both." },
+                    "author": { "type": "string", "description": "Only threads with a comment by this author." },
+                }),
+                &["doc"],
+            )),
         t(
             "comment.add",
-            "Add a comment",
-            "Add a comment. Geometry is in points with the origin at the top-left of the displayed page, y down (as in page.render images at 72 dpi and text.find rects). \
+            "New Comment",
+            "Start a comment thread: by default a note (type note) with `body` at `anchor` { page, point }; `page` and `at` say the same. type picks another kind of markup this kit makes. Geometry is in points with the origin at the top-left of the displayed page, y down (as in page.render images at 72 dpi and text.find rects). \
              note: `at` [x, y] (icon top-left). stamp: `at` [x, y] (its centre) and `stamp`: approved, completed, confidential, draft, final, for comment, for public release, information only, not approved, not for public release, preliminary results, void, accepted, initial here, rejected, sign here, witness; dynamic: true for the dynamic approved/confidential/received/reviewed/revised stamps with a By … at … line. highlight/underline/strikeout/squiggly: `find` (text on the page to mark; every match with all: true) or `quads`. \
              rectangle/oval/textbox: `rect` [x0, y0, x1, y1]. line/arrow: `from`, `to`. Optional `endings` (two names: start, end) for a line, arrow or polyline, or one name for a callout: None, Square, Circle, Diamond, OpenArrow, ClosedArrow, Butt, ROpenArrow, RClosedArrow, Slash. An arrow without endings is None then OpenArrow. ink: `strokes` [[[x, y], …], …]. \
-             polygon/cloud/polyline (connected lines): `points` [[x, y], …]. callout: `rect` (its text box), `to` (the point the arrow touches), optional `knee` (where the leader bends before it runs into the side of the box facing it; outside the box, else placed for you). caret (inserted text): `at`, the insertion point on the baseline. replace (Replace Text): `find` or `quads` like highlight, `contents` the replacement. attachment: `path` (the file), `at`, optional `icon` (PushPin, Paperclip, Graph, Tag). Undoable.",
+             polygon/cloud/polyline (connected lines): `points` [[x, y], …]. callout: `rect` (its text box), `to` (the point the arrow touches), optional `knee` (where the leader bends before it runs into the side of the box facing it; outside the box, else placed for you). caret (inserted text): `at`, the insertion point on the baseline. replace (Replace Text): `find` or `quads` like highlight, `body` the replacement. attachment: `path` (the file), `at`, optional `icon` (PushPin, Paperclip, Graph, Tag). Undoable.",
         )
         .with(schema(
             json!({
                 "doc": doc(),
-                "page": { "type": "integer", "minimum": 1 },
-                "type": { "type": "string", "enum": ["note", "highlight", "underline", "strikeout", "squiggly", "replace", "rectangle", "oval", "line", "arrow", "ink", "textbox", "stamp", "polygon", "cloud", "polyline", "callout", "caret", "attachment"] },
+                "anchor": anchor(),
+                "page": { "type": "integer", "minimum": 1, "description": "The page (from 1), instead of anchor's." },
+                "type": { "type": "string", "default": "note", "enum": ["note", "highlight", "underline", "strikeout", "squiggly", "replace", "rectangle", "oval", "line", "arrow", "ink", "textbox", "stamp", "polygon", "cloud", "polyline", "callout", "caret", "attachment"] },
                 "path": { "type": "string", "description": "attachment: the file to attach." },
                 "points": { "type": "array", "items": point(), "minItems": 2 },
                 "knee": point(),
-                "contents": { "type": "string", "description": "The comment text (what a text box shows)." },
+                "body": { "type": "string", "description": "The comment's text (what a text box shows)." },
                 "author": { "type": "string" },
                 "at": point(),
                 "rect": { "type": "array", "items": { "type": "number" }, "minItems": 4, "maxItems": 4 },
@@ -639,15 +660,19 @@ pub fn tools() -> Vec<ToolDef> {
                 "endings": { "type": "array", "items": { "type": "string", "enum": ["None", "Square", "Circle", "Diamond", "OpenArrow", "ClosedArrow", "Butt", "ROpenArrow", "RClosedArrow", "Slash"] }, "minItems": 1, "maxItems": 2, "description": "Line endings. Two names (start, end) for a line, arrow or polyline; one name for a callout." },
                 "fontSize": { "type": "number", "exclusiveMinimum": 0 },
             }),
-            &["doc", "page", "type"],
+            &["doc"],
         )),
-        t("comment.reply", "Reply to a comment", "Add a reply to a comment's thread. Undoable.").with(schema(
-            comment_ref(json!({ "text": { "type": "string", "minLength": 1 }, "author": { "type": "string" } })),
-            &["doc", "text"],
+        t("comment.reply", "Reply to a comment", "Add a reply to a thread; answers the reply's id. Undoable.").with(schema(
+            comment_ref(json!({ "body": { "type": "string", "minLength": 1 }, "author": { "type": "string" } })),
+            &["doc", "id", "body"],
         )),
-        t("comment.setStatus", "Set a comment's status", "Set a comment's review status (Set status), recorded as a status reply. Undoable.").with(schema(
-            comment_ref(json!({ "status": { "type": "string", "enum": ["none", "accepted", "rejected", "cancelled", "completed"] }, "author": { "type": "string" } })),
-            &["doc", "status"],
+        t("comment.resolve", "Resolve a comment", "Resolve a thread (resolved true, the default) or reopen it (false). Resolving records the review state completed, unless the thread already has a resolving state (accepted, rejected, cancelled, completed); reopening records none. Undoable.").with(schema(
+            comment_ref(json!({ "resolved": { "type": "boolean", "default": true }, "author": { "type": "string" } })),
+            &["doc", "id"],
+        )),
+        t("comment.setReviewState", "Set a comment's review state", "Set a thread's review state (none, accepted, rejected, cancelled, completed), recorded as a state reply. accepted, rejected, cancelled and completed resolve the thread. Undoable.").with(schema(
+            comment_ref(json!({ "state": { "type": "string", "enum": ["none", "accepted", "rejected", "cancelled", "completed"] }, "author": { "type": "string" } })),
+            &["doc", "id", "state"],
         )),
         t("signature.list", "List and validate signatures", "Every signature field with its validation: status (valid, unknown = intact but the signer isn't trusted, invalid, unsigned), signer and certificate, date, reason, location, certification level, page and rect, the revision it covers and changes made after signing (none, allowed, disallowed), each with an explanation.")
             .ro()
@@ -696,13 +721,13 @@ pub fn tools() -> Vec<ToolDef> {
             json!({ "paths": { "type": "array", "items": { "type": "string" } }, "password": { "type": "string" }, "clear": { "type": "boolean" } }),
             &[],
         )),
-        t("comment.mark", "Mark a comment with a checkmark", "Mark or unmark a comment with a checkmark (Mark with checkmark), recorded as a private reply. Undoable.").with(schema(
+        t("comment.mark", "Mark a comment with a checkmark", "Mark or unmark a thread with a checkmark (Mark with checkmark), recorded as a private reply. Undoable.").with(schema(
             comment_ref(json!({ "marked": { "type": "boolean", "description": "Default true." }, "author": { "type": "string" } })),
-            &["doc"],
+            &["doc", "id"],
         )),
-        t("comment.lock", "Lock a comment", "Lock or unlock a comment (Properties ▸ Locked). Locked comments can't be moved, resized, restyled or deleted; their text stays editable. Undoable.").with(schema(
+        t("comment.lock", "Lock a comment", "Lock or unlock a thread's annotation (Properties ▸ Locked). Locked comments can't be moved, resized, restyled or deleted; their text stays editable. Undoable.").with(schema(
             comment_ref(json!({ "locked": { "type": "boolean", "description": "Default true." } })),
-            &["doc"],
+            &["doc", "id"],
         )),
         t("comment.hide", "Hide all comments", "Hide or show every comment on the page (fields and links still draw). A view setting: the file doesn't change.")
             .cmd("comment.hide_all")
@@ -713,21 +738,34 @@ pub fn tools() -> Vec<ToolDef> {
                 json!({ "doc": doc(), "sort": { "type": "string", "enum": ["page", "author", "date", "type"] }, "out": save_out, "open": open }),
                 &["doc"],
             )),
-        t("comment.edit", "Edit a comment", "Change a comment's text, colour, opacity, line width, fill (rectangle/oval/polygon; \"none\" removes it), rectangle (rectangle/oval/text box/stamp) or position (`move` [dx, dy] in points). Stamps keep their original appearance when resized. One undo step.").with(schema(
+        t("comment.edit", "Edit a comment", "Change a comment's text (`body`; `comment` names a reply of the thread, else the thread's first comment), or the thread's colour, opacity, line width, fill (rectangle/oval/polygon; \"none\" removes it) or rectangle (rectangle/oval/text box/stamp). Stamps keep their original appearance when resized. comment.move moves a thread. One undo step.").with(schema(
             comment_ref(json!({
-                "contents": { "type": "string" },
+                "comment": comment_in_thread(),
+                "body": { "type": "string" },
                 "color": color(),
                 "opacity": { "type": "number", "minimum": 0, "maximum": 1 },
                 "width": { "type": "number", "minimum": 0 },
                 "fill": { "type": "string", "description": "Interior colour of a rectangle, oval or polygon: #RRGGBB, a colour name, or \"none\" for no fill." },
                 "rect": { "type": "array", "items": { "type": "number" }, "minItems": 4, "maxItems": 4 },
-                "move": point(),
             })),
-            &["doc"],
+            &["doc", "id"],
         )),
+        t("comment.move", "Move a comment", "Move a thread's annotation so the top-left of its rectangle is at anchor.point {x, y} (points from the top-left of the displayed page). A thread stays on its page: anchor.page, when given, is its page. Undoable.").with(schema(
+            comment_ref(json!({ "anchor": anchor() })),
+            &["doc", "id", "anchor"],
+        )),
+        t("comment.goto", "Go to a comment", "The thread with this id, as comment.list answers it, to show its anchor and select it.").ro().with(schema(comment_ref(json!({})), &["doc", "id"])),
+        t("comment.next", "Next comment", "The thread after the one with this id in document order (the first when id is absent, the first again after the last), as comment.list answers it.")
+            .ro()
+            .with(schema(comment_ref(json!({})), &["doc"])),
+        t("comment.previous", "Previous comment", "The thread before the one with this id in document order (the last when id is absent, the last again before the first), as comment.list answers it.")
+            .ro()
+            .with(schema(comment_ref(json!({})), &["doc"])),
         t("comment.previewImage", "Preview image signature layers", "Return a PNG of the page without the selected image signature/initials (layer=background, default), or its embedded image with alpha (layer=image). Includes the displayed rectangle, document rotation, image_rotation (how far clockwise the image is shown turned) and annotation opacity. Cache these layers for live placement/resizing; commit once with comment.edit. Does not change the document or undo history.")
-            .ro().with(schema(comment_ref(json!({ "layer": { "type": "string", "enum": ["background", "image"], "default": "background" }, "dpi": { "type": "number", "minimum": 1, "maximum": 600, "default": 96 } })), &["doc"])),
-        t("comment.delete", "Delete a comment", "Delete a comment with its pop-up and replies. Undoable.").destructive().with(schema(comment_ref(json!({})), &["doc"])),
+            .ro().with(schema(comment_ref(json!({ "layer": { "type": "string", "enum": ["background", "image"], "default": "background" }, "dpi": { "type": "number", "minimum": 1, "maximum": 600, "default": 96 } })), &["doc", "id"])),
+        t("comment.delete", "Delete a comment", "Delete a thread with its pop-up and replies, or, with `comment`, one reply of it (with the replies to that reply). Undoable.")
+            .destructive()
+            .with(schema(comment_ref(json!({ "comment": { "type": "string", "description": "One reply of the thread (its id in comment.list's comments). Default: the whole thread." } })), &["doc", "id"])),
         t(
             "file.protect",
             "Protect with passwords",

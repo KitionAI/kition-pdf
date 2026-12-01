@@ -21,7 +21,7 @@ const pickBar = () => kit.getByTestId('pdf-pick-bar')
 const field = (name) => kit.locator(`#param-${name}`)
 const numbers = (text) => text.split(/[\s,;]+/).filter(Boolean).map(Number)
 const near = (a, b, slack = 1.5) => a.length === b.length && a.every((value, i) => Math.abs(value - b[i]) <= slack)
-const comments = async () => (await ask('comment.list')).comments ?? []
+const comments = async () => (await ask('comment.list')).threads ?? []
 /** The middle of line `i` (1-based) of a fixture page, page-local points from the top-left. */
 const lineMiddle = (i) => 792 - (690 - 15 * (i - 1)) - 4
 
@@ -169,9 +169,9 @@ try {
     await kit.getByTestId('pdf-note-text').waitFor({ timeout: 5000 })
     await page.keyboard.type('Ada Lovelace')
     await kit.getByTestId('pdf-note-post').click()
-    await until(async () => (await added()).some((item) => item.contents === 'Ada Lovelace'), 60)
+    await until(async () => (await added()).some((item) => item.comments[0].body === 'Ada Lovelace'), 60)
     made = await added()
-    const text = made.find((item) => item.contents === 'Ada Lovelace')
+    const text = made.find((item) => item.comments[0].body === 'Ada Lovelace')
     await step('Text puts what is typed where the page was clicked', !!text && near([text.rect[0], text.rect[1]], [100, 600], 3), JSON.stringify(text))
     await page.keyboard.press('Escape')
     await until(async () => (await kit.getByTestId('pdf-fill-bar').count()) === 0, 30)

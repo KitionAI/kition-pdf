@@ -114,14 +114,14 @@ fn prepared(dir: &Workdir, extension: &str) -> (Automation, DocId) {
     let mut a = Automation::new().with_root(&dir.0).unwrap().with_clock(|| 1_700_000_000);
     let id = DocId(ok(&mut a, "doc_open", json!({ "path": "input.pdf" }))["doc"].as_u64().unwrap());
     ok(&mut a, "fillSign.add", json!({ "doc": id.0, "page": 1, "type": "check", "at": [20, 40] }));
-    ok(&mut a, "comment.add", json!({ "doc": id.0, "page": 1, "type": "note", "at": [80, 40], "contents": "Retained prior annotation" }));
-    ok(&mut a, "comment.add", json!({ "doc": id.0, "page": 1, "type": "note", "at": [100, 40], "contents": "Redo branch annotation" }));
+    ok(&mut a, "comment.add", json!({ "doc": id.0, "page": 1, "type": "note", "at": [80, 40], "body": "Retained prior annotation" }));
+    ok(&mut a, "comment.add", json!({ "doc": id.0, "page": 1, "type": "note", "at": [100, 40], "body": "Redo branch annotation" }));
     ok(&mut a, "edit_undo", json!({ "doc": id.0 }));
     let current = a.session().get(id).unwrap();
     assert!(current.dirty && current.can_undo().is_some() && current.can_redo().is_some());
     let comments = ok(&mut a, "comment.list", json!({ "doc": id.0 }));
     assert_eq!(comments["count"], 2);
-    assert!(comments["comments"].as_array().unwrap().iter().any(|note| note["contents"] == "Retained prior annotation"));
+    assert!(comments["threads"].as_array().unwrap().iter().any(|note| note["comments"][0]["body"] == "Retained prior annotation"));
     (a, id)
 }
 
@@ -129,7 +129,7 @@ fn assert_redo_contents(a: &mut Automation, id: DocId) {
     ok(a, "edit_redo", json!({ "doc": id.0 }));
     let comments = ok(a, "comment.list", json!({ "doc": id.0 }));
     assert_eq!(comments["count"], 3);
-    assert!(comments["comments"].as_array().unwrap().iter().any(|note| note["contents"] == "Redo branch annotation"));
+    assert!(comments["threads"].as_array().unwrap().iter().any(|note| note["comments"][0]["body"] == "Redo branch annotation"));
     ok(a, "edit_undo", json!({ "doc": id.0 }));
     assert_eq!(ok(a, "comment.list", json!({ "doc": id.0 }))["count"], 2);
 }

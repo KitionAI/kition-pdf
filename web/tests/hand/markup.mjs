@@ -18,7 +18,7 @@ const { page, kit, step, until, part, finish, mod, status, openFixture, ask, toS
 const lineMiddle = (i) => 792 - (690 - 15 * (i - 1)) - 4
 // A read through the host's agent connection refreshes the editor (its selection and the find
 // bar's match start again), so the steps read before they select, never between.
-const comments = async () => (await ask('comment.list')).comments ?? []
+const comments = async () => (await ask('comment.list')).threads ?? []
 const added = async (before) => (await comments()).filter((item) => !before.some((old) => old.id === item.id))
 /** Whether a comment's rectangle lies on line `i` (within its height) from about x = 72. */
 const onLine = (rect, i) => rect && rect[1] >= lineMiddle(i) - 10 && rect[3] <= lineMiddle(i) + 8 && rect[0] >= 68 && rect[0] <= 80
@@ -81,7 +81,7 @@ try {
     await kit.getByTestId('pdf-selection-post').click()
     await until(async () => (await added(before)).length === 1, 60)
     const made = await added(before)
-    await step('the bar\'s Add comment makes a highlight with the note', made.length === 1 && made[0].type === 'Highlight' && made[0].contents === 'Bar note' && onLine(made[0].rect, 13), JSON.stringify(made.map((item) => [item.type, item.contents])))
+    await step('the bar\'s Add comment makes a highlight with the note', made.length === 1 && made[0].type === 'Highlight' && made[0].comments[0].body === 'Bar note' && onLine(made[0].rect, 13), JSON.stringify(made.map((item) => [item.type, item.comments[0].body])))
     // Copy puts the bar away and keeps the selection.
     await selectLine(0, 15)
     await kit.getByTestId('pdf-bar-copy').click()
@@ -157,7 +157,7 @@ try {
     const at = await toScreen(NOTE.page - 1, 510, 82)
     await step('the chosen comment is framed where it is on the page', !!outline && at.x > outline.x && at.x < outline.x + outline.width && at.y > outline.y && at.y < outline.y + outline.height, JSON.stringify([outline, at]))
     await step('the Comments tab\'s Delete is on with a comment chosen', await remove.isEnabled())
-    const note = async () => (await comments()).find((item) => item.id === 'fixture-note' || item.contents?.startsWith('Fixture') || item.contents === 'Edited note')
+    const note = async () => (await comments()).find((item) => item.id === 'fixture-note' || item.comments[0].body?.startsWith('Fixture') || item.comments[0].body === 'Edited note')
     // Edit in place.
     await kit.getByTestId('pdf-comment-edit').click()
     const text = kit.getByTestId('pdf-comment-edit-text')
@@ -165,20 +165,20 @@ try {
     await page.keyboard.press(`${mod}+a`)
     await page.keyboard.type('Edited note')
     await kit.getByTestId('pdf-comment-save').click()
-    await until(async () => (await note())?.contents === 'Edited note', 60)
-    await step('the panel edits the comment\'s text', (await note())?.contents === 'Edited note', JSON.stringify(await note()))
+    await until(async () => (await note())?.comments[0].body === 'Edited note', 60)
+    await step('the panel edits the comment\'s text', (await note())?.comments[0].body === 'Edited note', JSON.stringify(await note()))
     // Reply.
     await kit.getByTestId('pdf-comment-reply-text').click()
     await page.keyboard.type('A reply')
     await page.keyboard.press('Enter')
-    await until(async () => ((await note())?.replies ?? []).some((item) => item.contents === 'A reply'), 60)
-    await step('the panel replies to the comment', ((await note())?.replies ?? []).some((item) => item.contents === 'A reply'))
+    await until(async () => ((await note())?.comments.slice(1) ?? []).some((item) => item.body === 'A reply'), 60)
+    await step('the panel replies to the comment', ((await note())?.comments.slice(1) ?? []).some((item) => item.body === 'A reply'))
     await until(async () => (await kit.getByTestId('pdf-comment-reply').count()) > 0, 30)
     await step('the reply shows under it', (await kit.getByTestId('pdf-comment-reply').filter({ hasText: 'A reply' }).count()) === 1)
     // Status (a list a person picks from).
     await kit.getByTestId('pdf-comment-set-status').selectOption('accepted')
-    await until(async () => (await note())?.status === 'Accepted', 60)
-    await step('the panel sets the comment\'s status', (await note())?.status === 'Accepted', String((await note())?.status))
+    await until(async () => (await note())?.reviewState === 'accepted', 60)
+    await step('the panel sets the comment\'s status', (await note())?.reviewState === 'accepted', String((await note())?.reviewState))
     // The ribbon's Delete acts on the chosen comment.
     const count = (await comments()).length
     await until(() => remove.isEnabled(), 30)

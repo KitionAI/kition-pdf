@@ -18,7 +18,7 @@ const { page, kit, frame, step, until, part, finish, mod, openFixture, ask, insp
 
 /** The middle of line `i` (1-based) of a fixture page, page-local points from the top-left. */
 const lineMiddle = (i) => 792 - (690 - 15 * (i - 1)) - 4
-const comments = async () => (await ask('comment.list')).comments ?? []
+const comments = async () => (await ask('comment.list')).threads ?? []
 const rotation = async () => (await inspect()).viewRotation
 const canUndo = async () => (await inspect()).canUndo
 const dirty = () => page.evaluate(async () => { const answer = await window.devHost.connection().ai.inspect(); return answer.dirty ?? answer.details?.dirty })

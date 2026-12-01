@@ -11,6 +11,7 @@
  */
 
 import { fromView, rectToView, toView, turnedSize, turnsOf, type Turns } from './viewRotation.ts'
+import { commentItems } from '../comments.ts'
 
 export type Rect = [number, number, number, number]
 /** A page as the view shows it: its box in the document, and the view's quarter turns clockwise (none when absent). */
@@ -58,7 +59,7 @@ export function pageDelta(area: Area | undefined, dx: number, dy: number): [numb
   }
 }
 
-/** A comment as the page layer needs it (a `comment.list` root). */
+/** A comment thread as the page layer needs it (`commentItems` of a `comment.list` answer). */
 export type PageComment = {
   id: string | null
   page: number
@@ -335,7 +336,7 @@ export function objectsFrom(comments: unknown, fields: unknown, links: unknown):
     return Array.isArray(items) ? (items as T[]) : []
   }
   return {
-    comments: list<PageComment>(comments, 'comments').filter((item) => item && typeof item.page === 'number'),
+    comments: commentItems(comments),
     fields: list<PageField>(fields, 'fields').filter((item) => item && typeof item.name === 'string'),
     links: list<PageLink>(links, 'links').filter((item) => item && typeof item.page === 'number'),
   }

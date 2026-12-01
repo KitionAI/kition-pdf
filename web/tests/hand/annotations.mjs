@@ -19,7 +19,7 @@ const { page, kit, step, until, part, finish, mod, status, openFixture, ask, vie
 /** A user-space rectangle of an unturned Letter page as the page-local one the tools answer (y down). */
 const local = ([x0, y0, x1, y1]) => [x0, 792 - y1, x1, 792 - y0]
 const middle = (rect) => [(rect[0] + rect[2]) / 2, (rect[1] + rect[3]) / 2]
-const comments = async () => (await ask('comment.list')).comments ?? []
+const comments = async () => (await ask('comment.list')).threads ?? []
 const byId = async (id) => (await comments()).find((item) => item.id === id)
 const cursor = () => kit.getByTestId('kit-canvas-surface').evaluate((element) => getComputedStyle(element).cursor)
 const outline = () => kit.getByTestId('pdf-comment-outline')
@@ -238,8 +238,8 @@ try {
     await kit.getByTestId('pdf-note-text').waitFor({ timeout: 3000 })
     await page.keyboard.type(' edited')
     await page.keyboard.press(`${mod}+Enter`)
-    await until(async () => (await byId(MARKS.note.id))?.contents === `${MARKS.note.contents} edited`, 60)
-    await step('a double-click opens the note\'s text to edit', (await byId(MARKS.note.id))?.contents === `${MARKS.note.contents} edited`, String((await byId(MARKS.note.id))?.contents))
+    await until(async () => (await byId(MARKS.note.id))?.comments[0].body === `${MARKS.note.contents} edited`, 60)
+    await step('a double-click opens the note\'s text to edit', (await byId(MARKS.note.id))?.comments[0].body === `${MARKS.note.contents} edited`, String((await byId(MARKS.note.id))?.comments[0].body))
     // A press elsewhere closes the card and keeps what was written.
     await page.mouse.dblclick(p.x, p.y)
     await kit.getByTestId('pdf-note-text').waitFor({ timeout: 3000 })
@@ -247,8 +247,8 @@ try {
     const away = await at(2, [40, 600])
     await page.mouse.click(away.x, away.y)
     await until(async () => (await kit.getByTestId('pdf-note-card').count()) === 0, 30)
-    await until(async () => (await byId(MARKS.note.id))?.contents === `${MARKS.note.contents} edited again`, 60)
-    await step('a press elsewhere closes the note\'s card and keeps its text', (await kit.getByTestId('pdf-note-card').count()) === 0 && (await byId(MARKS.note.id))?.contents === `${MARKS.note.contents} edited again`, String((await byId(MARKS.note.id))?.contents))
+    await until(async () => (await byId(MARKS.note.id))?.comments[0].body === `${MARKS.note.contents} edited again`, 60)
+    await step('a press elsewhere closes the note\'s card and keeps its text', (await kit.getByTestId('pdf-note-card').count()) === 0 && (await byId(MARKS.note.id))?.comments[0].body === `${MARKS.note.contents} edited again`, String((await byId(MARKS.note.id))?.comments[0].body))
     // Add a sticky note here (the page menu).
     const before = (await comments()).length
     const spot = await at(2, [60, 300])
@@ -258,7 +258,7 @@ try {
     await page.keyboard.type('Placed here')
     await kit.getByTestId('pdf-note-post').click()
     await until(async () => (await comments()).length === before + 1, 60)
-    const placed = (await comments()).find((item) => item.contents === 'Placed here')
+    const placed = (await comments()).find((item) => item.comments[0].body === 'Placed here')
     await step('Add a sticky note here puts it where the menu was opened', !!placed && placed.page === 2 && near(placed.rect[0], 60, 2) && near(placed.rect[1], 300, 2), JSON.stringify(placed?.rect))
   })
 

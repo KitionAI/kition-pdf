@@ -124,7 +124,7 @@ try {
     await kitZh.getByTestId('pdf-status').waitFor({ timeout: 30_000 })
     await kitZh.getByTestId('ribbon-tab-comment').click()
     await zh.waitForTimeout(500)
-    const english = ['List comments', "Set a comment's status", 'Mark a comment with a checkmark', 'Lock a comment', 'Reply to a comment', 'Edit a comment', 'Delete a comment', 'Preview image signature layers']
+    const english = ['List comments', 'New Comment', 'Resolve a comment', "Set a comment's review state", 'Mark a comment with a checkmark', 'Lock a comment', 'Reply to a comment', 'Edit a comment', 'Delete a comment', 'Preview image signature layers']
     const shown = await zh.frames().find((frame) => frame !== zh.mainFrame()).evaluate(() => [...document.querySelectorAll('[data-testid^="pdf-cmd-comment"]')].map((button) => `${button.getAttribute('aria-label') ?? ''} ${button.getAttribute('title') ?? ''} ${button.textContent ?? ''}`))
     await step('the Comments tab\'s commands are Chinese', shown.length > 0 && !shown.some((text) => english.some((title) => text.includes(title))), JSON.stringify(shown.slice(0, 12)))
     await kitZh.getByTestId('ribbon-tab-home').click()
@@ -133,7 +133,7 @@ try {
     await kitZh.getByTestId('pdf-note-dialog').click()
     await kitZh.getByTestId('pdf-params-dialog').waitFor({ timeout: 10_000 })
     const labels = (await kitZh.getByTestId('pdf-params-dialog').locator('label').allTextContents()).map((text) => text.replace(/\s*\*$/, '').trim())
-    await step('the dialog\'s fields are named in Chinese, not by their parameters', labels.includes('位置') && labels.includes('内容') && labels.includes('页面') && !labels.some((text) => /^(at|contents|page|type)$/.test(text)), JSON.stringify(labels))
+    await step('the dialog\'s fields are named in Chinese, not by their parameters', labels.includes('位置') && labels.includes('内容') && labels.includes('页面') && !labels.some((text) => /^(at|body|page|type)$/.test(text)), JSON.stringify(labels))
     await zh.close()
   })
 } catch (error) {

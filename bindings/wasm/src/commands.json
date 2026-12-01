@@ -142,11 +142,47 @@
   "output": {
    "additionalProperties": true,
    "properties": {
-    "comments": {
+    "threads": {
      "type": "array"
     },
     "count": {
      "type": "number"
+    }
+   },
+   "type": "object"
+  }
+ },
+ "comment.goto": {
+  "output": {
+   "additionalProperties": true,
+   "properties": {
+    "thread": {
+     "additionalProperties": true,
+     "type": "object"
+    }
+   },
+   "type": "object"
+  }
+ },
+ "comment.next": {
+  "output": {
+   "additionalProperties": true,
+   "properties": {
+    "thread": {
+     "additionalProperties": true,
+     "type": "object"
+    }
+   },
+   "type": "object"
+  }
+ },
+ "comment.previous": {
+  "output": {
+   "additionalProperties": true,
+   "properties": {
+    "thread": {
+     "additionalProperties": true,
+     "type": "object"
     }
    },
    "type": "object"

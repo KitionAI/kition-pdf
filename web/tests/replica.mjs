@@ -84,10 +84,10 @@ try {
   // Edit and save inside Kition: a bookmark, then a comment whose replica objects are tracked.
   await ask('bookmark.add', { page: 1, title: 'Inside' })
   const before = await version()
-  await ask('comment.add', { page: 1, type: 'note', at: [40, 40], contents: 'kept' })
+  await ask('comment.add', { page: 1, type: 'note', at: [40, 40], body: 'kept' })
   const first = await changesSince(before)
   const made = createdIds(first.changes)
-  const keptId = async () => (await ask('comment.list')).comments.find((comment) => comment.contents === 'kept')?.id ?? null
+  const keptId = async () => (await ask('comment.list')).threads.find((comment) => comment.comments[0].body === 'kept')?.id ?? null
   const madeComment = await keptId()
   step('the comment makes replica objects', made.length > 0, made.join(' ') || why(first))
   const id = await docId()
@@ -105,8 +105,8 @@ try {
   const shows = await until(async () => (await titles()).includes('Outside'))
   step('the outside change shows', shows, (await titles()).join(', '))
   step('the edits saved before it are there', (await titles()).includes('Inside'))
-  const comments = (await ask('comment.list')).comments
-  step('the comment is there', comments.some((comment) => comment.contents === 'kept'), JSON.stringify(comments))
+  const comments = (await ask('comment.list')).threads
+  step('the comment is there', comments.some((comment) => comment.comments[0].body === 'kept'), JSON.stringify(comments))
   step('the document keeps its replica id', (await docId()) === id, String(await docId()))
   step('the outside change moved the replica on', (await version()) !== before)
   // Edited and saved again, the replica it reopened with holds the objects made before the change.

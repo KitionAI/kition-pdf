@@ -56,7 +56,7 @@ fn a_viewer_lists_the_revisions() {
     assert!(!kit.document(&id).unwrap().dirty);
 
     let refused =
-        kit.execute(&id, "comment.add", params(json!({ "page": 1, "type": "note", "at": [10, 10], "contents": "no" })), Origin::User).unwrap_err();
+        kit.execute(&id, "comment.add", params(json!({ "page": 1, "type": "note", "at": [10, 10], "body": "no" })), Origin::User).unwrap_err();
     assert_eq!(refused.code, ErrorReason::CommandDisabled.code(), "{refused}");
     let _ = std::fs::remove_dir_all(root);
 }

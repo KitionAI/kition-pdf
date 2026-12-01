@@ -8,9 +8,9 @@ use serde_json::json;
 #[test]
 fn duplicated_pages_store_fresh_annotation_names() {
     let mut pdf = PdfDocument::create("copy.pdf", 612, 792).unwrap();
-    pdf.execute("comment.add", json!({"page": 1, "type": "note", "at": [100, 100], "contents": "original"})).unwrap();
-    let parent = pdf.execute("comment.list", json!({})).unwrap()["comments"][0]["id"].clone();
-    pdf.execute("comment.reply", json!({"id": parent, "text": "reply"})).unwrap();
+    pdf.execute("comment.add", json!({"page": 1, "type": "note", "at": [100, 100], "body": "original"})).unwrap();
+    let parent = pdf.execute("comment.list", json!({})).unwrap()["threads"][0]["id"].clone();
+    pdf.execute("comment.reply", json!({"id": parent, "body": "reply"})).unwrap();
     pdf.execute("page.duplicate", json!({"pages": [1]})).unwrap();
     let saved = pdf.save(None).unwrap();
     let cos = kition_pdf_cos::Document::open(std::sync::Arc::new(saved.clone())).unwrap();
@@ -28,14 +28,18 @@ fn duplicated_pages_store_fresh_annotation_names() {
     assert_eq!(names.len(), 4);
     let mut reopened = PdfDocument::open("copy.pdf", &saved).unwrap();
     let comments = reopened.execute("comment.list", json!({})).unwrap();
-    let threads = comments["comments"].as_array().unwrap();
+    let threads = comments["threads"].as_array().unwrap();
     assert_eq!(threads.len(), 2);
+    let objects = reopened.objects();
     for thread in threads {
-        assert_eq!(thread["replies"].as_array().unwrap().len(), 1);
-        assert_eq!(thread["replies"][0]["page"], thread["page"]);
-        assert_eq!(thread["replies"][0]["contents"], "reply");
+        // The thread's own comment, then its one reply.
+        assert_eq!(thread["comments"].as_array().unwrap().len(), 2);
+        let reply = thread["comments"][1]["id"].as_str().unwrap();
+        let (page, _, _) = objects.comment(reply).unwrap();
+        assert_eq!(json!(page + 1), thread["page"]);
+        assert_eq!(thread["comments"][1]["body"], "reply");
     }
-    reopened.execute("comment.edit", json!({"id": parent, "contents": "changed original"})).unwrap();
+    reopened.execute("comment.edit", json!({"id": parent, "body": "changed original"})).unwrap();
     let comments = reopened.execute("comment.list", json!({"page": 2})).unwrap();
-    assert!(comments["comments"].as_array().unwrap().iter().any(|c| c["contents"] == "original"));
+    assert!(comments["threads"].as_array().unwrap().iter().any(|c| c["comments"][0]["body"] == "original"));
 }

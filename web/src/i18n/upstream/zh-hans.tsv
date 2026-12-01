@@ -62,7 +62,7 @@
 	Auto ({percent}%)	自动 ({percent}%)
 	Auto follows the system's text size. Pages always render at the display's full resolution.	“自动”会跟随系统的文字大小。页面始终以显示器的完整分辨率渲染。
 	Identity	身份
-	Name on new comments	新注释的作者姓名
+	Name on new comments	新批注的作者姓名
 	Open…	打开…
 	Open Recent	打开最近的文件
 	Clear Recent Files	清除最近的文件
@@ -121,7 +121,7 @@
 	Full screen mode	全屏模式
 	Read mode	阅读模式
 	Switch light / dark theme	切换浅色/深色主题
-	Comments panel	注释面板
+	Comments panel	批注面板
 	Form fields panel	表单域面板
 	Signatures panel	签名面板
 	Clear form	清除表单
@@ -135,7 +135,7 @@
 	Side panels	侧边面板
 	Enable Acrobat JavaScript	启用 Acrobat JavaScript
 	Flatten Fill & Sign when saving	保存时拼合填写与签名
-	Text, marks and signatures become part of the page. Other comments stay editable.	文字、标记和签名会成为页面内容。其他注释仍可编辑。
+	Text, marks and signatures become part of the page. Other comments stay editable.	文字、标记和签名会成为页面内容。其他批注仍可编辑。
 	OK	确定
 	Cancel	取消
 	Close	关闭
@@ -157,7 +157,7 @@
 	Edit a PDF	编辑 PDF
 	Create a PDF	创建 PDF
 	Combine files	合并文件
-	Add comments	添加注释
+	Add comments	添加批注
 	Scan & OCR	扫描和 OCR
 	Protect a PDF	保护 PDF
 	Redact a PDF	涂黑 PDF
@@ -247,7 +247,7 @@
 	Discard embedded print settings	丢弃嵌入的打印设置
 	Discard bookmarks	丢弃书签
 	Discard hidden layer content	丢弃隐藏图层内容
-	Discard all comments, forms and multimedia	丢弃所有注释、表单和多媒体
+	Discard all comments, forms and multimedia	丢弃所有批注、表单和多媒体
 	Discard document information and metadata	丢弃文档信息和元数据
 	Discard all object data (file attachments)	丢弃所有对象数据（文件附件）
 	Discard private data of other applications	丢弃其他应用程序的私有数据
@@ -599,7 +599,7 @@
 	Set document title	设置文档标题
 	Run a JavaScript	运行 JavaScript
 	Prepare for Distribution	准备分发
-	Remove hidden information and flatten comments and form fields, so recipients see only the pages.	删除隐藏信息并拼合注释和表单域，使接收者仅看到页面。
+	Remove hidden information and flatten comments and form fields, so recipients see only the pages.	删除隐藏信息并拼合批注和表单域，使接收者仅看到页面。
 	Optimize Scanned Documents	优化扫描文档
 	Make scans searchable, then make them smaller.	使扫描件可搜索，然后将其变小。
 	Add Page Numbers	添加页码
@@ -617,7 +617,7 @@
 	Appearance	外观
 	General	常规
 	Review History	审阅历史
-	This comment's appearance can't be changed yet.	此注释的外观尚无法更改。
+	This comment's appearance can't be changed yet.	此批注的外观尚无法更改。
 	Icon	图标
 	Thickness	粗细
 	Line ending	线条端点
@@ -641,7 +641,7 @@
 	Deleted	删除
 	Replaced	替换
 	Visual	视觉
-	Mark as comments	标记为注释
+	Mark as comments	标记为批注
 	Report…	报告…
 	{kind} · page {p}	{kind} · 第 {p} 页
 	Set Alternate Text	设置替代文本
@@ -720,10 +720,10 @@
 	Everything on a page must be tagged or marked as an artifact (decoration, headers, footers). Tag the untagged content.	页面上的所有内容都必须标记或标为 artifact（装饰、页眉、页脚）。请标记未标记的内容。
 	Tagged annotations	标记的注释
 	All annotations are tagged	所有注释都已标记
-	Comments, links and fields must be in the tag tree to be announced. Tag the annotations.	注释、链接和字段必须位于标记树中才能被播报。请标记注释。
+	Comments, links and fields must be in the tag tree to be announced. Tag the annotations.	批注、链接和字段必须位于标记树中才能被播报。请标记注释。
 	Tab order	Tab 顺序
 	Tab order is consistent with structure order	Tab 顺序与结构顺序一致
-	Pages with links, comments or fields should tab in structure order. The fix sets each page's tab order to Use Document Structure.	包含链接、注释或字段的页面应按结构顺序 Tab。修复操作将每页的 Tab 顺序设为“使用文档结构”。
+	Pages with links, comments or fields should tab in structure order. The fix sets each page's tab order to Use Document Structure.	包含链接、批注或字段的页面应按结构顺序 Tab。修复操作将每页的 Tab 顺序设为“使用文档结构”。
 	Character encoding	字符编码
 	Reliable character encoding is provided	提供了可靠的字符编码
 	Fonts must map their characters to Unicode so text can be read and copied. Fix the fonts or recreate the PDF.	字体必须将其字符映射到 Unicode，以便读取和复制文本。请修复字体或重新生成 PDF。
@@ -816,13 +816,13 @@
 	Text alignment:	文本对齐：
 	Center	居中
 	Apply redactions	应用涂黑
-	You are about to apply 1 redaction mark. Text, images and drawings under the marks, and comments and form fields that overlap them, are removed permanently.	即将应用 1 个涂黑标记。标记下的文本、图像和绘图，以及与其重叠的注释和表单域，将被永久删除。
-	You are about to apply {n} redaction marks. Text, images and drawings under the marks, and comments and form fields that overlap them, are removed permanently.	即将应用 {n} 个涂黑标记。标记下的文本、图像和绘图，以及与其重叠的注释和表单域，将被永久删除。
+	You are about to apply 1 redaction mark. Text, images and drawings under the marks, and comments and form fields that overlap them, are removed permanently.	即将应用 1 个涂黑标记。标记下的文本、图像和绘图，以及与其重叠的批注和表单域，将被永久删除。
+	You are about to apply {n} redaction marks. Text, images and drawings under the marks, and comments and form fields that overlap them, are removed permanently.	即将应用 {n} 个涂黑标记。标记下的文本、图像和绘图，以及与其重叠的批注和表单域，将被永久删除。
 	Save the document afterwards: saving rewrites the whole file so no trace of the removed content stays in it.	之后请保存文档：保存将重写整个文件，使删除的内容不留痕迹。
 	Select the items to remove from this document.	选择要从本文档中删除的项目。
 	Metadata	元数据
 	File attachments	文件附件
-	Comments and markups	注释和标记
+	Comments and markups	批注和标记
 	Hidden text	隐藏文本
 	Hidden layers	隐藏图层
 	Links, actions and JavaScripts	链接、动作和 JavaScript
@@ -830,7 +830,7 @@
 	None found	未发现
 	Form fields are flattened: their values stay visible. Saving rewrites the whole file.	表单域将被拼合：其值保持可见。保存将重写整个文件。
 	Remove	删除
-	Sanitizing removes hidden information from the document: metadata, file attachments, comments, form fields (flattened), hidden text and layers, bookmarks, links, actions and scripts, and private application data.	清理将删除文档中的隐藏信息：元数据、文件附件、注释、表单域（拼合）、隐藏文本和图层、书签、链接、动作和脚本，以及私有应用程序数据。
+	Sanitizing removes hidden information from the document: metadata, file attachments, comments, form fields (flattened), hidden text and layers, bookmarks, links, actions and scripts, and private application data.	清理将删除文档中的隐藏信息：元数据、文件附件、批注、表单域（拼合）、隐藏文本和图层、书签、链接、动作和脚本，以及私有应用程序数据。
 	Save the document afterwards; saving rewrites the whole file so nothing removed stays in it.	之后请保存文档；保存将重写整个文件，使删除的内容不残留。
 	Printer:	打印机：
 	Save as PDF	另存为 PDF
@@ -879,7 +879,7 @@
 	Auto portrait/landscape	自动纵向/横向
 	Portrait	纵向
 	Landscape	横向
-	Comments & Forms	注释和表单
+	Comments & Forms	批注和表单
 	Document	文档
 	Document and markups	文档和标记
 	Document and stamps	文档和图章
@@ -967,8 +967,8 @@
 	Arrow	箭头
 	Cloud	云形
 	Stamp	图章
-	Comment list	注释列表
-	Flatten comments	拼合注释
+	Comment list	批注列表
+	Flatten comments	拼合批注
 	In this file	当前文件
 	In multiple files	多个文件
 	Enhance scanned file	增强扫描文件
@@ -1077,7 +1077,7 @@
 	Text (plain)	纯文本
 	HTML web page	HTML 网页
 	Rich Text Format (.rtf)	富文本格式 (.rtf)
-	Comments	注释
+	Comments	批注
 	Bookmarks	书签
 	Page thumbnails	页面缩略图
 	Form fields	表单域
@@ -1130,7 +1130,7 @@
 	Draw an oval	画椭圆
 	Draw connected lines	画连接线
 	Erase drawings	擦除绘图
-	Export all comments to data file…	将所有注释导出到数据文件…
+	Export all comments to data file…	将所有批注导出到数据文件…
 	Export form data…	导出表单数据…
 	Field properties…	字段属性…
 	Fill & Sign: add text	填写与签名：添加文本
@@ -1142,8 +1142,8 @@
 	Fill & Sign: line	填写与签名：直线
 	Fill & Sign: sign	填写与签名：签名
 	Find text and redact…	查找文本并涂黑…
-	Hide all comments	隐藏所有注释
-	Import comments…	导入注释…
+	Hide all comments	隐藏所有批注
+	Import comments…	导入批注…
 	Import form data…	导入表单数据…
 	Insert text	插入文本
 	Merge data files into spreadsheet…	将数据文件合并到电子表格…
@@ -1161,7 +1161,7 @@
 	Sanitize document…	清理文档…
 	Squiggly underline text	波浪下划线文本
 	Strikethrough text	删除线文本
-	Summarize comments	汇总注释
+	Summarize comments	汇总批注
 	Tab order: by columns	按列 Tab 顺序
 	Tab order: by document structure	按文档结构 Tab 顺序
 	Tab order: by rows	按行 Tab 顺序
@@ -1178,11 +1178,11 @@
 	Unchecked	未勾选
 	Marked	已标记
 	Locked	已锁定
-	Search comments	搜索注释
-	Add a comment	添加注释
-	No comments yet.	尚无注释。
+	Search comments	搜索批注
+	Add a comment	添加批注
+	No comments yet.	尚无批注。
 	Pick a tool in the quick bar, or type above.	在快捷栏中选择工具，或在上方输入。
-	No comments match.	没有匹配的注释。
+	No comments match.	没有匹配的批注。
 	Unknown author	未知作者
 	No colour	无颜色
 	Remove checkmark	删除勾选标记
@@ -1201,10 +1201,10 @@
 	Author	作者
 	Type	类型
 	Colour	颜色
-	Show all comments	显示所有注释
-	Create PDF comment summary…	创建 PDF 注释摘要…
+	Show all comments	显示所有批注
+	Create PDF comment summary…	创建 PDF 批注摘要…
 	Export all to data file…	全部导出到数据文件…
-	Filter comments	筛选注释
+	Filter comments	筛选批注
 	Status	状态
 	Accepted	已接受
 	Rejected	已拒绝
@@ -1292,7 +1292,7 @@
 	Changes allowed	允许的更改
 	Inserting, deleting, and rotating pages	插入、删除和旋转页面
 	Filling in form fields and signing existing signature fields	填写表单域并签署现有签名字段
-	Commenting, filling in form fields, and signing existing signature fields	注释、填写表单域并签署现有签名字段
+	Commenting, filling in form fields, and signing existing signature fields	批注、填写表单域并签署现有签名字段
 	Any except extracting pages	除提取页面外的任何操作
 	Enable copying of text, images, and other content	允许复制文本、图像和其他内容
 	Enable text access for screen reader devices for the visually impaired	允许屏幕阅读器设备访问文本以帮助视障人士
@@ -1323,9 +1323,9 @@
 	Part of	隶属于
 	Summarize Options	汇总选项
 	Choose a layout:	选择布局：
-	Comments only	仅注释
-	Sort comments by:	注释排序依据：
-	Create PDF Comment Summary	创建 PDF 注释摘要
+	Comments only	仅批注
+	Sort comments by:	批注排序依据：
+	Create PDF Comment Summary	创建 PDF 批注摘要
 	Revert to the previously saved version of “{name}”? Changes since then can't be undone afterwards.	还原到“{name}”的上次保存版本？此后的更改将无法撤销。
 	Number pages	页面编号
 	Style	样式
@@ -1373,7 +1373,7 @@
 	to {n}	到 {n}
 	Replacement: pages of {name}	替换文件：{name} 的页面
 	of {name}	共 {name} 个
-	Only the page content changes: links, comments, form fields and bookmarks on the original pages stay.	仅更改页面内容：原页面的链接、注释、表单域和书签保留。
+	Only the page content changes: links, comments, form fields and bookmarks on the original pages stay.	仅更改页面内容：原页面的链接、批注、表单域和书签保留。
 	The replacement file doesn't have that many pages.	替换文件没有那么多页面。
 	Tagged PDF	标记的 PDF
 	Document Properties	文档属性
@@ -1441,7 +1441,7 @@
 	Document assembly	文档组装
 	Content copying	内容复制
 	Content copying for accessibility	为无障碍复制内容
-	Commenting	注释
+	Commenting	批注
 	Filling of form fields	填写表单域
 	No fonts are referenced by the pages.	页面未引用任何字体。
 	PDF version	PDF 版本
@@ -1481,7 +1481,7 @@
 	{msg} to {dir}	{msg}到{dir}
 	Exporting… {d} of {t}	正在导出…第{d}个，共{t}个
 	Choose a folder for the exported files	选择导出文件的文件夹
-	New {tool} comments will look like this one	新的{tool}注释将采用此外观
+	New {tool} comments will look like this one	新的{tool}批注将采用此外观
 	This document can't be checked: it couldn't be read for editing	无法检查本文档：无法读取进行编辑
 	The checker found no problems in this document.	检查器在本文档中未发现问题。
 	The checker found 1 problem which may prevent the document from being fully accessible.	检查器发现 1 个问题，可能导致文档无法完全无障碍。
@@ -1489,8 +1489,8 @@
 	The text is the same	文本相同
 	1 difference found	发现 1 处差异
 	{n} differences found	发现 {n} 处差异
-	Added 1 comment	已添加 1 条注释
-	Added {n} comments	已添加 {n} 条注释
+	Added 1 comment	已添加 1 条批注
+	Added {n} comments	已添加 {n} 条批注
 	Choose a folder for the results	选择结果文件夹
 	Files for {name}	{name} 的文件
 	An action is already running	已有操作正在运行
@@ -1594,9 +1594,9 @@
 	Add at least two files	至少添加两个文件
 	Couldn't add {name}: {e}	无法添加{name}：{e}
 	Couldn't combine files: {e}	无法合并文件：{e}
-	Export comments	导出注释
+	Export comments	导出批注
 	Export form data	导出表单数据
-	Comment and form data	注释和表单数据
+	Comment and form data	批注和表单数据
 	Export	导出
 	Select data files to merge	选择要合并的数据文件
 	Form data and PDF forms	表单数据和 PDF 表单
@@ -1613,7 +1613,7 @@
 	Wrote {n} files to {dir}	已将{n}个文件写入{dir}
 	No pages match those choices	所选条件没有匹配的页面
 	Couldn't split: {e}	无法拆分：{e}
-	Couldn't summarize comments: {e}	无法汇总注释：{e}
+	Couldn't summarize comments: {e}	无法汇总批注：{e}
 	Couldn't open the result: {e}	无法打开结果：{e}
 	Importing data arrives on the web with file pickers for data files	Web 端导入数据将使用数据文件选择器
 	Exported to {path}	已导出到{path}
@@ -1622,7 +1622,7 @@
 	Combined {n} files	已合并{n}个文件
 	Extracted 1 page	已提取 1 页
 	Extracted {n} pages	已提取{n}页
-	Created a comment summary	已创建注释摘要
+	Created a comment summary	已创建批注摘要
 	Couldn't open {name}: {e}	无法打开{name}：{e}
 	Couldn't read {name}: {e}	无法读取{name}：{e}
 	Portable mode is off: {folder} can't be written ({error}). Settings are kept in your user folder instead.	便携模式已关闭：无法写入{folder}（{error}）。设置改为保存在你的用户文件夹中。
@@ -1652,7 +1652,7 @@
 	Nothing to undo	没有可撤销的操作
 	Nothing to redo	没有可重做的操作
 	This document has no form fields you can fill in	本文档没有可填写的表单域
-	This document has no comments to flatten	本文档没有可拼合的注释
+	This document has no comments to flatten	本文档没有可拼合的批注
 	This document has no form fields to flatten	本文档没有可拼合的表单域
 	There are no redaction marks (mark text, areas or pages first)	没有涂黑标记（请先标记文本、区域或页面）
 	This document has no {kind} to change	本文档没有可更改的{kind}
@@ -1875,7 +1875,7 @@
 	An image has alternates or OPI information	图像包含替代图像或 OPI 信息
 	Button Style:	按钮样式：
 	Change {key}	更改{key}
-	Change comment properties	更改注释属性
+	Change comment properties	更改批注属性
 	Change field properties	更改字段属性
 	Change initial view	更改初始视图
 	Change initials	更改姓名首字母
@@ -1889,7 +1889,7 @@
 	Coming in milestone	计划推出的里程碑
 	Crop page	裁剪页面
 	Delete bookmark	删除书签
-	Delete comment	删除注释
+	Delete comment	删除批注
 	Delete content	删除内容
 	Delete document JavaScript	删除文档 JavaScript
 	Delete field	删除字段
@@ -1904,7 +1904,7 @@
 	Draw your {what} below.	请在下方绘制您的{what}。
 	Duplicate page	复制页面
 	e.g. en-US	例如 en-US
-	Edit comment	编辑注释
+	Edit comment	编辑批注
 	Edit content	编辑内容
 	Edit document JavaScript	编辑文档 JavaScript
 	Edit script of {name}	编辑 {name} 的脚本
@@ -1928,11 +1928,11 @@
 	JavaScript	JavaScript
 	JavaScript, e.g. getField("total").value	JavaScript，例如 getField("total").value
 	List	列表
-	Lock comment	锁定注释
+	Lock comment	锁定批注
 	Mark figure as decorative	将图形标记为装饰性内容
 	Microsoft Word (.docx)	Microsoft Word（.docx）
 	Move bookmark	移动书签
-	Move comment	移动注释
+	Move comment	移动批注
 	Move image	移动图像
 	Move page	移动页面
 	Move pages	移动页面
@@ -1951,7 +1951,7 @@
 	Remove redaction marks	移除涂黑标记
 	Rename bookmark	重命名书签
 	Replace page	替换页面
-	Resize comment	调整注释大小
+	Resize comment	调整批注大小
 	Rotate image	旋转图像
 	Rotate page	旋转页面
 	Run JavaScript	运行 JavaScript
@@ -1995,7 +1995,7 @@
 	This page couldn't be displayed.\n{e}	无法显示此页面。\n{e}
 	Type your {what}.	请输入您的{what}。
 	Unknown	未知
-	Unlock comment	解锁注释
+	Unlock comment	解锁批注
 	Update background	更新背景
 	Update header & footer	更新页眉和页脚
 	Update watermark	更新水印

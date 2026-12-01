@@ -419,7 +419,7 @@ impl Reader {
             "comment" => {
                 let id = fact.get(1).cloned().unwrap_or(Value::Null);
                 let answer = self.read("comment.list", &json!({}))?;
-                let item = answer["comments"].as_array().into_iter().flatten().find(|item| item["id"] == id).cloned();
+                let item = answer["threads"].as_array().into_iter().flatten().find(|item| item["id"] == id).cloned();
                 match item {
                     None => Value::Null,
                     Some(item) => {
@@ -873,26 +873,24 @@ impl Holds<'_> {
         Some(page)
     }
 
-    /// A comment as a command names it: by `id`, wherever it is; or by `page` and `index` (its
-    /// place among the page's annotations), the comment there now in the window of its page's
-    /// `comments`. `geometry`: the write converts page coordinates (a move, a new rectangle).
+    /// A comment thread as a command names it, by `id`, wherever it is; with `comment`, one
+    /// comment of it (a reply), which holds `fields` while the thread must still be there.
+    /// `geometry`: the write converts page coordinates (a move, a new rectangle).
     fn comment(&mut self, params: &Value, fields: &[&str], geometry: bool) {
-        if let Some(id) = params.get("id").and_then(Value::as_str) {
-            self.premise(id.to_owned(), fields, &[]);
-            if geometry && let Some((page, _, _)) = self.objects.comment(id) {
-                let page = self.objects.pages.get(page).map(|page| projection::page_tool_id(&page.id));
-                if let Some(page) = page {
-                    self.premise(page, GEOMETRY, &[]);
-                }
+        let Some(id) = params.get("id").and_then(Value::as_str) else { return };
+        let target = params.get("comment").and_then(Value::as_str).filter(|comment| *comment != id);
+        match target {
+            Some(comment) => {
+                self.premise(id.to_owned(), &[], &[]);
+                self.premise(comment.to_owned(), fields, &[]);
             }
-            return;
+            None => self.premise(id.to_owned(), fields, &[]),
         }
-        let Some(page) = self.annotation_place(params, "comments", geometry) else { return };
-        let index = params.get("index").and_then(Value::as_u64).unwrap_or(0);
-        if let Some((_, comment)) = self.objects.comment_at(page, index) {
-            let id = comment.id.clone();
-            self.under.objects.push(json!(id));
-            self.premise(id, fields, &["index", "comments"]);
+        if geometry && let Some((page, _, _)) = self.objects.comment(target.unwrap_or(id)) {
+            let page = self.objects.pages.get(page).map(|page| projection::page_tool_id(&page.id));
+            if let Some(page) = page {
+                self.premise(page, GEOMETRY, &[]);
+            }
         }
     }
 
@@ -982,21 +980,14 @@ impl Holds<'_> {
 /// the box's rectangle and border.
 fn comment_edit_fields(params: &Value, free_text: bool) -> Vec<&'static str> {
     let mut fields = Vec::new();
-    for (param, field) in [
-        ("contents", "contents"),
-        ("contents", "type"),
-        ("color", "color"),
-        ("opacity", "opacity"),
-        ("width", "width"),
-        ("fill", "fill"),
-        ("move", "rect"),
-        ("rect", "rect"),
-    ] {
+    for (param, field) in
+        [("body", "contents"), ("body", "type"), ("color", "color"), ("opacity", "opacity"), ("width", "width"), ("fill", "fill"), ("rect", "rect")]
+    {
         if params.get(param).is_some() && !fields.contains(&field) {
             fields.push(field);
         }
     }
-    if free_text && params.get("contents").is_some() {
+    if free_text && params.get("body").is_some() {
         for field in ["rect", "width"] {
             if !fields.contains(&field) {
                 fields.push(field);
@@ -1054,6 +1045,19 @@ fn link_edit_fields(params: &Value) -> Vec<&'static str> {
     fields
 }
 
+/// `comment.add` names its page by `page` or by its anchor's `page` (a string, `"3"`): the
+/// parameters with the page as `page` either way.
+fn anchor_page(command: &str, params: &Value) -> Value {
+    let mut params = params.clone();
+    if command == "comment.add"
+        && params.get("page").is_none_or(Value::is_null)
+        && let Some(page) = params.pointer("/anchor/page").and_then(|page| page.as_u64().or_else(|| page.as_str()?.trim().parse().ok()))
+    {
+        params["page"] = json!(page);
+    }
+    params
+}
+
 /// Strings in `params[key]` (one, or a list).
 fn names(params: &Value, key: &str) -> Vec<String> {
     match params.get(key) {
@@ -1072,6 +1076,7 @@ fn names(params: &Value, key: &str) -> Vec<String> {
 /// makes (the readings are the rows of `bindings/wasm/tests/declarations_independent.rs`);
 /// `agent/guide.md` lists what each rests on.
 pub fn under(command: &str, params: &Value, objects: &Projection) -> Under {
+    let params = &anchor_page(command, params);
     let mut h = Holds { objects, under: Under::default() };
     let page = |key: &str| numbers(params, key);
     match command {
@@ -1228,23 +1233,19 @@ pub fn under(command: &str, params: &Value, objects: &Projection) -> Under {
         // The candidate fact includes link-overlap filtering. Blank pages and unrelated
         // existing links do not decide which links this command creates.
         "link.addFromUrls" => {}
-        // ---- Comments, by id or by page and index.
+        // ---- Comment threads, by id (and one comment of a thread by `comment`).
         "comment.edit" => {
-            let free_text = match params.get("id").and_then(Value::as_str) {
-                Some(id) => objects.comment(id).is_some_and(|(_, _, c)| c.fields.get("type").and_then(Value::as_str) == Some("FreeText")),
-                None => {
-                    let (page, index) =
-                        (params.get("page").and_then(Value::as_u64).unwrap_or(0), params.get("index").and_then(Value::as_u64).unwrap_or(0));
-                    objects.comment_at(page, index).is_some_and(|(_, c)| c.fields.get("type").and_then(Value::as_str) == Some("FreeText"))
-                }
-            };
+            let target = params.get("comment").or_else(|| params.get("id")).and_then(Value::as_str);
+            let free_text = target
+                .is_some_and(|id| objects.comment(id).is_some_and(|(_, _, c)| c.fields.get("type").and_then(Value::as_str) == Some("FreeText")));
             let fields = comment_edit_fields(params, free_text);
-            let geometry = params.get("move").is_some() || params.get("rect").is_some();
-            h.comment(params, &fields, geometry);
+            h.comment(params, &fields, params.get("rect").is_some());
         }
-        // A reply (status and check replies too) copies the comment's rectangle (and colour).
+        "comment.move" => h.comment(params, &["rect"], true),
+        // A reply (state and check replies too) copies the comment's rectangle (and colour);
+        // resolving reads the state it has.
         "comment.reply" => h.comment(params, &["rect", "color"], false),
-        "comment.setStatus" => h.comment(params, &["status", "rect", "color"], false),
+        "comment.setReviewState" | "comment.resolve" => h.comment(params, &["status", "rect", "color"], false),
         "comment.mark" => h.comment(params, &["marked", "rect"], false),
         "comment.lock" => h.comment(params, &["locked"], false),
         "comment.delete" => h.comment(params, &[], false),
@@ -1365,6 +1366,7 @@ pub fn under(command: &str, params: &Value, objects: &Projection) -> Under {
 /// The facts no object carries that the write `command` with `params` rests on, as the region of
 /// its content premise (`{ "facts": [...] }`); `None` when its objects carry everything.
 pub fn region(command: &str, params: &Value, objects: &Projection) -> Option<Value> {
+    let params = &anchor_page(command, params);
     let page = |key: &str| numbers(params, key);
     let at = |key: &str| params.get(key).and_then(Value::as_u64).unwrap_or(0);
     let every_page = || (1..=objects.pages.len() as u64).collect::<Vec<u64>>();
@@ -1546,10 +1548,32 @@ pub fn region(command: &str, params: &Value, objects: &Projection) -> Option<Val
         // preference (`fillSign.setDateFormat`, `script.enabled`), another document (`file.new`).
         "comment.hide" | "fillSign.setDateFormat" | "script.enabled" | "file.new" => Vec::new(),
         // Writes whose objects carry all they rest on.
-        "comment.add" | "page.addText" | "measure.setScale" | "fillSign.add" | "link.add" | "link.edit" | "link.delete" | "link.removeAll"
-        | "page.rotate" | "page.setBox" | "file.setWatermark" | "file.setBackground" | "page.delete" | "page.duplicate" | "page.move"
-        | "page.insertBlank" | "page.number" | "comment.edit" | "comment.setStatus" | "comment.mark" | "comment.lock" | "comment.reply"
-        | "comment.delete" | "bookmark.add" => Vec::new(),
+        "comment.add"
+        | "page.addText"
+        | "measure.setScale"
+        | "fillSign.add"
+        | "link.add"
+        | "link.edit"
+        | "link.delete"
+        | "link.removeAll"
+        | "page.rotate"
+        | "page.setBox"
+        | "file.setWatermark"
+        | "file.setBackground"
+        | "page.delete"
+        | "page.duplicate"
+        | "page.move"
+        | "page.insertBlank"
+        | "page.number"
+        | "comment.edit"
+        | "comment.setReviewState"
+        | "comment.resolve"
+        | "comment.move"
+        | "comment.mark"
+        | "comment.lock"
+        | "comment.reply"
+        | "comment.delete"
+        | "bookmark.add" => Vec::new(),
         // ---- Every other write rests on the whole document: a full rewrite (security, removing
         // hidden data, applying redactions, converting to PDF/A), flattening every comment or
         // field, comparing with another document, undo and redo.
