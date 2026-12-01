@@ -69,6 +69,16 @@ const ADDRESS_ALLOW: &[(&str, &str, &str)] = &[
     ("file.new", "from", "makes another document: the write holds nothing of this one"),
     ("file.new", "name", "makes another document: the write holds nothing of this one"),
     ("file.new", "pages", "makes another document: the write holds nothing of this one"),
+    ("redaction.mark", "name", "the author's name shown (KitCommon CM-C5): it names nothing in the document"),
+    ("measure.distance", "name", "the author's name shown (KitCommon CM-C5): it names nothing in the document"),
+    ("measure.perimeter", "name", "the author's name shown (KitCommon CM-C5): it names nothing in the document"),
+    ("measure.area", "name", "the author's name shown (KitCommon CM-C5): it names nothing in the document"),
+    ("comment.add", "name", "the author's name shown (KitCommon CM-C5): it names nothing in the document"),
+    ("comment.reply", "name", "the author's name shown (KitCommon CM-C5): it names nothing in the document"),
+    ("comment.resolve", "name", "the author's name shown (KitCommon CM-C5): it names nothing in the document"),
+    ("comment.setReviewState", "name", "the author's name shown (KitCommon CM-C5): it names nothing in the document"),
+    ("comment.mark", "name", "the author's name shown (KitCommon CM-C5): it names nothing in the document"),
+    ("fillSign.add", "name", "the author's name shown (KitCommon CM-C5): it names nothing in the document"),
 ];
 
 pub fn fixture() -> PdfDocument {
