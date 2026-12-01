@@ -33,22 +33,22 @@ export function PagesTab({ info, targets, onNewBookmark }: {
     <>
       <RibbonGroup label={p('Pages')} icon={TesseraIcons.FilesIcon}>
         <RibbonStack>
-          <NamedButton icon={TesseraIcons.RotateCcwIcon} label={t('rotateLeft')} disabled={!can('page.rotate')} onClick={() => void run('page.rotate', { degrees: -90, pages })} data-testid="pdf-pages-rotate-left" primary />
-          <NamedButton icon={TesseraIcons.RotateCwIcon} label={t('rotateRight')} disabled={!can('page.rotate')} onClick={() => void run('page.rotate', { degrees: 90, pages })} data-testid="pdf-pages-rotate-right" primary />
+          <NamedButton icon={TesseraIcons.RotateCcwIcon} label={t('rotateLeft')} disabled={!can('page.rotate')} onClick={() => void run('page.rotate', { degrees: -90, pages })} data-testid="pdf-pages-rotate-left" />
+          <NamedButton icon={TesseraIcons.RotateCwIcon} label={t('rotateRight')} disabled={!can('page.rotate')} onClick={() => void run('page.rotate', { degrees: 90, pages })} data-testid="pdf-pages-rotate-right" />
         </RibbonStack>
         <RibbonStack>
-          <NamedButton icon={TesseraIcons.FilePlusCornerIcon} label={t('insertPage')} disabled={!can('page.insertBlank')} onClick={() => void run('page.insertBlank', { at: Math.max(...pages) + 1 })} data-testid="pdf-pages-insert" primary />
-          <NamedButton icon={TesseraIcons.CopyPlusIcon} label={t('duplicatePage')} disabled={!can('page.duplicate')} onClick={() => void run('page.duplicate', { pages })} data-testid="pdf-pages-duplicate" primary />
-          <NamedButton icon={TesseraIcons.TrashIcon} label={t('deletePage')} disabled={!can('page.delete') || pages.length >= info.pages.length} onClick={() => void run('page.delete', { pages })} data-testid="pdf-pages-delete" primary />
+          <NamedButton icon={TesseraIcons.FilePlusCornerIcon} label={t('insertPage')} disabled={!can('page.insertBlank')} onClick={() => void run('page.insertBlank', { at: Math.max(...pages) + 1 })} data-testid="pdf-pages-insert" />
+          <NamedButton icon={TesseraIcons.CopyPlusIcon} label={t('duplicatePage')} disabled={!can('page.duplicate')} onClick={() => void run('page.duplicate', { pages })} data-testid="pdf-pages-duplicate" />
+          <NamedButton icon={TesseraIcons.TrashIcon} label={t('deletePage')} disabled={!can('page.delete') || pages.length >= info.pages.length} onClick={() => void run('page.delete', { pages })} data-testid="pdf-pages-delete" />
         </RibbonStack>
         <RibbonStack>
-          <NamedButton icon={TesseraIcons.ArrowUpDownIcon} label={t('movePages')} disabled={!can('page.move')} onClick={() => ask('page.move', { pages })} data-testid="pdf-cmd-page.move" primary />
-          <NamedButton icon={TesseraIcons.ListOrderedIcon} label={t('numberPages')} disabled={!can('page.number')} onClick={() => ask('page.number', { from: Math.min(...pages), to: Math.max(...pages) })} data-testid="pdf-pages-number" primary />
+          <NamedButton icon={TesseraIcons.ArrowUpDownIcon} label={t('movePages')} disabled={!can('page.move')} onClick={() => ask('page.move', { pages })} data-testid="pdf-cmd-page.move" />
+          <NamedButton icon={TesseraIcons.ListOrderedIcon} label={t('numberPages')} disabled={!can('page.number')} onClick={() => ask('page.number', { from: Math.min(...pages), to: Math.max(...pages) })} data-testid="pdf-pages-number" />
         </RibbonStack>
         <CommandGroupButtons path="Pages" exclude={DRAWN_PAGES} />
       </RibbonGroup>
       <RibbonGroup label={p('Bookmarks')} icon={TesseraIcons.BookmarkIcon}>
-        <NamedButton icon={TesseraIcons.BookmarkIcon} label={t('newBookmark')} disabled={!can('bookmark.add')} onClick={onNewBookmark} data-testid="pdf-pages-new-bookmark" primary />
+        <NamedButton icon={TesseraIcons.BookmarkIcon} label={t('newBookmark')} disabled={!can('bookmark.add')} onClick={onNewBookmark} data-testid="pdf-pages-new-bookmark" />
         <CommandGroupButtons path="Bookmarks" exclude={DRAWN_BOOKMARKS} />
       </RibbonGroup>
     </>

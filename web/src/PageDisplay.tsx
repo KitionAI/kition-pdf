@@ -21,12 +21,12 @@ export function PageDisplayGroup({ layout, onLayout }: { layout: PageLayout; onL
   return (
     <RibbonGroup label={t('pageDisplay')} icon={TwoPage}>
       <RibbonStack>
-        <NamedButton icon={OnePage} label={t('onePage')} pressed={!two} onClick={() => onLayout({ spread: 'single' })} data-testid="pdf-layout-one" primary />
-        <NamedButton icon={TwoPage} label={t('twoPage')} pressed={two} onClick={() => onLayout({ spread: layout.spread === 'cover' ? 'cover' : 'two' })} data-testid="pdf-layout-two" primary />
+        <NamedButton icon={OnePage} label={t('onePage')} pressed={!two} onClick={() => onLayout({ spread: 'single' })} data-testid="pdf-layout-one" />
+        <NamedButton icon={TwoPage} label={t('twoPage')} pressed={two} onClick={() => onLayout({ spread: layout.spread === 'cover' ? 'cover' : 'two' })} data-testid="pdf-layout-two" />
         <NamedButton icon={Cover} label={t('separateCover')} pressed={layout.spread === 'cover'} onClick={() => onLayout({ spread: layout.spread === 'cover' ? 'two' : 'cover' })} data-testid="pdf-layout-cover" />
       </RibbonStack>
       <RibbonStack>
-        <NamedButton icon={Continuous} label={t('continuousReading')} pressed={layout.continuous} onClick={() => onLayout({ continuous: !layout.continuous })} data-testid="pdf-layout-continuous" primary />
+        <NamedButton icon={Continuous} label={t('continuousReading')} pressed={layout.continuous} onClick={() => onLayout({ continuous: !layout.continuous })} data-testid="pdf-layout-continuous" />
         <NamedButton icon={Gaps} label={t('pageGaps')} pressed={layout.gaps} onClick={() => onLayout({ gaps: !layout.gaps })} data-testid="pdf-layout-gaps" />
       </RibbonStack>
     </RibbonGroup>

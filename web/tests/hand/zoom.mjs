@@ -44,11 +44,13 @@ try {
     // The widest page of the document and 24 pt each side.
     const widest = Math.max(...(await pages()).map((item) => item.area.width))
     await step('Cmd+2 fits the widest page\'s width', near(v.width / v.zoom, widest + 48, (widest + 48) * 0.06), `${(v.width / v.zoom).toFixed(1)} pt across for a ${widest} pt page`)
-    await kit.getByTestId('pdf-zoom-fit').click()
+    // The status bar's Fit: the zoom control's menu (the frame's, at the bar's right end).
+    await kit.getByTestId('kit-zoom-menu').click()
+    await kit.getByTestId('kit-zoom-menu-fit').click()
     await settle()
     shown = await pageShown()
     await step('the status bar\'s Fit fits the current page', shown.inside && near(shown.zoom, shown.fit, shown.fit * 0.02), `zoom ${shown.zoom.toFixed(3)}`)
-    await step('the status bar shows the percentage', (await kit.getByTestId('pdf-zoom-field').inputValue()) === `${Math.round(shown.zoom * 100)}%`, await kit.getByTestId('pdf-zoom-field').inputValue())
+    await step('the status bar shows the percentage', (await kit.getByTestId('kit-zoom').inputValue()) === `${Math.round(shown.zoom * 100)}%`, await kit.getByTestId('kit-zoom').inputValue())
   })
 
   await part('ladder', async () => {
@@ -101,21 +103,21 @@ try {
   })
 
   await part('zoom field', async () => {
-    await kit.getByTestId('pdf-zoom-field').click()
+    await kit.getByTestId('kit-zoom').click()
     await page.keyboard.type('150')
     await press('Enter')
     await step('a typed percentage sets the zoom', near(await zoom(), 1.5, 1e-6), String(await zoom()))
     await step('after Enter in the zoom field, the pages have the keyboard', (await focused()) === 'pages', await focused())
-    await kit.getByTestId('pdf-zoom-field').click()
+    await kit.getByTestId('kit-zoom').click()
     await page.keyboard.type('abc')
     await press('Enter')
-    await step('text that is no zoom changes nothing', near(await zoom(), 1.5, 1e-6) && (await kit.getByTestId('pdf-zoom-field').inputValue()) === '150%', await kit.getByTestId('pdf-zoom-field').inputValue())
-    await kit.getByTestId('pdf-zoom-menu').click()
-    await kit.getByTestId('pdf-zoom-200').click()
+    await step('text that is no zoom changes nothing', near(await zoom(), 1.5, 1e-6) && (await kit.getByTestId('kit-zoom').inputValue()) === '150%', await kit.getByTestId('kit-zoom').inputValue())
+    await kit.getByTestId('kit-zoom-menu').click()
+    await kit.getByTestId('kit-zoom-menu-200').click()
     await settle()
     await step('the list sets a step', near(await zoom(), 2, 1e-6), String(await zoom()))
-    await kit.getByTestId('pdf-zoom-menu').click()
-    await kit.getByTestId('pdf-zoom-fit-page').click()
+    await kit.getByTestId('kit-zoom-menu').click()
+    await kit.getByTestId('kit-zoom-menu-fit').click()
     await settle()
     const shown = await pageShown()
     await step('the list fits the page', shown.inside && near(shown.zoom, shown.fit, shown.fit * 0.02), String(shown.zoom))
@@ -130,7 +132,7 @@ try {
   })
 
   await part('sideways', async () => {
-    await kit.getByTestId('pdf-zoom-menu').click()
+    await kit.getByTestId('kit-zoom-menu').click()
     await kit.getByTestId('pdf-zoom-300').click()
     await settle()
     // The keyboard back on the pages, the way a person does: a click on the page.

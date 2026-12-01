@@ -2,6 +2,13 @@
   "$schema": "https://github.com/KitionAI/kition-sdk/schemas/kit.schema.json",
   "khp": "1.0",
   "level": "basic",
+  "common": "1.0",
+  "commonExempt": [
+    {
+      "rule": "CM-S7",
+      "reason": "Text on a PDF page cannot be replaced in general (it is placed glyphs, not editable runs): the kit finds text (edit.find) and has no edit.replace"
+    }
+  ],
   "id": "kit.pdf",
   "name": "PDF",
   "version": "0.1.0",

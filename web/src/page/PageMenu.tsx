@@ -39,6 +39,8 @@ export type PageMenuActions = {
   /** Turns the view (not the file) a quarter, clockwise (90) or back (-90). */
   rotateView: (degrees: 90 | -90) => void
   find: () => void
+  /** New Comment (KitCommon CM-C7): a thread on the selected text, or at the point pressed on the page. */
+  newComment: (at?: { page: number; point: [number, number] }) => void
 }
 
 export function PageMenu({ target, onClose, actions, hasSelection, pageCount, hasComments }: {
@@ -52,8 +54,12 @@ export function PageMenu({ target, onClose, actions, hasSelection, pageCount, ha
 }) {
   const { t, enabled } = useKitEditor()
   if (!target) return null
-  const mod = /Mac|iPhone|iPad/i.test(navigator.platform) ? '⌘' : 'Ctrl+'
+  const mac = /Mac|iPhone|iPad/i.test(navigator.platform)
+  const mod = mac ? '⌘' : 'Ctrl+'
   const canMark = enabled('comment.add')
+  const newComment = (at?: { page: number; point: [number, number] }) => (
+    <MenuItem icon={TesseraIcons.MessageSquarePlusIcon} label={t('commonNewComment')} shortcut={mac ? '⌥⌘M' : 'Ctrl+Alt+M'} onSelect={() => actions.newComment(at)} disabled={!canMark} testId="pdf-menu-new-comment" />
+  )
   const rows = (() => {
     switch (target.kind) {
       case 'comment': {
@@ -79,6 +85,7 @@ export function PageMenu({ target, onClose, actions, hasSelection, pageCount, ha
           <>
             <MenuItem icon={TesseraIcons.CopyIcon} label={t('copy')} shortcut={`${mod}C`} onSelect={actions.copy} testId="pdf-menu-copy" />
             <MenuSeparator />
+            {newComment()}
             <MenuItem icon={TesseraIcons.HighlighterIcon} label={t('highlight')} onSelect={() => actions.mark('highlight')} disabled={!canMark} testId="pdf-menu-highlight" />
             <MenuItem icon={TesseraIcons.UnderlineIcon} label={t('underline')} onSelect={() => actions.mark('underline')} disabled={!canMark} testId="pdf-menu-underline" />
             <MenuItem icon={TesseraIcons.StrikethroughIcon} label={t('strikethrough')} onSelect={() => actions.mark('strikeout')} disabled={!canMark} testId="pdf-menu-strikeout" />
@@ -100,6 +107,7 @@ export function PageMenu({ target, onClose, actions, hasSelection, pageCount, ha
             <MenuSeparator />
             <MenuItem icon={TesseraIcons.CopyIcon} label={t('copy')} shortcut={`${mod}C`} onSelect={actions.copy} disabled={!hasSelection} testId="pdf-menu-copy" />
             <MenuSeparator />
+            {newComment({ page, point })}
             <MenuItem icon={TesseraIcons.StickyNoteIcon} label={t('menuAddNote')} onSelect={() => actions.addNote(page, point)} disabled={!canMark} testId="pdf-menu-add-note" />
             {hasComments ? <MenuItem label={t('menuFlattenComments')} onSelect={actions.flattenComments} disabled={!enabled('file.flatten')} testId="pdf-menu-flatten-comments" /> : null}
             <MenuItem icon={TesseraIcons.BookmarkIcon} label={t('menuAddBookmark')} onSelect={() => actions.addBookmark(page)} disabled={!enabled('bookmark.add')} testId="pdf-menu-add-bookmark" />

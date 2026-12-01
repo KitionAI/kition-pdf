@@ -104,25 +104,25 @@ try {
       if (item.query) {
         // The shared shell deliberately leaves text-field shortcuts to the field.
         await kit.getByTestId('pdf-fit-width').press('ControlOrMeta+f')
-        await kit.getByTestId('pdf-find-text').fill(item.query)
+        await kit.getByTestId('pdf-find-bar-input').fill(item.query)
         await page.waitForFunction(() => {
-          const text = document.querySelector('#kit')?.contentDocument?.querySelector('[data-testid="pdf-find-count"]')?.textContent
-          return /^1\/[1-9][0-9]*$/.test(text ?? '')
+          const text = document.querySelector('#kit')?.contentDocument?.querySelector('[data-testid="pdf-find-bar-count"]')?.textContent
+          return /^1 of [1-9][0-9]*$/.test(text ?? '')
         })
-        result.search = { count: await kit.getByTestId('pdf-find-count').textContent() }
+        result.search = { count: await kit.getByTestId('pdf-find-bar-count').textContent() }
         result.checks.push('search finds configured expected text')
-        const total = Number(result.search.count.split('/')[1])
-        await kit.getByTestId('pdf-find-text').press('Shift+Enter')
-        if (await kit.getByTestId('pdf-find-count').textContent() !== `${total}/${total}`) throw new Error('previous search match did not wrap to the last match')
-        await kit.getByTestId('pdf-find-text').press('Enter')
-        if (await kit.getByTestId('pdf-find-count').textContent() !== `1/${total}`) throw new Error('next search match did not wrap to the first match')
+        const total = Number(result.search.count.split(' of ')[1])
+        await kit.getByTestId('pdf-find-bar-input').press('Shift+Enter')
+        if (await kit.getByTestId('pdf-find-bar-count').textContent() !== `${total} of ${total}`) throw new Error('previous search match did not wrap to the last match')
+        await kit.getByTestId('pdf-find-bar-input').press('Enter')
+        if (await kit.getByTestId('pdf-find-bar-count').textContent() !== `1 of ${total}`) throw new Error('next search match did not wrap to the first match')
         result.checks.push('previous/next search match wraparound')
-        await kit.getByTestId('pdf-find-text').fill(`kition-missing-query-${result.sha256}`)
-        await page.waitForFunction(() => document.querySelector('#kit')?.contentDocument?.querySelector('[data-testid="pdf-find-count"]')?.textContent === 'No matches')
+        await kit.getByTestId('pdf-find-bar-input').fill(`kition-missing-query-${result.sha256}`)
+        await page.waitForFunction(() => document.querySelector('#kit')?.contentDocument?.querySelector('[data-testid="pdf-find-bar-count"]')?.textContent === 'No results')
         result.checks.push('absent query reports no matches')
-        await kit.getByTestId('pdf-find-text').fill('')
-        if (await kit.getByTestId('pdf-find-count').textContent() !== '') throw new Error('clearing search retained stale matches')
-        await kit.getByTestId('pdf-find-text').press('Escape')
+        await kit.getByTestId('pdf-find-bar-input').fill('')
+        if (await kit.getByTestId('pdf-find-bar-count').textContent() !== '') throw new Error('clearing search retained stale matches')
+        await kit.getByTestId('pdf-find-bar-input').press('Escape')
         await kit.getByTestId('pdf-find-bar').waitFor({ state: 'hidden' })
         result.checks.push('clear query and close search')
       } else result.limitations.push('Search not tested: no expected query supplied.')

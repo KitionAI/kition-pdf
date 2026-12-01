@@ -17,7 +17,7 @@ export function FillSignGroup({ mark, editable, onMark }: { mark: FillMark | nul
   const { t, enabled } = useKitEditor()
   const off = !editable || !enabled('fillSign.add')
   const button = (id: FillMark, icon: typeof Type, label: string, large = false) => (
-    <RibbonButton icon={icon} size={large ? 'large' : undefined} label={label} pressed={mark === id} disabled={off} onClick={() => onMark(mark === id ? null : id)} data-testid={`pdf-fill-${id}`} primary />
+    <RibbonButton icon={icon} size={large ? 'large' : undefined} label={label} pressed={mark === id} disabled={off} onClick={() => onMark(mark === id ? null : id)} data-testid={`pdf-fill-${id}`} />
   )
   return (
     <RibbonGroup label={t('fillSign')} icon={Signature}>

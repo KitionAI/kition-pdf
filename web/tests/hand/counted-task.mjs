@@ -57,10 +57,10 @@ try {
 
   // 2. Find the word.
   await act('Cmd+F', () => page.keyboard.press(`${mod}+f`))
-  if (!(await kit.getByTestId('pdf-find-text').waitFor({ timeout: 5000 }).then(() => true, () => false))) stick('Cmd+F right after opening opens no find bar')
+  if (!(await kit.getByTestId('pdf-find-bar-input').waitFor({ timeout: 5000 }).then(() => true, () => false))) stick('Cmd+F right after opening opens no find bar')
   await act('type "aurora"', async () => {
     await page.keyboard.type('aurora', { delay: 20 })
-    await until(async () => (await kit.getByTestId('pdf-find-count').textContent()) === `1/${AURORA_PAGES.length * AURORA_PER_PAGE}`, 80)
+    await until(async () => (await kit.getByTestId('pdf-find-bar-count').textContent()) === `1 of ${AURORA_PAGES.length * AURORA_PER_PAGE}`, 80)
     await settle(500)
   })
 
@@ -72,7 +72,7 @@ try {
       stick(`no match shown to drag over (${i})`)
       break
     }
-    await act(`drag over the match the bar shows (${await kit.getByTestId('pdf-find-count').textContent()})`, async () => {
+    await act(`drag over the match the bar shows (${await kit.getByTestId('pdf-find-bar-count').textContent()})`, async () => {
       await page.mouse.move(box.x + 1, box.y + box.height / 2)
       await page.mouse.down()
       await page.mouse.move(box.x + box.width - 1, box.y + box.height / 2, { steps: 8 })

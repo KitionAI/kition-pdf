@@ -167,8 +167,9 @@ try {
   })
 
   await part('the Comments panel', async () => {
-    await kit.getByTestId('pdf-panel-comments').click()
-    const rows = kit.getByTestId('pdf-comment')
+    // The frame's Comments panel (the top bar's comments button): a thread a row.
+    if ((await kit.getByTestId('pdf-comments').getAttribute('aria-pressed')) !== 'true') await kit.getByTestId('pdf-comments').click()
+    const rows = kit.getByTestId('pdf-comments-panel-thread')
     await until(async () => (await rows.count()) >= 2, 40)
     const list = await comments()
     const row = (contents) => rows.filter({ hasText: contents })
@@ -215,7 +216,8 @@ try {
 
   await part('the zoom slider', async () => {
     await press(`${mod}+1`)
-    const slider = kit.getByTestId('pdf-zoom-slider')
+    // The frame's zoom control at the status bar's right end: its slider.
+    const slider = kit.locator('.kui-status-bar .kui-zoom input[type="range"]')
     const box = await slider.boundingBox()
     const value = Number(await slider.inputValue())
     // The thumb, then 30 px to the right.

@@ -8,7 +8,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { Button, TextInput, useKitEditor } from '@kition/sdk/editor'
 import { ListBox } from '@kition/tessera/ui'
-import type { Match } from './FindBar'
+import type { Match } from './searchSession'
 import { byPage, type FoundInContext } from './finding'
 
 

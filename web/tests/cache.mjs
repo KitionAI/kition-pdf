@@ -144,8 +144,11 @@ try {
   // were measured from the Fit Width view it opened at until then: that view first.
   await kit.getByTestId('pdf-fit-width').click()
   await quiet()
-  await kit.getByTestId('pdf-zoom-field').fill('200')
-  await kit.getByTestId('pdf-zoom-field').press('Enter')
+  await kit.getByTestId('kit-zoom').fill('200')
+  await kit.getByTestId('kit-zoom').press('Enter')
+  // (setup) The frame's zoom field keeps the keyboard after Enter (the kit's own field gave it to
+  // the pages): the pages take it back, so Space below scrolls them.
+  await kit.locator('.pdf-pages').focus()
   await quiet()
   for (let screen = 0; screen < 2; screen++) {
     await page.keyboard.press('Space')

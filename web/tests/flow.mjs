@@ -110,9 +110,11 @@ try {
   step('the comment dialog starts on the current page', (await kit.locator('#param-page').inputValue()) === '1')
   await kit.locator('#param-body').fill('Looks good')
   await kit.getByTestId('command-dialog-run').click()
-  await kit.getByTestId('pdf-panel-comments').click()
-  await until(async () => (await kit.getByTestId('pdf-comment').count()) === 3)
-  step('the comment shows in the comments panel', (await kit.getByTestId('pdf-comment').count()) === 3)
+  // The frame's Comments panel (the top bar's comments button), every thread listed (its filter: All).
+  await kit.getByTestId('pdf-comments').click()
+  await kit.getByTestId('pdf-comments-panel-filter-all').click()
+  await until(async () => (await kit.getByTestId('pdf-comments-panel-thread').count()) === 3)
+  step('the comment shows in the comments panel', (await kit.getByTestId('pdf-comments-panel-thread').count()) === 3)
 
   await kit.getByTestId('pdf-panel-bookmarks').click()
   await kit.getByTestId('pdf-bookmark').nth(1).click()
@@ -123,8 +125,8 @@ try {
   await kit.getByTestId('pdf-thumb-0').click()
   await until(async () => (await status())?.startsWith('第 1 页'))
   await kit.getByTestId('pdf-thumb-0').press('ControlOrMeta+f')
-  await kit.getByTestId('pdf-find-text').fill('oxygen')
-  await until(async () => (await kit.getByTestId('pdf-find-count').textContent()) === '1/2')
+  await kit.getByTestId('pdf-find-bar-input').fill('oxygen')
+  await until(async () => (await kit.getByTestId('pdf-find-bar-count').textContent()) === '第 1 个，共 2 个')
   await until(async () => (await status())?.startsWith('第 2 页'))
   step('find goes to the match', (await status())?.startsWith('第 2 页'))
 

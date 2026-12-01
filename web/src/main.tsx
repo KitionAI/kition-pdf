@@ -1,5 +1,5 @@
 import { createRoot } from 'react-dom/client'
-import { connectHost, createKitStrings, loadPhrases, withPhrases } from '@kition/sdk/editor'
+import { ConfirmProvider, connectHost, createKitStrings, loadPhrases, withPhrases } from '@kition/sdk/editor'
 import '@kition/sdk/editor/styles.css'
 import './app.css'
 import { App } from './App'
@@ -22,5 +22,10 @@ void connectHost({ id: 'kit.pdf', version: '0.1.0', capabilities: ['ai', 'replic
   window.clearTimeout(alone)
   const phrase = withPhrases(await loadPhrases(UPSTREAM, host.init.locale), PHRASES, host.init.locale)
   // No StrictMode: its doubled effects would open the document twice, in two engine workers.
-  root.render(<App host={host} phrase={phrase} />)
+  // The confirm the editor asks with before what undo cannot restore (KitCommon CM-S6).
+  root.render(
+    <ConfirmProvider>
+      <App host={host} phrase={phrase} />
+    </ConfirmProvider>,
+  )
 })

@@ -92,7 +92,7 @@ try {
 
   await part('highlight across pages', async () => {
     // Small enough for the end of page 1 and the top of page 2 to be in view together.
-    await kit.getByTestId('pdf-zoom-field').click()
+    await kit.getByTestId('kit-zoom').click()
     await page.keyboard.type('40')
     await press('Enter')
     await press('Home')
@@ -118,18 +118,18 @@ try {
     await press('Home')
     const before = await comments()
     await page.keyboard.press(`${mod}+f`)
-    await kit.getByTestId('pdf-find-text').waitFor({ timeout: 5000 })
+    await kit.getByTestId('pdf-find-bar-input').waitFor({ timeout: 5000 })
     await page.keyboard.type('aurora')
     const total = AURORA_PAGES.length * AURORA_PER_PAGE
-    const count = () => kit.getByTestId('pdf-find-count').textContent()
-    await until(async () => (await count()) === `1/${total}`, 80)
+    const count = () => kit.getByTestId('pdf-find-bar-count').textContent()
+    await until(async () => (await count()) === `1 of ${total}`, 80)
     await settle(600)
     // Highlight, Cmd+G, Highlight: no reads in between (each would start the find bar's match again).
     for (const index of [1, 2]) {
       await kit.getByTestId('pdf-highlight').click()
       await settle(1200)
       await step(`Highlight with the find bar open opens no dialog (${index})`, (await dialogs()) === 0)
-      await step(`marking a match keeps it current (${index})`, (await count()) === `${index}/${total}`, await count())
+      await step(`marking a match keeps it current (${index})`, (await count()) === `${index} of ${total}`, await count())
       await page.keyboard.press(`${mod}+g`)
       await until(async () => (await count()) === `${index + 1}/${total}`, 40)
     }
@@ -145,8 +145,9 @@ try {
     await kit.getByTestId('ribbon-tab-comment').click()
     const remove = kit.getByTestId('pdf-cmd-comment.delete')
     await step('the Comments tab\'s Delete is off with no comment chosen', await remove.isDisabled())
-    await kit.getByTestId('pdf-panel-comments').click()
-    const row = kit.getByTestId('pdf-comment').filter({ hasText: NOTE.contents })
+    // The frame's Comments panel (the top bar's comments button): a thread a row.
+    if ((await kit.getByTestId('pdf-comments').getAttribute('aria-pressed')) !== 'true') await kit.getByTestId('pdf-comments').click()
+    const row = kit.getByTestId('pdf-comments-panel-thread').filter({ hasText: NOTE.contents })
     await row.waitFor({ timeout: 10_000 })
     await step('the panel shows the author', (await row.textContent()).includes(NOTE.author), await row.textContent())
     await row.click()
@@ -158,23 +159,24 @@ try {
     await step('the chosen comment is framed where it is on the page', !!outline && at.x > outline.x && at.x < outline.x + outline.width && at.y > outline.y && at.y < outline.y + outline.height, JSON.stringify([outline, at]))
     await step('the Comments tab\'s Delete is on with a comment chosen', await remove.isEnabled())
     const note = async () => (await comments()).find((item) => item.id === 'fixture-note' || item.comments[0].body?.startsWith('Fixture') || item.comments[0].body === 'Edited note')
-    // Edit in place.
-    await kit.getByTestId('pdf-comment-edit').click()
-    const text = kit.getByTestId('pdf-comment-edit-text')
+    // Edit in place (the chosen thread's first comment).
+    await kit.getByTestId('pdf-comments-panel-thread-edit').first().click()
+    const text = kit.getByTestId('pdf-comments-panel-thread-editor-input')
     await text.waitFor({ timeout: 5000 })
     await page.keyboard.press(`${mod}+a`)
     await page.keyboard.type('Edited note')
-    await kit.getByTestId('pdf-comment-save').click()
+    await kit.getByTestId('pdf-comments-panel-thread-editor-send').click()
     await until(async () => (await note())?.comments[0].body === 'Edited note', 60)
     await step('the panel edits the comment\'s text', (await note())?.comments[0].body === 'Edited note', JSON.stringify(await note()))
     // Reply.
-    await kit.getByTestId('pdf-comment-reply-text').click()
+    await kit.getByTestId('pdf-comments-panel-thread-reply-input').click()
     await page.keyboard.type('A reply')
     await page.keyboard.press('Enter')
     await until(async () => ((await note())?.comments.slice(1) ?? []).some((item) => item.body === 'A reply'), 60)
     await step('the panel replies to the comment', ((await note())?.comments.slice(1) ?? []).some((item) => item.body === 'A reply'))
-    await until(async () => (await kit.getByTestId('pdf-comment-reply').count()) > 0, 30)
-    await step('the reply shows under it', (await kit.getByTestId('pdf-comment-reply').filter({ hasText: 'A reply' }).count()) === 1)
+    // The chosen thread shows every comment, the replies after the first.
+    await until(async () => (await kit.getByTestId('pdf-comments-panel-thread-comment').count()) > 1, 30)
+    await step('the reply shows under it', (await kit.getByTestId('pdf-comments-panel-thread-comment').filter({ hasText: 'A reply' }).count()) === 1)
     // Status (a list a person picks from).
     await kit.getByTestId('pdf-comment-set-status').selectOption('accepted')
     await until(async () => (await note())?.reviewState === 'accepted', 60)
@@ -187,7 +189,7 @@ try {
     await step('the Comments tab\'s Delete deletes the chosen comment, no dialog', (await comments()).length === count - 1 && !(await note()) && (await dialogs()) === 0, `${count} -> ${(await comments()).length}`)
     await step('nothing is chosen after the delete', (await kit.getByTestId('pdf-comment-outline').count()) === 0 && (await remove.isDisabled()))
     // Delete with a row holding the keyboard.
-    const first = kit.getByTestId('pdf-comment').first()
+    const first = kit.getByTestId('pdf-comments-panel-thread').first()
     await first.click()
     const left = (await comments()).length
     await page.keyboard.press('Delete')

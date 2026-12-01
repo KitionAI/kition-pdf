@@ -15,7 +15,8 @@ const which = process.argv[2] ?? 'chromium'
 const hand = await openHand('hand-viewtools', which)
 const { page, kit, frame, step, until, part, finish, mod, openFixture, ask, inspect, view, pages, surface, settle, press, status, toScreen } = hand
 
-const mode = () => kit.locator('.kui-app').getAttribute('data-mode')
+/** Full screen: the workspace's `data-full-screen` (`playing` for the show, `reading`), none otherwise. */
+const mode = () => kit.getByTestId('pdf-workspace').getAttribute('data-full-screen')
 const near = (a, b, within) => Math.abs(a - b) <= within
 /** The page (0-based) whole in view nearest its middle, -1 when none is whole. */
 const wholeInView = async () => {
@@ -42,10 +43,10 @@ try {
 
   await part('play', async () => {
     await press(`${mod}+l`)
-    await until(async () => (await mode()) === 'focus', 30)
+    await until(async () => (await mode()) != null, 30)
     await until(async () => (await wholeInView()) === 0, 40)
     await settle(800)
-    await step('Cmd+L plays the pages: Focus, page 1 whole', (await mode()) === 'focus' && (await wholeInView()) === 0, String(await wholeInView()))
+    await step('Cmd+L plays the pages: Focus, page 1 whole', (await mode()) != null && (await wholeInView()) === 0, String(await wholeInView()))
     await step('a page at a time while it plays', (await inspect()).layout?.continuous === false)
     await until(async () => (await edgePixel()).slice(0, 3).every((value) => value < 20), 40)
     const edge = await edgePixel()
@@ -101,17 +102,17 @@ try {
     await until(async () => Number((await kit.getByTestId('pdf-loupe-canvas').getAttribute('data-drawn').catch(() => '0')) ?? 0) > 0, 40)
     await step('Use Magnifier shows the page larger beside the pointer', Number((await kit.getByTestId('pdf-loupe-canvas').getAttribute('data-drawn').catch(() => '0')) ?? 0) > 0)
     await press('Escape')
-    await until(async () => (await mode()) !== 'focus', 30)
+    await until(async () => (await mode()) == null, 30)
     await until(async () => (await inspect()).layout?.continuous === true, 40)
     await settle(800)
-    await step('Escape ends the show at the layout from before', (await mode()) !== 'focus' && (await inspect()).layout?.continuous === true)
+    await step('Escape ends the show at the layout from before', (await mode()) == null && (await inspect()).layout?.continuous === true)
     await step('and the pasteboard is not black any more', !(await edgePixel()).slice(0, 3).every((value) => value < 20), JSON.stringify(await edgePixel()))
   })
 
   await part('read full screen', async () => {
     const before = await view()
     await kit.getByTestId('pdf-status-full-screen').click()
-    await until(async () => (await mode()) === 'focus', 30)
+    await until(async () => (await mode()) != null, 30)
     await kit.getByTestId('pdf-read-bar').waitFor({ timeout: 5000 })
     await settle(800)
     await step('the status bar\'s Full Screen reads full screen with a small bar', (await kit.getByTestId('pdf-read-bar').count()) === 1 && (await inspect()).layout?.continuous === true)
@@ -123,7 +124,7 @@ try {
     await press('PageDown')
     await step('the pages still scroll', (await view()).y > y + 50)
     await kit.getByTestId('pdf-read-exit').click()
-    await until(async () => (await mode()) !== 'focus', 30)
+    await until(async () => (await mode()) == null, 30)
     await settle(800)
     await step('Exit Full Screen goes back to the zoom from before', near((await view()).zoom, before.zoom, before.zoom * 0.02) && (await kit.getByTestId('pdf-read-bar').count()) === 0, `${before.zoom.toFixed(3)} -> ${(await view()).zoom.toFixed(3)}`)
   })

@@ -171,8 +171,10 @@ try {
   // opened with before; it opens with the labelled (Classic) ribbon now, which is taller, and where its labels set taller (Linux WebKit) the third
   // thumbnail's middle is behind the status bar. The ribbon those gestures assume first, as a
   // person chooses it from the mode button.
+  // Single line is gone from the frame (two display modes): Menus, the shorter chrome, as a person
+  // chooses it from the mode button.
   await kit.getByTestId('pdf-mode').click()
-  await kit.getByTestId('pdf-mode-line').click()
+  await kit.getByTestId('pdf-mode-menus').click()
   await settle(400)
   await kit.getByTestId('pdf-panel-pages').click()
   await showPage(1)

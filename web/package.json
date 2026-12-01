@@ -16,6 +16,7 @@
     "test:replica": "node tests/replica.mjs chromium && node tests/replica.mjs webkit",
     "test:flow": "node tests/flow.mjs chromium && node tests/flow.mjs webkit",
     "test:modes": "node tests/modes.mjs chromium && node tests/modes.mjs webkit",
+    "test:common": "node tests/common.mjs chromium && node tests/common.mjs webkit",
     "test:focus": "node tests/focus.mjs chromium && node tests/focus.mjs webkit",
     "test:drafts": "node tests/drafts.mjs chromium && node tests/drafts.mjs webkit",
     "test:hand-input": "node tests/hand/keys.mjs chromium && node tests/hand/zoom.mjs chromium && node tests/hand/fields-panel.mjs chromium && node tests/hand/keys.mjs webkit && node tests/hand/zoom.mjs webkit && node tests/hand/fields-panel.mjs webkit",
@@ -40,8 +41,8 @@
     "test:dash-unit": "node --test tests/dash-support.test.mjs"
   },
   "dependencies": {
-    "@kition/sdk": "npm:@kitionstage/sdk@0.5.2-stage.41",
-    "@kition/tessera": "npm:@kitionstage/tessera@0.1.1-stage.18",
+    "@kition/sdk": "npm:@kitionstage/sdk@0.1.1-stage.10",
+    "@kition/tessera": "npm:@kitionstage/tessera@0.1.0-stage.20",
     "react": "^19.3.1",
     "react-dom": "^19.3.1"
   },

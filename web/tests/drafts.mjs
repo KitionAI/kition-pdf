@@ -35,8 +35,8 @@ const until = async (check, message) => {
   }
   assert.fail(typeof message === 'function' ? await message() : message)
 }
-/** What the editor's Comments panel lists: each comment's text, in its order. */
-const shown = async () => (await kit.getByTestId('pdf-comment').allTextContents()).map((text) => text.trim())
+/** What the editor's Comments panel (the frame's) lists: each thread's first comment's text, in its order. */
+const shown = async () => kit.getByTestId('pdf-comments-panel-thread').evaluateAll((threads) => threads.map((thread) => (thread.querySelector('[data-testid="pdf-comments-panel-thread-body"]')?.textContent ?? '').trim()))
 const showsText = async (text) => (await shown()).some((item) => item.endsWith(text))
 /** The comments' contents as the engine answers them, sorted (the draft's with `draft`). */
 const contents = async (draft = false) => ((await run('comment.list', {}, draft ? { draft: true } : {})).threads ?? []).map((item) => item.comments[0]?.body ?? '').sort()
@@ -58,8 +58,14 @@ const press = async (name) => {
   await until(() => kit.getByTestId(`pdf-${name}`).isEnabled(), `${name} is enabled`)
   await kit.getByTestId(`pdf-${name}`).click()
 }
+/** Shows the frame's Comments panel (the top bar's button toggles it), listing every thread (its filter: All). */
+const showComments = async () => {
+  const button = kit.getByTestId('pdf-comments')
+  if ((await button.getAttribute('aria-pressed')) !== 'true') await button.click()
+  await kit.getByTestId('pdf-comments-panel-filter-all').click()
+}
 const openComments = async () => {
-  await kit.getByTestId('pdf-panel-comments').click()
+  await showComments()
   await until(async () => (await shown()).length > 0, 'the Comments panel lists the sample\'s comments')
 }
 const save = async () => {
@@ -151,7 +157,7 @@ try {
   await page.evaluate(() => window.devHost.reload())
   await page.waitForFunction(() => document.getElementById('status')?.textContent?.includes(' open in '), null, { timeout: 60000 })
   await until(async () => {
-    await kit.getByTestId('pdf-panel-comments').click()
+    await showComments()
     return JSON.stringify(await shown()) === JSON.stringify(saved)
   }, async () => `the reloaded document shows the saved comments: ${JSON.stringify(await shown())} for ${JSON.stringify(saved)}`)
   assert.deepEqual(await contents(), savedContents)

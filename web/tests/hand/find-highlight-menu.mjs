@@ -21,7 +21,7 @@ const lineMiddle = (i) => 792 - (690 - 15 * (i - 1)) - 4
 const comments = async () => (await ask('comment.list')).threads ?? []
 const added = async (before) => (await comments()).filter((item) => !before.some((old) => old.id === item.id))
 const pressed = async (id) => (await kit.getByTestId(`pdf-tool-${id}`).getAttribute('aria-pressed')) === 'true'
-const count = () => kit.getByTestId('pdf-find-count').textContent({ timeout: 2000 }).catch(() => null)
+const count = () => kit.getByTestId('pdf-find-bar-count').textContent({ timeout: 2000 }).catch(() => null)
 const TOTAL = AURORA_PAGES.length * AURORA_PER_PAGE
 async function dragLine(index, line) {
   const from = await toScreen(index, 80, lineMiddle(line))
@@ -39,16 +39,16 @@ try {
 
   await part('drag keeps the find bar', async () => {
     await press(`${mod}+f`)
-    await kit.getByTestId('pdf-find-text').waitFor({ timeout: 5000 })
+    await kit.getByTestId('pdf-find-bar-input').waitFor({ timeout: 5000 })
     await page.keyboard.type('aurora')
-    await until(async () => (await count()) === `1/${TOTAL}`, 80)
+    await until(async () => (await count()) === `1 of ${TOTAL}`, 80)
     await press(`${mod}+0`)
-    await step('(setup) the find bar is on its first match', (await count()) === `1/${TOTAL}`, await count())
+    await step('(setup) the find bar is on its first match', (await count()) === `1 of ${TOTAL}`, await count())
     await dragLine(0, 5)
     await until(async () => (await kit.getByTestId('pdf-selection-highlight').count()) > 0, 60)
     await settle()
     await step('the drag selects the line', (await kit.getByTestId('pdf-selection-highlight').count()) > 0)
-    await step('a drag on the text keeps the find bar and its current match', (await kit.getByTestId('pdf-find-bar').count()) === 1 && (await count()) === `1/${TOTAL}` && (await kit.getByTestId('pdf-search-highlight').count()) > 0, await count())
+    await step('a drag on the text keeps the find bar and its current match', (await kit.getByTestId('pdf-find-bar').count()) === 1 && (await count()) === `1 of ${TOTAL}` && (await kit.getByTestId('pdf-search-highlight').count()) > 0, await count())
     await press(`${mod}+g`)
     await until(async () => (await count()) === `2/${TOTAL}`, 40)
     await step('Cmd+G goes on to the next match', (await count()) === `2/${TOTAL}`, await count())
@@ -69,7 +69,7 @@ try {
     await until(async () => (await added(before)).length === 1, 60)
     await settle(400)
     // A new highlight opens nothing.
-    await step('a new highlight opens nothing; the pages keep the keyboard', (await focused()) === 'pages' && (await kit.getByTestId('pdf-comment-edit-text').count()) === 0, await focused())
+    await step('a new highlight opens nothing; the pages keep the keyboard', (await focused()) === 'pages' && (await kit.getByTestId('pdf-comments-panel-thread-editor').count()) === 0, await focused())
     await step('the highlighter stays on', await pressed('highlight'))
     // The highlighter dragged on the blank page highlights the box.
     const third = await comments()

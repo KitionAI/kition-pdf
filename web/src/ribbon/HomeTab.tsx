@@ -93,9 +93,9 @@ export function HomeTab({ info, current, targets, onPage, onZoom, onFullScreen, 
       <RibbonGroup label={p('Navigate')} icon={BookOpen}>
         <RibbonStack>
           <RibbonRow>
-            <NamedButton icon={ChevronFirst} size="icon" label={p('First page')} disabled={current === 0} onClick={() => onPage(0)} data-testid="pdf-first-page" primary />
-            <NamedButton icon={ChevronLeft} size="icon" label={p('Previous page')} disabled={current === 0} onClick={() => onPage(current - 1)} data-testid="pdf-previous" primary />
-            <RibbonItem primary>
+            <NamedButton icon={ChevronFirst} size="icon" label={p('First page')} disabled={current === 0} onClick={() => onPage(0)} data-testid="pdf-first-page" />
+            <NamedButton icon={ChevronLeft} size="icon" label={p('Previous page')} disabled={current === 0} onClick={() => onPage(current - 1)} data-testid="pdf-previous" />
+            <RibbonItem>
               <TextInput
                 size="2xs"
                 width={44}
@@ -133,17 +133,17 @@ export function HomeTab({ info, current, targets, onPage, onZoom, onFullScreen, 
               />
               <span className="kui-muted pdf-page-count">/ {count}</span>
             </RibbonItem>
-            <NamedButton icon={ChevronRight} size="icon" label={p('Next page')} disabled={current >= count - 1} onClick={() => onPage(current + 1)} data-testid="pdf-next" primary />
-            <NamedButton icon={ChevronLast} size="icon" label={p('Last page')} disabled={current >= count - 1} onClick={() => onPage(count - 1)} data-testid="pdf-last-page" primary />
+            <NamedButton icon={ChevronRight} size="icon" label={p('Next page')} disabled={current >= count - 1} onClick={() => onPage(current + 1)} data-testid="pdf-next" />
+            <NamedButton icon={ChevronLast} size="icon" label={p('Last page')} disabled={current >= count - 1} onClick={() => onPage(count - 1)} data-testid="pdf-last-page" />
           </RibbonRow>
         </RibbonStack>
       </RibbonGroup>
 
       <RibbonGroup label={p('Zoom')} icon={ScanSearch}>
-        <NamedButton icon={StretchHorizontal} size="large" label={t('fitWidth')} keys={`${mod}2`} onClick={() => onZoom('width')} data-testid="pdf-fit-width" primary />
+        <NamedButton icon={StretchHorizontal} size="large" label={t('fitWidth')} keys={`${mod}2`} onClick={() => onZoom('width')} data-testid="pdf-fit-width" />
         <RibbonStack>
-          <NamedButton icon={Scan} label={t('fitPage')} keys={`${mod}0`} onClick={() => onZoom('page')} data-testid="pdf-fit-page" primary />
-          <NamedButton icon={ScanSearch} label={t('actualSize')} keys={`${mod}1`} onClick={() => onZoom('actual')} data-testid="pdf-actual-size" primary />
+          <NamedButton icon={Scan} label={t('fitPage')} keys={`${mod}0`} onClick={() => onZoom('page')} data-testid="pdf-fit-page" />
+          <NamedButton icon={ScanSearch} label={t('actualSize')} keys={`${mod}1`} onClick={() => onZoom('actual')} data-testid="pdf-actual-size" />
           <NamedButton icon={Play} label={t('playSlide')} title={t('playSlideTip')} keys={`${mod}L`} onClick={onFullScreen} data-testid="pdf-full-screen" />
         </RibbonStack>
         <RibbonStack>
@@ -160,27 +160,27 @@ export function HomeTab({ info, current, targets, onPage, onZoom, onFullScreen, 
 
       <RibbonGroup label={p('Page')} icon={FileIcon}>
         <RibbonStack>
-          <NamedButton icon={RotateCcw} label={t('rotateLeft')} disabled={!editable || !enabled('page.rotate')} onClick={() => void run('page.rotate', { degrees: -90, pages })} data-testid="pdf-rotate-left" primary />
-          <NamedButton icon={RotateCw} label={t('rotateRight')} disabled={!editable || !enabled('page.rotate')} onClick={() => void run('page.rotate', { degrees: 90, pages })} data-testid="pdf-rotate-right" primary />
+          <NamedButton icon={RotateCcw} label={t('rotateLeft')} disabled={!editable || !enabled('page.rotate')} onClick={() => void run('page.rotate', { degrees: -90, pages })} data-testid="pdf-rotate-left" />
+          <NamedButton icon={RotateCw} label={t('rotateRight')} disabled={!editable || !enabled('page.rotate')} onClick={() => void run('page.rotate', { degrees: 90, pages })} data-testid="pdf-rotate-right" />
         </RibbonStack>
         <RibbonStack>
-          <NamedButton icon={FilePlus2} label={t('insertPage')} disabled={!editable || !enabled('page.insertBlank')} onClick={() => void run('page.insertBlank', { at: Math.max(...targets) + 2 })} data-testid="pdf-insert-page" primary />
-          <NamedButton icon={CopyPlus} label={t('duplicatePage')} disabled={!editable || !enabled('page.duplicate')} onClick={() => void run('page.duplicate', { pages })} data-testid="pdf-duplicate-page" primary />
-          <NamedButton icon={Trash2} label={t('deletePage')} disabled={!editable || pages.length >= count || !enabled('page.delete')} onClick={() => void run('page.delete', { pages })} data-testid="pdf-delete-page" primary />
+          <NamedButton icon={FilePlus2} label={t('insertPage')} disabled={!editable || !enabled('page.insertBlank')} onClick={() => void run('page.insertBlank', { at: Math.max(...targets) + 2 })} data-testid="pdf-insert-page" />
+          <NamedButton icon={CopyPlus} label={t('duplicatePage')} disabled={!editable || !enabled('page.duplicate')} onClick={() => void run('page.duplicate', { pages })} data-testid="pdf-duplicate-page" />
+          <NamedButton icon={Trash2} label={t('deletePage')} disabled={!editable || pages.length >= count || !enabled('page.delete')} onClick={() => void run('page.delete', { pages })} data-testid="pdf-delete-page" />
         </RibbonStack>
       </RibbonGroup>
 
       <RibbonGroup label={p('Comment')} icon={MessageSquarePlus}>
-        <NamedButton icon={MessageSquarePlus} size="large" label={t('stickyNote')} pressed={tool === 'note'} disabled={!editable || !enabled('comment.add')} onClick={() => onTool(tool === 'note' ? 'select' : 'note')} data-testid="pdf-sticky-note" primary />
+        <NamedButton icon={MessageSquarePlus} size="large" label={t('stickyNote')} pressed={tool === 'note'} disabled={!editable || !enabled('comment.add')} onClick={() => onTool(tool === 'note' ? 'select' : 'note')} data-testid="pdf-sticky-note" />
         <RibbonStack>
-          <NamedButton icon={Highlighter} label={t('highlightText')} pressed={tool === 'highlight'} disabled={!editable || !enabled('comment.add')} onClick={() => (tool === 'highlight' ? onTool('select') : markup('highlight'))} data-testid="pdf-highlight" primary />
-          <NamedButton icon={Type} label={t('addText')} pressed={tool === 'addText'} disabled={!editable || !enabled('page.addText')} onClick={() => onTool(tool === 'addText' ? 'select' : 'addText')} data-testid="pdf-add-text" primary />
+          <NamedButton icon={Highlighter} label={t('highlightText')} pressed={tool === 'highlight'} disabled={!editable || !enabled('comment.add')} onClick={() => (tool === 'highlight' ? onTool('select') : markup('highlight'))} data-testid="pdf-highlight" />
+          <NamedButton icon={Type} label={t('addText')} pressed={tool === 'addText'} disabled={!editable || !enabled('page.addText')} onClick={() => onTool(tool === 'addText' ? 'select' : 'addText')} data-testid="pdf-add-text" />
           <NamedButton icon={Copy} label={t('copyText')} disabled={!enabled('text.extract')} onClick={() => void copyText()} data-testid="pdf-copy-text" />
         </RibbonStack>
         <RibbonStack>
           <NamedButton icon={Underline} label={t('underline')} pressed={tool === 'underline'} disabled={!editable || !enabled('comment.add')} onClick={() => (tool === 'underline' ? onTool('select') : markup('underline'))} data-testid="pdf-underline" />
           <NamedButton icon={Strikethrough} label={t('strikethrough')} pressed={tool === 'strikeout'} disabled={!editable || !enabled('comment.add')} onClick={() => (tool === 'strikeout' ? onTool('select') : markup('strikeout'))} data-testid="pdf-strikeout" />
-          <RibbonMenu icon={More} label={t('commentMore')} disabled={!editable} testId="pdf-comment-more" primary>
+          <RibbonMenu icon={More} label={t('commentMore')} disabled={!editable} testId="pdf-comment-more">
             <MenuItem icon={MessageSquarePlus} label={t('noteDialog')} disabled={!enabled('comment.add')} onSelect={() => ask('comment.add')} testId="pdf-note-dialog" />
             <MenuItem icon={Highlighter} label={t('highlightDialog')} disabled={!enabled('comment.add')} onSelect={() => ask('comment.add', { type: 'highlight', find: '' })} testId="pdf-highlight-dialog" />
             <MenuItem icon={Type} label={t('addTextDialog')} disabled={!enabled('page.addText')} onSelect={() => ask('page.addText')} testId="pdf-add-text-dialog" />
@@ -188,7 +188,7 @@ export function HomeTab({ info, current, targets, onPage, onZoom, onFullScreen, 
         </RibbonStack>
       </RibbonGroup>
       <RibbonGroup label={p('Select text')} icon={SelectTool}>
-        <NamedButton icon={Copy} label={p('Copy selection')} title={p('Drag to select text. Alt-drag selects a column. Hold Space to pan.')} disabled={!selectionAvailable} onClick={onCopySelection} data-testid="pdf-copy-selection" primary />
+        <NamedButton icon={Copy} label={p('Copy selection')} title={p('Drag to select text. Alt-drag selects a column. Hold Space to pan.')} disabled={!selectionAvailable} onClick={onCopySelection} data-testid="pdf-copy-selection" />
       </RibbonGroup>
     </>
   )

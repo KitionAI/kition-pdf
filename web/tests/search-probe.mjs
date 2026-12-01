@@ -11,13 +11,14 @@ export async function installSearchProbe() {
   const execute = KitEngine.prototype.execute
   KitEngine.prototype.execute = async function (command, params = {}) {
     probe.engine = this
-    if (command !== 'text.find') return execute.call(this, command, params)
-    const call = { query: params.query, started: performance.now(), status: 'pending' }
+    // The find bar (the editor frame's) finds with `edit.find`, the text in `text`.
+    if (command !== 'edit.find') return execute.call(this, command, params)
+    const call = { query: params.text, started: performance.now(), status: 'pending' }
     probe.calls.push(call)
     try {
       const result = await execute.call(this, command, params)
       call.workerCompleted = performance.now()
-      if (probe.holdQuery === params.query) await new Promise(resolve => probe.held.push(resolve))
+      if (probe.holdQuery === params.text) await new Promise(resolve => probe.held.push(resolve))
       call.status = 'returned'
       return result
     } catch (error) { call.status = 'failed'; throw error }
@@ -39,7 +40,7 @@ export function searchSnapshot() {
     view: probe.viewport ? { ...probe.viewport.view } : null,
     pages: probe.engine?.info.inspected.pages.map(page => page.area),
     dpr: devicePixelRatio,
-    count: document.querySelector('[data-testid="pdf-find-count"]')?.textContent ?? null,
+    count: document.querySelector('[data-testid="pdf-find-bar-count"]')?.textContent ?? null,
     page: overlay ? Number(overlay.dataset.page) : null,
     overlay: bounds ? { left: bounds.left - surface.left, top: bounds.top - surface.top, width: bounds.width, height: bounds.height, pointerEvents: getComputedStyle(overlay).pointerEvents, overflow: getComputedStyle(overlay).overflow, ariaHidden: overlay.getAttribute('aria-hidden') } : null,
     canvas: { width: surface.width, height: surface.height, backingWidth: canvas.width, backingHeight: canvas.height },

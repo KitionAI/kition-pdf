@@ -8,5 +8,4 @@ await runModeSmoke({
   config: new URL('../vite.config.ts', import.meta.url).pathname,
   browser: process.argv[2] === 'webkit' ? webkit : chromium,
   createServer,
-  line: { tab: 'home', primary: ['pdf-previous', 'pdf-page-field', 'pdf-next', 'pdf-fit-width', 'pdf-rotate-right', 'pdf-insert-page', 'pdf-sticky-note', 'pdf-highlight'] },
 })

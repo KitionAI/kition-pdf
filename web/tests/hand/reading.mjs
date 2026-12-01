@@ -21,7 +21,7 @@ const { page, kit, frame, step, until, part, finish, mod, status, openFixture, a
 const lineMiddle = (i) => 792 - (690 - 15 * (i - 1)) - 4
 const LINE_5 = '1.5 A quiet aurora grows over the hills before the rays and the curtain.'
 const highlights = () => kit.getByTestId('pdf-selection-highlight').count()
-const count = () => kit.getByTestId('pdf-find-count').textContent()
+const count = () => kit.getByTestId('pdf-find-bar-count').textContent()
 
 /**
  * The selected text, as the editor puts it on the clipboard: a copy event sent to where the keyboard
@@ -119,10 +119,10 @@ try {
     await press(`${mod}+0`)
     await press('Home')
     await page.keyboard.press(`${mod}+f`)
-    await kit.getByTestId('pdf-find-text').waitFor({ timeout: 5000 })
+    await kit.getByTestId('pdf-find-bar-input').waitFor({ timeout: 5000 })
     await page.keyboard.type('aurora')
     const total = AURORA_PAGES.length * AURORA_PER_PAGE
-    await until(async () => (await count()) === `1/${total}`, 80)
+    await until(async () => (await count()) === `1 of ${total}`, 80)
     await settle(400)
     const marks = () => frame().evaluate(() => [...document.querySelectorAll('[data-testid="pdf-search-match"]')].map((item) => Number(item.getAttribute('data-page'))))
     let shown = await marks()
@@ -143,7 +143,7 @@ try {
     await page.waitForTimeout(400)
     await page.mouse.click(margin.x, margin.y)
     await settle()
-    await step('a click off the text keeps the find bar', (await kit.getByTestId('pdf-find-bar').count()) === 1 && (await count()) === `1/${total}`, await count())
+    await step('a click off the text keeps the find bar', (await kit.getByTestId('pdf-find-bar').count()) === 1 && (await count()) === `1 of ${total}`, await count())
     shown = await marks()
     await step('and its marks', shown.length === AURORA_PER_PAGE - 1, JSON.stringify(shown))
     await press(`${mod}+g`)
@@ -151,28 +151,28 @@ try {
   })
 
   await part('find options', async () => {
-    const input = kit.getByTestId('pdf-find-text')
+    const input = kit.getByTestId('pdf-find-bar-input')
     await input.click()
     await input.fill('PAGE 3 HEADING')
-    await until(async () => (await count()) === '1/1', 60)
-    await step('(setup) the search ignores case', (await count()) === '1/1', await count())
-    await kit.getByTestId('pdf-find-case').click()
-    await until(async () => (await count()) === 'No matches', 60)
-    await step('Match case searches again', (await count()) === 'No matches', await count())
-    await step('Match case shows it is on', (await kit.getByTestId('pdf-find-case').getAttribute('aria-pressed')) === 'true')
-    await kit.getByTestId('pdf-find-case').click()
+    await until(async () => (await count()) === '1 of 1', 60)
+    await step('(setup) the search ignores case', (await count()) === '1 of 1', await count())
+    await kit.getByTestId('pdf-find-bar-match-case').click()
+    await until(async () => (await count()) === 'No results', 60)
+    await step('Match case searches again', (await count()) === 'No results', await count())
+    await step('Match case shows it is on', (await kit.getByTestId('pdf-find-bar-match-case').getAttribute('aria-pressed')) === 'true')
+    await kit.getByTestId('pdf-find-bar-match-case').click()
     await input.click()
     await input.fill('hill')
-    await until(async () => /^1\/\d+$/.test((await count()) ?? ''), 60)
+    await until(async () => /^1 of \d+$/.test((await count()) ?? ''), 60)
     const parts = await count()
-    await kit.getByTestId('pdf-find-whole').click()
-    await until(async () => (await count()) === 'No matches', 60)
-    await step('Whole words only leaves out parts of words', /^1\/\d+$/.test(parts ?? '') && (await count()) === 'No matches', `${parts} -> ${await count()}`)
-    await kit.getByTestId('pdf-find-whole').click()
+    await kit.getByTestId('pdf-find-bar-whole-word').click()
+    await until(async () => (await count()) === 'No results', 60)
+    await step('Whole words only leaves out parts of words', /^1 of \d+$/.test(parts ?? '') && (await count()) === 'No results', `${parts} -> ${await count()}`)
+    await kit.getByTestId('pdf-find-bar-whole-word').click()
     await until(async () => (await count()) === parts, 60)
     await input.click()
     await input.fill('aurora')
-    await until(async () => /^1\//.test((await count()) ?? ''), 60)
+    await until(async () => /^1 of /.test((await count()) ?? ''), 60)
     await input.press('Escape')
     await until(async () => (await kit.getByTestId('pdf-find-bar').count()) === 0, 30)
     await page.keyboard.press(`${mod}+f`)
@@ -190,12 +190,13 @@ try {
     await press(`${mod}+2`)
     await press('Home')
     const before = await view()
-    const mode = () => kit.locator('.kui-app').getAttribute('data-mode')
+    // Full screen: the workspace's `data-full-screen` (`playing` for Cmd+L), none otherwise.
+    const mode = () => kit.getByTestId('pdf-workspace').getAttribute('data-full-screen')
     await press(`${mod}+l`)
-    await until(async () => (await mode()) === 'focus', 30)
+    await until(async () => (await mode()) != null, 30)
     await settle(600)
     const full = await frame().evaluate(() => !!document.fullscreenElement)
-    // Focus shows no status bar: the page shown is the one whole in view, nearest its middle (-1: none).
+    // Full screen shows no status bar: the page shown is the one whole in view, nearest its middle (-1: none).
     const whole = async () => {
       const v = await view()
       const list = (await pages()).map((item) => item.area)
@@ -204,7 +205,7 @@ try {
       const area = list[index]
       return area && area.y >= v.y - 1 && area.y + area.height <= v.y + v.height / v.zoom + 1 ? index : -1
     }
-    await step('Cmd+L enters full screen reading (Focus)', (await mode()) === 'focus', `browser full screen: ${full}`)
+    await step('Cmd+L enters full screen reading (Focus)', (await mode()) != null, `browser full screen: ${full}`)
     await step('the page is whole in view', (await whole()) === 0, JSON.stringify(await view()))
     await press('ArrowRight')
     await settle(400)
@@ -216,10 +217,10 @@ try {
     await settle(400)
     await step('Left turns back', (await whole()) === 1, JSON.stringify(await view()))
     await press('Escape')
-    await until(async () => (await mode()) !== 'focus', 30)
+    await until(async () => (await mode()) == null, 30)
     await settle(600)
     const after = await view()
-    await step('Escape leaves full screen', (await mode()) !== 'focus' && !(await frame().evaluate(() => !!document.fullscreenElement)), await mode())
+    await step('Escape leaves full screen', (await mode()) == null && !(await frame().evaluate(() => !!document.fullscreenElement)), await mode())
     await step('back at the zoom from before', Math.abs(after.zoom - before.zoom) < 0.01, `${before.zoom.toFixed(3)} -> ${after.zoom.toFixed(3)}`)
   })
 } catch (error) {

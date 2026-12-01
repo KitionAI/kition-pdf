@@ -2,7 +2,7 @@
 // Real pointer and keys only, on the hand fixture. A selection across two pages highlighted is
 // one undo step (regressions/issue-hand-one-step-across-pages). The menu key (Shift+F10) on
 // the pages opens the page menu, and Shift+Cmd+N gives the page field the keyboard
-// (regressions/issue-hand-menu-keys). Cmd+K opens the command palette, which finds a command by
+// (regressions/issue-hand-menu-keys). Shift+Cmd+P opens the command palette (the editor frame's), which finds a command by
 // its name and runs it with Enter (regressions/issue-hand-command-palette). Shift+Cmd+F opens
 // the search panel: every match with the words around it, by page, and a click goes to one
 // (regressions/issue-hand-search-panel). A Home tab button's tooltip names its shortcut.
@@ -29,7 +29,7 @@ try {
 
   await part('one step across pages', async () => {
     // Small enough for the end of page 1 and the top of page 2 to be in view together.
-    await kit.getByTestId('pdf-zoom-field').click()
+    await kit.getByTestId('kit-zoom').click()
     await page.keyboard.type('40')
     await press('Enter')
     await press('Home')
@@ -83,9 +83,9 @@ try {
 
   await part('command palette', async () => {
     const zoom = (await view()).zoom
-    await press(`${mod}+k`)
+    await press(`${mod}+Shift+p`)
     await until(async () => (await kit.getByTestId('pdf-palette').count()) === 1, 30)
-    await step('Cmd+K opens the command palette, its field holding the keyboard', (await kit.getByTestId('pdf-palette').count()) === 1 && (await focused()) === 'pdf-palette-field', await focused())
+    await step('Shift+Cmd+P opens the command palette, its field holding the keyboard', (await kit.getByTestId('pdf-palette').count()) === 1 && (await focused()) === 'pdf-palette-field', await focused())
     await page.keyboard.type('rotate')
     await until(async () => (await kit.getByTestId('pdf-palette-item').count()) > 0, 20)
     const names = await kit.getByTestId('pdf-palette-item').allTextContents()

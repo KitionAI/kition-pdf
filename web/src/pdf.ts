@@ -126,19 +126,15 @@ export function commandDefaults({ current, click, selection, pages }: Where) {
   }
 }
 
-/**
- * The editor's tabs, the engine menus each one gathers (`menu: [menu, group]`), and the engine
- * commands its Single line row shows (Office's Simplified Ribbon; a command a browser build does
- * not offer is simply not drawn).
- */
-export const TABS: Array<{ id: string; label: string; menus: string[]; primary: readonly string[] }> = [
-  { id: 'home', label: 'Home', menus: [], primary: [] },
-  { id: 'comment', label: 'Comments', menus: ['Comment'], primary: ['comment.add', 'comment.reply', 'comment.edit', 'comment.delete', 'comment.resolve', 'comment.setReviewState', 'comment.hide'] },
-  { id: 'edit', label: 'Edit', menus: ['Edit PDF', 'Text', 'Links'], primary: ['content.set', 'image.edit', 'object.move', 'text.find', 'text.select', 'text.edit', 'link.add', 'link.edit', 'link.delete'] },
-  { id: 'pages', label: 'Pages', menus: ['Pages', 'Bookmarks'], primary: ['page.insertBlank', 'page.duplicate', 'page.delete', 'page.rotate', 'page.move', 'page.number', 'page.addText', 'bookmark.add', 'bookmark_rename', 'bookmark_delete'] },
-  { id: 'forms', label: 'Forms', menus: ['Forms'], primary: ['form.addField', 'form.fill', 'form.reset', 'form.detectFields', 'form.setProps', 'form.deleteField', 'fillSign.add'] },
-  { id: 'protect', label: 'Protect', menus: ['Protect', 'Redact'], primary: ['signature.list', 'redaction.mark', 'redaction.apply', 'redaction.clear'] },
-  { id: 'document', label: 'Document', menus: ['Document', 'Measure', 'Accessibility', 'Tools'], primary: ['file.getInfo', 'doc_set_info', 'file.setWatermark', 'file.setHeaderFooter', 'file.protect', 'doc_optimize', 'measure.distance', 'measure.area', 'accessibility.check', 'ocr.recognize'] },
+/** The editor's tabs (after File) and the engine menus each one gathers (`menu: [menu, group]`). */
+export const TABS: Array<{ id: string; label: string; menus: string[] }> = [
+  { id: 'home', label: 'Home', menus: [] },
+  { id: 'comment', label: 'Comments', menus: ['Comment'] },
+  { id: 'edit', label: 'Edit', menus: ['Edit PDF', 'Text', 'Links'] },
+  { id: 'pages', label: 'Pages', menus: ['Pages', 'Bookmarks'] },
+  { id: 'forms', label: 'Forms', menus: ['Forms'] },
+  { id: 'protect', label: 'Protect', menus: ['Protect', 'Redact'] },
+  { id: 'document', label: 'Document', menus: ['Document', 'Measure', 'Accessibility', 'Tools'] },
 ]
 
 /**

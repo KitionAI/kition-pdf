@@ -212,13 +212,13 @@ try {
     await kit.getByTestId('pdf-cmd-redaction.apply').first().click()
     const confirm = kit.getByTestId('pdf-apply-redactions')
     await confirm.waitFor({ timeout: 10_000 })
-    await step('redact: Apply redactions asks first, naming how many marks', ((await kit.getByTestId('pdf-apply-redactions-text').textContent()) ?? '').includes('2 redaction marks'), await kit.getByTestId('pdf-apply-redactions-text').textContent())
-    await kit.getByTestId('pdf-apply-redactions-cancel').click()
+    await step('redact: Apply redactions asks first, naming how many marks', ((await confirm.getByTestId('confirm-message').textContent()) ?? '').includes('2 redaction marks'), await confirm.getByTestId('confirm-message').textContent())
+    await confirm.getByTestId('cancel-btn').click()
     await until(async () => (await confirm.count()) === 0, 30)
     await step('redact: Cancel keeps the marks and the text', (await marks()).length === 2 && ((await ask('text.find', { query: '1.5 A quiet aurora' })).count ?? 0) === 1)
     await kit.getByTestId('pdf-cmd-redaction.apply').first().click()
     await confirm.waitFor({ timeout: 10_000 })
-    await kit.getByTestId('pdf-apply-redactions-apply').click()
+    await confirm.getByTestId('confirm-btn').click()
     await until(async () => (await marks()).length === 0, 80)
     const left = (await ask('text.find', { query: '1.5 A quiet aurora' })).count ?? -1
     const kept = (await ask('text.find', { query: '1.6 A quiet' })).count ?? -1

@@ -122,8 +122,10 @@ try {
   // the labelled (Classic) ribbon it opens with now is taller, and where its
   // labels set taller (Linux WebKit) the third thumbnail's middle is behind the status bar. The
   // ribbon the test assumes first, chosen from the mode button.
+  // Single line is gone from the frame (two display modes): Menus, the shorter chrome, as a person
+  // chooses it from the mode button.
   await kit.getByTestId('pdf-mode').click()
-  await kit.getByTestId('pdf-mode-line').click()
+  await kit.getByTestId('pdf-mode-menus').click()
   await settle(400)
   if ((await kit.getByTestId('pdf-thumbs').count()) === 0) await kit.getByTestId('pdf-panel-pages').click()
   await kit.getByTestId('pdf-thumb-2').waitFor({ timeout: 10_000 })

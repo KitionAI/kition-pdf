@@ -1,4 +1,4 @@
-/** Pure helpers of the search panel and the command palette (unit-tested in finding.test.mjs). */
+/** Pure helpers of the search panel (unit-tested in finding.test.mjs). */
 import type { Match } from './searchSession'
 
 /** A match with the page text around it (`text.find`'s `context`). */
@@ -13,13 +13,4 @@ export function byPage(matches: readonly FoundInContext[]): Array<{ page: number
     else groups.push({ page: match.page, matches: [match] })
   }
   return groups
-}
-
-/** The commands whose name, English name or id holds every word typed, in menu order. */
-export function paletteMatches(commands: readonly { id: string; title: string; shown: string }[], typed: string) {
-  const words = typed.toLowerCase().split(/\s+/).filter(Boolean)
-  return commands.filter((command) => {
-    const text = `${command.shown} ${command.title} ${command.id}`.toLowerCase()
-    return words.every((word) => text.includes(word))
-  })
 }

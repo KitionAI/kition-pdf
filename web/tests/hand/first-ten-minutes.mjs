@@ -32,7 +32,7 @@ const fields = async () => (await ask('form.listFields')).fields ?? []
 const value = async (name) => (await fields()).find((item) => item.name === name)?.value ?? null
 const pressed = async (id) => (await kit.getByTestId(`pdf-tool-${id}`).getAttribute('aria-pressed')) === 'true'
 const outline = () => kit.getByTestId('pdf-comment-outline')
-const findCount = () => kit.getByTestId('pdf-find-count').textContent()
+const findCount = () => kit.getByTestId('pdf-find-bar-count').textContent()
 const highlights = () => kit.getByTestId('pdf-selection-highlight').count()
 /** The pages' scroll bounds (every page, 24 pt round them). */
 const bounds = async () => {
@@ -426,11 +426,11 @@ try {
   await thing(15, 'Find a word', '2', async () => {
     await press('Home')
     await act(() => page.keyboard.press(`${mod}+f`))
-    await kit.getByTestId('pdf-find-text').waitFor({ timeout: 5000 })
+    await kit.getByTestId('pdf-find-bar-input').waitFor({ timeout: 5000 })
     await act(() => page.keyboard.type('aurora'))
-    await until(async () => (await findCount()) === `1/${total}`, 80)
+    await until(async () => (await findCount()) === `1 of ${total}`, 80)
     await settle(400)
-    await check('the bar finds as it is typed and counts the matches', (await findCount()) === `1/${total}`, await findCount())
+    await check('the bar finds as it is typed and counts the matches', (await findCount()) === `1 of ${total}`, await findCount())
     const box = await kit.getByTestId('pdf-search-highlight').first().boundingBox()
     const area = await surface()
     await check('the first match is in view, marked on its own', !!box && box.y > area.y && box.y + box.height < area.y + area.height, JSON.stringify(box))
@@ -440,11 +440,11 @@ try {
   // 16. next, previous, close.
   await thing(16, 'Next and previous match, then close', '1', async () => {
     await act(() => press('Enter'))
-    await check('Enter goes to the next match', (await findCount()) === `2/${total}`, await findCount())
-    await check('the find field keeps the keyboard', (await focused()) === 'pdf-find-text', await focused())
+    await check('Enter goes to the next match', (await findCount()) === `2 of ${total}`, await findCount())
+    await check('the find field keeps the keyboard', (await focused()) === 'pdf-find-bar-input', await focused())
     await act(() => press('Shift+Enter'))
     await act(() => press('Shift+Enter'))
-    await check('Shift+Enter goes back, and round from the first to the last', (await findCount()) === `${total}/${total}`, await findCount())
+    await check('Shift+Enter goes back, and round from the first to the last', (await findCount()) === `${total} of ${total}`, await findCount())
     await act(() => press(`${mod}+g`))
     await check('Cmd+G goes on (round to the first)', (await findCount()) === `1/${total}`, await findCount())
     await act(() => press('Escape'))
@@ -776,15 +776,16 @@ try {
     await calm()
     await toPage(2, false)
     const before = await view()
-    const mode = () => kit.locator('.kui-app').getAttribute('data-mode')
+    // Full screen: the workspace's `data-full-screen` (`playing` for Cmd+L), none otherwise.
+    const mode = () => kit.getByTestId('pdf-workspace').getAttribute('data-full-screen')
     await act(() => press(`${mod}+l`))
-    await until(async () => (await mode()) === 'focus', 30)
+    await until(async () => (await mode()) != null, 30)
     await settle(600)
     await act(() => press('ArrowRight'))
     await settle(400)
-    await check('Cmd+L shows one page at a time; Right turns it', (await mode()) === 'focus' && (await wholeInView()) === 2, `${await mode()} page ${(await wholeInView()) + 1}`)
+    await check('Cmd+L shows one page at a time; Right turns it', (await mode()) != null && (await wholeInView()) === 2, `${await mode()} page ${(await wholeInView()) + 1}`)
     await act(() => press('Escape'))
-    await until(async () => (await mode()) !== 'focus', 30)
+    await until(async () => (await mode()) == null, 30)
     await settle(600)
     await check('Escape goes back to the zoom from before, at the page reached', near((await view()).zoom, before.zoom, 0.01) && (await status()) === `Page 3 of ${PAGES}`, `${(await view()).zoom.toFixed(3)} ${await status()}`)
   })

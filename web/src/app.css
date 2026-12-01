@@ -58,6 +58,14 @@
   grid-template-rows: minmax(0, 1fr);
 }
 
+/* Full screen (reading, and the show): the pages over the whole editor, its bars away. */
+.pdf-workspace[data-full-screen] {
+  position: fixed;
+  inset: 0;
+  z-index: 40;
+  background: var(--kit-canvas);
+}
+
 /* Over the pages' bottom edge, so the pages' view keeps its size when the pages get wider than it
    (a zoom in): a view that shrank would move what is under the pointer. */
 .pdf-workspace > .kui-scrollbar[aria-orientation='horizontal'] {
@@ -667,17 +675,20 @@ input.pdf-form-control[type='radio'][data-focused] {
   stroke-width: 1.5;
 }
 
-/* The status bar's view row (Tessera's ZoomControl), its buttons 2 px apart as the rest of the
-   bar's; its switches (page layout, fits): a pressed one shows it is on. */
-.kui-zoom.pdf-zoom {
+/* The status bar's view row before the frame's zoom control, its buttons 2 px apart as the rest
+   of the bar's; its switches (page layout): a pressed one shows it is on. */
+.pdf-view-switches {
+  display: inline-flex;
+  align-items: center;
   gap: 2px;
+  margin-right: 8px;
 }
 .pdf-layout-switches {
   display: inline-flex;
   gap: 2px;
   margin-right: 6px;
 }
-.pdf-zoom [aria-pressed='true'] {
+.pdf-view-switches [aria-pressed='true'] {
   background: var(--kit-primary-soft);
   color: var(--kit-primary);
 }
@@ -690,18 +701,6 @@ input.pdf-form-control[type='radio'][data-focused] {
   display: block;
   color: var(--kit-text-muted);
   font-size: var(--kui-font-size-xs);
-}
-
-/* The command palette (Cmd+K): the field, and Tessera's SuggestionList under it. */
-.pdf-palette-field {
-  width: 100%;
-  min-width: 360px;
-}
-.pdf-palette-list {
-  margin-top: 8px;
-}
-.pdf-palette-off {
-  font-size: var(--kui-font-size-sm);
 }
 
 /* The search panel (Shift+Cmd+F): the field, its options, the results by page. */
