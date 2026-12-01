@@ -21,7 +21,7 @@
 	Auto ({percent}%)	自動 ({percent}%)
 	Auto follows the system's text size. Pages always render at the display's full resolution.	「自動」會跟隨系統的文字大小。頁面一律以螢幕的完整解析度呈現。
 	Identity	個人資訊
-	Name on new comments	新註解的作者名稱
+	Name on new comments	新批註的作者名稱
 	Open…	開啟…
 	Open Recent	開啟最近的檔案
 	Clear Recent Files	清除最近的檔案
@@ -80,7 +80,7 @@
 	Full screen mode	全螢幕模式
 	Read mode	閱讀模式
 	Switch light / dark theme	切換淺色／深色主題
-	Comments panel	註解面板
+	Comments panel	批註面板
 	Form fields panel	表單欄位面板
 	Signatures panel	簽章面板
 	Clear form	清除表單
@@ -114,7 +114,7 @@
 	Edit a PDF	編輯 PDF
 	Create a PDF	建立 PDF
 	Combine files	合併檔案
-	Add comments	新增註解
+	Add comments	新增批註
 	Scan & OCR	掃描與 OCR
 	Protect a PDF	保護 PDF
 	Redact a PDF	遮蔽 PDF
@@ -203,7 +203,7 @@
 	Discard embedded print settings	丟棄嵌入的列印設定
 	Discard bookmarks	丟棄書籤
 	Discard hidden layer content	丟棄隱藏圖層內容
-	Discard all comments, forms and multimedia	丟棄所有註解、表單和多媒體
+	Discard all comments, forms and multimedia	丟棄所有批註、表單和多媒體
 	Discard document information and metadata	丟棄文件資訊和中繼資料
 	Discard all object data (file attachments)	丟棄所有物件資料（檔案附件）
 	Discard private data of other applications	丟棄其他應用程式的私有資料
@@ -555,7 +555,7 @@
 	Set document title	設定文件標題
 	Run a JavaScript	執行 JavaScript
 	Prepare for Distribution	準備分發
-	Remove hidden information and flatten comments and form fields, so recipients see only the pages.	刪除隱藏資訊並拼合註解和表單欄位，使接收者僅看到頁面。
+	Remove hidden information and flatten comments and form fields, so recipients see only the pages.	刪除隱藏資訊並拼合批註和表單欄位，使接收者僅看到頁面。
 	Optimize Scanned Documents	最佳化掃描文件
 	Make scans searchable, then make them smaller.	使掃描件可搜尋，然後將其變小。
 	Add Page Numbers	新增頁碼
@@ -573,7 +573,7 @@
 	Appearance	外觀
 	General	常規
 	Review History	審閱歷史
-	This comment's appearance can't be changed yet.	此註解的外觀尚無法更改。
+	This comment's appearance can't be changed yet.	此批註的外觀尚無法更改。
 	Icon	圖示
 	Thickness	粗細
 	Modified	修改時間
@@ -590,7 +590,7 @@
 	Deleted	刪除
 	Replaced	替換
 	Visual	視覺
-	Mark as comments	標記為註解
+	Mark as comments	標記為批註
 	Report…	報告…
 	{kind} · page {p}	{kind} · 第 {p} 頁
 	Set Alternate Text	設定替代文字
@@ -669,10 +669,10 @@
 	Everything on a page must be tagged or marked as an artifact (decoration, headers, footers). Tag the untagged content.	頁面上的所有內容都必須標記或標為 artifact（裝飾、頁首、頁尾）。請標記未標記的內容。
 	Tagged annotations	標記的註解
 	All annotations are tagged	所有註解都已標記
-	Comments, links and fields must be in the tag tree to be announced. Tag the annotations.	註解、連結和欄位必須位於標記樹中才能被播報。請標記註解。
+	Comments, links and fields must be in the tag tree to be announced. Tag the annotations.	批註、連結和欄位必須位於標記樹中才能被播報。請標記批註。
 	Tab order	Tab 順序
 	Tab order is consistent with structure order	Tab 順序與結構順序一致
-	Pages with links, comments or fields should tab in structure order. The fix sets each page's tab order to Use Document Structure.	包含連結、註解或欄位的頁面應按結構順序 Tab。修復操作將每頁的 Tab 順序設為“使用文件結構”。
+	Pages with links, comments or fields should tab in structure order. The fix sets each page's tab order to Use Document Structure.	包含連結、批註或欄位的頁面應按結構順序 Tab。修復操作將每頁的 Tab 順序設為“使用文件結構”。
 	Character encoding	字元編碼
 	Reliable character encoding is provided	提供了可靠的字元編碼
 	Fonts must map their characters to Unicode so text can be read and copied. Fix the fonts or recreate the PDF.	字型必須將其字元對映到 Unicode，以便讀取和複製文字。請修復字型或重新生成 PDF。
@@ -765,13 +765,13 @@
 	Text alignment:	文字對齊：
 	Center	居中
 	Apply redactions	應用遮蔽內容
-	You are about to apply 1 redaction mark. Text, images and drawings under the marks, and comments and form fields that overlap them, are removed permanently.	即將應用 1 個遮蔽內容標記。標記下的文字、圖片和繪圖，以及與其重疊的註解和表單欄位，將被永久刪除。
-	You are about to apply {n} redaction marks. Text, images and drawings under the marks, and comments and form fields that overlap them, are removed permanently.	即將應用 {n} 個遮蔽內容標記。標記下的文字、圖片和繪圖，以及與其重疊的註解和表單欄位，將被永久刪除。
+	You are about to apply 1 redaction mark. Text, images and drawings under the marks, and comments and form fields that overlap them, are removed permanently.	即將應用 1 個遮蔽內容標記。標記下的文字、圖片和繪圖，以及與其重疊的批註和表單欄位，將被永久刪除。
+	You are about to apply {n} redaction marks. Text, images and drawings under the marks, and comments and form fields that overlap them, are removed permanently.	即將應用 {n} 個遮蔽內容標記。標記下的文字、圖片和繪圖，以及與其重疊的批註和表單欄位，將被永久刪除。
 	Save the document afterwards: saving rewrites the whole file so no trace of the removed content stays in it.	之後請儲存文件：儲存將重寫整個檔案，使刪除的內容不留痕跡。
 	Select the items to remove from this document.	選擇要從本文件中刪除的專案。
 	Metadata	中繼資料
 	File attachments	檔案附件
-	Comments and markups	註解和標記
+	Comments and markups	批註和標記
 	Hidden text	隱藏文字
 	Hidden layers	隱藏圖層
 	Links, actions and JavaScripts	連結、動作和 JavaScript
@@ -779,7 +779,7 @@
 	None found	未發現
 	Form fields are flattened: their values stay visible. Saving rewrites the whole file.	表單欄位將被拼合：其值保持可見。儲存將重寫整個檔案。
 	Remove	刪除
-	Sanitizing removes hidden information from the document: metadata, file attachments, comments, form fields (flattened), hidden text and layers, bookmarks, links, actions and scripts, and private application data.	清理將刪除文件中的隱藏資訊：中繼資料、檔案附件、註解、表單欄位（拼合）、隱藏文字和圖層、書籤、連結、動作和指令碼，以及私有應用程式資料。
+	Sanitizing removes hidden information from the document: metadata, file attachments, comments, form fields (flattened), hidden text and layers, bookmarks, links, actions and scripts, and private application data.	清理將刪除文件中的隱藏資訊：中繼資料、檔案附件、批註、表單欄位（拼合）、隱藏文字和圖層、書籤、連結、動作和指令碼，以及私有應用程式資料。
 	Save the document afterwards; saving rewrites the whole file so nothing removed stays in it.	之後請儲存文件；儲存將重寫整個檔案，使刪除的內容不殘留。
 	Printer:	列印機：
 	Save as PDF	另存為 PDF
@@ -828,7 +828,7 @@
 	Auto portrait/landscape	自動縱向/橫向
 	Portrait	縱向
 	Landscape	橫向
-	Comments & Forms	註解和表單
+	Comments & Forms	批註和表單
 	Document	文件
 	Document and markups	文件和標記
 	Document and stamps	文件和戳記
@@ -903,7 +903,7 @@
 	Set page boxes	設定頁面方框
 	Page labels	頁面標籤
 	Page transitions	頁面轉場
-	Sticky note	便利貼註解
+	Sticky note	便利貼批註
 	Highlight text	醒目提示文字
 	Underline	底線
 	Strikethrough	刪除線
@@ -916,8 +916,8 @@
 	Arrow	箭頭
 	Cloud	雲形
 	Stamp	印章
-	Comment list	註解清單
-	Flatten comments	平面化註解
+	Comment list	批註清單
+	Flatten comments	平面化批註
 	In this file	在此檔案中
 	In multiple files	在多個檔案中
 	Enhance scanned file	增強掃描檔案
@@ -1026,7 +1026,7 @@
 	Text (plain)	純文字
 	HTML web page	HTML 網頁
 	Rich Text Format (.rtf)	RTF 格式（.rtf）
-	Comments	註解
+	Comments	批註
 	Bookmarks	書籤
 	Page thumbnails	頁面縮圖
 	Form fields	表單欄位
@@ -1049,14 +1049,14 @@
 	Action Wizard…	動作精靈…
 	Add Bates numbering…	新增 Bates 編號…
 	Add a button	新增按鈕
-	Add a callout	新增註解框
+	Add a callout	新增批註框
 	Add a checkbox	新增核取方塊
 	Add a date field	新增日期欄位
 	Add a digital signature field	新增數位簽章欄位
 	Add a drop-down list	新增下拉式清單
 	Add a list box	新增清單方塊
 	Add a radio button	新增選項按鈕
-	Add a sticky note	新增便利貼註解
+	Add a sticky note	新增便利貼批註
 	Add a text box	新增文字方塊
 	Add a text field	新增文字欄位
 	Add alternate text…	新增替代文字…
@@ -1079,7 +1079,7 @@
 	Draw an oval	繪製橢圓
 	Draw connected lines	繪製連接線
 	Erase drawings	擦除繪圖
-	Export all comments to data file…	將所有註解匯出為資料檔…
+	Export all comments to data file…	將所有批註匯出為資料檔…
 	Export form data…	匯出表單資料…
 	Field properties…	欄位內容…
 	Fill & Sign: add text	填寫與簽署：新增文字
@@ -1091,8 +1091,8 @@
 	Fill & Sign: line	填寫與簽署：直線
 	Fill & Sign: sign	填寫與簽署：簽名
 	Find text and redact…	尋找並遮蔽文字…
-	Hide all comments	隱藏所有註解
-	Import comments…	匯入註解…
+	Hide all comments	隱藏所有批註
+	Import comments…	匯入批註…
 	Import form data…	匯入表單資料…
 	Insert text	插入文字
 	Merge data files into spreadsheet…	將資料檔合併為試算表…
@@ -1110,7 +1110,7 @@
 	Sanitize document…	清理文件…
 	Squiggly underline text	文字加上波浪底線
 	Strikethrough text	文字加上刪除線
-	Summarize comments	建立註解摘要
+	Summarize comments	建立批註摘要
 	Tab order: by columns	Tab 順序：依欄
 	Tab order: by document structure	Tab 順序：依文件結構
 	Tab order: by rows	Tab 順序：依列
@@ -1127,11 +1127,11 @@
 	Unchecked	未勾選
 	Marked	已標記
 	Locked	已鎖定
-	Search comments	搜尋註解
-	Add a comment	新增註解
-	No comments yet.	尚無註解。
+	Search comments	搜尋批註
+	Add a comment	新增批註
+	No comments yet.	尚無批註。
 	Pick a tool in the quick bar, or type above.	在快捷欄中選擇工具，或在上方輸入。
-	No comments match.	沒有匹配的註解。
+	No comments match.	沒有匹配的批註。
 	Unknown author	未知作者
 	No colour	無顏色
 	Remove checkmark	刪除勾選標記
@@ -1150,10 +1150,10 @@
 	Author	作者
 	Type	型別
 	Colour	顏色
-	Show all comments	顯示所有註解
-	Create PDF comment summary…	建立 PDF 註解摘要…
+	Show all comments	顯示所有批註
+	Create PDF comment summary…	建立 PDF 批註摘要…
 	Export all to data file…	全部匯出到資料檔案…
-	Filter comments	篩選註解
+	Filter comments	篩選批註
 	Status	狀態
 	Accepted	已接受
 	Rejected	已拒絕
@@ -1241,7 +1241,7 @@
 	Changes allowed	允許的更改
 	Inserting, deleting, and rotating pages	插入、刪除和旋轉頁面
 	Filling in form fields and signing existing signature fields	填寫表單欄位並簽署現有簽名欄位
-	Commenting, filling in form fields, and signing existing signature fields	註解、填寫表單欄位並簽署現有簽名欄位
+	Commenting, filling in form fields, and signing existing signature fields	批註、填寫表單欄位並簽署現有簽名欄位
 	Any except extracting pages	除提取頁面外的任何操作
 	Enable copying of text, images, and other content	允許複製文字、圖片和其他內容
 	Enable text access for screen reader devices for the visually impaired	允許螢幕閱讀器裝置訪問文字以幫助視障人士
@@ -1272,9 +1272,9 @@
 	Part of	隸屬於
 	Summarize Options	彙總選項
 	Choose a layout:	選擇佈局：
-	Comments only	僅註解
-	Sort comments by:	註解排序依據：
-	Create PDF Comment Summary	建立 PDF 註解摘要
+	Comments only	僅批註
+	Sort comments by:	批註排序依據：
+	Create PDF Comment Summary	建立 PDF 批註摘要
 	Revert to the previously saved version of “{name}”? Changes since then can't be undone afterwards.	還原到“{name}”的上次儲存版本？此後的更改將無法復原。
 	Number pages	頁面編號
 	Style	樣式
@@ -1322,7 +1322,7 @@
 	to {n}	到 {n}
 	Replacement: pages of {name}	替換檔案：{name} 的頁面
 	of {name}	共 {name} 個
-	Only the page content changes: links, comments, form fields and bookmarks on the original pages stay.	僅更改頁面內容：原頁面的連結、註解、表單欄位和書籤保留。
+	Only the page content changes: links, comments, form fields and bookmarks on the original pages stay.	僅更改頁面內容：原頁面的連結、批註、表單欄位和書籤保留。
 	The replacement file doesn't have that many pages.	替換檔案沒有那麼多頁面。
 	Tagged PDF	標記的 PDF
 	Document Properties	文件內容
@@ -1390,7 +1390,7 @@
 	Document assembly	文件組裝
 	Content copying	內容複製
 	Content copying for accessibility	為無障礙複製內容
-	Commenting	註解
+	Commenting	批註
 	Filling of form fields	填寫表單欄位
 	No fonts are referenced by the pages.	頁面未引用任何字型。
 	PDF version	PDF 版本
@@ -1430,7 +1430,7 @@
 	{msg} to {dir}	{msg}到{dir}
 	Exporting… {d} of {t}	正在匯出…第{d}個，共{t}個
 	Choose a folder for the exported files	選擇匯出檔案的資料夾
-	New {tool} comments will look like this one	新的{tool}註解將採用此外觀
+	New {tool} comments will look like this one	新的{tool}批註將採用此外觀
 	This document can't be checked: it couldn't be read for editing	無法檢驗本文件：無法讀取進行編輯
 	The checker found no problems in this document.	檢驗器在本文件中未發現問題。
 	The checker found 1 problem which may prevent the document from being fully accessible.	檢驗器發現 1 個問題，可能導致文件無法完全無障礙。
@@ -1438,8 +1438,8 @@
 	The text is the same	文字相同
 	1 difference found	發現 1 處差異
 	{n} differences found	發現 {n} 處差異
-	Added 1 comment	已新增 1 條註解
-	Added {n} comments	已新增 {n} 條註解
+	Added 1 comment	已新增 1 條批註
+	Added {n} comments	已新增 {n} 條批註
 	Choose a folder for the results	選擇結果資料夾
 	Files for {name}	{name} 的檔案
 	An action is already running	已有操作正在執行
@@ -1543,9 +1543,9 @@
 	Add at least two files	至少新增兩個檔案
 	Couldn't add {name}: {e}	無法新增{name}：{e}
 	Couldn't combine files: {e}	無法合併檔案：{e}
-	Export comments	匯出註解
+	Export comments	匯出批註
 	Export form data	匯出表單資料
-	Comment and form data	註解和表單資料
+	Comment and form data	批註和表單資料
 	Export	匯出
 	Select data files to merge	選擇要合併的資料檔案
 	Form data and PDF forms	表單資料和 PDF 表單
@@ -1562,7 +1562,7 @@
 	Wrote {n} files to {dir}	已將{n}個檔案寫入{dir}
 	No pages match those choices	所選條件沒有匹配的頁面
 	Couldn't split: {e}	無法拆分：{e}
-	Couldn't summarize comments: {e}	無法彙總註解：{e}
+	Couldn't summarize comments: {e}	無法彙總批註：{e}
 	Couldn't open the result: {e}	無法開啟結果：{e}
 	Importing data arrives on the web with file pickers for data files	Web 端匯入資料將使用資料檔案選擇器
 	Exported to {path}	已匯出到{path}
@@ -1571,7 +1571,7 @@
 	Combined {n} files	已合併{n}個檔案
 	Extracted 1 page	已提取 1 頁
 	Extracted {n} pages	已提取{n}頁
-	Created a comment summary	已建立註解摘要
+	Created a comment summary	已建立批註摘要
 	Couldn't open {name}: {e}	無法開啟{name}：{e}
 	Couldn't read {name}: {e}	無法讀取{name}：{e}
 	Portable mode is off: {folder} can't be written ({error}). Settings are kept in your user folder instead.	可攜模式已關閉：無法寫入{folder}（{error}）。設定改為儲存在你的使用者資料夾中。
@@ -1600,7 +1600,7 @@
 	Nothing to undo	沒有可復原的操作
 	Nothing to redo	沒有可重做的操作
 	This document has no form fields you can fill in	本文件沒有可填寫的表單欄位
-	This document has no comments to flatten	本文件沒有可拼合的註解
+	This document has no comments to flatten	本文件沒有可拼合的批註
 	This document has no form fields to flatten	本文件沒有可拼合的表單欄位
 	There are no redaction marks (mark text, areas or pages first)	沒有遮蔽內容標記（請先標記文字、區域或頁面）
 	This document has no {kind} to change	本文件沒有可更改的{kind}
@@ -1836,14 +1836,14 @@
 	Move bookmark	移動書籤
 	Set bookmark destination	設定書籤目的地
 	Add stamp	新增印章
-	Delete comment	刪除註解
-	Edit comment	編輯註解
+	Delete comment	刪除批註
+	Edit comment	編輯批註
 	Erase	擦除
-	Lock comment	鎖定註解
-	Unlock comment	解鎖註解
-	Move comment	移動註解
-	Resize comment	調整註解大小
-	Change comment properties	變更註解內容
+	Lock comment	鎖定批註
+	Unlock comment	解鎖批註
+	Move comment	移動批註
+	Resize comment	調整批註大小
+	Change comment properties	變更批註內容
 	Add field	新增欄位
 	Change field properties	變更欄位內容
 	Delete field	刪除欄位
@@ -1874,7 +1874,7 @@
 	Delete link	刪除連結
 	Create link	建立連結
 	Flatten	平面化
-	Add sticky note	新增便利貼註解
+	Add sticky note	新增便利貼批註
 	Add highlight	新增螢光標示
 	Add underline	新增底線
 	Add strikethrough	新增刪除線
@@ -1893,7 +1893,7 @@
 	Add cloud	新增雲形
 	Add polygon	新增多邊形
 	Add connected lines	新增連續線段
-	Add callout	新增引線註解
+	Add callout	新增引線批註
 	Add inserted text	新增插入文字標記
 	Add file attachment	新增附件
 	Set status Accepted	設定為已接受

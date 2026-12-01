@@ -29,8 +29,8 @@ source = "Contributor-original: translations of the upstream English UI labels, 
 licence = "MIT"
 licence_file = "NOTICE"
 kind = "translation"
-usage = "Traditional Chinese UI strings, loaded by web/src/main.tsx"
-sha256 = "34af958312c74bb9061babed911c95c08a5067d525d96fab7c61cc75a3544e4b"
+usage = "Traditional Chinese UI strings, loaded by web/src/main.tsx; Kition changed every comment term (註解) to 批註 (2026-12-01)"
+sha256 = "68af718db389f4b78302d949a284d079d009ea449753b054ec3a413c6b92522f"
 
 [[asset]]
 path = "web/src/i18n/upstream/cs.tsv"

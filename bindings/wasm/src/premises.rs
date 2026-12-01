@@ -1539,6 +1539,14 @@ pub fn region(command: &str, params: &Value, objects: &Projection) -> Option<Val
         "script.set" => vec![json!(["scripts"])],
         "script.run" => vec![json!(["scripts"]), json!(["info"])],
         "file.setInitialView" => vec![json!(["view"])],
+        // file.properties: with `set`, the document information dictionary; without, a read.
+        "file.properties" => {
+            if params.get("set").is_some() {
+                vec![json!(["info"])]
+            } else {
+                Vec::new()
+            }
+        }
         "accessibility.fix" => match params.get("rule").and_then(Value::as_str) {
             Some("title") => vec![json!(["view"]), json!(["info"])],
             Some("tab-order") => Vec::new(),

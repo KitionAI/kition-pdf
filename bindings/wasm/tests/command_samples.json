@@ -117,5 +117,10 @@
   "params": {
    "page": 1
   }
+ },
+ "edit.find": {
+  "params": {
+   "text": "a"
+  }
  }
 }

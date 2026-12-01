@@ -226,9 +226,9 @@ fn selection_is_read_only_in_tool_metadata_bytes_history_and_document_summary() 
     let (mut automation, id) = open();
     let tool = tools().into_iter().find(|tool| tool.name == "text.select").unwrap();
     assert!(tool.read_only && !tool.destructive);
-    let before = call(&mut automation, "file.getInfo", json!({"doc":id}));
+    let before = call(&mut automation, "file.properties", json!({"doc":id}));
     let bytes = automation.session().docs()[0].bytes.clone();
     call(&mut automation, "text.select", json!({"doc":id,"page":1,"anchor":[56,54],"focus":[68,94]}));
-    assert_eq!(call(&mut automation, "file.getInfo", json!({"doc":id})), before);
+    assert_eq!(call(&mut automation, "file.properties", json!({"doc":id})), before);
     assert!(Arc::ptr_eq(&automation.session().docs()[0].bytes, &bytes));
 }

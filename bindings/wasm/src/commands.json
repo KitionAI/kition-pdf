@@ -264,7 +264,7 @@
    "type": "object"
   }
  },
- "file.getInfo": {
+ "file.properties": {
   "output": {
    "additionalProperties": true,
    "properties": {
@@ -316,6 +316,21 @@
      },
      "type": "object"
     },
+    "facts": {
+     "items": {
+      "additionalProperties": true,
+      "properties": {
+       "label": {
+        "type": "string"
+       },
+       "value": {
+        "type": "string"
+       }
+      },
+      "type": "object"
+     },
+     "type": "array"
+    },
     "fields": {
      "type": "array"
     },
@@ -336,6 +351,24 @@
     },
     "links": {
      "type": "array"
+    },
+    "metadata": {
+     "additionalProperties": true,
+     "properties": {
+      "author": {
+       "type": "string"
+      },
+      "keywords": {
+       "type": "string"
+      },
+      "subject": {
+       "type": "string"
+      },
+      "title": {
+       "type": "string"
+      }
+     },
+     "type": "object"
     },
     "outline": {
      "type": "array"
@@ -1040,6 +1073,51 @@
     },
     "text": {
      "type": "string"
+    }
+   },
+   "type": "object"
+  }
+ },
+ "file.print": {
+  "output": {
+   "additionalProperties": true,
+   "properties": {
+    "data": {
+     "type": "string"
+    },
+    "extension": {
+     "type": "string"
+    }
+   },
+   "type": "object"
+  }
+ },
+ "view.comments": {
+  "output": {
+   "additionalProperties": true,
+   "properties": {
+    "value": {
+     "type": "boolean"
+    }
+   },
+   "type": "object"
+  }
+ },
+ "edit.find": {
+  "output": {
+   "additionalProperties": true,
+   "properties": {
+    "count": {
+     "type": "number"
+    },
+    "current": {
+     "type": "number"
+    },
+    "match": {
+     "type": "json"
+    },
+    "matches": {
+     "type": "array"
     }
    },
    "type": "object"

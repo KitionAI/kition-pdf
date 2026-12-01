@@ -1777,6 +1777,7 @@ dependencies = [
 name = "kition-pdf-automation"
 version = "0.1.0"
 dependencies = [
+ "base64",
  "image",
  "kition-pdf-cos",
  "kition-pdf-engine",

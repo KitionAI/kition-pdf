@@ -179,7 +179,7 @@ features:
     dimension: [function, data-safety]
     priority: P1
     status: partial
-    commands: [file.getInfo, file.inspect, file.new, file.setInitialView, file.auditSpace, file.listRevisions, file.getHiddenInfo, file.removeHidden, file.flatten, file.removeMarks, action.list]
+    commands: [file.properties, file.inspect, file.new, file.setInitialView, file.auditSpace, file.listRevisions, file.getHiddenInfo, file.removeHidden, file.flatten, file.removeMarks, action.list]
     cases: [regressions/issue-remove-marks-selected-pages]
     paths: [bindings/wasm/src/lib.rs, bindings/wasm/tests/marks_regression.rs]
     target: "Adobe Acrobat"

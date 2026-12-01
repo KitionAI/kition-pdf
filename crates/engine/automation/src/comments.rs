@@ -15,8 +15,12 @@ use serde_json::{Value, json};
 
 use crate::{Args, Automation, Content, DEFAULT_DPI, MAX_DPI, Result, ToolError, encode_png, failed};
 
-/// Author used when a tool call names none.
-pub(crate) const DEFAULT_AUTHOR: &str = "Kition PDF";
+/// The author a comment-writing tool writes (`/T`): `name` (the author's display name) when given,
+/// else `author`, else none (an empty author leaves `/T` out). The kit has no name of its own
+/// (`KitCommon` CM-C5).
+pub(crate) fn author_of(a: &Args) -> Result<String> {
+    Ok(a.opt_str("name")?.or(a.opt_str("author")?).unwrap_or_default().to_string())
+}
 
 pub(crate) fn parse_color(s: &str) -> Result<Rgb> {
     let named = match s.to_ascii_lowercase().as_str() {
@@ -378,7 +382,7 @@ impl Automation {
                     let (w, h) = stamp.size();
                     let [x, y] = at("a stamp (its centre)")?;
                     let rect = rect_to_user(&info, [x - w / 2.0, y - h / 2.0, x + w / 2.0, y + h / 2.0]);
-                    let author = a.opt_str("author")?.unwrap_or(DEFAULT_AUTHOR).to_string();
+                    let author = author_of(a)?;
                     let by = dynamic.then(|| self.session.stamp_by_line(&author));
                     Shape::Stamp { rect, stamp, by }
                 }
@@ -485,7 +489,7 @@ impl Automation {
             style.width = w.max(0.0);
         }
         let contents = a.opt_str("body")?.unwrap_or_default().to_string();
-        let author = a.opt_str("author")?.unwrap_or(DEFAULT_AUTHOR).to_string();
+        let author = author_of(a)?;
         // Replace Text: the struck-out text and a grouped caret holding `contents`.
         if kind == "replace" {
             let Shape::TextMarkup { quads, .. } = shape else {
@@ -553,7 +557,7 @@ impl Automation {
         let info = self.doc(a)?.info.pages[page].clone();
         let [x, y] = a.need::<2>("at", "Fill & Sign")?;
         let at = to_user(&info, x, y);
-        let author = a.opt_str("author")?.unwrap_or(DEFAULT_AUTHOR).to_string();
+        let author = author_of(a)?;
         let kind = a.str("type")?;
         if let Some(path) = a.opt_str("path")? {
             if !matches!(kind, "signature" | "initials") || a.opt_str("text")?.is_some() {
@@ -610,7 +614,7 @@ impl Automation {
 
     pub(crate) fn comment_reply(&mut self, a: &Args) -> Result<Value> {
         let (page, index) = self.comment_target(a)?;
-        let author = a.opt_str("author")?.unwrap_or(DEFAULT_AUTHOR).to_string();
+        let author = author_of(a)?;
         let before = self.comment_names(a)?;
         let mut out = self.apply(a, Edit::ReplyToAnnotation { page, index, text: a.str("body")?.to_string(), author })?;
         let added = self.added_since(a, &before, |c| c.page == page && c.in_reply_to.is_some())?;
@@ -641,7 +645,7 @@ impl Automation {
             return Ok(out);
         }
         let state = if resolved { ReviewState::Completed } else { ReviewState::None };
-        let author = a.opt_str("author")?.unwrap_or(DEFAULT_AUTHOR).to_string();
+        let author = author_of(a)?;
         let mut out = self.apply(a, Edit::SetAnnotationStatus { page, index, state, author })?;
         out["resolved"] = json!(resolved);
         Ok(out)
@@ -651,14 +655,14 @@ impl Automation {
         let (page, index) = self.comment_target(a)?;
         let name = a.str("state")?;
         let state = ReviewState::from_name(name).ok_or_else(|| ToolError::InvalidArgs(format!("unknown review state {name:?}")))?;
-        let author = a.opt_str("author")?.unwrap_or(DEFAULT_AUTHOR).to_string();
+        let author = author_of(a)?;
         self.apply(a, Edit::SetAnnotationStatus { page, index, state, author })
     }
 
     pub(crate) fn comment_mark(&mut self, a: &Args) -> Result<Value> {
         let (page, index) = self.comment_target(a)?;
         let marked = a.opt_bool("marked")?.unwrap_or(true);
-        let author = a.opt_str("author")?.unwrap_or(DEFAULT_AUTHOR).to_string();
+        let author = author_of(a)?;
         self.apply(a, Edit::MarkAnnotation { page, index, marked, author })
     }
 
@@ -673,6 +677,16 @@ impl Automation {
         let hidden = a.opt_bool("hidden")?.unwrap_or(true);
         self.session.set_hide_comments(id, hidden);
         Ok(json!({ "hidden": hidden }))
+    }
+
+    /// `view.comments`: shows or hides the comments panel (`value`; without it, toggles). A view
+    /// setting kept like Hide all comments: the file, the history and the pages do not change.
+    pub(crate) fn comments_panel(&mut self, a: &Args) -> Result<Value> {
+        let doc = self.doc(a)?;
+        let (id, shows) = (doc.id, doc.comments_panel());
+        let value = a.opt_bool("value")?.unwrap_or(!shows);
+        self.session.set_comments_panel(id, value);
+        Ok(json!({ "value": value }))
     }
 
     pub(crate) fn comments_summarize(&mut self, a: &Args) -> Result<Value> {
@@ -780,7 +794,8 @@ impl Automation {
                 bytes: std::sync::Arc::new(bytes),
                 page: a.opt_int("filePage")?.unwrap_or(1).max(1) as usize - 1,
             },
-            author: a.opt_str("author")?.unwrap_or(DEFAULT_AUTHOR).to_string(),
+            // `name` labels the stamp here, so only `author` is its author.
+            author: a.opt_str("author")?.unwrap_or_default().to_string(),
         };
         self.apply(a, edit)
     }

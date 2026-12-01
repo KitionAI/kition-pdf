@@ -222,10 +222,11 @@ fn takes_a_font_for_chinese_text_a_pdf_does_not_embed() {
 fn the_catalog_flags_as_mutating_exactly_what_changes_the_document() {
     let doc = PdfDocument::create("Flags.pdf", 0, 0).unwrap();
     let mutates = |id: &str| doc.commands().into_iter().find(|command| command.id == id).unwrap_or_else(|| panic!("no {id}")).mutates;
-    for id in ["edit.undo", "edit.redo", "file.setBackground", "file.removeHidden", "file.flatten"] {
+    // file.properties reads the document's properties and, with `set`, changes its metadata.
+    for id in ["edit.undo", "edit.redo", "file.setBackground", "file.removeHidden", "file.flatten", "file.properties"] {
         assert!(mutates(id), "{id} changes the document");
     }
-    for id in ["file.getInfo", "text.extract", "comment.list", "file.render", "file.inspect"] {
+    for id in ["text.extract", "comment.list", "file.render", "file.inspect"] {
         assert!(!mutates(id), "{id} does not change the document");
     }
 }

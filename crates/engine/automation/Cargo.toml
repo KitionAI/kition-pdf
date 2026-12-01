@@ -17,6 +17,7 @@ kition-pdf-organize = { workspace = true }
 kition-pdf-platform = { workspace = true }
 serde_json = { workspace = true }
 png = "0.18"
+base64 = "0.22"
 
 [dev-dependencies]
 kition-pdf-cos = { workspace = true }

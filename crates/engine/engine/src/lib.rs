@@ -319,6 +319,8 @@ pub struct Document {
     pub xfa_warnings: Vec<String>,
     /// The document's KDM replica and what it last saw ([`kdm_bridge`]).
     link: kdm_bridge::Link,
+    /// Whether the comments panel shows (View ▸ Comments): a view setting, not saved.
+    comments_panel: bool,
 }
 
 impl Document {
@@ -471,6 +473,11 @@ impl Document {
     /// Whether comments are hidden (Comments ▸ Hide all comments).
     pub fn comments_hidden(&self) -> bool {
         self.config.hide_comments
+    }
+
+    /// Whether the comments panel shows (View ▸ Comments).
+    pub fn comments_panel(&self) -> bool {
+        self.comments_panel
     }
 
     /// The label of the person's next undo step (engine rule E14a: the person's).
@@ -2616,6 +2623,7 @@ impl Session {
             xfa_template: None,
             xfa_warnings: Vec::new(),
             link,
+            comments_panel: false,
         });
         Ok(id)
     }
@@ -3542,6 +3550,15 @@ impl Session {
         doc.renderer = RenderPool::new(doc.display.clone(), render_threads(), doc.config.clone());
         doc.generation += 1;
         true
+    }
+
+    /// Show or hide the comments panel (View ▸ Comments): a view setting, so neither the file, the
+    /// history nor what the pages draw changes. Returns whether anything changed.
+    pub fn set_comments_panel(&mut self, id: DocId, show: bool) -> bool {
+        let Some(doc) = self.docs.iter_mut().find(|d| d.id == id) else { return false };
+        let changed = doc.comments_panel != show;
+        doc.comments_panel = show;
+        changed
     }
 
     /// Summarize Comments ("Comments only" layout): a new PDF listing every comment

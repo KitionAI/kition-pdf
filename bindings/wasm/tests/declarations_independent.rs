@@ -384,6 +384,8 @@ fn readings(doc: &mut PdfDocument) -> Vec<Row> {
         // tab-order: /Tabs on every page.
         row("accessibility.fix", json!({ "rule": "tab-order" }), &pages(STAR), &[("pdf", "pages")], &[]),
         // ---- Document settings.
+        // file.properties with set: the information dictionary it reads and rewrites.
+        row("file.properties", json!({ "set": { "title": "T" } }), &[], &[], &["info"]),
         // file.setInitialView: the initial view it reads and rewrites; `page` by number to a page
         // object. was: the whole document.
         row("file.setInitialView", json!({ "layout": "single" }), &[], &[], &["view"]),

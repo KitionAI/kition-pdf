@@ -18,7 +18,7 @@ tools() -> Vec<ToolDef>                                  // name, title, descrip
 
 ## Conventions
 
-- A tool the kit offers as a command is named by its command id (`page.rotate`, `file.getInfo`: Kition's command naming standard) and its parameters are lower camel case (`toPage`). The tools only the headless executable offers keep `snake_case` names (`doc_open`, `doc_save`). `ToolDef::command` links a tool to the registry id it automates (`page.rotate`), and `command_list` reports the link.
+- A tool the kit offers as a command is named by its command id (`page.rotate`, `file.properties`: Kition's command naming standard) and its parameters are lower camel case (`toPage`). The tools only the headless executable offers keep `snake_case` names (`doc_open`, `doc_save`). `ToolDef::command` links a tool to the registry id it automates (`page.rotate`), and `command_list` reports the link.
 - Pages and positions are **1-based**. Rectangles are PDF points with the origin at the top-left of the displayed page.
 - Unknown arguments are rejected, so typos fail loudly.
 - Tools that change a document return its summary (`doc`, `pages`, `dirty`, `undo`, `redo`, …).
@@ -96,8 +96,25 @@ ignored with a `warnings` array; required values and paths still go through the 
 `command_batch {steps: [{id, params?}], stop_on_error?}` returns `completed`, `failed`, and per-step
 `{ok, result?, error?}` entries. The default is to stop at the first error; earlier edits remain.
 `file.inspect {doc?}` returns one document's info, or `{documents: [...]}` for all open documents.
-`file.render {doc?, page?, maxSide?}` returns a PNG (page defaults to 1, maximum side defaults
+`file.render {doc?, page?, maxSize?}` returns a PNG (page defaults to 1, maximum side defaults
 to 1024, allowed 1–4096). Omit `doc` only when exactly one document is open.
+
+`file.properties {doc, set?}` returns the document's info with `facts` (`[{label, value}]` for a
+person: file size, PDF version, pages, page size, tagged, security, producer, creator, what the
+document holds) and `metadata` (`title`, `author`, `subject`, `keywords`, empty strings when
+absent). `set` (an object of those keys) changes them as one undo step first.
+`file.print {doc, pages?}` returns `{data, extension: "pdf"}`: the PDF to print in base64, the
+working file with every edit as Save writes it (or only `pages`, a range such as `"1-3,5"`); the
+document is not saved.
+`edit.find {doc, text, matchCase?, wholeWord?, backward?, page?}` is the find bar: each document
+keeps its search, so the same call again steps to the next match (`backward`: the previous),
+wrapping round; new text or options, or an edit since, search again from `page`. It returns
+`{count, current, match, matches}` with `current` from 1 and each match `{page, rects}` as
+`text.find` gives them.
+`view.comments {doc, value?}` records whether the comments panel shows (toggles without `value`),
+a view setting like `comment.hide`, and returns `{value}`.
+Comment-writing tools take `name` (the author's display name) and `author`; the comment's author
+is `name`, else `author`, else none (the kit has no author name of its own).
 
 Exports complete synchronously.
 

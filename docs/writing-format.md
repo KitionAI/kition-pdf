@@ -83,15 +83,19 @@ Defaults the engine states in its schemas (other defaults are named in the param
 | `comment.resolve` | `resolved` | `true` |
 | `comment.previewImage` | `dpi` | `96` |
 | `comment.previewImage` | `layer` | `"background"` |
+| `edit.find` | `backward` | `false` |
+| `edit.find` | `matchCase` | `false` |
+| `edit.find` | `wholeWord` | `false` |
 | `view.rotate` | `degrees` | `90` |
 
 ## Commands
 
-110 commands, by menu.
+113 commands, by menu.
 
 ### Document
 
-- `file.getInfo` (reads): Metadata, page sizes and labels, bookmarks, annotations, form fields, links, layers, attachments, fonts, security and repair notes. No parameters.
+- `file.properties` (writes): Reads the file's facts and metadata, or sets its metadata. Without set, answers facts (a list of { label, value } for a person: file size, PDF version, pages, page size, tagged, security, producer, creator and what the document holds), metadata (title, author, subject and keywords, empty strings when absent) and the document's details: metadata, page sizes and labels, bookmarks, annotations, form fields, links, layers, attachments, fonts, security and repair notes. With set, changes the metadata it names as one undo step and answers the new properties.
+  - `set` object, The metadata to change, each a string: title, author, subject, keywords (as metadata names them). Other keys are refused.
 - `file.getHiddenInfo` (reads): What Remove Hidden Information would remove, by category (metadata, attachments, comments, form-fields, hidden-text, hidden-layers, bookmarks, links-actions-scripts, private-data) with counts. No parameters.
 - `file.removeHidden` (writes): Remove the listed categories (see file.getHiddenInfo), or every category when none are listed (Sanitize Document). Form fields are flattened so their values stay visible. The next save rewrites the whole file. Undoable until saved.
   - `categories` string[]
@@ -172,7 +176,9 @@ Defaults the engine states in its schemas (other defaults are named in the param
 - `file.flatten` (writes): Merge comment and/or form field appearances into the page content, so they print and display everywhere but can no longer be edited. Undoable until saved.
   - `comments` boolean, Flatten comments. Default: true, or the opposite of fields when only fields is given.
   - `fields` boolean, Flatten form fields. Default: true, or the opposite of comments when only comments is given.
-- `file.inspect` (reads): With doc, return file.getInfo; otherwise return information for every open document (empty documents array when none are open). No parameters.
+- `file.inspect` (reads): With doc, return the document's details as file.properties answers them; otherwise return information for every open document (empty documents array when none are open). No parameters.
+- `file.print` (reads): The PDF to print, as the host's print dialog takes it: data (the document's current bytes in base64, with every edit, as Save would write them) and extension (pdf). With pages, only those pages. Changes nothing and does not save the document.
+  - `pages` string, The pages to print, a range of page numbers from 1 such as "1-3,5". Default: every page.
 
 ### Pages
 
@@ -391,6 +397,7 @@ Defaults the engine states in its schemas (other defaults are named in the param
   - `author` string
   - `format` string, For type date: this pattern instead of the date-format preference, e.g. "dd.mm.yyyy".
   - `language` string, For type date: month and weekday names in this language code (see fillSign.setDateFormat) instead of the preference.
+  - `name` string, The author's display name, written as the comment's author (instead of author when both are given). Without name or author the comment has no author.
   - `page` integer, required, (minimum 1)
   - `text` string, (minLength 1)
   - `type` string, required, one of `text` | `check` | `cross` | `dot` | `line` | `date` | `signature` | `initials`
@@ -406,6 +413,7 @@ Defaults the engine states in its schemas (other defaults are named in the param
   - `codes` string[], Redaction codes from codeSet, e.g. ["(b)(6)"]. (minItems 1)
   - `fill` string, #RRGGBB or a colour name.
   - `find` string, (minLength 1)
+  - `name` string, The author's display name, written as the comment's author (instead of author when both are given). Without name or author the comment has no author.
   - `overlay` string
   - `page` integer, (minimum 1)
   - `pages` integer[], 1-based page numbers to search or mark (default: all). (minItems 1)
@@ -451,16 +459,19 @@ Defaults the engine states in its schemas (other defaults are named in the param
 - `measure.distance` (writes): Add an undoable two-point distance annotation using the scale of the first point's viewport.
   - `author` string, (maxLength 512)
   - `label` string, (maxLength 512)
+  - `name` string, The author's display name, written as the comment's author (instead of author when both are given). Without name or author the comment has no author.
   - `page` integer, required, (minimum 1)
   - `points` array[], required, (maxItems 2048, minItems 1)
 - `measure.perimeter` (writes): Add an undoable connected-line length annotation. To include a closing edge, repeat the first point at the end.
   - `author` string, (maxLength 512)
   - `label` string, (maxLength 512)
+  - `name` string, The author's display name, written as the comment's author (instead of author when both are given). Without name or author the comment has no author.
   - `page` integer, required, (minimum 1)
   - `points` array[], required, (maxItems 2048, minItems 1)
 - `measure.area` (writes): Add an undoable area annotation from a simple polygon. The last edge closes automatically.
   - `author` string, (maxLength 512)
   - `label` string, (maxLength 512)
+  - `name` string, The author's display name, written as the comment's author (instead of author when both are given). Without name or author the comment has no author.
   - `page` integer, required, (minimum 1)
   - `points` array[], required, (maxItems 2048, minItems 1)
 - `measure.getInfo` (reads): Calculate a live distance, perimeter or area, deltas, angle and scale without adding an annotation. Incomplete paths are allowed.
@@ -508,6 +519,7 @@ Defaults the engine states in its schemas (other defaults are named in the param
   - `from` number[], [x, y] in points from the top-left of the displayed page. (maxItems 2, minItems 2)
   - `icon` string, note: Comment, Note, Help, Insert, Key, NewParagraph, Paragraph; attachment: PushPin, Paperclip, Graph, Tag.
   - `knee` number[], [x, y] in points from the top-left of the displayed page. (maxItems 2, minItems 2)
+  - `name` string, The author's display name, written as the comment's author (instead of author when both are given). Without name or author the comment has no author.
   - `opacity` number, (maximum 1, minimum 0)
   - `page` integer, The page (from 1), instead of anchor's. (minimum 1)
   - `points` array[], (minItems 2)
@@ -522,18 +534,22 @@ Defaults the engine states in its schemas (other defaults are named in the param
   - `author` string
   - `body` string, required, (minLength 1)
   - `id` string, required, The thread's id (from comment.list): its annotation's /NM, or for one without, the id the object model gives it.
+  - `name` string, The author's display name, written as the comment's author (instead of author when both are given). Without name or author the comment has no author.
 - `comment.resolve` (writes): Resolve a thread (resolved true, the default) or reopen it (false). Resolving records the review state completed, unless the thread already has a resolving state (accepted, rejected, cancelled, completed); reopening records none. Undoable.
   - `author` string
   - `id` string, required, The thread's id (from comment.list): its annotation's /NM, or for one without, the id the object model gives it.
+  - `name` string, The author's display name, written as the comment's author (instead of author when both are given). Without name or author the comment has no author.
   - `resolved` boolean, default `true`
 - `comment.setReviewState` (writes): Set a thread's review state (none, accepted, rejected, cancelled, completed), recorded as a state reply. accepted, rejected, cancelled and completed resolve the thread. Undoable.
   - `author` string
   - `id` string, required, The thread's id (from comment.list): its annotation's /NM, or for one without, the id the object model gives it.
+  - `name` string, The author's display name, written as the comment's author (instead of author when both are given). Without name or author the comment has no author.
   - `state` string, required, one of `none` | `accepted` | `rejected` | `cancelled` | `completed`
 - `comment.mark` (writes): Mark or unmark a thread with a checkmark (Mark with checkmark), recorded as a private reply. Undoable.
   - `author` string
   - `id` string, required, The thread's id (from comment.list): its annotation's /NM, or for one without, the id the object model gives it.
   - `marked` boolean, Default true.
+  - `name` string, The author's display name, written as the comment's author (instead of author when both are given). Without name or author the comment has no author.
 - `comment.lock` (writes): Lock or unlock a thread's annotation (Properties ▸ Locked). Locked comments can't be moved, resized, restyled or deleted; their text stays editable. Undoable.
   - `id` string, required, The thread's id (from comment.list): its annotation's /NM, or for one without, the id the object model gives it.
   - `locked` boolean, Default true.
@@ -614,15 +630,23 @@ Defaults the engine states in its schemas (other defaults are named in the param
   - `scope` string, one of `person` | `agent`, The undo history: the person's or the agents' (KitModel M12a). Default: that of who runs the tool.
 - `edit.redo` (writes): Redo the last undone edit of a document in one undo history: the person's or the agents' (scope), else that of who runs the tool.
   - `scope` string, one of `person` | `agent`, The undo history: the person's or the agents' (KitModel M12a). Default: that of who runs the tool.
+- `edit.find` (reads): The editor frame's find bar: finds text and steps through the matches. A call with new text or options, or after the document changed, searches again and shows the first match on or after page (with backward, the last before it); the same call again shows the next match (with backward, the previous), wrapping round. Answers count, current (the match shown, from 1; 0 without matches), match ({ page, rects } as text.find gives them, or null) and matches. Empty text clears the search.
+  - `backward` boolean, default `false`, The previous match instead of the next.
+  - `matchCase` boolean, default `false`, Match upper and lower case as written.
+  - `page` integer, Where a new search starts (a page number from 1). Default: the first page. (minimum 1)
+  - `text` string, required, The text to find (whitespace-normalised). Empty clears the search.
+  - `wholeWord` boolean, default `false`, Only matches with no letter or digit right before or after them.
 
 ### (no menu)
 
 - `edit.batch` (writes): Run several commands on one document as one undo step, all or nothing: steps (1-1000), each a command id (as the document's command list names it, e.g. comment.add) and its params (doc is the batch's). A step that fails takes back the steps before it, and the batch changes nothing and leaves no undo step. label names the undo step (default: the first step's name). Undo, redo, batches and commands that open, close or save documents cannot be steps.
   - `label` string, The undo step's name.
   - `steps` object[], required, (maxItems 1000, minItems 1)
-- `file.render` (reads): Render a PNG bounded by maxSide (default 1024), without changing or saving the document. Page defaults to 1; doc may be omitted when exactly one document is open.
-  - `maxSide` integer, (maximum 4096, minimum 1)
+- `file.render` (reads): Render a PNG bounded by maxSize (default 1024), without changing or saving the document. Page defaults to 1; doc may be omitted when exactly one document is open.
+  - `maxSize` integer, The longest side of the picture in pixels (default 1024). (maximum 4096, minimum 1)
   - `page` integer, (minimum 1)
+- `view.comments` (reads): Shows or hides the comments panel (the editor's own panel follows the editor frame); answers whether it shows.
+  - `value` boolean, true shows the panel, false hides it. Without it, the panel toggles.
 - `view.rotate` (reads): Turns how the pages are shown by a multiple of 90 degrees, clockwise or back, without changing the file: no page is rotated, nothing becomes unsaved and there is no undo step. Answers the view's rotation now.
   - `degrees` integer, default `90`, How far to turn the view: a multiple of 90, clockwise; negative turns it counterclockwise (-90 is a quarter turn back). Defaults to 90.
 - `view.setLayout` (reads): Sets how the pages are laid out in the view: one or two a row (with the first page alone as a cover), continuous or a row at a time, with or without gaps between them. Changes no file: nothing becomes unsaved and there is no undo step. Answers the layout now.

@@ -126,7 +126,7 @@ fn open_inspect_render_and_find() {
     assert_eq!(opened["editable"], true);
     let doc = opened["doc"].as_u64().unwrap();
 
-    let info = ok(&mut a, "file.getInfo", json!({ "doc": doc }));
+    let info = ok(&mut a, "file.properties", json!({ "doc": doc }));
     assert_eq!(info["pages"].as_array().unwrap().len(), 3);
     assert_eq!(info["pages"][0]["width"], 200.0);
     assert_eq!(info["pages"][1]["label"], "2");
@@ -146,6 +146,120 @@ fn open_inspect_render_and_find() {
     let decoder = png::Decoder::new(std::io::Cursor::new(data.as_slice()));
     let info = decoder.read_info().unwrap().info().clone();
     assert_eq!((info.width, info.height), (200, 300));
+}
+
+/// file.properties answers facts for a person and the metadata a person may change, with every
+/// detail it answered before; `set` changes the metadata as one undo step.
+#[test]
+fn file_properties_reads_facts_and_sets_metadata_in_one_step() {
+    let dir = workdir("properties");
+    let mut a = auto(&dir);
+    let doc = ok(&mut a, "doc_open", json!({ "path": "a.pdf" }))["doc"].as_u64().unwrap();
+    let props = ok(&mut a, "file.properties", json!({ "doc": doc }));
+    let fact = |props: &Value, label: &str| {
+        props["facts"].as_array().unwrap().iter().find(|f| f["label"] == label).map(|f| f["value"].as_str().unwrap().to_owned())
+    };
+    assert_eq!(fact(&props, "Pages").as_deref(), Some("3"), "{props}");
+    assert_eq!(fact(&props, "Page size").as_deref(), Some("200 × 300 pt (70.6 × 105.8 mm)"));
+    assert_eq!(fact(&props, "Tagged").as_deref(), Some("No"));
+    assert!(fact(&props, "File size").unwrap().contains(" bytes"));
+    assert_eq!(props["metadata"], json!({ "title": "", "author": "", "subject": "", "keywords": "" }));
+    assert_eq!(props["pages"].as_array().unwrap().len(), 3, "the details it answered before stay");
+
+    let set = ok(&mut a, "file.properties", json!({ "doc": doc, "set": { "title": "Report", "author": "Ada" } }));
+    assert_eq!((set["metadata"]["title"].as_str(), set["metadata"]["author"].as_str()), (Some("Report"), Some("Ada")));
+    assert_eq!(set["title"], "Report");
+    assert_eq!(set["document"]["dirty"], true);
+    ok(&mut a, "edit_undo", json!({ "doc": doc }));
+    let undone = ok(&mut a, "file.properties", json!({ "doc": doc }));
+    assert_eq!(undone["metadata"], json!({ "title": "", "author": "", "subject": "", "keywords": "" }), "one undo takes back both");
+    assert!(undone["document"]["undo"].is_null(), "one undo step: {undone}");
+
+    let refused = a.call("file.properties", &json!({ "doc": doc, "set": { "creator": "x" } })).unwrap_err();
+    assert!(matches!(&refused, ToolError::InvalidArgs(m) if m.contains("creator")), "{refused:?}");
+}
+
+/// file.print answers the document's current bytes (every edit, not saved) as base64 PDF data, or
+/// only the pages asked for.
+#[test]
+fn file_print_answers_the_pdf_to_print() {
+    use base64::Engine as _;
+    let dir = workdir("print");
+    let mut a = auto(&dir);
+    let doc = ok(&mut a, "doc_open", json!({ "path": "a.pdf" }))["doc"].as_u64().unwrap();
+    ok(&mut a, "page.delete", json!({ "doc": doc, "pages": [3] }));
+    let pages_of = |a: &mut Automation, answer: &Value, name: &str| {
+        assert_eq!(answer["extension"], "pdf");
+        let bytes = base64::engine::general_purpose::STANDARD.decode(answer["data"].as_str().unwrap()).unwrap();
+        assert!(bytes.starts_with(b"%PDF-"));
+        std::fs::write(dir.join(name), bytes).unwrap();
+        ok(a, "doc_open", json!({ "path": name }))["pages"].as_u64().unwrap()
+    };
+    let all = ok(&mut a, "file.print", json!({ "doc": doc }));
+    let n = ok(&mut a, "file.properties", json!({ "doc": doc }))["document"]["pages"].as_u64().unwrap();
+    assert_eq!(pages_of(&mut a, &all, "all.pdf"), n);
+    assert_eq!(n, 2, "the edit is in what prints");
+    assert_eq!(ok(&mut a, "file.properties", json!({ "doc": doc }))["document"]["dirty"], true, "printing saves nothing");
+    let some = ok(&mut a, "file.print", json!({ "doc": doc, "pages": "2" }));
+    assert_eq!(pages_of(&mut a, &some, "some.pdf"), 1);
+}
+
+/// view.comments records whether the comments panel shows: a view setting, no edit.
+#[test]
+fn view_comments_toggles_the_panel_without_an_edit() {
+    let dir = workdir("comments-panel");
+    let mut a = auto(&dir);
+    let doc = ok(&mut a, "doc_open", json!({ "path": "a.pdf" }))["doc"].as_u64().unwrap();
+    assert_eq!(ok(&mut a, "view.comments", json!({ "doc": doc })), json!({ "value": true }));
+    assert_eq!(ok(&mut a, "view.comments", json!({ "doc": doc })), json!({ "value": false }));
+    assert_eq!(ok(&mut a, "view.comments", json!({ "doc": doc, "value": true })), json!({ "value": true }));
+    assert_eq!(ok(&mut a, "view.comments", json!({ "doc": doc, "value": true })), json!({ "value": true }));
+    let props = ok(&mut a, "file.properties", json!({ "doc": doc }));
+    assert_eq!((props["document"]["dirty"].as_bool(), props["document"]["undo"].is_null()), (Some(false), true));
+}
+
+/// edit.find: a new search shows the first match on or after `page`, the same call steps to the
+/// next (backward: the previous) and wraps round; other options or an edit search again.
+#[test]
+fn edit_find_steps_through_matches_and_searches_again_after_a_change() {
+    let dir = workdir("edit-find");
+    let mut a = auto(&dir);
+    let doc = ok(&mut a, "doc_open", json!({ "path": "a.pdf" }))["doc"].as_u64().unwrap();
+    let full = |a: &mut Automation, mut args: Value| {
+        args["doc"] = json!(doc);
+        let found = ok(a, "edit.find", args);
+        let page = found["match"]["page"].as_u64();
+        (found["count"].as_u64().unwrap(), found["current"].as_u64().unwrap(), page, found)
+    };
+    // count, current and the shown match's page.
+    let find = |a: &mut Automation, args: Value| {
+        let (count, current, page, _) = full(a, args);
+        (count, current, page)
+    };
+    // A new search from page 2.
+    let (count, current, page, found) = full(&mut a, json!({ "text": "page", "page": 2 }));
+    assert_eq!((count, current, page), (3, 2, Some(2)), "{found}");
+    assert_eq!(found["matches"].as_array().unwrap().len(), 3);
+    let reference = ok(&mut a, "text.find", json!({ "doc": doc, "query": "page" }));
+    assert_eq!(found["match"]["rects"], reference["matches"][1]["rects"], "rects as text.find gives them");
+    // Next, then wrap round to the first.
+    assert_eq!(find(&mut a, json!({ "text": "page" })), (3, 3, Some(3)));
+    assert_eq!(find(&mut a, json!({ "text": "page" })), (3, 1, Some(1)));
+    // Previous wraps round to the last.
+    assert_eq!(find(&mut a, json!({ "text": "page", "backward": true })), (3, 3, Some(3)));
+    assert_eq!(find(&mut a, json!({ "text": "page", "backward": true })), (3, 2, Some(2)));
+    // Other options search again: Match case finds nothing; then a new backward search from page 3.
+    let (count, current, page, found) = full(&mut a, json!({ "text": "page", "matchCase": true }));
+    assert_eq!((count, current, page), (0, 0, None), "{found}");
+    assert!(found["match"].is_null());
+    assert_eq!(find(&mut a, json!({ "text": "Page", "matchCase": true, "backward": true, "page": 3 })), (3, 2, Some(2)));
+    assert_eq!(find(&mut a, json!({ "text": "Page", "matchCase": true, "wholeWord": true })), (3, 1, Some(1)));
+    // An edit searches again.
+    ok(&mut a, "page.delete", json!({ "doc": doc, "pages": [1] }));
+    assert_eq!(find(&mut a, json!({ "text": "Page", "matchCase": true, "wholeWord": true })), (2, 1, Some(1)));
+    // Empty text clears the search.
+    assert_eq!(find(&mut a, json!({ "text": "" })), (0, 0, None));
+    assert_eq!(find(&mut a, json!({ "text": "Page", "page": 2 })), (2, 2, Some(2)));
 }
 
 #[test]
@@ -176,7 +290,7 @@ fn edit_undo_redo_and_save_round_trip() {
 
     let mut b = auto(&dir);
     let re = ok(&mut b, "doc_open", json!({ "path": "out/edited.pdf" }))["doc"].as_u64().unwrap();
-    let info = ok(&mut b, "file.getInfo", json!({ "doc": re }));
+    let info = ok(&mut b, "file.properties", json!({ "doc": re }));
     assert_eq!(info["title"], "Automated");
     assert_eq!(info["pages"][0]["rotation"], 90);
     assert_eq!(page_text(&mut b, re), ["Page 3", "Page 2", "Page 1", ""]);
@@ -259,7 +373,7 @@ fn errors_are_specific_and_safe() {
     assert!(matches!(err(&mut a, "page.delete", json!({ "doc": doc, "pages": [0] })), ToolError::InvalidArgs(_)));
     assert!(matches!(err(&mut a, "page.delete", json!({ "doc": doc, "page": [1] })), ToolError::InvalidArgs(m) if m.contains("unknown argument")));
     assert!(matches!(err(&mut a, "page.rotate", json!({ "doc": doc, "pages": [1], "degrees": 45 })), ToolError::InvalidArgs(_)));
-    assert!(matches!(err(&mut a, "file.getInfo", json!({ "doc": 99 })), ToolError::Failed(_)));
+    assert!(matches!(err(&mut a, "file.properties", json!({ "doc": 99 })), ToolError::Failed(_)));
     assert!(matches!(err(&mut a, "edit_undo", json!({ "doc": doc })), ToolError::Failed(_)));
 
     // Unsaved changes are never dropped silently.
@@ -915,7 +1029,7 @@ fn protecting_through_tools() {
     let dir = workdir("protect");
     let mut a = auto(&dir);
     let doc = ok(&mut a, "doc_open", json!({ "path": "a.pdf" }))["doc"].as_u64().unwrap();
-    assert_eq!(ok(&mut a, "file.getInfo", json!({ "doc": doc }))["security"]["protected"], false);
+    assert_eq!(ok(&mut a, "file.properties", json!({ "doc": doc }))["security"]["protected"], false);
     assert!(matches!(a.call("file.protect", &json!({ "doc": doc })), Err(ToolError::Failed(_))), "a password is required");
     let r = ok(
         &mut a,
@@ -962,7 +1076,7 @@ fn signing_an_encrypted_form_through_tools() {
     ok(&mut a, "doc_save", json!({ "doc": doc, "path": "form.pdf" }));
     let mut b = auto(&dir);
     let form = ok(&mut b, "doc_open", json!({ "path": "form.pdf" }))["doc"].as_u64().unwrap();
-    assert_eq!(ok(&mut b, "file.getInfo", json!({ "doc": form }))["security"]["protected"], true);
+    assert_eq!(ok(&mut b, "file.properties", json!({ "doc": form }))["security"]["protected"], true);
     match b.call(
         "sign_document",
         &json!({ "doc": form, "id": "ada.p12", "password": "secret1", "page": 1, "rect": [200, 200, 380, 250], "out": "new.pdf" }),
@@ -977,7 +1091,7 @@ fn signing_an_encrypted_form_through_tools() {
     assert!(signed.starts_with(&original), "an incremental update");
     let mut c = auto(&dir);
     let re = ok(&mut c, "doc_open", json!({ "path": "signed.pdf" }))["doc"].as_u64().unwrap();
-    assert_eq!(ok(&mut c, "file.getInfo", json!({ "doc": re }))["security"]["protected"], true, "still encrypted");
+    assert_eq!(ok(&mut c, "file.properties", json!({ "doc": re }))["security"]["protected"], true, "still encrypted");
     ok(&mut c, "sign_trust", json!({ "paths": ["ada.p12"], "password": "secret1" }));
     let list = ok(&mut c, "signature.list", json!({ "doc": re }));
     assert_eq!((list["all_valid"].as_bool(), list["signatures"][0]["status"].as_str()), (Some(true), Some("valid")), "{list}");
@@ -1007,7 +1121,7 @@ fn combine_opens_protected_files_with_their_passwords() {
     assert!(!done.to_string().contains("boss"), "passwords are never echoed");
     let out = done["document"]["doc"].as_u64().unwrap();
     assert_eq!(page_text(&mut a, out), ["Page 1", "Page 2", "Page 3", "Page 1", "Page 2"]);
-    assert_eq!(ok(&mut a, "file.getInfo", json!({ "doc": out }))["security"]["protected"], false, "the result is not encrypted");
+    assert_eq!(ok(&mut a, "file.properties", json!({ "doc": out }))["security"]["protected"], false, "the result is not encrypted");
 }
 
 /// Restrictions exist only behind a permissions password: openPassword alone encrypts and
@@ -1023,7 +1137,7 @@ fn protecting_with_an_open_password_alone_restricts_nothing() {
             other => panic!("{key} without permissionsPassword: {other:?}"),
         }
     }
-    assert_eq!(ok(&mut a, "file.getInfo", json!({ "doc": doc }))["security"]["protected"], false, "a refused call changes nothing");
+    assert_eq!(ok(&mut a, "file.properties", json!({ "doc": doc }))["security"]["protected"], false, "a refused call changes nothing");
     let r = ok(&mut a, "file.protect", json!({ "doc": doc, "openPassword": "openme" }));
     assert_eq!(
         (r["security"]["protected"].as_bool(), r["security"]["copy"].as_bool(), r["security"]["modify"].as_bool()),
@@ -1033,7 +1147,7 @@ fn protecting_with_an_open_password_alone_restricts_nothing() {
     ok(&mut a, "doc_save", json!({ "doc": doc, "path": "open-only.pdf" }));
     let mut b = auto(&dir);
     let re = ok(&mut b, "doc_open", json!({ "path": "open-only.pdf", "password": "openme" }))["doc"].as_u64().unwrap();
-    let s = ok(&mut b, "file.getInfo", json!({ "doc": re }))["security"].clone();
+    let s = ok(&mut b, "file.properties", json!({ "doc": re }))["security"].clone();
     assert_eq!(
         (s["protected"].as_bool(), s["copy"].as_bool(), s["modify"].as_bool(), s["printing"].as_str()),
         (Some(true), Some(true), Some(true), Some("high"))
@@ -1131,7 +1245,7 @@ fn orphan_form_fields_through_tools() {
     // The page shows it.
     assert_eq!(ok(&mut a, "text.find", json!({ "doc": doc, "query": "Filled by an agent" }))["count"], 1);
     // The leniency is not silent: the repair note names the adopted fields.
-    let info = ok(&mut a, "file.getInfo", json!({ "doc": doc }));
+    let info = ok(&mut a, "file.properties", json!({ "doc": doc }));
     assert!(info["repairs"].as_array().unwrap().iter().any(|r| r.as_str().unwrap_or("").contains("page annotations")), "{}", info["repairs"]);
     ok(&mut a, "form.reset", json!({ "doc": doc }));
     let reset = ok(&mut a, "form.listFields", json!({ "doc": doc }));
@@ -1217,7 +1331,7 @@ fn accessibility_check_report_and_fixes_through_tools() {
     assert!(matches!(a.call("accessibility.fix", &json!({ "doc": doc, "rule": "primary-language" })), Err(ToolError::Failed(_))), "needs a language");
     assert_eq!(ok(&mut a, "accessibility.fix", json!({ "doc": doc, "rule": "primary-language", "value": "en-GB" }))["status"], "passed");
     assert_eq!(ok(&mut a, "accessibility.fix", json!({ "doc": doc, "rule": "title" }))["status"], "passed");
-    assert_eq!(ok(&mut a, "file.getInfo", json!({ "doc": doc }))["title"], "a");
+    assert_eq!(ok(&mut a, "file.properties", json!({ "doc": doc }))["title"], "a");
     assert_eq!(ok(&mut a, "edit_undo", json!({ "doc": doc }))["undone"], "Set document title");
     assert!(matches!(a.call("accessibility.fix", &json!({ "doc": doc, "rule": "tagged-pdf" })), Err(ToolError::Failed(_))));
     assert!(matches!(a.call("accessibility.check", &json!({ "doc": doc, "rules": ["nope"] })), Err(ToolError::InvalidArgs(_))));
@@ -1612,7 +1726,7 @@ fn image_signature_preview_layers_are_read_only_and_survive_encrypted_save() {
     let reopened = ok(&mut a, "doc_open", json!({ "path": "signed.pdf", "password": "preview-test" }))["doc"].as_u64().unwrap();
     for doc in [doc, reopened] {
         let second = thread_id(&mut a, doc, 1, 2);
-        let before = ok(&mut a, "file.getInfo", json!({ "doc": doc }));
+        let before = ok(&mut a, "file.properties", json!({ "doc": doc }));
         let d = a.session().docs().iter().find(|d| d.id.0 == doc).unwrap();
         let generation = d.edit_generation();
         let bytes = d.bytes.clone();
@@ -1630,7 +1744,7 @@ fn image_signature_preview_layers_are_read_only_and_survive_encrypted_save() {
         let signature = image::load_from_memory(signature).unwrap().to_rgba8();
         assert_eq!(signature.get_pixel(5, 20).0[3], 0);
         assert_eq!(signature.get_pixel(60, 20).0, [20, 40, 60, 128], "embedded alpha and colour survive reopen");
-        assert_eq!(ok(&mut a, "file.getInfo", json!({ "doc": doc })), before);
+        assert_eq!(ok(&mut a, "file.properties", json!({ "doc": doc })), before);
         let d = a.session().docs().iter().find(|d| d.id.0 == doc).unwrap();
         assert_eq!(d.edit_generation(), generation);
         assert!(std::sync::Arc::ptr_eq(&bytes, &d.bytes));
@@ -1740,7 +1854,7 @@ fn creating_images_with_dpi_through_tools() {
             args["dpi"] = json!(dpi);
         }
         let doc = ok(&mut a, "file.new", args)["doc"].as_u64().unwrap();
-        let info = ok(&mut a, "file.getInfo", json!({ "doc": doc }));
+        let info = ok(&mut a, "file.properties", json!({ "doc": doc }));
         assert!((info["pages"][0]["width"].as_f64().unwrap() - width).abs() < 0.02);
         assert!((info["pages"][0]["height"].as_f64().unwrap() - height).abs() < 0.02);
         ok(&mut a, "doc_save", json!({ "doc": doc, "path": "made.pdf" }));
@@ -2030,11 +2144,11 @@ fn printing_through_tools() {
         a.call("doc_print", &json!({ "doc": doc, "printer": "default", "options": { "InputSlot": 2 } })),
         Err(ToolError::InvalidArgs(m)) if m.contains("options.InputSlot")
     ));
-    let n = ok(&mut a, "file.getInfo", json!({ "doc": doc }))["document"]["pages"].as_u64().unwrap();
+    let n = ok(&mut a, "file.properties", json!({ "doc": doc }))["document"]["pages"].as_u64().unwrap();
     let r = ok(&mut a, "doc_print", json!({ "doc": doc, "layout": "multiple", "per_sheet": 4, "path": "sheets.pdf" }));
     assert_eq!(r["sheets"].as_u64(), Some(n.div_ceil(4)));
     let printed = ok(&mut a, "doc_open", json!({ "path": "sheets.pdf" }))["doc"].as_u64().unwrap();
-    assert_eq!(ok(&mut a, "file.getInfo", json!({ "doc": printed }))["document"]["pages"].as_u64(), Some(n.div_ceil(4)));
+    assert_eq!(ok(&mut a, "file.properties", json!({ "doc": printed }))["document"]["pages"].as_u64(), Some(n.div_ceil(4)));
     let r = ok(&mut a, "doc_print", json!({ "doc": doc, "pages": "1", "layout": "poster", "scale": 400, "path": "poster.pdf" }));
     assert!(r["sheets"].as_u64().unwrap() > 1);
     assert!(matches!(a.call("doc_print", &json!({ "doc": doc })), Err(ToolError::InvalidArgs(_))));
@@ -2067,7 +2181,7 @@ fn adding_content_through_tools() {
     // Image tools: rotate, flip, crop, replace.
     ok(&mut a, "content.set", json!({ "doc": doc, "page": 1, "index": 2, "rotate": 90, "flipH": true, "crop": [0.1, 0, 0.1, 0] }));
     ok(&mut a, "content.set", json!({ "doc": doc, "page": 1, "index": 2, "image": "logo.png" }));
-    assert_eq!(ok(&mut a, "file.getInfo", json!({ "doc": doc }))["document"]["dirty"], true);
+    assert_eq!(ok(&mut a, "file.properties", json!({ "doc": doc }))["document"]["dirty"], true);
     assert!(matches!(a.call("content.set", &json!({ "doc": doc, "page": 1, "index": 2, "rotate": 45 })), Err(ToolError::InvalidArgs(_))));
     assert!(
         matches!(a.call("content.set", &json!({ "doc": doc, "page": 1, "index": 1, "rotate": 90 })), Err(ToolError::InvalidArgs(_))),
@@ -2303,7 +2417,7 @@ fn organizing_with_filters_bookmark_splits_and_extract_options() {
     // Rotate the even page numbers only (a.pdf has 3 pages: page 2 is the only even one).
     let r = ok(&mut a, "page.rotate", json!({ "doc": doc, "degrees": 90, "subset": "even" }));
     assert_eq!(r["rotated"], 1);
-    let info = ok(&mut a, "file.getInfo", json!({ "doc": doc }));
+    let info = ok(&mut a, "file.properties", json!({ "doc": doc }));
     assert_eq!(info["pages"][1]["rotation"], 90);
     assert_eq!(info["pages"][0]["rotation"], 0);
     // Split at top-level bookmarks: parts named after them.
@@ -2349,7 +2463,7 @@ fn links_through_tools() {
     assert!(matches!(a.call("link.add", &json!({ "doc": doc, "page": 1, "rect": [0, 0, 50, 20] })), Err(ToolError::InvalidArgs(_))));
 }
 
-/// file.getInfo reports annotation and link rectangles in the tools' displayed-page convention,
+/// file.properties reports annotation and link rectangles in the tools' displayed-page convention,
 /// the same values comment.list and link.list give, so they can be fed back to link.edit.
 #[test]
 fn doc_info_rects_are_displayed_page_coordinates() {
@@ -2364,7 +2478,7 @@ fn doc_info_rects_are_displayed_page_coordinates() {
     }
     ok(&mut a, "doc_save", json!({ "doc": doc, "path": "fixture.pdf" }));
     let re = ok(&mut a, "doc_open", json!({ "path": "fixture.pdf" }))["doc"].as_u64().unwrap();
-    let info = ok(&mut a, "file.getInfo", json!({ "doc": re }));
+    let info = ok(&mut a, "file.properties", json!({ "doc": re }));
     let comments = ok(&mut a, "comment.list", json!({ "doc": re }));
     let links = ok(&mut a, "link.list", json!({ "doc": re }));
     let close = |a: &Value, b: &Value| {
@@ -2375,15 +2489,15 @@ fn doc_info_rects_are_displayed_page_coordinates() {
         let page = json!(page);
         let find = |items: &Value| items.as_array().unwrap().iter().find(|x| x["page"] == page).unwrap()["rect"].clone();
         let (info_note, note) = (find(&info["annotations"]), find(&comments["threads"]));
-        assert!(close(&info_note, &note), "page {page}: file.getInfo note {info_note} vs comment.list {note}");
+        assert!(close(&info_note, &note), "page {page}: file.properties note {info_note} vs comment.list {note}");
         if page == 1 {
             assert!(close(&note, &json!([72.0, 72.0, 92.0, 92.0])), "note {note}");
         }
         let (info_link, link) = (find(&info["links"]), find(&links["links"]));
-        assert!(close(&info_link, &link), "page {page}: file.getInfo link {info_link} vs link.list {link}");
+        assert!(close(&info_link, &link), "page {page}: file.properties link {info_link} vs link.list {link}");
         assert!(close(&link, &json!([72.0, 100.0, 200.0, 120.0])), "page {page}: link {link}");
     }
-    // Reusing the file.getInfo rectangle in a geometry-taking edit leaves the link where it is.
+    // Reusing the file.properties rectangle in a geometry-taking edit leaves the link where it is.
     let rotated = links["links"].as_array().unwrap().iter().find(|l| l["page"] == 2).unwrap().clone();
     let from_info = info["links"].as_array().unwrap().iter().find(|l| l["page"] == 2).unwrap()["rect"].clone();
     ok(&mut a, "link.edit", json!({ "doc": re, "page": 2, "index": rotated["index"], "rect": from_info }));
@@ -2660,7 +2774,7 @@ fn drawing_comments_through_tools() {
     // A file attached as a comment.
     std::fs::write(dir.join("notes.txt"), b"remember").unwrap();
     ok(&mut a, "comment.add", json!({ "doc": doc, "page": 1, "type": "attachment", "path": "notes.txt", "at": [250, 20], "icon": "Paperclip" }));
-    let info = ok(&mut a, "file.getInfo", json!({ "doc": doc }));
+    let info = ok(&mut a, "file.properties", json!({ "doc": doc }));
     assert!(info.to_string().contains("notes.txt"), "{info}");
     let png = a.call("page.render", &json!({ "doc": doc, "page": 1, "dpi": 72 })).unwrap();
     assert!(matches!(png[0], Content::Png { .. }));
@@ -3052,7 +3166,7 @@ fn dynamic_xfa_forms_open_render_fill_and_save_through_tools() {
     let opened = ok(&mut a, "doc_open", json!({ "path": "xfa.pdf" }));
     assert_eq!(opened["pages"], 2, "laid out from the template, not the placeholder page");
     let doc = opened["doc"].as_u64().unwrap();
-    let info = ok(&mut a, "file.getInfo", json!({ "doc": doc }));
+    let info = ok(&mut a, "file.properties", json!({ "doc": doc }));
     assert_eq!(info["xfa"], "dynamic");
     assert_eq!(info["xfa_layout"]["pages"], 2);
     assert_eq!(info["xfa_layout"]["fields"], 11);
@@ -3078,7 +3192,7 @@ fn dynamic_xfa_forms_open_render_fill_and_save_through_tools() {
     let fields = ok(&mut a, "form.listFields", json!({ "doc": doc2 }));
     let by = |n: &str| fields["fields"].as_array().unwrap().iter().find(|f| f["name"] == n).unwrap()["value"].clone();
     assert_eq!((by("familyName"), by("agree"), by("answer"), by("born")), (json!("Singh"), json!(true), json!("N"), json!("2001-02-03")));
-    assert_eq!(ok(&mut a, "file.getInfo", json!({ "doc": doc2 }))["xfa_layout"]["pages"], 2);
+    assert_eq!(ok(&mut a, "file.properties", json!({ "doc": doc2 }))["xfa_layout"]["pages"], 2);
 }
 
 #[test]
@@ -3120,7 +3234,7 @@ fn cut_stack_printing_through_tools() {
     let printed = ok(&mut a, "doc_open", json!({"path": "range.pdf"}))["doc"].as_u64().unwrap();
     assert_eq!(page_text(&mut a, printed), ["Page 10\nPage 4", "Page 8\nPage 2", "Page 6"]);
     assert_eq!(page_text(&mut a, doc), before);
-    assert_eq!(ok(&mut a, "file.getInfo", json!({"doc": doc}))["document"]["dirty"], false);
+    assert_eq!(ok(&mut a, "file.properties", json!({"doc": doc}))["document"]["dirty"], false);
     for duplex in ["long-edge", "short-edge"] {
         assert!(matches!(
             a.call(
@@ -3255,11 +3369,11 @@ fn xfa_scripts_run_for_buttons_and_field_changes_through_tools() {
     ok(&mut a, "form.fill", json!({ "doc": doc, "values": { "qty": "4" } }));
     assert_eq!(field(&mut a, "total").unwrap()["value"], "20");
     // A button's XFA click script runs through script.run, like any button.
-    let before = ok(&mut a, "file.getInfo", json!({ "doc": doc }))["xfa_layout"]["fields"].as_u64().unwrap();
+    let before = ok(&mut a, "file.properties", json!({ "doc": doc }))["xfa_layout"]["fields"].as_u64().unwrap();
     let r = ok(&mut a, "script.run", json!({ "doc": doc, "script": "", "field": "addRow" }));
     assert!(r["error"].is_null(), "{r}");
     assert!(field(&mut a, "amount_2").is_some());
-    assert_eq!(ok(&mut a, "file.getInfo", json!({ "doc": doc }))["xfa_layout"]["fields"].as_u64().unwrap(), before + 2);
+    assert_eq!(ok(&mut a, "file.properties", json!({ "doc": doc }))["xfa_layout"]["fields"].as_u64().unwrap(), before + 2);
     // Undo takes the row away again.
     ok(&mut a, "edit_undo", json!({ "doc": doc }));
     assert!(field(&mut a, "amount_2").is_none());
@@ -3267,7 +3381,7 @@ fn xfa_scripts_run_for_buttons_and_field_changes_through_tools() {
     assert_eq!(r["alerts"], json!(["Hello 4"]));
 }
 
-/// file.getInfo describes a link's set-layer-visibility action by layer name.
+/// file.properties describes a link's set-layer-visibility action by layer name.
 #[test]
 fn doc_info_describes_set_layer_links() {
     let dir = workdir("layer-links");
@@ -3294,7 +3408,7 @@ fn doc_info_describes_set_layer_links() {
     std::fs::write(dir.join("layers.pdf"), pdf).unwrap();
     let mut a = auto(&dir);
     let doc = ok(&mut a, "doc_open", json!({ "path": "layers.pdf" }))["doc"].as_u64().unwrap();
-    let info = ok(&mut a, "file.getInfo", json!({ "doc": doc }));
+    let info = ok(&mut a, "file.properties", json!({ "doc": doc }));
     // A group that isn't a layer has no name.
     assert_eq!(
         info["links"][0]["target"],
@@ -3353,14 +3467,14 @@ mod close_argument_tests {
                 ok(&mut a, "doc_set_info", json!({ "doc": doc, "key": "Title", "value": "Unsaved title" }));
             }
             let list = ok(&mut a, "doc_list", json!({}));
-            let info = ok(&mut a, "file.getInfo", json!({ "doc": doc }));
+            let info = ok(&mut a, "file.properties", json!({ "doc": doc }));
             let text = ok(&mut a, "text.extract", json!({ "doc": doc }));
             let bytes = a.session().get(kition_pdf_engine::DocId(doc)).unwrap().bytes.clone();
             for invalid in [json!("false"), json!(0), json!([]), json!({})] {
                 let error = a.call("doc_close", &json!({ "doc": doc, "discard_changes": invalid })).unwrap_err();
                 assert!(matches!(error, ToolError::InvalidArgs(ref message) if message == "discard_changes must be true or false"));
                 assert_eq!(ok(&mut a, "doc_list", json!({})), list, "all document identities, order, paths and history stay unchanged");
-                assert_eq!(ok(&mut a, "file.getInfo", json!({ "doc": doc })), info);
+                assert_eq!(ok(&mut a, "file.properties", json!({ "doc": doc })), info);
                 assert_eq!(ok(&mut a, "text.extract", json!({ "doc": doc })), text);
                 let current = a.session().get(kition_pdf_engine::DocId(doc)).unwrap();
                 assert_eq!(current.bytes, bytes);
@@ -3393,13 +3507,13 @@ mod close_argument_tests {
         let doc = ok(&mut a, "doc_open", json!({ "path": "a.pdf" }))["doc"].as_u64().unwrap();
         ok(&mut a, "doc_set_info", json!({ "doc": doc, "key": "Title", "value": "Unsaved title" }));
         let before = ok(&mut a, "doc_list", json!({}));
-        let info = ok(&mut a, "file.getInfo", json!({ "doc": doc }));
+        let info = ok(&mut a, "file.properties", json!({ "doc": doc }));
         let bytes = a.session().get(kition_pdf_engine::DocId(doc)).unwrap().bytes.clone();
         for args in [json!({ "doc": doc }), json!({ "doc": doc, "discard_changes": null }), json!({ "doc": doc, "discard_changes": false })] {
             let error = a.call("doc_close", &args).unwrap_err();
             assert!(matches!(error, ToolError::Failed(ref message) if message.contains("unsaved changes")));
             assert_eq!(ok(&mut a, "doc_list", json!({})), before);
-            assert_eq!(ok(&mut a, "file.getInfo", json!({ "doc": doc })), info);
+            assert_eq!(ok(&mut a, "file.properties", json!({ "doc": doc })), info);
             assert_eq!(a.session().get(kition_pdf_engine::DocId(doc)).unwrap().bytes, bytes);
         }
         assert_eq!(ok(&mut a, "doc_close", json!({ "doc": doc, "discard_changes": true }))["closed"], doc);
@@ -3456,7 +3570,7 @@ mod combine_argument_tests {
         ok(&mut a, "doc_set_info", json!({ "doc": doc, "key": "Title", "value": "Unsaved title" }));
         ok(&mut a, "doc_open", json!({ "path": "b.pdf" }));
         let list = ok(&mut a, "doc_list", json!({}));
-        let info = ok(&mut a, "file.getInfo", json!({ "doc": doc }));
+        let info = ok(&mut a, "file.properties", json!({ "doc": doc }));
         let text = page_text(&mut a, doc);
         let bytes = a.session().get(kition_pdf_engine::DocId(doc)).unwrap().bytes.clone();
         for invalid in [json!(1), json!(true), json!({ "page": 1 }), json!(["1"])] {
@@ -3469,7 +3583,7 @@ mod combine_argument_tests {
                     assert_eq!(std::fs::read(dir.0.join("combined.pdf")).unwrap(), sentinel);
                     assert!(!dir.0.join("not-created.pdf").exists());
                     assert_eq!(ok(&mut a, "doc_list", json!({})), list);
-                    assert_eq!(ok(&mut a, "file.getInfo", json!({ "doc": doc })), info);
+                    assert_eq!(ok(&mut a, "file.properties", json!({ "doc": doc })), info);
                     assert_eq!(page_text(&mut a, doc), text);
                     assert_eq!(a.session().get(kition_pdf_engine::DocId(doc)).unwrap().bytes, bytes);
                     assert_eq!(std::fs::read(dir.0.join("a.pdf")).unwrap(), first);
@@ -3753,7 +3867,7 @@ fn a_batch_is_one_undo_step_and_all_or_nothing() {
     let state = a.session().get(kition_pdf_engine::DocId(doc)).unwrap();
     assert_eq!(state.can_undo(), None, "the failed batch left no step");
     assert_eq!(state.can_redo(), Some("Tidy up"), "the redo step from before is kept");
-    assert_eq!(ok(&mut a, "file.getInfo", json!({ "doc": doc }))["pages"][0]["rotation"], 0);
+    assert_eq!(ok(&mut a, "file.properties", json!({ "doc": doc }))["pages"][0]["rotation"], 0);
 
     // Steps that are not edits of this document are refused before anything runs.
     for step in [

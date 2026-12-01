@@ -17,6 +17,7 @@ mod a11y;
 mod comments;
 mod content;
 mod conventions;
+mod find;
 mod forms;
 pub mod lent;
 mod links;
@@ -124,6 +125,8 @@ pub struct Automation {
     renderers: HashMap<DocId, (Arc<Vec<u8>>, PageRenderer)>,
     /// Extracted page text per document version (the working bytes it was taken from).
     texts: HashMap<DocId, TextCache>,
+    /// Each document's search in the find bar (`edit.find`).
+    finds: HashMap<DocId, find::FindState>,
 }
 
 impl Default for Automation {
@@ -134,7 +137,7 @@ impl Default for Automation {
 
 impl Automation {
     pub fn new() -> Self {
-        Self { session: Session::new(), root: None, renderers: HashMap::new(), texts: HashMap::new() }
+        Self { session: Session::new(), root: None, renderers: HashMap::new(), texts: HashMap::new(), finds: HashMap::new() }
     }
 
     /// Confine every path the tools read or write to `root` (relative paths resolve inside it).
@@ -201,7 +204,9 @@ impl Automation {
         let out = match name {
             "doc_open" => self.doc_open(&a)?,
             "doc_list" => json!({ "documents": self.session.docs().iter().map(summary).collect::<Vec<_>>() }),
-            "file.getInfo" => info(self.doc(&a)?),
+            "file.properties" => self.file_properties(&a)?,
+            "file.print" => self.file_print(&a)?,
+            "edit.find" => self.edit_find(&a)?,
             "doc_close" => self.doc_close(&a)?,
             "doc_save" => self.doc_save(&a)?,
             "doc_set_info" => {
@@ -694,6 +699,7 @@ impl Automation {
             "comment.mark" => self.comment_mark(&a)?,
             "comment.lock" => self.comment_lock(&a)?,
             "comment.hide" => self.comments_hide(&a)?,
+            "view.comments" => self.comments_panel(&a)?,
             "comments_summarize" => self.comments_summarize(&a)?,
             "comment.edit" => self.comment_edit(&a)?,
             "comment.delete" => self.comment_delete(&a)?,
@@ -757,6 +763,7 @@ impl Automation {
         self.session.close(id);
         self.renderers.remove(&id);
         self.texts.remove(&id);
+        self.finds.remove(&id);
         Ok(json!({ "closed": id.0 }))
     }
 

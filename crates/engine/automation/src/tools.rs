@@ -1,7 +1,7 @@
 //! The tool table: names, descriptions and JSON Schemas for every automation tool.
 //!
 //! A tool the kit offers as a command is named by its command id (`page.insertBlank`,
-//! `file.getInfo`: Kition's command naming standard); its parameters are lower camel case. The
+//! `file.properties`: Kition's command naming standard); its parameters are lower camel case. The
 //! tools only the headless executable offers (they open, save or write files) keep `[a-z_]` names,
 //! as do `edit_undo` and `edit_redo`, which the kit publishes as `edit.undo` and `edit.redo`.
 //! `command` links a tool to the registry id it automates, so `command_list` can tell an agent
@@ -55,9 +55,14 @@ fn measure_points() -> Value {
 }
 fn measure_schema() -> Value {
     schema(
-        json!({"doc":doc(),"page":{"type":"integer","minimum":1},"points":measure_points(),"label":{"type":"string","maxLength":512},"author":{"type":"string","maxLength":512}}),
+        json!({"doc":doc(),"page":{"type":"integer","minimum":1},"points":measure_points(),"label":{"type":"string","maxLength":512},"author":{"type":"string","maxLength":512},"name":name_arg()}),
         &["doc", "page", "points"],
     )
+}
+
+/// The author's display name a comment-writing tool takes (`KitCommon` CM-C5).
+fn name_arg() -> Value {
+    json!({ "type": "string", "description": "The author's display name, written as the comment's author (instead of author when both are given). Without name or author the comment has no author." })
 }
 
 fn color() -> Value {
@@ -142,10 +147,29 @@ pub fn tools() -> Vec<ToolDef> {
             .cmd("file.open")
             .with(schema(json!({ "path": { "type": "string" }, "password": { "type": "string", "description": "User or owner password for encrypted files." } }), &["path"])),
         t("doc_list", "List open documents", "List the open documents with their ids, page counts and unsaved state.").ro().with(schema(json!({}), &[])),
-        t("file.getInfo", "Inspect a document", "Metadata, page sizes and labels, bookmarks, annotations, form fields, links, layers, attachments, fonts, security and repair notes.")
-            .ro()
-            .cmd("file.properties")
-            .with(schema(json!({ "doc": doc() }), &["doc"])),
+        t(
+            "file.properties",
+            "Document properties",
+            "Reads the file's facts and metadata, or sets its metadata. Without set, answers facts (a list of { label, value } for a person: file size, PDF version, pages, page size, tagged, security, producer, creator and what the document holds), metadata (title, author, subject and keywords, empty strings when absent) and the document's details: metadata, page sizes and labels, bookmarks, annotations, form fields, links, layers, attachments, fonts, security and repair notes. With set, changes the metadata it names as one undo step and answers the new properties.",
+        )
+        .cmd("file.properties")
+        .with(schema(
+            json!({
+                "doc": doc(),
+                "set": {
+                    "type": "object",
+                    "description": "The metadata to change, each a string: title, author, subject, keywords (as metadata names them). Other keys are refused.",
+                    "properties": {
+                        "title": { "type": "string" },
+                        "author": { "type": "string" },
+                        "subject": { "type": "string" },
+                        "keywords": { "type": "string" },
+                    },
+                    "additionalProperties": false,
+                },
+            }),
+            &["doc"],
+        )),
         t("doc_close", "Close a document", "Close a document. Fails if it has unsaved changes unless discard_changes is true.")
             .cmd("file.close")
             .with(schema(json!({ "doc": doc(), "discard_changes": { "type": "boolean" } }), &["doc"])),
@@ -190,7 +214,6 @@ pub fn tools() -> Vec<ToolDef> {
             )),
         t("text.find", "Find text", "Find a phrase (whitespace-normalised; case-insensitive unless caseSensitive) and return each match with its page and line rectangles in points (origin top-left). With wholeWords, a match may not touch a letter or digit on either side.")
             .ro()
-            .cmd("edit.find")
             .with(schema(json!({
                 "doc": doc(), "query": { "type": "string", "minLength": 1 },
                 "limit": { "type": "integer", "minimum": 1, "description": "Maximum matches (default 500)." },
@@ -444,6 +467,7 @@ pub fn tools() -> Vec<ToolDef> {
                 "codes": { "type": "array", "items": { "type": "string" }, "minItems": 1, "description": "Redaction codes from codeSet, e.g. [\"(b)(6)\"]." },
                 "fill": { "type": "string", "description": "#RRGGBB or a colour name." },
                 "author": { "type": "string" },
+                "name": name_arg(),
             }),
             &["doc"],
         )),
@@ -642,6 +666,7 @@ pub fn tools() -> Vec<ToolDef> {
                 "knee": point(),
                 "body": { "type": "string", "description": "The comment's text (what a text box shows)." },
                 "author": { "type": "string" },
+                "name": name_arg(),
                 "at": point(),
                 "rect": { "type": "array", "items": { "type": "number" }, "minItems": 4, "maxItems": 4 },
                 "from": point(),
@@ -663,15 +688,15 @@ pub fn tools() -> Vec<ToolDef> {
             &["doc"],
         )),
         t("comment.reply", "Reply to a comment", "Add a reply to a thread; answers the reply's id. Undoable.").with(schema(
-            comment_ref(json!({ "body": { "type": "string", "minLength": 1 }, "author": { "type": "string" } })),
+            comment_ref(json!({ "body": { "type": "string", "minLength": 1 }, "author": { "type": "string" }, "name": name_arg() })),
             &["doc", "id", "body"],
         )),
         t("comment.resolve", "Resolve a comment", "Resolve a thread (resolved true, the default) or reopen it (false). Resolving records the review state completed, unless the thread already has a resolving state (accepted, rejected, cancelled, completed); reopening records none. Undoable.").with(schema(
-            comment_ref(json!({ "resolved": { "type": "boolean", "default": true }, "author": { "type": "string" } })),
+            comment_ref(json!({ "resolved": { "type": "boolean", "default": true }, "author": { "type": "string" }, "name": name_arg() })),
             &["doc", "id"],
         )),
         t("comment.setReviewState", "Set a comment's review state", "Set a thread's review state (none, accepted, rejected, cancelled, completed), recorded as a state reply. accepted, rejected, cancelled and completed resolve the thread. Undoable.").with(schema(
-            comment_ref(json!({ "state": { "type": "string", "enum": ["none", "accepted", "rejected", "cancelled", "completed"] }, "author": { "type": "string" } })),
+            comment_ref(json!({ "state": { "type": "string", "enum": ["none", "accepted", "rejected", "cancelled", "completed"] }, "author": { "type": "string" }, "name": name_arg() })),
             &["doc", "id", "state"],
         )),
         t("signature.list", "List and validate signatures", "Every signature field with its validation: status (valid, unknown = intact but the signer isn't trusted, invalid, unsigned), signer and certificate, date, reason, location, certification level, page and rect, the revision it covers and changes made after signing (none, allowed, disallowed), each with an explanation.")
@@ -722,7 +747,7 @@ pub fn tools() -> Vec<ToolDef> {
             &[],
         )),
         t("comment.mark", "Mark a comment with a checkmark", "Mark or unmark a thread with a checkmark (Mark with checkmark), recorded as a private reply. Undoable.").with(schema(
-            comment_ref(json!({ "marked": { "type": "boolean", "description": "Default true." }, "author": { "type": "string" } })),
+            comment_ref(json!({ "marked": { "type": "boolean", "description": "Default true." }, "author": { "type": "string" }, "name": name_arg() })),
             &["doc", "id"],
         )),
         t("comment.lock", "Lock a comment", "Lock or unlock a thread's annotation (Properties ▸ Locked). Locked comments can't be moved, resized, restyled or deleted; their text stays editable. Undoable.").with(schema(
@@ -730,7 +755,7 @@ pub fn tools() -> Vec<ToolDef> {
             &["doc", "id"],
         )),
         t("comment.hide", "Hide all comments", "Hide or show every comment on the page (fields and links still draw). A view setting: the file doesn't change.")
-            .cmd("comment.hide_all")
+            .cmd("comment.hideAll")
             .with(schema(json!({ "doc": doc(), "hidden": { "type": "boolean", "description": "Default true." } }), &["doc"])),
         t("comments_summarize", "Summarize comments", "Make a PDF summarising every comment (number, author, type, date, text, replies), sorted by page, author, date or type.")
             .cmd("comment.summarize")
@@ -1043,6 +1068,7 @@ pub fn tools() -> Vec<ToolDef> {
                 "format": { "type": "string", "description": "For type date: this pattern instead of the date-format preference, e.g. \"dd.mm.yyyy\"." },
                 "language": { "type": "string", "description": "For type date: month and weekday names in this language code (see fillSign.setDateFormat) instead of the preference." },
                 "author": { "type": "string" },
+                "name": name_arg(),
             }),
             &["doc", "page", "type", "at"],
         )),
@@ -1187,10 +1213,29 @@ pub fn tools() -> Vec<ToolDef> {
             .destructive().with(schema(json!({"id":{"type":"string"},"params":{"type":"object"}}), &["id"])),
         t("command_batch", "Run several commands", "Run steps in order (at most 1000). Returns completed/failed counts and per-step ok/result/error; stop_on_error defaults to true.")
             .destructive().with(schema(json!({"steps":{"type":"array","items":schema(json!({"id":{"type":"string"},"params":{"type":"object"}}), &["id"])},"stop_on_error":{"type":"boolean"}}), &["steps"])),
-        t("file.inspect", "Inspect open documents", "With doc, return file.getInfo; otherwise return information for every open document (empty documents array when none are open).")
+        t("file.inspect", "Inspect open documents", "With doc, return the document's details as file.properties answers them; otherwise return information for every open document (empty documents array when none are open).")
             .ro().with(schema(json!({"doc":doc()}), &[])),
-        t("file.render", "Render a preview", "Render a PNG bounded by maxSide (default 1024), without changing or saving the document. Page defaults to 1; doc may be omitted when exactly one document is open.")
-            .ro().with(schema(json!({"doc":doc(),"page":{"type":"integer","minimum":1},"maxSide":{"type":"integer","minimum":1,"maximum":4096}}), &[])),
+        t("file.render", "Render a preview", "Render a PNG bounded by maxSize (default 1024), without changing or saving the document. Page defaults to 1; doc may be omitted when exactly one document is open.")
+            .ro().with(schema(json!({"doc":doc(),"page":{"type":"integer","minimum":1},"maxSize":{"type":"integer","minimum":1,"maximum":4096,"description":"The longest side of the picture in pixels (default 1024)."}}), &[])),
+        t("file.print", "Print", "The PDF to print, as the host's print dialog takes it: data (the document's current bytes in base64, with every edit, as Save would write them) and extension (pdf). With pages, only those pages. Changes nothing and does not save the document.")
+            .ro()
+            .cmd("print.dialog")
+            .with(schema(json!({"doc":doc(),"pages":{"type":"string","description":"The pages to print, a range of page numbers from 1 such as \"1-3,5\". Default: every page."}}), &["doc"])),
+        t("view.comments", "Comments panel", "Shows or hides the comments panel (the editor's own panel follows the editor frame); answers whether it shows.")
+            .ro()
+            .cmd("view.comments")
+            .with(schema(json!({"doc":doc(),"value":{"type":"boolean","description":"true shows the panel, false hides it. Without it, the panel toggles."}}), &["doc"])),
+        t("edit.find", "Find", "The editor frame's find bar: finds text and steps through the matches. A call with new text or options, or after the document changed, searches again and shows the first match on or after page (with backward, the last before it); the same call again shows the next match (with backward, the previous), wrapping round. Answers count, current (the match shown, from 1; 0 without matches), match ({ page, rects } as text.find gives them, or null) and matches. Empty text clears the search.")
+            .ro()
+            .cmd("edit.find")
+            .with(schema(json!({
+                "doc": doc(),
+                "text": { "type": "string", "description": "The text to find (whitespace-normalised). Empty clears the search." },
+                "matchCase": { "type": "boolean", "default": false, "description": "Match upper and lower case as written." },
+                "wholeWord": { "type": "boolean", "default": false, "description": "Only matches with no letter or digit right before or after them." },
+                "backward": { "type": "boolean", "default": false, "description": "The previous match instead of the next." },
+                "page": { "type": "integer", "minimum": 1, "description": "Where a new search starts (a page number from 1). Default: the first page." }
+            }), &["doc", "text"])),
     ]
 }
 

@@ -2,7 +2,13 @@
 use serde_json::{Value, json};
 
 use crate::{Args, Automation, Content, Result, ToolError, encode_png, failed, info, tools};
+use base64::Engine as _;
+use kition_pdf_engine::{Document, Edit};
 use kition_pdf_render::{RenderRequest, RequestKind};
+
+/// The metadata `file.properties` reads and sets: its key there and the document information
+/// dictionary's.
+const METADATA: &[(&str, &str)] = &[("title", "Title"), ("author", "Author"), ("subject", "Subject"), ("keywords", "Keywords")];
 
 /// The most steps one `command_batch` or `edit.batch` runs.
 pub(crate) const MAX_BATCH_STEPS: usize = 1000;
@@ -161,6 +167,62 @@ impl Automation {
         Ok(json!({"completed":completed,"failed":failed,"results":results}))
     }
 
+    /// `file.properties`: the document's facts and metadata with everything `file.inspect` tells of
+    /// it; with `set`, first changes the metadata it names as one undo step.
+    pub(crate) fn file_properties(&mut self, args: &Args) -> Result<Value> {
+        let doc = self.doc(args)?;
+        if let Some(set) = args.get("set") {
+            let set = set.as_object().ok_or_else(|| ToolError::InvalidArgs("set must be an object of metadata strings".into()))?;
+            let current = metadata(doc);
+            let mut edits = Vec::new();
+            for (key, value) in set {
+                let Some((_, entry)) = METADATA.iter().find(|(name, _)| name == key) else {
+                    return Err(ToolError::InvalidArgs(format!(
+                        "file.properties: set has no metadata {key:?}; a person may change title, author, subject and keywords"
+                    )));
+                };
+                let value = value.as_str().ok_or_else(|| ToolError::InvalidArgs(format!("file.properties: set.{key} must be a string")))?;
+                if current[key.as_str()].as_str() != Some(value) {
+                    edits.push(Edit::SetInfo { key: (*entry).into(), value: value.into() });
+                }
+            }
+            match edits.len() {
+                0 => {}
+                1 => {
+                    self.apply(args, edits.remove(0))?;
+                }
+                _ => {
+                    self.apply(args, Edit::Batch { label: "Change document properties".into(), edits })?;
+                }
+            }
+        }
+        let doc = self.doc(args)?;
+        let mut out = info(doc);
+        out["facts"] = facts(doc);
+        out["metadata"] = metadata(doc);
+        Ok(out)
+    }
+
+    /// `file.print`: the PDF to print as the host's print dialog takes it, in base64: the working
+    /// file with every edit as Save writes it, or with `pages` only those pages. The document is not
+    /// saved and does not change.
+    pub(crate) fn file_print(&self, args: &Args) -> Result<Value> {
+        let doc = self.doc(args)?;
+        let (id, count) = (doc.id, doc.info.pages.len());
+        let bytes = match args.opt_str("pages")?.map(str::trim).filter(|range| !range.is_empty()) {
+            None => self.session.save_bytes(id).map_err(failed)?,
+            Some(range) => {
+                let pages = kition_pdf_engine::print::select_pages(count, Some(range), &[], kition_pdf_engine::print::Subset::All, false)
+                    .map_err(|e| ToolError::InvalidArgs(format!("pages: {e}")))?;
+                if pages.is_empty() {
+                    return Err(ToolError::InvalidArgs("pages names no page".into()));
+                }
+                self.session.extract(id, &pages).map_err(failed)?
+            }
+        };
+        Ok(json!({ "data": base64::engine::general_purpose::STANDARD.encode(bytes.as_slice()), "extension": "pdf" }))
+    }
+
     pub(crate) fn doc_inspect(&self, args: &Args) -> Result<Value> {
         if args.opt_int("doc")?.is_some() {
             return Ok(info(self.doc(args)?));
@@ -178,9 +240,9 @@ impl Automation {
             }
         };
         let page = args.opt_int("page")?.unwrap_or(1);
-        let max = args.opt_int("maxSide")?.unwrap_or(1024);
+        let max = args.opt_int("maxSize")?.unwrap_or(1024);
         if !(1..=4096).contains(&max) {
-            return Err(ToolError::InvalidArgs("maxSide must be between 1 and 4096".into()));
+            return Err(ToolError::InvalidArgs("maxSize must be between 1 and 4096".into()));
         }
         let page = usize::try_from(page).ok().and_then(|p| p.checked_sub(1)).ok_or_else(|| failed("page must be at least 1"))?;
         let doc = self.session.get(id).ok_or_else(|| failed("no such document"))?;
@@ -197,4 +259,96 @@ impl Automation {
         let data = encode_png(out.width, out.height, &out.rgba)?;
         Ok(Content::Png { data, width: out.width, height: out.height })
     }
+}
+
+/// The metadata a person may change (`file.properties`), empty strings when absent.
+fn metadata(doc: &Document) -> Value {
+    let i = &doc.info;
+    let text = |value: &Option<String>| value.clone().unwrap_or_default();
+    json!({ "title": text(&i.title), "author": text(&i.author), "subject": text(&i.subject), "keywords": text(&i.keywords) })
+}
+
+/// The document's facts for a person (`file.properties`), each `{ label, value }`: the file, its
+/// first page's size, whether it is tagged and secured, what made it, and what it holds.
+fn facts(doc: &Document) -> Value {
+    let i = &doc.info;
+    let mut facts = vec![("File size", file_size(i.file_size)), ("PDF version", i.pdf_version.clone()), ("Pages", i.pages.len().to_string())];
+    if let Some(page) = i.pages.first() {
+        let mm = |points: f32| f64::from(points) * 25.4 / 72.0;
+        facts.push((
+            "Page size",
+            format!(
+                "{} × {} pt ({} × {} mm)",
+                number(f64::from(page.width)),
+                number(f64::from(page.height)),
+                number(mm(page.width)),
+                number(mm(page.height))
+            ),
+        ));
+    }
+    facts.push(("Tagged", if i.tagged { "Yes" } else { "No" }.into()));
+    facts.push(("Security", if i.encrypted { "Encrypted" } else { "None" }.into()));
+    for (label, value) in [("Producer", &i.producer), ("Creator", &i.creator)] {
+        if let Some(value) = value.as_deref().map(str::trim).filter(|value| !value.is_empty()) {
+            facts.push((label, value.to_owned()));
+        }
+    }
+    let comments = i.annotations.iter().filter(|a| !matches!(a.subtype.as_str(), "Link" | "Widget" | "Popup") && a.in_reply_to.is_none()).count();
+    fn bookmarks(items: &[kition_pdf_render::OutlineItem]) -> usize {
+        items.iter().map(|item| 1 + bookmarks(&item.children)).sum()
+    }
+    let held = [
+        ("Comments", comments),
+        ("Form fields", i.fields.len()),
+        ("Links", i.links.len()),
+        ("Bookmarks", bookmarks(&i.outline)),
+        ("Layers", i.layers.len()),
+        ("Attachments", i.attachments.len()),
+        ("Fonts", i.fonts.len()),
+    ];
+    for (label, n) in held.into_iter().filter(|(_, n)| *n > 0) {
+        let more = if label == "Bookmarks" && i.outline_more { "+" } else { "" };
+        facts.push((label, format!("{n}{more}")));
+    }
+    if i.has_javascript {
+        facts.push(("JavaScript", "Yes".into()));
+    }
+    if let Some(xfa) = i.xfa {
+        facts.push((
+            "XFA form",
+            match xfa {
+                kition_pdf_render::Xfa::Static => "Static",
+                kition_pdf_render::Xfa::Dynamic => "Dynamic",
+            }
+            .into(),
+        ));
+    }
+    Value::Array(facts.into_iter().map(|(label, value)| json!({ "label": label, "value": value })).collect())
+}
+
+/// A size in bytes as a person reads it: "812 bytes", "48.2 KB (49,357 bytes)".
+fn file_size(bytes: usize) -> String {
+    let grouped = {
+        let digits = bytes.to_string();
+        let mut out = String::new();
+        for (n, c) in digits.chars().enumerate() {
+            if n > 0 && (digits.len() - n) % 3 == 0 {
+                out.push(',');
+            }
+            out.push(c);
+        }
+        out
+    };
+    let size = bytes as f64;
+    match bytes {
+        0..1024 => format!("{bytes} bytes"),
+        1024..1_048_576 => format!("{:.1} KB ({grouped} bytes)", size / 1024.0),
+        _ => format!("{:.1} MB ({grouped} bytes)", size / 1_048_576.0),
+    }
+}
+
+/// A length with at most one decimal, without a trailing ".0".
+fn number(value: f64) -> String {
+    let text = format!("{:.1}", value);
+    text.strip_suffix(".0").map_or(text.clone(), str::to_owned)
 }
