@@ -4,7 +4,10 @@
  * animation frames later. By default "still shown" means no other render was drawn on the canvas
  * since. With `carriedPixels` a later draw of another render that lands beside the goal page's
  * pixels (the canvas filling its margins in slices, a part of another page redrawn) leaves them
- * shown: only a later draw over them replaces them (raster-geometry.mjs uses it).
+ * shown: only a later draw over them replaces them (raster-geometry.mjs and cache.mjs use it).
+ * A draw counts for the render whose pixels were last written into the drawn bitmap, and covers
+ * only where that render's pixels land: a margin slice written into the frame and the frame then
+ * drawn whole covers the slice, not the frame.
  */
 export function installPerformanceProbe({ carriedPixels = false } = {}) {
   const now = () => performance.timeOrigin + performance.now()
@@ -92,19 +95,31 @@ export function installPerformanceProbe({ carriedPixels = false } = {}) {
   CanvasRenderingContext2D.prototype.putImageData = function (data, ...args) {
     const result = put.call(this, data, ...args)
     const record = buffers.get(data.data.buffer)
-    if (record) { record.bitmapWritten = now(); bitmaps.set(this.canvas, record); probe.counters.bitmapWritesMapped++ }
+    if (record) {
+      // Where in the bitmap this render's pixels went: putImageData(data, dx, dy[, dirtyX, dirtyY, dirtyWidth, dirtyHeight]).
+      const [dx = 0, dy = 0, dirtyX = 0, dirtyY = 0, dirtyWidth = data.width, dirtyHeight = data.height] = args
+      const region = { x0: dx + dirtyX, y0: dy + dirtyY, x1: dx + dirtyX + dirtyWidth, y1: dy + dirtyY + dirtyHeight }
+      record.bitmapWritten = now(); bitmaps.set(this.canvas, { record, region }); probe.counters.bitmapWritesMapped++
+    }
     return result
   }
   const draw = CanvasRenderingContext2D.prototype.drawImage
   CanvasRenderingContext2D.prototype.drawImage = function (source, ...args) {
     const result = draw.call(this, source, ...args)
     if (this.canvas.dataset?.testid !== 'kit-canvas-surface') return result
-    const record = bitmaps.get(source)
-    if (!record) return result
+    const written = bitmaps.get(source)
+    if (!written) return result
+    const { record, region } = written
     probe.counters.visibleDrawsMapped++
     visible.set(this.canvas, record.id)
-    // Where on the canvas this draw went: drawImage(image, dx, dy[, dw, dh]) or its nine-argument form.
-    const [dx, dy, dw, dh] = args.length >= 8 ? args.slice(4, 8) : args.length >= 4 ? args.slice(0, 4) : [args[0], args[1], source.width, source.height]
+    // Where on the canvas this render's pixels went: the part of the source drawn,
+    // drawImage(image, dx, dy[, dw, dh]) or its nine-argument form, cut to the region of the bitmap
+    // the render was written to (a render can be a slice of a bitmap drawn whole).
+    const [fx, fy, sw, sh] = args.length >= 8 ? args.slice(0, 4) : [0, 0, source.width, source.height]
+    const [tx, ty, tw, th] = args.length >= 8 ? args.slice(4, 8) : args.length >= 4 ? args.slice(0, 4) : [args[0], args[1], source.width, source.height]
+    const kx = tw / sw, ky = th / sh
+    const cut = { x0: Math.max(region.x0, fx), y0: Math.max(region.y0, fy), x1: Math.min(region.x1, fx + sw), y1: Math.min(region.y1, fy + sh) }
+    const dx = tx + (cut.x0 - fx) * kx, dy = ty + (cut.y0 - fy) * ky, dw = (cut.x1 - cut.x0) * kx, dh = (cut.y1 - cut.y0) * ky
     const entry = { id: record.id, seq: ++drawSeq, rect: { x0: dx, y0: dy, x1: dx + dw, y1: dy + dh } }
     const list = drawn.get(this.canvas) ?? []
     list.push(entry)

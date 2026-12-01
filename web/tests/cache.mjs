@@ -68,7 +68,8 @@ try {
   report.browserVersion = browser.version()
   context = await browser.newContext({ viewport: report.configuration.viewport, deviceScaleFactor: 1 })
   // A single init script guarantees installation order for the two Worker observers.
-  await context.addInitScript({ content: `(${installPerformanceProbe.toString()})();\n(${installCacheQuietProbe.toString()})();` })
+  // Carried pixels: the canvas fills its margins in slices after the page is drawn; those leave the page shown.
+  await context.addInitScript({ content: `(${installPerformanceProbe.toString()})({ carriedPixels: true });\n(${installCacheQuietProbe.toString()})();` })
   const page = await context.newPage()
   page.setDefaultTimeout(options.timeoutMs)
   page.on('pageerror', error => report.pageErrors.push(safeError(error)))
