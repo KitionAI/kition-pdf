@@ -784,6 +784,7 @@ export function App({ host, phrase }: { host: HostConnection; phrase: Phrases })
   // (Cmd+L), `reading` reading full screen (the status bar's button).
   const [fullScreen, setFullScreen] = useState<'reading' | 'playing' | null>(null)
   const fullShown = useRef(false)
+  const escapeCancelled = useRef(0)
   const leaveFullScreen = () => setFullScreen(null)
   const [reading, setReading] = useState(false)
   const readingRef = useRef(false)
@@ -977,6 +978,7 @@ export function App({ host, phrase }: { host: HostConnection; phrase: Phrases })
     const left = () => {
       if (document.fullscreenElement || !fullByUs.current) return
       fullByUs.current = false
+      if (performance.now() - escapeCancelled.current < 500) return
       setFullScreen(null)
     }
     document.addEventListener('fullscreenchange', left)
@@ -1664,6 +1666,9 @@ export function App({ host, phrase }: { host: HostConnection; phrase: Phrases })
     // (dialogs, menus and the find bar take theirs first); with nothing else to cancel it leaves full
     // screen.
     if (plain && key === 'Escape') {
+      // An Escape that cancels a layer here keeps the editor's full screen, even where the browser
+      // leaves its own full screen on the same key (`escapeCancelled`).
+      escapeCancelled.current = performance.now()
       if (selectedMatch && !finding) {
         setPanelMatch(null)
         return true
@@ -1691,6 +1696,7 @@ export function App({ host, phrase }: { host: HostConnection; phrase: Phrases })
         selection.clear()
         return true
       }
+      escapeCancelled.current = 0
       if (fullScreen) {
         leaveFullScreen()
         return true
