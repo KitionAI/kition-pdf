@@ -50,6 +50,9 @@ try {
   await kit.getByTestId('pdf-status-full-screen').click()
   await page.waitForTimeout(500)
   assert.equal(await fullScreen(), true)
+  // (setup) Reading full screen fits the page; the drag below is placed for Fit Width, as before.
+  await page.keyboard.press('ControlOrMeta+2')
+  await page.waitForTimeout(500)
   const surface = kit.getByTestId('kit-canvas-surface')
   const box = await surface.boundingBox()
   assert(box, 'the canvas is drawn')
