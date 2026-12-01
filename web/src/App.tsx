@@ -2134,7 +2134,7 @@ export function App({ host, phrase }: { host: HostConnection; phrase: Phrases })
                 onZoom={setZoomLevel}
                 onFit={() => zoomTo('page')}
                 fitIcon={FitPageIcon}
-                step={ladderStep}
+                step={readStep}
                 iconSize={14}
                 labels={{ out: t('zoomOut'), in: t('zoomIn'), fit: t('fitPage') }}
                 shortcuts={{ out: `${zoomMod}-`, in: `${zoomMod}=`, fit: `${zoomMod}0` }}
@@ -2158,6 +2158,15 @@ export function App({ host, phrase }: { host: HostConnection; phrase: Phrases })
 const ChevronLeft = TesseraIcons.ChevronLeftIcon
 const ChevronRight = TesseraIcons.ChevronRightIcon
 const FitPageIcon = TesseraIcons.ScanIcon
+/**
+ * The reading bar's + and −: the next step of the zoom ladder that changes the zoom visibly (5 % or
+ * more): a fitted zoom just under a step (97 %) goes past it.
+ */
+function readStep(zoom: number, by: 1 | -1): number {
+  const next = ladderStep(zoom, by)
+  return Math.abs(next / zoom - 1) < 0.05 ? ladderStep(next, by) : next
+}
+
 /** The zoom keys' modifier as the tooltips write it. */
 const zoomMod = isMac() ? '⌘' : 'Ctrl+'
 
