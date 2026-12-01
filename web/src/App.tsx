@@ -12,6 +12,7 @@ import {
   createKitStrings,
   fileTab,
   useConfirm,
+  useFrameFind,
   useFrameComments,
   kitLeases,
   needsParams,
@@ -141,6 +142,8 @@ export function App({ host, phrase }: { host: HostConnection; phrase: Phrases })
   // Apply redactions asks first (the content under the marks goes for good once saved): the frame's
   // confirm (`useConfirm`), naming the action on its button (KitCommon CM-S6).
   const confirmRef = useRef<ReturnType<typeof useConfirm> | null>(null)
+  const frameFind = useRef<ReturnType<typeof useFrameFind> | null>(null)
+  const toggleFullRef = useRef<() => void>(() => undefined)
   // The editor frame's comments (its panel, the threads, the selected one), once the frame is drawn.
   const frameComments = useRef<CommentsController | null>(null)
   // The thread whose text is edited in place in the Comments panel (a double-click on its row).
@@ -156,8 +159,6 @@ export function App({ host, phrase }: { host: HostConnection; phrase: Phrases })
     document.addEventListener('dblclick', twice)
     return () => document.removeEventListener('dblclick', twice)
   })
-  // A thread chosen on the page and selected in the panel to follow: its `comment.goto` moves no view.
-  const quietGoto = useRef<string | null>(null)
   // Whether the frame's find bar is open (it shows the matches on the pages while it is).
   const [finding, setFinding] = useState(false)
   // F4 puts the side panels away and brings them back; Shift+F4 the tool rail (session state).
@@ -176,20 +177,15 @@ export function App({ host, phrase }: { host: HostConnection; phrase: Phrases })
     const refuse = onRefuse ?? ((holder: string) => toast('info', t('rewriting', { name: holder || t('someone') })))
     return withRewriteLease(leases, scope, command?.mutates ?? true, edit, refuse)
   }, [doc, editor.byId, leases, t])
-  // What the editor hears of the commands the frame runs itself (its find bar, comments panel,
-  // properties): set each render, once what it acts on is known (`heardRef`), and the params a New
-  // Comment started from the selection takes (`newCommentAt`).
-  const heardRef = useRef<(command: string, params: Record<string, unknown>, answer: string) => void>(() => undefined)
+  // The params a New Comment started from the selection takes (`newCommentAt`).
   const newCommentAt = useRef<() => Record<string, unknown>>(() => ({}))
   const pendingNew = useRef<Record<string, unknown> | null>(null)
   const applyRef = useRef<(params: Record<string, unknown>) => void>(() => undefined)
   /**
-   * The session the frame's shared parts run commands through (find, comments, properties): the
-   * engine's, with what this editor adds. `edit.find` starts a new search at the current page; a
-   * New Comment the frame sends with no place goes on the selection the editor holds (the text
-   * selected, as a highlight, else a note where the page was last pressed); the comment commands
-   * get the host's person (CM-C5). What they answer is heard (`heardRef`): the find bar's match
-   * and a thread gone to are shown on the pages.
+   * The session the frame's shared parts run commands through: the engine's, except that a New
+   * Comment the frame sends with no place goes on the selection the editor holds (the text
+   * selected, as a highlight with the comment; else a note where the page was last pressed): an
+   * anchor (CM-C3) cannot carry the highlight's quads.
    */
   const frameSession = useMemo(() => ({
     ...session,
@@ -199,12 +195,9 @@ export function App({ host, phrase }: { host: HostConnection; phrase: Phrases })
         given = { ...(pendingNew.current ?? newCommentAt.current()), ...params }
         pendingNew.current = null
       }
-      given = { ...personOf(host, editor.byId.get(command)), ...given }
-      const answer = await session.run(command, given, damage, options)
-      if (answer != null) heardRef.current(command, given, answer)
-      return answer
+      return session.run(command, given, damage, options)
     },
-  }), [session, host, editor.byId])
+  }), [session])
   const leased = useMemo(
     () => {
       /** The chosen comment for a command that names one (`id`) and was given none. */
@@ -919,60 +912,24 @@ export function App({ host, phrase }: { host: HostConnection; phrase: Phrases })
     browserFullScreen()
   }
   // Full screen begun or ended, once the pages have their new size. The frame's find bar is put
-  // away while full screen and comes back after it (the frame gives the editor no way to close it
-  // but the bar's own Escape).
+  // away while full screen and comes back after it.
   const findBefore = useRef(false)
   useEffect(() => {
     const on = fullScreen != null
     if (fullShown.current === on) return
     fullShown.current = on
+    const find = frameFind.current
     if (on) {
-      const field = region.current?.closest('.kui-frame-main')?.querySelector<HTMLInputElement>(':scope > .kui-find-host input')
-      findBefore.current = !!field
-      field?.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }))
+      findBefore.current = !!find?.open
+      if (find?.open) find.close()
     } else if (findBefore.current) {
       findBefore.current = false
-      void editor.run('edit.find')
+      find?.show()
     }
     focusChanged(on)
     // focusChanged is this render's (it reads the pages and the layout now).
   }, [fullScreen])
-  // The status bar's zoom field selects its text when clicked, in WebKit too (whose mouseup would
-  // put the caret back): the frame's field does it on focus only.
-  useEffect(() => {
-    const field = (event: Event) => (event.target instanceof HTMLInputElement && event.target.dataset.testid === 'kit-zoom' ? event.target : null)
-    const focus = (event: Event) => {
-      const input = field(event)
-      if (input) input.dataset.selecting = 'true'
-    }
-    const up = (event: Event) => {
-      const input = field(event)
-      if (!input || input.dataset.selecting !== 'true') return
-      delete input.dataset.selecting
-      event.preventDefault()
-      input.select()
-    }
-    document.addEventListener('focusin', focus, true)
-    document.addEventListener('mouseup', up, true)
-    return () => {
-      document.removeEventListener('focusin', focus, true)
-      document.removeEventListener('mouseup', up, true)
-    }
-  }, [])
-  // Cmd+L from the find bar's field too (the frame gives the editor no keys typed in a field).
-  const fullFromFind = useRef(toggleFullScreen)
-  fullFromFind.current = toggleFullScreen
-  useEffect(() => {
-    const key = (event: globalThis.KeyboardEvent) => {
-      if (!(event.metaKey || event.ctrlKey) || event.altKey || event.shiftKey || event.key.toLowerCase() !== 'l') return
-      if (!(event.target instanceof Element) || !event.target.closest('.kui-find-host')) return
-      event.preventDefault()
-      event.stopPropagation()
-      fullFromFind.current()
-    }
-    document.addEventListener('keydown', key, true)
-    return () => document.removeEventListener('keydown', key, true)
-  }, [])
+  toggleFullRef.current = toggleFullScreen
   // The browser's full screen left (its own Escape): the editor's full screen goes with it.
   useEffect(() => {
     const left = () => {
@@ -1110,7 +1067,6 @@ export function App({ host, phrase }: { host: HostConnection; phrase: Phrases })
     const comments = frameComments.current
     if (!comments) return
     if (comments.selected === (item?.id ?? null)) return
-    quietGoto.current = item?.id ?? null
     comments.select(item?.id ?? null)
   }, [])
   /** A thread selected in the frame's Comments panel (or its Previous and Next): chosen on the page too. */
@@ -1123,12 +1079,14 @@ export function App({ host, phrase }: { host: HostConnection; phrase: Phrases })
       }
       return
     }
+    // A thread chosen on the page is selected in the panel to follow: the view stays.
     if (now?.id === id || !doc) return
     void doc.execute('comment.list', {}).then((text) => {
       const found = commentItems(JSON.parse(text)).find((item) => item.id === id)
       if (!found) return
       chosenRef.current = found
       setChosen(found)
+      jumpRef.current(found.page - 1, found.rect ?? null)
     }).catch(() => undefined)
   }, [doc])
   /** One `comment.edit` for a resize's end; a refused or failed one puts the frame back. */
@@ -1416,30 +1374,14 @@ export function App({ host, phrase }: { host: HostConnection; phrase: Phrases })
     goTo(index, rect)
   }
   jumpRef.current = jump
-  // What the frame's shared parts answered: the find bar's match is shown, and every match marked,
-  // while the bar is open; a thread gone to from the Comments panel comes into view (one chosen on
-  // the page stays where it is).
-  heardRef.current = (command, _params, answer) => {
-    if (command === 'edit.find') {
-      let found: { match?: Match | null; matches?: Match[]; current?: number } = {}
-      try { found = JSON.parse(answer) as typeof found } catch { return }
-      setFinding(true)
-      setFoundMatches(found.matches?.length ? { doc, revision: pagesKey, matches: found.matches } : null)
-      // The match shown is one of the matches (the same object), so it is not marked twice.
-      showMatch(found.matches?.[(found.current ?? 0) - 1] ?? found.match ?? null, true)
-    } else if (command === 'comment.goto') {
-      let item: CommentItem | undefined
-      try {
-        const read = JSON.parse(answer) as { thread?: unknown }
-        item = commentItems({ threads: [read.thread ?? read] })[0]
-      } catch { item = undefined }
-      if (!item) return
-      const quiet = quietGoto.current === item.id
-      quietGoto.current = null
-      chosenRef.current = item
-      setChosen(item)
-      if (!quiet) jump(item.page - 1, item.rect ?? null)
-    }
+  // The find bar's answers (`findOptions.onMatch`): its match is shown, and every match marked,
+  // while the bar is open.
+  const findMatched = (answer: { matches?: Match[]; current?: number | null; match?: Match | null } | null) => {
+    if (!answer) return
+    setFinding(true)
+    setFoundMatches(answer.matches?.length ? { doc, revision: pagesKey, matches: answer.matches } : null)
+    // The match shown is one of the matches (the same object), so it is not marked twice.
+    showMatch(answer.matches?.[(answer.current ?? 0) - 1] ?? answer.match ?? null, true)
   }
   const followLink = (link: PageLink) => {
     if (typeof link.to_page === 'number') {
@@ -1774,12 +1716,6 @@ export function App({ host, phrase }: { host: HostConnection; phrase: Phrases })
       selection.selectAll(current)
       return true
     }
-    // Cmd+L: full screen (the pages over the editor, and the browser's full screen where the host
-    // allows it); again to leave. From the find bar's field: the listener above.
-    if (command && !event.altKey && !event.shiftKey && key === 'l' && !isTextControl(event.target)) {
-      toggleFullScreen()
-      return true
-    }
     // Shift+Cmd+plus and Shift+Cmd+minus turn the view clockwise and back, by the keys'
     // places (Shift makes = a +, and - an _ on most layouts).
     if (command && event.shiftKey && !event.altKey && ['Equal', 'Minus', 'NumpadAdd', 'NumpadSubtract'].includes(event.nativeEvent.code) && !isTextControl(event.target)) {
@@ -1916,12 +1852,18 @@ export function App({ host, phrase }: { host: HostConnection; phrase: Phrases })
   // fixes where it goes (the selection may be gone by the time the comment is sent); the times as
   // the rest of the editor writes them.
   // The frame's find bar: Mod+F puts the selected text in it; while it is open its matches show.
+  // Cmd+L: full screen (the pages over the editor, and the browser's full screen where the host
+  // allows it); again to leave. From the find bar's field too.
+  const frameKeys = [{ key: 'Cmd+L', run: () => toggleFullRef.current(), inFields: true }]
   const findOptions = {
     selectionText: () => {
       const picked = (selection.selected?.text ?? '').replace(/\s+/g, ' ').trim()
       return picked.length > 0 && picked.length <= 200 ? picked : null
     },
     onOpenChange: findShown,
+    // With nothing selected the field opens empty; the last query is ArrowUp's first.
+    reopen: 'empty' as const,
+    onMatch: findMatched,
   }
   // The frame's zoom control, on this editor's ladder and limits (300 % among its steps).
   const zoomControl = { presets: ZOOM_LADDER, min: MIN_ZOOM, max: MAX_ZOOM, step: ladderStep, onActualSize: () => zoomTo('actual') }
@@ -2017,6 +1959,7 @@ export function App({ host, phrase }: { host: HostConnection; phrase: Phrases })
         keyboardHome={pagesRegion}
         commentOptions={commentOptions}
         findOptions={findOptions}
+        frameKeys={frameKeys}
         zoomControl={zoomControl}
         rail={state && railShown ? <ToolRail tools={rail} active={toolId} onSelect={(id) => { if (isToolId(id)) chooseTool(id) }} /> : null}
         options={state ? (
@@ -2051,6 +1994,7 @@ export function App({ host, phrase }: { host: HostConnection; phrase: Phrases })
         sidebar={state && sideShown ? <SidePanel info={state} current={current} onPage={(index) => jump(index)} panel={panel} onPanel={setPanel} selectedPages={selectedPages} onSelectPages={selectPages} pageActions={pageActions} bookmarkDraft={bookmarkDraft} onBookmarkDraftTaken={() => setBookmarkDraft(null)} revision={session.change.revision} search={{ ...searchAsk, onChoose: (match) => { setPanelMatch({ doc, revision: session.change.revision, match }); jump(match.page - 1, match.rects[0] ?? null) } }} /> : null}
       >
         <ConfirmWatch into={confirmRef} />
+        <FindHandle into={frameFind} />
         <CommentsWatch into={frameComments} onSelected={panelSelected} />
         {fieldsBar && !fullScreen ? (
           // Above the pages, not over them: the view is shorter while it shows, so it hides no line
@@ -2211,6 +2155,12 @@ const FitPageIcon = TesseraIcons.ScanIcon
 const zoomMod = isMac() ? '⌘' : 'Ctrl+'
 
 /** The editor frame's confirm (`useConfirm`, its `ConfirmProvider`), handed to the editor. */
+/** The frame's find (`useFrameFind`), handed to the editor: full screen puts the bar away and back. */
+function FindHandle({ into }: { into: RefObject<ReturnType<typeof useFrameFind> | null> }) {
+  into.current = useFrameFind()
+  return null
+}
+
 function ConfirmWatch({ into }: { into: RefObject<ReturnType<typeof useConfirm> | null> }) {
   into.current = useConfirm()
   return null

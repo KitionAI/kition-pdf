@@ -65,7 +65,16 @@ try {
   await page.mouse.move(box.x + box.width * 0.7, y, { steps: 8 })
   await page.mouse.up()
   await page.waitForTimeout(500)
+  // What the editor is in before the first Escape (printed for a failure's reading, not asserted).
+  const before = await kit.locator('.kui-app').evaluate(() => ({
+    selected: document.querySelectorAll('[data-testid="pdf-selection-highlight"]').length,
+    keyboard: document.activeElement ? `${document.activeElement.tagName}.${document.activeElement.className}`.slice(0, 80) : null,
+    browserFullScreen: !!document.fullscreenElement,
+    editorFullScreen: document.querySelector('[data-testid="pdf-workspace"]')?.getAttribute('data-full-screen') ?? null,
+  }))
+  console.log(`state before the first Escape (${which}): ${JSON.stringify(before)}`)
   await escape()
+  console.log(`after the first Escape (${which}): ${JSON.stringify(await kit.locator('.kui-app').evaluate(() => ({ selected: document.querySelectorAll('[data-testid="pdf-selection-highlight"]').length, browserFullScreen: !!document.fullscreenElement, editorFullScreen: document.querySelector('[data-testid="pdf-workspace"]')?.getAttribute('data-full-screen') ?? null })))}`)
   assert.equal(await fullScreen(), true, 'an Escape that cleared the selection stays full screen')
   await escape()
   assert.equal(await fullScreen(), false, 'an Escape with nothing to cancel leaves full screen')
