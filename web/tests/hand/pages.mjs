@@ -168,7 +168,10 @@ try {
   })
 
   // (setup) Single line, which this setup chose, is gone from the frame: the editor stays in
-  // Classic, as it opens.
+  // Classic, as it opens, and the window is as much taller as Classic's ribbon is, so the third
+  // thumbnail is clear of the status bar as it was (Linux WebKit sets the labels taller).
+  const size = page.viewportSize()
+  if (size) await page.setViewportSize({ width: size.width, height: size.height + 120 })
   await settle(400)
   await kit.getByTestId('pdf-panel-pages').click()
   await showPage(1)
