@@ -11,7 +11,8 @@ export type PageActions = {
   insertAfter: (page: number) => void
   duplicate: (pages: number[]) => void
   /** The pages dropped at gap `gap` (0 before the first page, the page count after the last). */
-  move: (pages: number[], gap: number) => void
+  move: (pages: number[], gap: number) => void | Promise<void>
+  hold: (pages: number[]) => Promise<() => Promise<void>>
 }
 
 /** How far the pointer goes, in CSS pixels, before a press on a thumbnail becomes a drag. */
@@ -48,6 +49,8 @@ export function Thumbnails({ info, current, onPage, selected, onSelect, actions 
   const anchor = useRef<number | null>(null)
   const [menu, setMenu] = useState<{ at: ContextMenuPoint; pages: number[] } | null>(null)
   const [drag, setDrag] = useState<{ pages: number[]; gap: number | null; x: number; y: number } | null>(null)
+  const cancelDrag = useRef<(() => void) | null>(null)
+  useEffect(() => () => cancelDrag.current?.(), [doc])
   // A press that became a drag: the click that follows it is not a click.
   const dragged = useRef(false)
   // A read-only document's pages are only gone to: no page menu (every row of it edits).
@@ -212,12 +215,15 @@ export function Thumbnails({ info, current, onPage, selected, onSelect, actions 
 
   /** A press that moves far enough drags the selected pages (or the one pressed) to the gap under the pointer. */
   const pointerDown = (event: ReactPointerEvent<HTMLButtonElement>, index: number) => {
+    cancelDrag.current?.()
     dragged.current = false
     if (event.button !== 0 || !can('page.move') || count < 2) return
     const start = { x: event.clientX, y: event.clientY }
     const shown = selected.length ? selected : [current]
     const pages = shown.includes(index) ? pageTargets(selected, current) : [index]
     let live: { pages: number[]; gap: number | null; x: number; y: number } | null = null
+    let grant: Promise<(() => Promise<void>) | null> | null = null
+    let ended = false
     let pointer = start
     let frame = 0
     const gapAt = (x: number, y: number) => {
@@ -252,14 +258,26 @@ export function Thumbnails({ info, current, onPage, selected, onSelect, actions 
       pointer = { x: moved.clientX, y: moved.clientY }
       if (!live) {
         if (Math.hypot(pointer.x - start.x, pointer.y - start.y) < DRAG_START) return
-        live = { pages, gap: null, x: pointer.x, y: pointer.y }
-        dragged.current = true
-        setMenu(null)
+        if (!grant) {
+          dragged.current = true
+          grant = actions.hold(pages).catch(() => null)
+          void grant.then(drop => {
+            if (ended) return
+            if (!drop) { cancel(); return }
+            live = { pages, gap: null, x: pointer.x, y: pointer.y }
+            setMenu(null)
+            show()
+            frame = requestAnimationFrame(scroll)
+          })
+        }
+        return
       }
       show()
       if (!frame) frame = requestAnimationFrame(scroll)
     }
     const stop = () => {
+      ended = true
+      cancelDrag.current = null
       window.removeEventListener('pointermove', move)
       window.removeEventListener('pointerup', up)
       window.removeEventListener('pointercancel', cancel)
@@ -268,23 +286,30 @@ export function Thumbnails({ info, current, onPage, selected, onSelect, actions 
       setDrag(null)
     }
     const up = (released: PointerEvent) => {
-      const done = live
       stop()
-      if (!done) return
-      // Let go outside the list: nothing moves.
       const gap = gapAt(released.clientX, released.clientY)
-      if (gap === null) return
-      keepFocus.current = true
-      actions.move(done.pages, gap)
+      void grant?.then(async drop => {
+        if (!drop) return
+        try {
+          if (gap !== null) {
+            keepFocus.current = true
+            await actions.move(pages, gap)
+          }
+        } finally { await drop() }
+      })
     }
-    const cancel = () => stop()
+    const cancel = () => {
+      stop()
+      void grant?.then(drop => drop?.())
+    }
+    cancelDrag.current = cancel
     // Escape during a drag drops it; nothing moves.
     const escape = (key: KeyboardEvent) => {
-      if (key.key !== 'Escape' || !live) return
+      if (key.key !== 'Escape' || !grant) return
       key.preventDefault()
       key.stopPropagation()
       live = null
-      stop()
+      cancel()
     }
     window.addEventListener('pointermove', move)
     window.addEventListener('pointerup', up)

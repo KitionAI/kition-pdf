@@ -20,8 +20,10 @@ const outputs = () => page.evaluate(async () => {
 try {
   await page.addInitScript(() => {
     window.changed = 0
+    window.leaseMessages = []
     const original = MessagePort.prototype.postMessage
     MessagePort.prototype.postMessage = function (message, ...rest) {
+      if (['host/leaseAcquire', 'host/leaseRelease'].includes(message?.method)) window.leaseMessages.push([message.method, message.params.scope])
       if (message?.method === 'replica/changed') window.changed++
       return original.call(this, message, ...rest)
     }
@@ -71,10 +73,12 @@ try {
   const at = await h.toScreen(1, 530, 182)
   await page.mouse.click(at.x, at.y)
   assert(await h.until(() => page.evaluate(id => window.devHost.presences.at(-1)?.selection.includes(id), id)), 'shares durable selection')
-  const before = await outputs()
-  assert(before.every(Boolean))
   for (const scheme of ['light', 'dark']) {
     await page.evaluate(theme => window.devHost.setScheme(theme), scheme)
+    await peers([], [])
+    await h.settle()
+    const before = await outputs()
+    assert(before.every(Boolean))
     for (const kind of ['caret', 'selection', 'lease']) {
       await peers([{ ...ada, selection: kind === 'selection' ? [id] : [], ...(kind === 'caret' && { caret: { object: id, field: 'contents', offset: 2 } }) }], kind === 'lease' ? [held(scope)] : [])
       const mark = kit.locator('[data-mark="' + kind + '"]').first()
@@ -116,7 +120,7 @@ try {
   assert.equal(await page.locator('#status span').evaluate(e => e.style.color), 'rgb(189, 71, 118)')
   for (const [lease, command, params] of [
     [scope, 'page.rotate', { pages: [2], degrees: 90 }], [scope, 'page.delete', { pages: [2] }],
-    [scope, 'page.move', { pages: [2], at: 1 }], [pageScope, 'comment.delete', { id: MARKS.note.id }],
+    [scope, 'page.move', { pages: [2], to: 1 }], [pageScope, 'comment.delete', { id: MARKS.note.id }],
   ]) {
     await peers([], [held(lease)])
     const refusal = await page.evaluate(async step => {
@@ -143,9 +147,32 @@ try {
   await remote('comment.edit', { id: MARKS.square.id, body: 'another change' })
   assert.deepEqual(await field.evaluate(el => [el === document.activeElement, el.value, el.selectionStart, el.selectionEnd]), [true, 'local composing', 2, 6])
   assert.deepEqual(await h.view(), start)
+  await field.evaluate(el => el.dispatchEvent(new CompositionEvent('compositionend', { bubbles: true })))
+  const base = MARKS.note.contents
+  await field.fill(base + ' from me')
+  await remote('comment.edit', { id: MARKS.note.id, body: 'Ada: ' + base })
+  await kit.getByTestId('pdf-note-post').click()
+  assert(await h.until(async () => (await h.ask('comment.list')).threads.some(t => t.comments[0].body === 'Ada: ' + base + ' from me')), 'posting a local draft keeps concurrent text in the same note')
+  await page.mouse.dblclick(p.x, p.y)
+  await field.waitFor()
   await remote('comment.delete', { id: MARKS.note.id })
   await field.waitFor({ state: 'detached' })
   assert(await h.until(() => kit.getByTestId('pdf-comment-outline').count().then(n => n === 0)))
+  const form = kit.getByTestId('pdf-page-field-observer')
+  const formId = replica.objectsOfType('Field').find(o => replica.get(o, 'name') === 'observer')
+  const formScope = JSON.stringify({ type: 'object', page: parent, id: formId })
+  const requested = method => frame().evaluate(([method, scope]) => window.leaseMessages.some(([m,s]) => m === method && scope === s), [method, formScope])
+  await peers([], [held(pageScope)])
+  const beforeField = await version()
+  await form.focus()
+  assert(await h.until(() => form.evaluate(el => el !== document.activeElement)), 'a held page refuses its field on entry')
+  assert.deepEqual(await version(), beforeField)
+  await peers([], [])
+  await form.focus()
+  assert(await h.until(() => requested('host/leaseAcquire')), 'holds the durable field while typing')
+  await form.fill('draft')
+  await form.press('Escape')
+  assert(await h.until(() => requested('host/leaseRelease')), 'cancel releases field')
   await h.step('ordered editing, coloured leases, continuity and outputs', true)
 } catch (error) {
   await h.step('ordered editing, coloured leases, continuity and outputs', false, error.stack)

@@ -24,6 +24,7 @@ use crate::{Ids, PdfModel, Result, kit_err, same_bytes};
 
 /// One open PDF as a KDM replica and the engine's view of it. See the module docs.
 pub struct PdfSession {
+    live: bool,
     replica: Replica,
     model: PdfModel,
     blobs: MemoryBlobs,
@@ -74,7 +75,7 @@ impl PdfSession {
         let mut bases = Bases::default();
         bases.insert(blobs_hash(&replica), pristine.clone());
         let model = PdfModel::from_parts(doc.clone(), pristine, ids, bases, password.map(str::to_owned));
-        Ok(Self { replica, model, blobs, index, blob_log: Vec::new(), dropped: 0, last: written })
+        Ok(Self { live: false, replica, model, blobs, index, blob_log: Vec::new(), dropped: 0, last: written })
     }
 
     /// Opens a snapshot (or a full change export) of another replica as a new replica of a fresh
@@ -84,7 +85,7 @@ impl PdfSession {
         replica.take_changed();
         let model = PdfModel::read(&replica, &blobs, password)?;
         let index = BlobIndex::build(&replica);
-        let mut session = Self { replica, model, blobs, index, blob_log: Vec::new(), dropped: 0, last: Written::default() };
+        let mut session = Self { live: false, replica, model, blobs, index, blob_log: Vec::new(), dropped: 0, last: Written::default() };
         session.index.collect_garbage(&mut session.blobs);
         Ok(session)
     }
@@ -305,6 +306,17 @@ impl PdfSession {
     /// has still imported its changes: [`PdfSession::view_loaded`] tells whether the view
     /// followed.
     pub fn import_changes(&mut self, bytes: &[u8]) -> Result<Damage> {
+        if let Some(request) = kition_kit::kdm::live_port::LiveRequest::from_import(bytes) {
+            let starting = matches!(&request, kition_kit::kdm::live_port::LiveRequest::Start(_));
+            let changed = request.apply(&mut self.replica, repair).map_err(kit_err)?;
+            self.live |= starting;
+            self.replica.take_changed();
+            let moved = self.index.update(&self.replica, &changed);
+            self.log_added(moved.added);
+            self.index.imported();
+            self.index.collect_garbage(&mut self.blobs);
+            return self.refresh(&changed);
+        }
         self.replica.import_changes(bytes).map_err(kit_err)?;
         let (damage, moved, _) = self.settle(None);
         self.log_added(moved.added.iter().cloned());
@@ -481,6 +493,21 @@ impl PdfSession {
         if !added.is_empty() {
             self.blob_log.push((self.replica.version(), added));
         }
+    }
+
+    pub fn is_live(&self) -> bool {
+        self.live
+    }
+
+    /// Sessions allocate local COS numbers in edit order. A shared checkpoint allocates
+    /// them in replica key order and uses the metadata in the ordered document.
+    pub fn live_file(&self) -> Result<Vec<u8>> {
+        let mut bases = self.model.bases().clone();
+        let (doc, pristine) = read_document(&self.replica, &self.blobs, &mut bases, &mut Ids::default(), self.model.password()).map_err(kit_err)?;
+        if !doc.is_modified() && crate::write::same_trailer(doc.trailer(), pristine.trailer()) {
+            return Ok(doc.bytes().as_ref().clone());
+        }
+        kition_pdf_cos::write_incremental(&doc, &kition_pdf_cos::SaveOptions::default()).map_err(kit_err)
     }
 
     pub fn export_changes(&self, since: &Version) -> Result<Vec<u8>> {

@@ -1126,6 +1126,11 @@ pub mod web {
             self.0.lease_scope(command)
         }
 
+        #[wasm_bindgen(js_name = collaborationScene)]
+        pub fn collaboration_scene(&mut self) -> Result<String, JsError> {
+            self.0.collaboration_scene().map_err(error)
+        }
+
         /// The page stamps (`{"revision", "stamps"}` JSON): a page whose stamp is unchanged draws
         /// as it did, so its thumbnail stays.
         #[wasm_bindgen(js_name = pageStamps)]

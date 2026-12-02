@@ -72,7 +72,8 @@ fn same_gap_typing_and_personal_undo() {
     submit(&mut docs, 0, 1);
     submit(&mut docs, 1, 2);
     for doc in &mut docs {
-        assert!(bodies(doc).contains(&(id.clone(), "n界😀1".into())));
+        let actual = bodies(doc);
+        assert!(actual.contains(&(id.clone(), "n界😀1".into())), "{actual:?}");
     }
     assert!(docs[0].undo().unwrap().0);
     submit(&mut docs, 0, 3);
@@ -110,7 +111,9 @@ fn three_writers_checkpoint_and_mixed_commands() {
         submit(&mut docs, who, seq);
     }
     let snapshot = docs[0].snapshot().unwrap();
+    let file = docs[0].save(None).unwrap();
     for doc in &mut docs {
+        assert!(doc.save(None).unwrap() == file, "all live PDFs are byte-identical");
         assert_eq!(doc.snapshot().unwrap(), snapshot);
         reopen(doc, 50);
     }
@@ -128,5 +131,40 @@ fn undo_a_multi_page_rotation_keeps_a_peers_comment() {
     for doc in &mut docs {
         assert!(bodies(doc).iter().any(|(_, body)| body == "keep me"));
         assert!(doc.auto.session().kdm(doc.id).unwrap().projection().pages.iter().all(|p| p.fields["rotation"] == 0));
+    }
+}
+
+#[test]
+fn simultaneous_additions_on_one_page_keep_both_and_report_the_touched_ids() {
+    let mut docs = pair();
+    let mut observer = reopen(&mut docs[0], 0);
+    for (index, doc) in docs.iter_mut().enumerate() {
+        doc.execute("comment.add", json!({"page":1,"type":"note","at":[60,70],"body":format!("new {index}")})).unwrap();
+    }
+    let a = export(&mut docs[0]);
+    submit(&mut docs, 0, 1);
+    let b = export(&mut docs[1]);
+    submit(&mut docs, 1, 2);
+    let report = LiveRequest::TouchedObjects(vec![a, b]).through(|key| observer.export_changes(key), str::to_owned).unwrap();
+    let touched: Vec<Vec<String>> = serde_json::from_slice(&report).unwrap();
+    for (index, ids) in touched.iter().enumerate() {
+        let wanted = format!("new {index}");
+        let rows = bodies(&mut docs[0]);
+        let id = rows.iter().find(|(_, body)| *body == wanted).unwrap().0.clone();
+        let replica = docs[0].auto.session().kdm(docs[0].id).unwrap().replica();
+        assert!(
+            replica.objects_of_type("Comment").iter().any(|object| replica.get(object, "id").unwrap() == id && ids.contains(&object.to_string()))
+        );
+    }
+    assert_eq!(docs[0].snapshot().unwrap(), docs[1].snapshot().unwrap());
+    let file = docs[0].save(None).unwrap();
+    assert!(docs[1].save(None).unwrap() == file, "peer numbering and save bytes converge");
+    assert!(docs[0].undo().unwrap().0);
+    submit(&mut docs, 0, 3);
+    for doc in &mut docs {
+        let rows = bodies(doc);
+        assert!(rows.iter().any(|(_, body)| body == "new 1"));
+        assert!(!rows.iter().any(|(_, body)| body == "new 0"));
+        reopen(doc, 3);
     }
 }

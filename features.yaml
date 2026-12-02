@@ -229,6 +229,14 @@ features:
     paths: [web/src/App.tsx, web/src/ribbon/HomeTab.tsx, web/tests/modes.mjs, web/tests/focus.mjs]
     cases: [pdf.editor.display-modes/mode-smoke, regressions/issue-focus-tool-find-bar]
     since: "2026-11-17"
+  - id: pdf.collab.live
+    title: Ordered editing of pages, annotations and form fields with personal undo and collaborator colours
+    dimension: [collab, data-safety]
+    priority: P1
+    status: has
+    paths: [bindings/wasm/src/collab/tests/live.rs, web/src/liveLeases.ts, web/src/Collaboration.tsx, web/tests/live-co-editing.mjs]
+    cases: [pdf.collab.live/ordered-writers, pdf.collab.live/peer-colours]
+    since: "2026-12-02"
   - id: pdf.collab.drafts
     title: "Drafts merge in and earlier versions restore as one undo step (engine members mergeChanges, compareChanges, restoreState)"
     dimension: [collab, data-safety]

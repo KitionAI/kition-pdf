@@ -1,0 +1,15 @@
+format: 1
+id: pdf.collab.live/ordered-writers
+feature: pdf.collab.live
+intent: >-
+  Concurrent Unicode typing and object edits converge. Personal undo preserves peer edits. A late writer and a cold reopen retain identical versions, snapshots and saved PDF bytes.
+layer: gate
+source: { kind: synthetic, from: bindings/wasm/src/collab/tests/live.rs, license: owned }
+input: []
+steps:
+  - cargo-test: { package: kition-pdf-kit, filter: "collab::live" }
+expected:
+  - actual: out:cargo-test
+    compare: exit
+    value: 0
+since: "2026-12-02"

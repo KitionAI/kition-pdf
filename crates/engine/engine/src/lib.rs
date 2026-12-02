@@ -3010,6 +3010,11 @@ impl Session {
     pub fn save_bytes(&self, id: DocId) -> Result<Arc<Vec<u8>>, EditError> {
         let doc = self.get(id).ok_or(EditError::NoDocument)?;
         let Some(editor) = doc.editor.as_ref() else { return Ok(doc.bytes.clone()) };
+        if doc.dirty
+            && let Some(kdm) = doc.kdm().filter(|kdm| kdm.is_live())
+        {
+            return kdm.live_file().map(Arc::new).map_err(|e| EditError::Write(e.to_string()));
+        }
         if !editor.cos.is_modified() {
             return Ok(editor.cos.bytes().clone());
         }

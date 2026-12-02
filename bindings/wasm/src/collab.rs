@@ -13,6 +13,9 @@
 //! content, encoded the same way Kition Photo's do: `(64-char ASCII-hex sha256, u64 LE length,
 //! bytes) * N`. A live change ships only the stream data it added, never the base again.
 
+#[cfg(target_arch = "wasm32")]
+mod locations;
+
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -277,7 +280,9 @@ impl PdfDocument {
 /// needs no length prefix of its own.
 pub(crate) fn encode_blobs(blobs: &MemoryBlobs) -> Vec<u8> {
     let mut out = Vec::new();
-    for (hash, data) in &blobs.0 {
+    let mut entries: Vec<_> = blobs.0.iter().collect();
+    entries.sort_unstable_by_key(|(hash, _)| *hash);
+    for (hash, data) in entries {
         out.extend_from_slice(hash.as_bytes());
         out.extend_from_slice(&(data.len() as u64).to_le_bytes());
         out.extend_from_slice(data);

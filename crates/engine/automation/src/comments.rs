@@ -22,6 +22,35 @@ pub(crate) fn author_of(a: &Args) -> Result<String> {
     Ok(a.opt_str("name")?.or(a.opt_str("author")?).unwrap_or_default().to_string())
 }
 
+/// Compose edits to a posted draft and the text received while it was open. Both diffs
+/// address the same original Unicode scalars. At a shared gap the accepted text comes first.
+fn post_body(base: &str, current: &str, draft: &str) -> String {
+    use kition_pdf_engine::kdm_model::kition_kit::session::diff_text;
+
+    if current == base {
+        return draft.to_owned();
+    }
+    let remote = diff_text(base, current);
+    let local = diff_text(base, draft);
+    let mut changes = remote.iter().chain(&local).collect::<Vec<_>>();
+    changes.sort_by_key(|change| change.index);
+    let mut changes = changes.into_iter().peekable();
+    let mut result = String::new();
+    let mut deleted_until = 0;
+    for (index, character) in base.chars().map(Some).chain([None]).enumerate() {
+        while let Some(change) = changes.next_if(|change| change.index == index) {
+            result.push_str(&change.insert);
+            deleted_until = deleted_until.max(index + change.delete);
+        }
+        if index >= deleted_until
+            && let Some(character) = character
+        {
+            result.push(character);
+        }
+    }
+    result
+}
+
 pub(crate) fn parse_color(s: &str) -> Result<Rgb> {
     let named = match s.to_ascii_lowercase().as_str() {
         "yellow" => Some("#FFEF00"),
@@ -719,7 +748,20 @@ impl Automation {
         let info = self.doc(a)?.info.pages[page].clone();
         let mut edits = Vec::new();
         if let Some(text) = a.opt_str("body")? {
-            edits.push(Edit::SetAnnotationContents { page, index, text: text.to_string() });
+            let text = if let Some(base) = a.opt_str("baseBody")? {
+                let current = self
+                    .doc(a)?
+                    .info
+                    .annotations
+                    .iter()
+                    .find(|item| item.page == page && item.index == index)
+                    .and_then(|item| item.contents.as_deref())
+                    .unwrap_or_default();
+                post_body(base, current, text)
+            } else {
+                text.to_owned()
+            };
+            edits.push(Edit::SetAnnotationContents { page, index, text });
         }
         let (color, opacity, width) = (a.color("color")?, a.opt_num("opacity")?, a.opt_num("width")?);
         if color.is_some() || opacity.is_some() || width.is_some() {

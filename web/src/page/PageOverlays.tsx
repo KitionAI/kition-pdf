@@ -82,12 +82,13 @@ export function CommentTip({ hover, box }: { hover: Hovering; box: DOMRect | nul
  * note here), a new text box's or new page text's (their tools). Post (or
  * Cmd+Enter, or a press elsewhere after a change) keeps it, Cancel (or Escape) changes nothing.
  */
-export function NoteCard({ area, rect, view, title, initial, onPost, onCancel }: {
+export function NoteCard({ area, rect, view, title, initial, onPost, onCancel, onRange }: {
   area: Area | undefined
   rect: Rect
   view: RasterView | null
   title: string
   initial: string
+  onRange: (range: {anchor:number;focus:number}) => void
   onPost: (text: string) => void
   onCancel: () => void
 }) {
@@ -125,6 +126,11 @@ export function NoteCard({ area, rect, view, title, initial, onPost, onCancel }:
         rows={4}
         placeholder={t('commentPlaceholder')}
         aria-label={title}
+        onSelect={event => {
+          const el = event.currentTarget
+          const a = [...el.value.slice(0,el.selectionStart)].length, b = [...el.value.slice(0,el.selectionEnd)].length
+          onRange(el.selectionDirection === 'backward' ? {anchor:b,focus:a} : {anchor:a,focus:b})
+        }}
         onChange={(event) => setText(event.target.value)}
         onKeyDown={(event) => {
           // A key an input method takes while composing (Chinese, Japanese) is the input method's.

@@ -1,0 +1,16 @@
+format: 1
+id: pdf.collab.live/peer-colours
+feature: pdf.collab.live
+intent: >-
+  Other editors appear in their document colours. A refused gesture names the holder and leaves the document intact. Ordered changes preserve local input, and a matching checkpoint opens quietly.
+layer: gate
+source: { kind: synthetic, from: web/tests/live-co-editing.mjs, license: owned }
+input: []
+steps:
+  - exec: { cmd: [pnpm, --dir, web, exec, node, tests/live-co-editing.mjs, chromium] }
+  - exec: { cmd: [pnpm, --dir, web, exec, node, tests/live-co-editing.mjs, webkit] }
+expected:
+  - actual: out:exec
+    compare: exit
+    value: 0
+since: "2026-12-02"

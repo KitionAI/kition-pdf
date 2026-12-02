@@ -71,6 +71,8 @@
         "id": { "kind": "string", "readOnly": true },
         "type": { "kind": "string", "optional": true, "label": "comment type", "sample": false },
         "index": { "kind": "integer", "position": true, "label": "place among the page's annotations", "minimum": 1, "sample": false },
+        "body": { "kind": "text", "sample": false },
+        "bodySet": { "kind": "boolean", "optional": true, "sample": false },
         "contents": { "kind": "string", "optional": true, "label": "text" },
         "author": { "kind": "string", "optional": true, "label": "author" },
         "modified": { "kind": "string", "optional": true, "label": "modification date", "sample": false },

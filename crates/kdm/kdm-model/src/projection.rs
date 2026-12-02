@@ -760,6 +760,11 @@ fn held(tx: &Tx<'_>, owner: &ObjectId, field: &str, key: &str) -> KdmResult<(Vec
 fn set_fields(tx: &mut Tx<'_>, id: &ObjectId, fields: &Map<String, Value>) -> KdmResult<()> {
     for (field, value) in fields {
         if tx.get(id, field)? != *value {
+            if field == "contents" {
+                let before = tx.text(id, "body")?;
+                kition_kit::session::write_text(tx, id, "body", &before, value.as_str().unwrap_or_default()).map_err(crate::kdm_err)?;
+                tx.set(id, "bodySet", json!(true))?;
+            }
             tx.set(id, field, value.clone())?;
         }
     }
@@ -820,7 +825,14 @@ fn sync_list(
             None => {
                 let object = match reuse.remove(id) {
                     Some(object) => object,
-                    None => tx.create(ty, (*fields).clone())?,
+                    None => {
+                        let object = tx.create(ty, (*fields).clone())?;
+                        if let Some(text) = fields.get("contents").and_then(Value::as_str) {
+                            tx.text_insert(&object, "body", 0, text)?;
+                            tx.set(&object, "bodySet", json!(true))?;
+                        }
+                        object
+                    }
                 };
                 tx.list_insert(owner, field, index, &object)?;
                 order.insert(index, id.clone());

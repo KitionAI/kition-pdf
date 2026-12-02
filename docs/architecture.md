@@ -182,3 +182,21 @@ Kition's reusable `kit-package.yml` and only the owner starts.
 | Date | Change | Summary |
 |---|---|---|
 | 2026-11-17 | major | First public version |
+
+
+## Editing a shared PDF
+
+The editor negotiates `live-editing` at open. Each writer opens the same PDF, replica snapshot and blobs and starts at the host's checkpoint sequence. The host orders exported changes, delivers the blobs with them, and acknowledges the author's exact submission. A comment body is Unicode text in the replica. Its PDF annotation dictionary and appearance follow that text. A posted draft carries its original body so it can keep typing received while the card was open. Opening a matching checkpoint preserves its bytes and version.
+
+| Operation | Scope acquired through the host | Lifetime |
+| --- | --- | --- |
+| Move, resize or restyle an annotation, change its state, reply, or delete it | JSON object scope with `type: "object"`, `page` and `id`. Both identifiers are durable replica ids. Operations on a thread that moves or removes its children acquire their scopes too. | Drag through release or cancellation, or the duration of the command |
+| Type in a note or free-text body, create a new annotation, link or field | No individual object lease | Text merges in host order |
+| Fill or change a form field | Object scope for the field on each page containing a widget. A field without a page uses `pdf.fields` as its container. | A page text control holds the grant from focus through commit or cancellation. A discrete fill or multi-field command holds its targets through execution. |
+| Change or remove a link | Its object scope on its owning page | Command |
+| Insert, reorder, duplicate, rotate or delete pages | JSON page scope with `type: "page"` and `page: "pdf.pages"` for the order, plus page scopes for the affected existing pages and their child scopes | Thumbnail reorder gesture or command |
+| Edit page content streams, image operators, boxes or numbering | Affected page scopes. Content operators have positional indices in this model. | Command |
+| Change a bookmark or its subtree | Object scope within its parent. Structural edits take the affected parent order and the subtree being moved or removed. The root order belongs to `pdf`. | Command |
+| Rewrite the backing file, including undo or redo across such a rewrite | `*` | Command |
+
+The SDK renders peer selections, carets, held objects and history authors in a separate canvas overlay. The preview, PDF writer and print command render the document from the engine. A remote deletion closes an open note card, discards its unposted draft, clears the selection and tells the editor. The host releases grants on disconnect and carries the same holder name and colour in presence, lease lists and refusals.

@@ -833,3 +833,7 @@ input.pdf-form-control[type='radio'][data-focused] {
 .pdf-pages[data-read-only]:focus-visible {
   outline: none;
 }
+
+@media print {
+  .kui-collaboration-overlay { display: none !important; }
+}

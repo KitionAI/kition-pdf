@@ -130,6 +130,11 @@
       ],
       "returns": "void"
     },
+    "collaborationScene": {
+      "params": [],
+      "returns": "string",
+      "description": "Durable object ids, containment and page-local geometry for collaboration."
+    },
     "leaseScope": {
       "params": [
         "command: string"
@@ -143,11 +148,9 @@
     "schemaVersion": 1
   },
   "collaboration": {
-    "merge": [
-      "overlay",
-      "binary"
-    ],
     "leases": [
+      "object",
+      "page",
       "*"
     ],
     "serverValidation": false

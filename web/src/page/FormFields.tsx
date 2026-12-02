@@ -76,7 +76,8 @@ type Props = {
   /** Fills one field (`form.fill`); answers when it is done. */
   fill: (name: string, value: unknown) => Promise<unknown>
   /** A field took the keyboard (the text selection and the chosen comment let go). */
-  onEnter: () => void
+  onEnter: (name: string | null) => void
+  hold: (name: string) => Promise<() => Promise<void>>
   /** A press on a field that takes no input. */
   onReadOnly: (field: PageField) => void
   /** Brings a document rectangle into view. */
@@ -84,7 +85,7 @@ type Props = {
   handle?: Ref<FormFieldsHandle>
 }
 
-export function FormFields({ fields, pages, view, active, highlight, canFill, fill, onEnter, onReadOnly, reveal, handle }: Props) {
+export function FormFields({ fields, pages, view, active, highlight, canFill, fill, hold, onEnter, onReadOnly, reveal, handle }: Props) {
   const { t } = useKitEditor()
   const slots = useMemo(() => fieldSlots(fields), [fields])
   const layer = useRef<HTMLDivElement>(null)
@@ -179,8 +180,9 @@ export function FormFields({ fields, pages, view, active, highlight, canFill, fi
             label={slot.field.tooltip || slot.field.name}
             noChoice={t('fieldNoChoice')}
             fill={fill}
-            onFocus={() => { setFocused(slot.key); onEnter() }}
-            onBlur={() => setFocused((now) => (now === slot.key ? null : now))}
+            hold={hold}
+            onFocus={() => { setFocused(slot.key); onEnter(slot.field.name) }}
+            onBlur={() => { setFocused((now) => (now === slot.key ? null : now)); onEnter(null) }}
             onTab={(back) => step(slot.key, back)}
             onArrow={(back) => {
               const group = slots.filter((other) => other.field.name === slot.field.name && takes(other))
@@ -209,6 +211,7 @@ type ControlProps = {
   label: string
   noChoice: string
   fill: (name: string, value: unknown) => Promise<unknown>
+  hold: Props['hold']
   onFocus: () => void
   onBlur: () => void
   onTab: (back: boolean) => void
@@ -218,7 +221,7 @@ type ControlProps = {
 }
 
 /** One widget's control. */
-function FieldControl({ slot, box, turn, zoom, takes, focused, label, noChoice, fill, onFocus, onBlur, onTab, onArrow, onReadOnly }: ControlProps) {
+function FieldControl({ slot, box, turn, zoom, takes, focused, label, noChoice, fill, hold, onFocus, onBlur, onTab, onArrow, onReadOnly }: ControlProps) {
   const { field, widget } = slot
   const sent = useRef<string | null>(null)
   // A key is down on the drop-down: a change now comes from the keys, not a choice in its list.
@@ -232,6 +235,33 @@ function FieldControl({ slot, box, turn, zoom, takes, focused, label, noChoice, 
     if (input.current && sent.current !== text && input.current.value !== text) input.current.value = text
     sent.current = null
   }, [text])
+  // Text and editable choices are registers. Keep their grant through the eventual
+  // blur commit, including when the pointer moves on before the host answers.
+  const reservation = useRef<Promise<(() => Promise<void>) | null> | null>(null)
+  const pendingFill = useRef<Promise<unknown> | null>(null)
+  const release = () => {
+    const held = reservation.current
+    reservation.current = null
+    const write = pendingFill.current
+    pendingFill.current = null
+    if (held) void held.then(async drop => {
+      try { await write } finally { await drop?.() }
+    })
+  }
+  useEffect(() => release, [])
+  const beginText = () => {
+    onFocus()
+    const element = input.current
+    if (!element) return
+    const held = hold(name).catch(() => null)
+    reservation.current = held
+    void held.then(drop => {
+      if (!drop && reservation.current === held) {
+        element.value = text
+        if (document.activeElement === element) focusPages()
+      }
+    })
+  }
   const style = { left: box.left, top: box.top, width: box.width, height: box.height, fontSize: Math.max(3, pointSize(field, slot.rect) * zoom), ...(turn ? { transform: turn } : {}) }
   const common = {
     className: 'pdf-form-control',
@@ -372,7 +402,9 @@ function FieldControl({ slot, box, turn, zoom, takes, focused, label, noChoice, 
   const commit = (element: HTMLInputElement | HTMLTextAreaElement) => {
     if (element.value === text || element.value === sent.current) return
     sent.current = element.value
-    void fill(name, element.value)
+    const value = element.value
+    const held = reservation.current
+    pendingFill.current = held?.then(drop => drop ? fill(name, value) : undefined) ?? null
   }
   const textKeys = (event: KeyboardEvent<HTMLInputElement | HTMLTextAreaElement>) => keys(event, (e) => {
     const element = e.currentTarget as HTMLInputElement | HTMLTextAreaElement
@@ -391,7 +423,7 @@ function FieldControl({ slot, box, turn, zoom, takes, focused, label, noChoice, 
   })
   if (field.multiline) {
     return (
-      <textarea {...common} ref={(element) => { input.current = element }} defaultValue={text} maxLength={field.max_length || undefined} onBlur={(event) => { commit(event.currentTarget); onBlur() }} onKeyDown={textKeys} />
+      <textarea {...common} ref={(element) => { input.current = element }} onFocus={beginText} defaultValue={text} maxLength={field.max_length || undefined} onBlur={(event) => { commit(event.currentTarget); release(); onBlur() }} onKeyDown={textKeys} />
     )
   }
   return (
@@ -400,12 +432,13 @@ function FieldControl({ slot, box, turn, zoom, takes, focused, label, noChoice, 
         {...common}
         type="text"
         ref={(element) => { input.current = element }}
+        onFocus={beginText}
         defaultValue={text}
         list={listId}
         maxLength={field.max_length || undefined}
         autoComplete="off"
         spellCheck={false}
-        onBlur={(event) => { commit(event.currentTarget); onBlur() }}
+        onBlur={(event) => { commit(event.currentTarget); release(); onBlur() }}
         onKeyDown={textKeys}
       />
       {listId ? (

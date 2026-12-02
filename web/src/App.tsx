@@ -64,6 +64,8 @@ import { searchPanTarget } from './searchGeometry'
 import { SelectionHighlights } from './SelectionHighlights'
 import { useTextSelection } from './useTextSelection'
 import { selectionPoint, type SelectionRequest, type SelectionResult } from './textSelection'
+import { PdfCollaboration } from './Collaboration'
+import { holdItem, holdPages, usePdfCollaboration } from './liveLeases'
 import { withRewriteLease } from './rewriteLease'
 import { newlyDropped } from './droppedEdits'
 import { focusPages, keyboardLost, pagesRegion, returnKeyboardLater } from './focus'
@@ -120,13 +122,14 @@ export function App({ host, phrase }: { host: HostConnection; phrase: Phrases })
   // A PDF changed outside Kition opens with its stored replica all the same: the engine records
   // what the file changed as one import, so the document keeps its identity and object ids (UI-R1).
   const session = useKitSession(host, engine, describe, {
-    agentLeaseScope: (command, _params, engine) => engine.invoke<string>('leaseScope', command),
+    agentLeaseScope: () => null,
   })
   const [current, setCurrent] = useState(0)
   const defaults = useMemo(() => commandDefaults({ current, click: null, selection: null }), [current])
   const editor = useKitEditorState(session, host, t, 'pdf', phrase, defaults)
   const { state } = session
   const { doc } = session
+  const scene = usePdfCollaboration(host, doc, session.change.revision)
   const { objects, lines, pageQuery, refreshThread } = usePageObjects(doc, session.change.revision, session.change.gesture === true, editor.query)
   // A command that rewrites the whole file takes the whole document's lease while it runs, and no
   // edit runs while someone else holds it (`rewriteLease.ts`).
@@ -168,6 +171,7 @@ export function App({ host, phrase }: { host: HostConnection; phrase: Phrases })
   }, [])
   /** Runs an edit under the whole-document lease it needs; a refusal toasts and answers null. */
   const runLeased = useCallback(async (id: string, edit: () => Promise<string | null>, onRefuse?: (holder: string) => void) => {
+    if (leases.available) return edit()
     const command = editor.byId.get(id)
     const scope = doc ? await doc.invoke<string>('leaseScope', id).catch(() => '') : ''
     const refuse = onRefuse ?? ((holder: string) => toast('info', t('rewriting', { name: holder || t('someone') })))
@@ -437,7 +441,7 @@ export function App({ host, phrase }: { host: HostConnection; phrase: Phrases })
   const live = useRef({ layout, rows, pages: state?.pages ?? [], current })
   live.current = { layout, rows, pages: state?.pages ?? [], current }
   const selectText = useCallback(async (request: SelectionRequest) => doc ? JSON.parse(await doc.execute('text.select', request)) as SelectionResult : null, [doc])
-  const selection = useTextSelection({ document: doc, revision: session.change.revision, pages, execute: selectText, t,
+  const selection = useTextSelection({ document: doc, revision: host.init.capabilities.includes('live-editing') ? 0 : session.change.revision, pages, execute: selectText, t,
     onStart: (at) => {
       // A press on the pages (a drag on the text too) keeps the find bar and its current match:
       // the next match is a Cmd+G away.
@@ -690,6 +694,7 @@ export function App({ host, phrase }: { host: HostConnection; phrase: Phrases })
     focusPages()
   }
   const pageActions: PageActions = {
+    hold: list => holdPages(host, doc, list.map(index => index + 1)),
     rotate: (list, degrees) => void leased.run('page.rotate', { pages: list.map((index) => index + 1), degrees }),
     remove: (list) => {
       if (!list.length || list.length >= pages.length) return
@@ -708,7 +713,7 @@ export function App({ host, phrase }: { host: HostConnection; phrase: Phrases })
       const order = orderAfterDrop(list, gap, count)
       const before = state?.pages
       const was = current
-      void leased.run('page.move', params).then((done) => {
+      return leased.run('page.move', params).then((done) => {
         if (done == null) return
         // The moved pages stay selected where they went; the current page follows its page.
         setPageSelection({ doc, count, pages: params.pages.map((page) => placeAfterMove(order, page - 1)).sort((a, b) => a - b) })
@@ -1073,6 +1078,20 @@ export function App({ host, phrase }: { host: HostConnection; phrase: Phrases })
   const [hover, setHover] = useState<Hovering | null>(null)
   const [menu, setMenu] = useState<PageMenuTarget | null>(null)
   const [card, setCard] = useState<{ kind: 'edit'; comment: PageComment } | { kind: 'new'; tool: PlaceTool; page: number; point: [number, number]; rect: Rect | null } | null>(null)
+  useEffect(() => {
+    if (!scene.pages.length) return
+    const exists = (id: string | null | undefined) => scene.rows.some(r => r.kind === 'comment' && r.tool === id)
+    if (chosenRef.current && !exists(chosenRef.current.id)) {
+      chosenRef.current = null
+      setChosen(null)
+    }
+    if (card?.kind === 'edit' && !exists(card.comment.id)) {
+      setCard(null)
+      setChosen(null)
+      host.notify({ level: 'info', title: t('commentRemoved') })
+      focusPages()
+    }
+  }, [card,scene,host,t])
   const [linkAsk, setLinkAsk] = useState<string | null>(null)
   // A drag's frame stays where the release put it until the chosen comment's new place is read back.
   const chosenPlace = chosen?.rect?.join(',') ?? ''
@@ -1136,16 +1155,17 @@ export function App({ host, phrase }: { host: HostConnection; phrase: Phrases })
   }, [doc, selectLocalComment])
   /** One `comment.edit` for a resize's end; a refused or failed one puts the frame back. */
   const editComment = useCallback((item: PageComment, change: Record<string, unknown>) => {
-    void leased.run('comment.edit', { ...commentRef(item), ...change }).then((done) => { if (done == null) setDrag(null) }, () => setDrag(null))
+    return leased.run('comment.edit', { ...commentRef(item), ...change }).then((done) => { if (done == null) setDrag(null) }, () => setDrag(null))
   }, [leased])
   /** One `comment.move` for a move's end (by dx, dy on the page): its rectangle's new top-left; a refused or failed one puts the frame back. */
   const moveComment = useCallback((item: PageComment, dx: number, dy: number) => {
     const rect = asRect(item.rect)
     if (!rect) return
     const point = { x: round2(rect[0] + dx), y: round2(rect[1] + dy) }
-    void leased.run('comment.move', { ...commentRef(item), anchor: { page: String(item.page), point } }).then((done) => { if (done == null) setDrag(null) }, () => setDrag(null))
+    return leased.run('comment.move', { ...commentRef(item), anchor: { page: String(item.page), point } }).then((done) => { if (done == null) setDrag(null) }, () => setDrag(null))
   }, [leased])
   const pageTool = usePageTool({
+    hold: item => holdItem(host, doc, 'comment', item.id),
     pages,
     objects,
     lines,
@@ -1399,7 +1419,7 @@ export function App({ host, phrase }: { host: HostConnection; phrase: Phrases })
       if (change.color && item && !item.locked && item.type === def.subtype && editor.enabled('comment.edit')) void leased.run('comment.edit', { ...commentRef(item), color: change.color })
     } else if (item && !item.locked) {
       const key = styleKey(item)
-      void leased.run('comment.edit', { ...commentRef(item), ...change }).then((done) => {
+      return leased.run('comment.edit', { ...commentRef(item), ...change }).then((done) => {
         if (done != null && (change.opacity != null || change.width != null)) knownStyles.current.set(key, { ...knownStyles.current.get(key), ...(change.opacity != null ? { opacity: change.opacity } : {}), ...(change.width != null ? { width: change.width } : {}) })
       })
     }
@@ -1608,7 +1628,7 @@ export function App({ host, phrase }: { host: HostConnection; phrase: Phrases })
     focusPages()
     if (!open) return
     if (open.kind === 'edit') {
-      if (text !== (open.comment.contents ?? '')) void leased.run('comment.edit', { ...commentRef(open.comment), body: text })
+      if (text !== (open.comment.contents ?? '')) void leased.run('comment.edit', { ...commentRef(open.comment), baseBody: open.comment.contents ?? '', body: text })
       return
     }
     const { tool, page, point } = open
@@ -1632,6 +1652,18 @@ export function App({ host, phrase }: { host: HostConnection; phrase: Phrases })
     }
     finishedWith(tool)
   }
+  const [focusedField, setFocusedField] = useState<string | null>(null)
+  const [controlRange, setControlRange] = useState<{ anchor: number; focus: number }|null>(null)
+  const edited = card?.kind === 'edit' ? scene.rows.find(r => r.kind === 'comment' && r.tool === card.comment.id) : null
+  const picked = focusedField ? scene.rows.find(row => row.kind === 'field' && row.tool === focusedField)
+    : chosen && scene.rows.find(r => r.kind === 'comment' && r.tool === chosen.id)
+  const ends = selection.selected?.ends
+  const endpoint = (end: NonNullable<NonNullable<typeof ends>['anchor']>) => ({ object: scene.pages[end.page-1], field: 'glyph', offset: end.glyph })
+  const textRange = edited && controlRange
+    ? {anchor:{object:edited.id,field:'body',offset:controlRange.anchor},focus:{object:edited.id,field:'body',offset:controlRange.focus}}
+    : ends?.anchor && ends.head && scene.pages[ends.anchor.page-1] && scene.pages[ends.head.page-1] ? {anchor:endpoint(ends.anchor),focus:endpoint(ends.head)} : undefined
+  const presence = { selection: picked ? [picked.id] : (selection.selected?.pages.map(p => scene.pages[p.page-1]) ?? selectedPages.map(p => scene.pages[p])).filter(Boolean),
+    textRange, caret: textRange?.focus, viewport: {page:scene.pages[current],x:canvasView?.x,y:canvasView?.y,zoom:canvasView?.zoom} }
   const cardPlace: { page: number; rect: Rect } | null = card
     ? card.kind === 'edit'
       ? (() => { const rect = asRect(card.comment.rect); return rect ? { page: card.comment.page, rect } : null })()
@@ -2070,6 +2102,7 @@ export function App({ host, phrase }: { host: HostConnection; phrase: Phrases })
               {(viewTool === 'loupe' && !reading) || (reading && magnifier) ? <Loupe doc={doc} at={loupeAt} zoom={canvasView?.zoom ?? 1} /> : null}
               {allMatches ? <FoundMatches matches={allMatches} current={selectedMatch} pages={pages} view={canvasView} /> : null}
               {selectedMatch ? <SearchHighlights page={pages[selectedMatch.page - 1]?.area} pageNumber={selectedMatch.page} rects={selectedMatch.rects} view={canvasView} /> : null}
+              <PdfCollaboration scene={scene} pages={pages} view={canvasView} local={presence} />
               <SelectionHighlights selected={selection.selected} pages={pages} view={canvasView} />
               {picking?.page != null ? <PickMarks area={pages[picking.page - 1]?.area} points={picking.points} view={canvasView} /> : null}
               {toolId === 'select' && !reading && !picking && !fillMark && !viewTool ? (
@@ -2083,7 +2116,10 @@ export function App({ host, phrase }: { host: HostConnection; phrase: Phrases })
                 highlight={highlightFields}
                 canFill={leased.enabled('form.fill')}
                 fill={fillField}
-                onEnter={() => {
+                hold={name => holdItem(host, doc, 'field', name)}
+                onEnter={name => {
+                  setFocusedField(name)
+                  if (!name) return
                   selection.clear()
                   choosePageComment(null)
                   setMenu(null)
@@ -2102,6 +2138,7 @@ export function App({ host, phrase }: { host: HostConnection; phrase: Phrases })
                   view={canvasView}
                   title={cardTitle}
                   initial={card.kind === 'edit' ? card.comment.contents ?? '' : ''}
+                  onRange={setControlRange}
                   onPost={postCard}
                   onCancel={() => { setCard(null); focusPages() }}
                 />

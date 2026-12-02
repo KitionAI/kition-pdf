@@ -158,6 +158,30 @@ pub fn read_document(
     missing.extend(freed);
     crate::dangling::drop_missing(&mut doc, &missing);
     crate::lists::repair(&mut doc, &added);
+    // The binary dictionary and its appearance reflect the individual author's view.
+    // Materialize character-wise composition (including personal undo) in the PDF itself.
+    let mut bodies = std::collections::HashMap::new();
+    for id in replica.objects_of_type("Comment") {
+        if replica.get(&id, "bodySet")? == true {
+            let key = replica.get(&id, "id")?;
+            if let Some(key) = key.as_str() {
+                bodies.insert(key.to_string(), replica.text(&id, "body")?);
+            }
+        }
+    }
+    if !bodies.is_empty() {
+        let projection = crate::projection::project_keyed(&doc, &crate::projection::keyer(ids));
+        let meta = kition_pdf_annot::Meta { date: None, id: String::new() };
+        for (page, view) in projection.pages.iter().enumerate() {
+            for comment in &view.comments {
+                if let Some(body) = bodies.get(&comment.id)
+                    && comment.fields["contents"].as_str().unwrap_or_default() != body
+                {
+                    kition_pdf_annot::set_contents(&mut doc, page, comment.index - 1, body, &meta).map_err(kdm_err)?;
+                }
+            }
+        }
+    }
     // The next object takes the number after every number the view holds (an object or a freed
     // entry) or references, never one of the base's: not after the numbers of added objects an
     // undo took back (ISO 32000-1 7.5.5: `/Size` is one greater than the highest object number the

@@ -40,8 +40,9 @@ type Options = {
   clearText: () => void
   chosen: PageComment | null
   choose: (item: PageComment | null) => void
-  move: (item: PageComment, dx: number, dy: number) => void
-  resize: (item: PageComment, rect: Rect) => void
+  hold: (item: PageComment) => Promise<() => Promise<void>>
+  move: (item: PageComment, dx: number, dy: number) => void|Promise<void>
+  resize: (item: PageComment, rect: Rect) => void|Promise<void>
   follow: (link: PageLink) => void
   /** A comment double-clicked: its text opens on the page. */
   open: (item: PageComment) => void
@@ -95,6 +96,32 @@ export function usePageTool(options: Options): KitTool {
     const pageSize = (page: number) => areaSize(live.current.pages[page - 1]?.area)
     /** How far the pointer went from `start`, on page `page` (the view may show it turned). */
     const moved = (page: number, start: KitPointer, pointer: KitPointer) => pageDelta(live.current.pages[page - 1]?.area, pointer.x - start.x, pointer.y - start.y)
+    const dragLease = (item: PageComment, move: (p: KitPointer) => void, end: (p: KitPointer) => void|Promise<void>, start: KitPointer): KitGesture => {
+      let held: Promise<(() => Promise<void>)|null>|null = null
+      let latest = start
+      let finished = false
+      return {
+        move(p) {
+          latest = p
+          if (!held && travelled(start,p) < CLICK_PX) return
+          held ??= live.current.hold(item).catch(() => null)
+          void held.then(drop => { if (drop && !finished && latest === p) move(p) })
+        },
+        end(p) {
+          finished = true
+          if (!held) return
+          void held.then(async drop => {
+            if (!drop) return
+            try { await end(p) } finally { await drop() }
+          })
+        },
+        cancel() {
+          finished = true
+          live.current.onDrag(null)
+          void held?.then(drop => drop?.())
+        },
+      }
+    }
     const tool: KitTool = {
       id: 'pdf-page',
       cursor: 'text',
@@ -113,18 +140,14 @@ export function usePageTool(options: Options): KitTool {
             if (!from) return
             const item = hit.comment
             let to = from
-            return {
-              move(pointer) {
-                to = resized(from, hit.handle, ...moved(item.page, start, pointer), pointer.shift)
-                live.current.onDrag({ page: item.page, index: item.index, id: item.id, rect: to, kind: 'resize' })
-              },
-              end(pointer) {
-                to = resized(from, hit.handle, ...moved(item.page, start, pointer), pointer.shift)
-                if (resizeSlipped(from, to)) live.current.onDrag(null)
-                else live.current.resize(item, to)
-              },
-              cancel: () => live.current.onDrag(null),
-            }
+            return dragLease(item, pointer => {
+              to = resized(from, hit.handle, ...moved(item.page, start, pointer), pointer.shift)
+              live.current.onDrag({ page: item.page, index: item.index, id: item.id, rect: to, kind: 'resize' })
+            }, pointer => {
+              to = resized(from, hit.handle, ...moved(item.page, start, pointer), pointer.shift)
+              if (resizeSlipped(from, to)) live.current.onDrag(null)
+              else return live.current.resize(item, to)
+            }, start)
           }
           case 'field':
             o.clearText()
@@ -137,22 +160,15 @@ export function usePageTool(options: Options): KitTool {
             const from = asRect(item.rect)
             if (!movable(item) || !from) return {}
             const [width, height] = pageSize(item.page)
-            let shown = false
             const offset = (pointer: KitPointer) => keptOnPage(from, ...moved(item.page, start, pointer), width, height)
-            return {
-              move(pointer) {
-                if (!shown && travelled(start, pointer) < CLICK_PX) return
-                shown = true
-                const [dx, dy] = offset(pointer)
-                live.current.onDrag({ page: item.page, index: item.index, id: item.id, rect: shifted(from, dx, dy), kind: 'move' })
-              },
-              end(pointer) {
-                const [dx, dy] = offset(pointer)
-                if (!shown || moveSlipped(dx, dy)) live.current.onDrag(null)
-                else live.current.move(item, dx, dy)
-              },
-              cancel: () => live.current.onDrag(null),
-            }
+            return dragLease(item, pointer => {
+              const [dx, dy] = offset(pointer)
+              live.current.onDrag({ page: item.page, index: item.index, id: item.id, rect: shifted(from, dx, dy), kind: 'move' })
+            }, pointer => {
+              const [dx, dy] = offset(pointer)
+              if (moveSlipped(dx, dy)) live.current.onDrag(null)
+              else return live.current.move(item, dx, dy)
+            }, start)
           }
           case 'link': {
             const link = hit.link

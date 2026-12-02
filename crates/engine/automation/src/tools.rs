@@ -767,6 +767,7 @@ pub fn tools() -> Vec<ToolDef> {
             comment_ref(json!({
                 "comment": comment_in_thread(),
                 "body": { "type": "string" },
+                "baseBody": { "type": "string", "description": "Original text of an open draft. Preserve edits received since it opened when posting body." },
                 "color": color(),
                 "opacity": { "type": "number", "minimum": 0, "maximum": 1 },
                 "width": { "type": "number", "minimum": 0 },

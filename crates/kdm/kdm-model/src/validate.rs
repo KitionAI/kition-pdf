@@ -18,12 +18,21 @@ use serde_json::Value;
 use crate::{KdmResult, root_id};
 
 pub(crate) fn validate(tx: &mut Tx<'_>, changed: &BTreeSet<ObjectId>) -> KdmResult<bool> {
+    let mut wrote = false;
+    for id in changed {
+        if tx.exists(id) && tx.object_type(id)? == "Comment" && tx.get(id, "bodySet")? == true {
+            let body = Value::String(tx.text(id, "body")?);
+            if tx.get(id, "contents")? != body {
+                tx.set(id, "contents", body)?;
+                wrote = true;
+            }
+        }
+    }
     let root = root_id();
     if !changed.contains(&root) || !tx.exists(&root) {
-        return Ok(false);
+        return Ok(wrote);
     }
     let epoch = tx.get(&root, "epoch")?.as_str().unwrap_or_default().to_owned();
-    let mut wrote = false;
     for (key, value) in tx.map_entries(&root, "overlay")? {
         let written_in = value.get("epoch").and_then(Value::as_str).unwrap_or_default().to_owned();
         if written_in != epoch {

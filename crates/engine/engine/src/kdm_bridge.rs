@@ -240,6 +240,13 @@ impl Link {
     /// A save of the document to `saved` (the editor's document now): one appended to the base
     /// (`extends`) becomes the view without writing anything; another is a `system` rebase.
     pub(crate) fn saved(&mut self, saved: &kition_pdf_cos::Document, extends: bool, password: Option<&str>) {
+        if let Some(kdm) = self.kdm.as_mut().filter(|kdm| kdm.is_live())
+            && let Some(numbering) = kdm.holds(saved.bytes())
+        {
+            kdm.adopt_file(saved.clone(), &numbering);
+            self.synced = Some(kdm.document().clone());
+            return;
+        }
         match self.kdm.as_mut() {
             None => self.synced = Some(saved.clone()),
             Some(kdm) if extends => {
@@ -447,7 +454,7 @@ impl Session {
         let kdm = self.active_kdm(id)?;
         let before = kdm.version();
         let result = kdm.import_changes(bytes);
-        let changed = kdm.version() != before;
+        let changed = kdm.version() != before && !(kdm.is_live() && matches!(result, Ok(Damage::None)));
         let follow = result.is_ok() || (changed && kdm.view_loaded());
         let doc = self.doc_mut(id)?;
         if follow {
