@@ -54,6 +54,12 @@ fn pristine_of(doc: &Document, password: Option<&str>) -> Result<Document> {
     Document::open_with_password(doc.bytes().clone(), password).map_err(kit_err)
 }
 
+enum WriteMode {
+    Changes,
+    Rebase,
+    AnnotationText,
+}
+
 impl PdfSession {
     /// A new replica holding `doc` (opened from bytes; protected bases open with `password`),
     /// written in its creating transaction (not an undo step). The view is `doc` itself, with
@@ -138,22 +144,32 @@ impl PdfSession {
     /// written and the view is unchanged.
     pub fn record(&mut self, origin: &Origin, after: &Document) -> Result<u32> {
         let pristine_after = if same_bytes(self.model.doc.bytes(), after.bytes()) { None } else { Some(pristine_of(after, self.model.password())?) };
-        self.write(origin, after, pristine_after, false)
+        self.write(origin, after, pristine_after, WriteMode::Changes)
     }
 
     /// Rebases the replica onto `doc`'s bytes (a new epoch) even when the view already sits on
     /// them: a signed file, whose bytes every peer must have exactly.
     pub fn rebase(&mut self, origin: &Origin, doc: &Document) -> Result<u32> {
         let pristine = pristine_of(doc, self.model.password())?;
-        self.write(origin, doc, Some(pristine), true)
+        self.write(origin, doc, Some(pristine), WriteMode::Rebase)
     }
 
-    fn write(&mut self, origin: &Origin, after: &Document, pristine_after: Option<Document>, force: bool) -> Result<u32> {
+    /// Typing changes the projected text. Replaying a complete annotation dictionary here
+    /// would restore the old frame after another editor moved or restyled it.
+    pub fn record_annotation_text(&mut self, origin: &Origin, after: &Document) -> Result<u32> {
+        self.write(origin, after, None, WriteMode::AnnotationText)
+    }
+
+    fn write(&mut self, origin: &Origin, after: &Document, pristine_after: Option<Document>, mode: WriteMode) -> Result<u32> {
         let mut ids = self.model.ids().clone();
         let version = self.replica.version();
         let (model, blobs) = (&self.model, &mut self.blobs);
-        let result = self.replica.transact(origin, |tx| match (&pristine_after, force) {
-            (Some(pristine), true) => rebase(tx, after, pristine, &mut ids, blobs),
+        let result = self.replica.transact(origin, |tx| match (&pristine_after, mode) {
+            (_, WriteMode::AnnotationText) => {
+                crate::projection::sync(tx, after, &ids)?;
+                Ok(Written::default())
+            }
+            (Some(pristine), WriteMode::Rebase) => rebase(tx, after, pristine, &mut ids, blobs),
             _ => write_changes(tx, &model.doc, after, &model.pristine, pristine_after.as_ref(), &mut ids, blobs),
         });
         let changed = self.replica.take_changed();

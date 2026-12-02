@@ -126,11 +126,16 @@ impl Link {
     /// Writes `after` on top of the replica (made now if there is none) as `origin`, and answers
     /// the undo steps that took (0 when the replica refused and was left).
     pub(crate) fn record(&mut self, origin: &Origin, after: &kition_pdf_cos::Document, password: Option<&str>) -> u32 {
+        self.record_edit(origin, after, password, false)
+    }
+
+    pub(crate) fn record_edit(&mut self, origin: &Origin, after: &kition_pdf_cos::Document, password: Option<&str>, annotation_text: bool) -> u32 {
         let Some(kdm) = self.ensure(password) else {
             self.synced = Some(after.clone());
             return 0;
         };
-        match kdm.record(origin, after) {
+        let result = if annotation_text && kdm.is_live() { kdm.record_annotation_text(origin, after) } else { kdm.record(origin, after) };
+        match result {
             Ok(steps) => {
                 self.synced = Some(after.clone());
                 steps
@@ -454,7 +459,10 @@ impl Session {
         let kdm = self.active_kdm(id)?;
         let before = kdm.version();
         let result = kdm.import_changes(bytes);
-        let changed = kdm.version() != before && !(kdm.is_live() && matches!(result, Ok(Damage::None)));
+        let changed = match &result {
+            Ok(damage) if kdm.is_live() => *damage != Damage::None,
+            _ => kdm.version() != before,
+        };
         let follow = result.is_ok() || (changed && kdm.view_loaded());
         let doc = self.doc_mut(id)?;
         if follow {

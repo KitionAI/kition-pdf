@@ -168,3 +168,21 @@ fn simultaneous_additions_on_one_page_keep_both_and_report_the_touched_ids() {
         reopen(doc, 3);
     }
 }
+
+#[test]
+fn unlocked_typing_preserves_a_concurrent_frame_move_in_both_orders() {
+    for mover in [0, 1] {
+        let mut docs = pair();
+        let id = bodies(&mut docs[0]).into_iter().find(|(_, body)| body == "n1").unwrap().0;
+        docs[mover].execute("comment.move", json!({"id":id,"anchor":{"page":"1","point":{"x":100,"y":150}}})).unwrap();
+        edit(&mut docs[1 - mover], &id, "n1 text");
+        submit(&mut docs, 0, 1);
+        submit(&mut docs, 1, 2);
+        for doc in &mut docs {
+            let listing = doc.execute("comment.list", json!({})).unwrap();
+            let item = listing["threads"].as_array().unwrap().iter().find(|r| r["id"] == id).unwrap();
+            assert_eq!(item["rect"][0].as_f64(), Some(100.0), "frame survives pending typing");
+            assert_eq!(item["comments"][0]["body"], "n1 text");
+        }
+    }
+}

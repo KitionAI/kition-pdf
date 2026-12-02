@@ -2676,7 +2676,12 @@ impl Session {
         // The edit stands: it is one transaction of the replica.
         if let Some(editor) = doc.editor.as_ref() {
             let password = editor.keys.reopen.clone().or_else(|| editor.keys.render.clone());
-            let steps = doc.link.record(&origin, &editor.cos, password.as_deref());
+            let annotation_text = match &edit {
+                Edit::SetAnnotationContents { .. } => true,
+                Edit::Batch { edits, .. } => edits.iter().all(|edit| matches!(edit, Edit::SetAnnotationContents { .. })),
+                _ => false,
+            };
+            let steps = doc.link.record_edit(&origin, &editor.cos, password.as_deref(), annotation_text);
             doc.link.pushed(steps, editor.undo.len());
         }
         doc.dirty = true;

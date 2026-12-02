@@ -165,18 +165,19 @@ pub fn read_document(
         if replica.get(&id, "bodySet")? == true {
             let key = replica.get(&id, "id")?;
             if let Some(key) = key.as_str() {
-                bodies.insert(key.to_string(), replica.text(&id, "body")?);
+                let modified = replica.get(&id, "modified")?.as_str().map(str::to_owned);
+                bodies.insert(key.to_string(), (replica.text(&id, "body")?, modified));
             }
         }
     }
     if !bodies.is_empty() {
         let projection = crate::projection::project_keyed(&doc, &crate::projection::keyer(ids));
-        let meta = kition_pdf_annot::Meta { date: None, id: String::new() };
         for (page, view) in projection.pages.iter().enumerate() {
             for comment in &view.comments {
-                if let Some(body) = bodies.get(&comment.id)
+                if let Some((body, modified)) = bodies.get(&comment.id)
                     && comment.fields["contents"].as_str().unwrap_or_default() != body
                 {
+                    let meta = kition_pdf_annot::Meta { date: modified.clone(), id: String::new() };
                     kition_pdf_annot::set_contents(&mut doc, page, comment.index - 1, body, &meta).map_err(kdm_err)?;
                 }
             }
