@@ -217,6 +217,11 @@ try {
   await part('options bar', async () => {
     const options = () => kit.getByTestId('pdf-options')
     const strip = () => kit.locator('.kui-options-strip')
+    // The top of what is under the top chrome: the form fields bar (this fixture has fields), else the pages.
+    const below = async () => {
+      const fields = kit.getByTestId('pdf-form-bar')
+      return (await fields.count()) ? fields.boundingBox() : surface()
+    }
     // Select with nothing selected: the bar would offer nothing, so it is not there and the pages
     // have its room.
     await press('Escape')
@@ -224,7 +229,7 @@ try {
     await until(async () => (await options().count()) === 0, 20)
     await step('with Select and nothing selected there is no options bar', (await options().count()) === 0 && (await strip().count()) === 0)
     await settle(400)
-    const idle = await surface()
+    const idle = await below()
     const idleView = await view()
     const mark = await at([450, 300])
     // A tool's colour: what it makes next.
@@ -233,10 +238,10 @@ try {
     await options().waitFor({ timeout: 5000 })
     await settle(400)
     const bar = await strip().boundingBox()
-    const shown = await surface()
+    const shown = await below()
     await step('a tool with options brings the bar, its colours, opacity and line width', (await options().getAttribute('data-target')) === 'tool' && (await kit.getByTestId('pdf-options-colors').count()) === 1 && (await kit.getByTestId('pdf-options-opacity').count()) === 1 && (await kit.getByTestId('pdf-options-width').count()) === 1)
-    await step('without the bar the pages started right under the ribbon, where the bar now starts', !!bar && Math.abs(idle.y - bar.y) <= 2, `${idle.y.toFixed(1)} vs ${bar?.y.toFixed(1)}`)
-    await step('with the bar the pages start right under it', !!bar && Math.abs(shown.y - (bar.y + bar.height)) <= 2, `${shown.y.toFixed(1)} vs ${bar ? (bar.y + bar.height).toFixed(1) : '-'}`)
+    await step('without the bar the view started right under the ribbon, where the bar now starts', !!bar && Math.abs(idle.y - bar.y) <= 2, `${idle.y.toFixed(1)} vs ${bar?.y.toFixed(1)}`)
+    await step('with the bar the view starts right under it', !!bar && Math.abs(shown.y - (bar.y + bar.height)) <= 2, `${shown.y.toFixed(1)} vs ${bar ? (bar.y + bar.height).toFixed(1) : '-'}`)
     const moved = await at([450, 300])
     await step('the bar coming leaves the pages where they were on screen, at the same zoom', Math.abs(moved.x - mark.x) <= 2 && Math.abs(moved.y - mark.y) <= 2 && near((await view()).zoom, idleView.zoom, idleView.zoom * 1e-3), `${mark.x.toFixed(1)},${mark.y.toFixed(1)} -> ${moved.x.toFixed(1)},${moved.y.toFixed(1)}`)
     await kit.getByTestId('pdf-options-colors').locator('[aria-label="#1A73E8"]').click()
@@ -276,7 +281,7 @@ try {
     await settle(400)
     const after = await at([450, 300])
     await step('the bar going leaves the pages where they were on screen', Math.abs(after.x - held.x) <= 2 && Math.abs(after.y - held.y) <= 2, `${held.x.toFixed(1)},${held.y.toFixed(1)} -> ${after.x.toFixed(1)},${after.y.toFixed(1)}`)
-    await step('without the bar the pages start right under the ribbon again', Math.abs((await surface()).y - idle.y) <= 2, `${(await surface()).y.toFixed(1)} vs ${idle.y.toFixed(1)}`)
+    await step('without the bar the view starts right under the ribbon again', Math.abs((await below()).y - idle.y) <= 2, `${(await below()).y.toFixed(1)} vs ${idle.y.toFixed(1)}`)
   })
 } catch (error) {
   await step('ran to the end', false, error instanceof Error ? error.message.split('\n').slice(0, 6).join(' / ') : String(error))
