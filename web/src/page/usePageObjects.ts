@@ -1,21 +1,22 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { NO_OBJECTS, asRect, fieldsAndLinks, type PageObjects, type Rect } from './geometry'
-import { commentItems } from '../comments'
+import { commentItem, commentItems, type Thread } from '../comments'
 
 type Query = <R>(command: string, params?: Record<string, unknown>) => Promise<R | null>
 type Engine = { execute: (command: string, params: Record<string, unknown>) => Promise<string> }
 
 /**
  * What lies on the pages for the page layer to hit: every comment, form field and link with its
- * rectangle, read once per document change (`revision`) with the engine's own read commands. The
- * editor's reads change nothing (no revision, so the person's text selection and chosen comment
- * stay); until a change's lists arrive the previous ones answer. `lines(page)` answers a page's
+ * rectangle. The frame's comment list supplies the threads, and each settled change refreshes
+ * fields and links. Until those lists arrive the previous ones answer. `lines(page)` answers a page's
  * text lines (`text.listLines`) for the pointer's cursor, read when first asked for in a revision,
  * or null while they are on the way (or when the engine cannot read them).
  */
 export function usePageObjects(doc: Engine | null, revision: number, gesture: boolean, query: Query) {
   const [widgets, setWidgets] = useState<{ doc: Engine; items: Pick<PageObjects, 'fields' | 'links'> } | null>(null)
   const [threads, setThreads] = useState<{ doc: Engine; items: PageObjects['comments'] } | null>(null)
+  const currentDoc = useRef(doc)
+  currentDoc.current = doc
   const pendingComment = useRef<Promise<string | null> | null>(null)
   // The frame reads the threads after an edit or once a burst of changes ends. Keep the PDF
   // geometry from the same answer for the page. Fields and links follow their edits immediately.
@@ -23,10 +24,18 @@ export function usePageObjects(doc: Engine | null, revision: number, gesture: bo
     const list = command === 'comment.list' && !Object.keys(params).length
     if (list && pendingComment.current) await pendingComment.current.catch(() => undefined)
     const answer = await query<R>(command, params)
-    if (doc && list && answer != null) {
+    if (doc && currentDoc.current === doc && list && answer != null) {
       setThreads({ doc, items: commentItems(answer) })
     }
     return answer
+  }, [doc, query])
+  // After a page edit the next press must hit the new position and open the saved text, even
+  // while the frame's next full list is pending. Only this thread needs to be read back.
+  const refreshThread = useCallback(async (id: string) => {
+    const answer = await query<{ thread: Thread }>('comment.goto', { id })
+    if (!answer?.thread || !doc) return
+    const item = commentItem(answer.thread)
+    setThreads((now) => now?.doc === doc ? { doc, items: now.items.map((old) => old.id === id ? item : old) } : now)
   }, [doc, query])
   useEffect(() => {
     if (!doc || gesture) return undefined
@@ -57,5 +66,5 @@ export function usePageObjects(doc: Engine | null, revision: number, gesture: bo
     }).catch(() => pages.set(page, 'unknown'))
     return null
   }, [doc, revision])
-  return { objects, lines, pageQuery, pendingComment }
+  return { objects, lines, pageQuery, pendingComment, refreshThread }
 }

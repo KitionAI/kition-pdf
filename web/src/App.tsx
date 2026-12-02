@@ -124,7 +124,7 @@ export function App({ host, phrase }: { host: HostConnection; phrase: Phrases })
   const editor = useKitEditorState(session, host, t, 'pdf', phrase, defaults)
   const { state } = session
   const { doc } = session
-  const { objects, lines, pageQuery, pendingComment } = usePageObjects(doc, session.change.revision, session.change.gesture === true, editor.query)
+  const { objects, lines, pageQuery, pendingComment, refreshThread } = usePageObjects(doc, session.change.revision, session.change.gesture === true, editor.query)
   // A command that rewrites the whole file takes the whole document's lease while it runs, and no
   // edit runs while someone else holds it (`rewriteLease.ts`).
   const leases = useMemo(() => kitLeases(host), [host])
@@ -182,6 +182,20 @@ export function App({ host, phrase }: { host: HostConnection; phrase: Phrases })
     }
     if (frameComments.current?.selected === params.id) frameComments.current.select(null)
   }, [])
+  const commentWrite = useCallback(async (command: string, params: Record<string, unknown>, work: Promise<string | null>) => {
+    pendingComment.current = work
+    frameComments.current?.refresh()
+    try {
+      const result = await work
+      afterDelete(command, params, result)
+      if (result != null && typeof params.id === 'string' && (command === 'comment.edit' || command === 'comment.move')) {
+        await refreshThread(params.id)
+      }
+      return result
+    } finally {
+      if (pendingComment.current === work) pendingComment.current = null
+    }
+  }, [afterDelete, pendingComment, refreshThread])
   /**
    * The session the frame's shared parts run commands through: the engine's, except that a New
    * Comment the frame sends with no place goes on the selection the editor holds (the text
@@ -198,19 +212,9 @@ export function App({ host, phrase }: { host: HostConnection; phrase: Phrases })
       }
       const work = session.run(command, given, damage, options)
       if (!command.startsWith('comment.') || !editor.byId.get(command)?.mutates) return work
-      // A panel edit refreshes the open thread as soon as the engine answers. A read already
-      // scheduled by the frame waits for that edit, including when another change interrupted it.
-      pendingComment.current = work
-      frameComments.current?.refresh()
-      try {
-        const result = await work
-        afterDelete(command, given, result)
-        return result
-      } finally {
-        if (pendingComment.current === work) pendingComment.current = null
-      }
+      return commentWrite(command, given, work)
     },
-  }), [session, editor.byId, afterDelete, pendingComment])
+  }), [session, editor.byId, commentWrite])
   const leased = useMemo(
     () => {
       /** The chosen comment for a command that names one (`id`) and was given none. */
@@ -269,9 +273,12 @@ export function App({ host, phrase }: { host: HostConnection; phrase: Phrases })
           }
           try {
             // A command that writes an author is given the host's person (CM-C5).
-            const result = await runLeased(id, () => editor.run(id, { ...personOf(host, command), ...given }))
-            afterDelete(id, given, result)
-            return result
+            const values = { ...personOf(host, command), ...given }
+            if (id.startsWith('comment.') && command?.mutates) {
+              // A following pointer or agent command sees the completed page edit and its hit target together.
+              return await editor.session.inOrder(() => runLeased(id, () => commentWrite(id, values, editor.run(id, values, { inOrder: true }))))
+            }
+            return await runLeased(id, () => editor.run(id, values))
           } finally {
             // A parameters dialog that ran (or failed) leaves the keyboard on the body: the pages take it.
             returnKeyboardLater()
@@ -290,7 +297,7 @@ export function App({ host, phrase }: { host: HostConnection; phrase: Phrases })
       }
     },
     // `chosen`: the commands that act on a comment turn on and off with it.
-    [editor, frameSession, pageQuery, afterDelete, openDialog, runLeased, chosen],
+    [editor, frameSession, pageQuery, commentWrite, openDialog, runLeased, chosen],
   )
   /** The dialog's Run: the command runs under its lease; a failure stays in the dialog (it throws). */
   const runDialog = useCallback(async (command: KitCommand, params: Record<string, unknown>) => {
