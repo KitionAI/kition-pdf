@@ -7,6 +7,7 @@ export type Thread = {
   page: number
   index: number
   type: string
+  rects?: number[][]
   rect?: number[] | null
   color?: string | null
   reviewState?: string | null
@@ -25,6 +26,7 @@ export type CommentItem = {
   author?: string | null
   contents: string | null
   modified?: string | null
+  rects?: number[][]
   rect?: number[] | null
   color?: string | null
   status?: string | null
@@ -45,6 +47,7 @@ export function commentItem(thread: Thread): CommentItem {
     contents: first?.body ?? null,
     modified: first?.created ?? null,
     rect: thread.rect,
+    rects: thread.rects,
     color: thread.color,
     status: thread.reviewState ?? null,
     locked: thread.locked,

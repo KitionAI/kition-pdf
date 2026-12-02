@@ -4,10 +4,36 @@
  * a comment's text is written in.
  */
 import { useEffect, useRef, useState } from 'react'
-import { Button, Textarea, useKitEditor, type RasterView } from '@kition/sdk/editor'
+import { Button, CommentMarker, Textarea, useFrameComments, useKitEditor, type KitCanvasView, type RasterView } from '@kition/sdk/editor'
+import type { CommentItem } from '../comments'
+import type { PdfInfo } from '../pdf'
+import { searchScreenRects } from '../searchGeometry'
 import { useLayer } from '@kition/tessera/ui'
 import { HANDLES, asRect, handlePoint, resizable, screenBox, type Area, type PageComment, type Rect } from './geometry'
 import type { Dragging, Hovering } from './usePageTool'
+
+/** A discussion on marked text follows its individual lines as the page turns or zooms. */
+export function RangeMarkers({ items, pages, view, onPress }: {
+  items: CommentItem[]
+  pages: PdfInfo['pages']
+  view: KitCanvasView | null
+  onPress: (item: CommentItem) => void
+}) {
+  const comments = useFrameComments()
+  if (!comments?.available || !view) return null
+  return items.map((item) => {
+    if (!item.id || !item.rects?.length || (!item.contents && !item.replies?.length)) return null
+    const boxes = searchScreenRects(pages[item.page - 1]?.area, item.rects, view)
+    if (!boxes.some((box) => box.left < view.width && box.top < view.height && box.left + box.width > 0 && box.top + box.height > 0)) return null
+    const rects = boxes.map(({ left, top, width, height }) => ({ x: left, y: top, width, height }))
+    const marker = comments.markerProps(item.id, { variant: 'range', rects, style: { position: 'absolute', left: 0, top: 0 } })
+    if (!marker || marker.resolved) return null
+    return <CommentMarker key={item.id} {...marker} onPress={(event) => {
+      onPress(item)
+      marker.onPress?.(event)
+    }} />
+  })
+}
 
 /** The frame round the selected comment: 3 px outside its rectangle, with handles when it resizes; during a drag, where the drag puts it, and a faint frame where it was. */
 export function SelectionFrame({ comment, area, view, drag }: { comment: PageComment; area: Area | undefined; view: RasterView | null; drag: Dragging | null }) {

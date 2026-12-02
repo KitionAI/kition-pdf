@@ -1912,6 +1912,7 @@ pub struct Summary {
     pub color: Option<[f32; 3]>,
     pub state: Option<String>,
     pub quads: Vec<[f32; 8]>,
+    pub hidden_in_view: bool,
     pub locked: bool,
     pub intent: Option<String>,
     /// A Fill & Sign mark ([`is_fill_sign`]).
@@ -1971,6 +1972,7 @@ pub fn summaries(doc: &Document) -> Vec<Summary> {
             }
             let quads = nums(b"QuadPoints").as_chunks::<8>().0.to_vec();
             let in_reply_to = d.get(b"IRT").map(|o| doc.resolve(o)).and_then(|o| o.as_dict().cloned()).and_then(|p| text_value(doc, &p, b"NM"));
+            let flags = annotation_flags(doc, d);
             out.push(Summary {
                 page,
                 index,
@@ -1984,7 +1986,8 @@ pub fn summaries(doc: &Document) -> Vec<Summary> {
                 color,
                 state: text_value(doc, d, b"State"),
                 quads,
-                locked: annotation_flags(doc, d) & FLAG_LOCKED != 0,
+                hidden_in_view: flags & (2 | 32) != 0,
+                locked: flags & FLAG_LOCKED != 0,
                 intent: d.get(b"IT").and_then(|o| doc.resolve(o).as_name().map(|n| String::from_utf8_lossy(n).into_owned())),
                 fill_sign: is_fill_sign(doc, d),
             });

@@ -11,7 +11,7 @@
  */
 
 import { fromView, rectToView, toView, turnedSize, turnsOf, type Turns } from './viewRotation.ts'
-import { commentItems } from '../comments.ts'
+import { commentItems, type CommentItem } from '../comments.ts'
 
 export type Rect = [number, number, number, number]
 /** A page as the view shows it: its box in the document, and the view's quarter turns clockwise (none when absent). */
@@ -65,6 +65,7 @@ export type PageComment = {
   page: number
   index: number
   type: string
+  rects?: number[][]
   rect?: number[] | null
   contents?: string | null
   author?: string | null
@@ -98,7 +99,7 @@ export function widgetsOf(field: PageField): FieldWidget[] {
   return field.widgets?.length ? field.widgets : [{ page: field.page, rect: field.rect }]
 }
 export type PageLink = { page: number; index: number; rect: number[]; to_page?: number; url?: string; other?: string }
-export type PageObjects = { comments: PageComment[]; fields: PageField[]; links: PageLink[] }
+export type PageObjects = { comments: CommentItem[]; fields: PageField[]; links: PageLink[] }
 
 export const NO_OBJECTS: PageObjects = { comments: [], fields: [], links: [] }
 

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useId, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent as ReactMouseEvent, type RefObject } from 'react'
-import { Scrollbar, ZoomControl } from '@kition/tessera/ui'
+import { CommentComposer, Scrollbar, ZoomControl } from '@kition/tessera/ui'
 import {
   Button,
   CommandTab,
@@ -36,6 +36,7 @@ import {
   type RasterView,
   type Strings,
 } from '@kition/sdk/editor'
+import manifest from '../../kit.json'
 import { engineManifest } from './engine'
 import { useEngineBackdrop } from './backdrop'
 import { CATALOGS } from './strings'
@@ -46,7 +47,7 @@ import { PagesTab } from './ribbon/PagesTab'
 import type { PageActions } from './Thumbnails'
 import type { BookmarkDraft } from './Bookmarks'
 import { currentAfterDelete, moveParams, orderAfterDrop, pageTargets, placeAfterMove } from './organize'
-import { STATUSES, commentItems, commentRef, sameComment, shownDate, statusOf, type CommentItem } from './comments'
+import { STATUSES, commentItem, commentItems, commentRef, sameComment, shownDate, statusOf, type CommentItem } from './comments'
 import { ParamsDialog, paramLabel, type Asking } from './ParamsDialog'
 import { shownValue } from './params'
 import { pickedValue, type PickSpec } from './page/pick'
@@ -79,7 +80,7 @@ import { MARKUPS, NUDGE, NUDGE_FAR, asRect, clientToDocument, hitTest, inRect, k
 import { MarkupBar } from './page/MarkupBar'
 import { usePageObjects } from './page/usePageObjects'
 import { usePageTool, type Dragging, type Hovering } from './page/usePageTool'
-import { CommentTip, NoteCard, SelectionFrame } from './page/PageOverlays'
+import { CommentTip, NoteCard, RangeMarkers, SelectionFrame } from './page/PageOverlays'
 import { CommentMenuRows, PageMenu, type PageMenuActions, type PageMenuTarget } from './page/PageMenu'
 import { LinkDialog } from './page/LinkDialog'
 import { FormBar, FormFields, fillableCount, type FormFieldsHandle } from './page/FormFields'
@@ -111,11 +112,11 @@ export function App({ host, phrase }: { host: HostConnection; phrase: Phrases })
       return step ? base(key === 'undo' ? 'undoStep' : 'redoStep', { step: stepName(step) }) : base(key, values)
     }
   }, [host, phrase])
-  const manifest = useMemo(engineManifest, [])
+  const engine = useMemo(engineManifest, [])
   // An agent step that rewrites the whole file takes the whole document's lease too (UI-L2).
   // A PDF changed outside Kition opens with its stored replica all the same: the engine records
   // what the file changed as one import, so the document keeps its identity and object ids (UI-R1).
-  const session = useKitSession(host, manifest, describe, {
+  const session = useKitSession(host, engine, describe, {
     agentLeaseScope: (command, _params, engine) => engine.invoke<string>('leaseScope', command),
   })
   const [current, setCurrent] = useState(0)
@@ -144,23 +145,12 @@ export function App({ host, phrase }: { host: HostConnection; phrase: Phrases })
   const confirmRef = useRef<ReturnType<typeof useConfirm> | null>(null)
   const frameFind = useRef<ReturnType<typeof useFrameFind> | null>(null)
   // What is on the pages (`usePageObjects`), for callbacks made before it is read.
-  const objectsRef = useRef<{ comments: PageComment[] }>({ comments: [] })
+  const objectsRef = useRef<{ comments: CommentItem[] }>({ comments: [] })
   const toggleFullRef = useRef<() => void>(() => undefined)
   // The editor frame's comments (its panel, the threads, the selected one), once the frame is drawn.
   const frameComments = useRef<CommentsController | null>(null)
   // The thread whose text is edited in place in the Comments panel (a double-click on its row).
   const [rowEditing, setRowEditing] = useState<string | null>(null)
-  useEffect(() => {
-    const twice = (event: MouseEvent) => {
-      const row = event.target instanceof Element ? event.target.closest<HTMLElement>('[data-testid="pdf-comments-panel-thread"]') : null
-      const id = row?.dataset.thread
-      if (!id || !leased.enabled('comment.edit')) return
-      frameComments.current?.select(id)
-      setRowEditing(id)
-    }
-    document.addEventListener('dblclick', twice)
-    return () => document.removeEventListener('dblclick', twice)
-  })
   // Whether the frame's find bar is open (it shows the matches on the pages while it is).
   const [finding, setFinding] = useState(false)
   // F4 puts the side panels away and brings them back; Shift+F4 the tool rail (session state).
@@ -433,20 +423,6 @@ export function App({ host, phrase }: { host: HostConnection; phrase: Phrases })
     setChosen(null)
     where.current.click = null
   }, [doc])
-  // The chosen comment follows the document's changes (its text, its place); gone, nothing is chosen.
-  useEffect(() => {
-    const item = chosenRef.current
-    if (!doc || !item) return undefined
-    let live = true
-    doc.execute('comment.list', {}).then((text) => {
-      if (!live) return
-      const found = commentItems(JSON.parse(text)).find((other) => sameComment(other, item))
-      if (!found) setChosen(null)
-      else if (JSON.stringify(found) !== JSON.stringify(item)) setChosen(found)
-    }).catch(() => undefined)
-    return () => { live = false }
-  }, [doc, session.change.revision])
-
   /**
    * Marks the selection (each page of it), else the find bar's current match, as a highlight,
    * underline or strikethrough at once; answers whether there was anything to mark.
@@ -1033,7 +1009,10 @@ export function App({ host, phrase }: { host: HostConnection; phrase: Phrases })
 
   // The page layer (web/src/page): what is on the pages, the pointer tool that sends a
   // press to it, the selected comment's frame, its tip, its menu, the card its text is written in.
-  const { objects, lines } = usePageObjects(doc, session.change.revision)
+  const { objects, lines } = usePageObjects(doc, session.change.revision, session.change.gesture === true)
+  useEffect(() => {
+    setChosen((item) => item && (objects.comments.find((other) => sameComment(other, item)) ?? null))
+  }, [objects.comments])
   objectsRef.current = objects
   fieldLabels.current = new Map(objects.fields.map((field) => [field.name, field.tooltip?.trim() || field.name]))
   const [drag, setDrag] = useState<Dragging | null>(null)
@@ -1060,18 +1039,21 @@ export function App({ host, phrase }: { host: HostConnection; phrase: Phrases })
     setFillMark(null)
     knownStyles.current = new Map()
   }, [doc])
+  const selectLocalComment = useCallback((item: CommentItem | null) => {
+    chosenRef.current = item
+    setChosen(item)
+  }, [])
   /** Chooses a comment on the page: the frame's Comments panel follows (its thread selected), the view stays. */
   const choosePageComment = useCallback((item: PageComment | null) => {
     const now = chosenRef.current
     if (item && now && sameComment(now, item)) return
     if (!item && !now) return
-    chosenRef.current = item as CommentItem | null
-    setChosen(item as CommentItem | null)
+    selectLocalComment(item as CommentItem | null)
     const comments = frameComments.current
     if (!comments) return
     if (comments.selected === (item?.id ?? null)) return
     comments.select(item?.id ?? null)
-  }, [])
+  }, [selectLocalComment])
   /** A thread selected in the frame's Comments panel (or its Previous and Next): chosen on the page too. */
   const panelSelected = useCallback((id: string | null) => {
     const now = chosenRef.current
@@ -1084,20 +1066,20 @@ export function App({ host, phrase }: { host: HostConnection; phrase: Phrases })
     }
     // A thread chosen on the page is selected in the panel to follow: the view stays.
     if (now?.id === id || !doc) return
-    // Chosen at once from what the page holds (a key pressed next acts on it), then read whole.
-    const quick = objectsRef.current.comments.find((item) => item.id === id)
-    if (quick) {
-      chosenRef.current = quick as CommentItem
-      setChosen(quick as CommentItem)
+    const reveal = (item: CommentItem) => {
+      selectLocalComment(item)
+      jumpRef.current(item.page - 1, item.rect ?? null)
     }
-    void doc.execute('comment.list', {}).then((text) => {
-      const found = commentItems(JSON.parse(text)).find((item) => item.id === id)
-      if (!found) return
-      chosenRef.current = found
-      setChosen(found)
-      jumpRef.current(found.page - 1, found.rect ?? null)
-    }).catch(() => undefined)
-  }, [doc])
+    const found = objectsRef.current.comments.find((item) => item.id === id)
+    if (found) reveal(found)
+    else {
+      // The panel can receive a new thread before the page's hit targets refresh.
+      void doc.execute('comment.goto', { id }).then((text) => {
+        const { thread } = JSON.parse(text)
+        if (thread && frameComments.current?.selected === id) reveal(commentItem(thread))
+      }).catch(() => undefined)
+    }
+  }, [doc, selectLocalComment])
   /** One `comment.edit` for a resize's end; a refused or failed one puts the frame back. */
   const editComment = useCallback((item: PageComment, change: Record<string, unknown>) => {
     void leased.run('comment.edit', { ...commentRef(item), ...change }).then((done) => { if (done == null) setDrag(null) }, () => setDrag(null))
@@ -1873,8 +1855,14 @@ export function App({ host, phrase }: { host: HostConnection; phrase: Phrases })
     onMatch: findMatched,
   }
   // The frame's zoom control, on this editor's ladder and limits (300 % among its steps).
-  const zoomControl = { presets: ZOOM_LADDER, min: MIN_ZOOM, max: MAX_ZOOM, step: ladderStep, onActualSize: () => zoomTo('actual') }
+  const zoomControl = { presets: ZOOM_LADDER, min: MIN_ZOOM, max: MAX_ZOOM, sliderMin: MIN_ZOOM, sliderMax: 8, sliderWidth: 160, step: ladderStep, onActualSize: () => zoomTo('actual') }
   const commentOptions = {
+    markers: 'kit' as const,
+    onActivate: (thread: { id: string }) => {
+      if (!editor.enabled('comment.edit')) return
+      frameComments.current?.select(thread.id)
+      setRowEditing(thread.id)
+    },
     selectionAnchor: (): CommentAnchor | null => {
       const at = newCommentAt.current()
       pendingNew.current = at
@@ -1897,24 +1885,19 @@ export function App({ host, phrase }: { host: HostConnection; phrase: Phrases })
             {STATUSES.map((status) => <option key={status} value={status}>{t(`status_${status}`)}</option>)}
           </select>
           {rowEditing === thread.id ? (
-            <textarea
-              className="kui-input pdf-comment-edit"
+            <CommentComposer
+              key={item.id}
               autoFocus
-              defaultValue={item.contents ?? ''}
-              aria-label={t('editComment')}
-              onKeyDown={(event) => {
-                if (event.key === 'Escape') {
-                  event.preventDefault()
-                  event.stopPropagation()
-                  setRowEditing(null)
-                } else if (event.key === 'Enter' && !event.shiftKey) {
-                  event.preventDefault()
-                  const body = event.currentTarget.value
-                  setRowEditing(null)
-                  if (body !== (item.contents ?? '')) void leased.run('comment.edit', { ...commentRef(item), body })
-                }
+              cancelButton
+              initialValue={item.contents ?? ''}
+              placeholder={t('editComment')}
+              submitLabel={t('save')}
+              onCancel={() => setRowEditing(null)}
+              onSubmit={(body) => {
+                setRowEditing(null)
+                if (body !== item.contents) void leased.run('comment.edit', { ...commentRef(item), body })
               }}
-              data-testid="pdf-comment-edit-text"
+              testId="pdf-comment-edit"
             />
           ) : null}
         </>
@@ -1967,6 +1950,7 @@ export function App({ host, phrase }: { host: HostConnection; phrase: Phrases })
         commentOptions={commentOptions}
         findOptions={findOptions}
         frameKeys={frameKeys}
+        ownKeys={manifest.ui.keys}
         zoomControl={zoomControl}
         rail={state && railShown ? <ToolRail tools={rail} active={toolId} onSelect={(id) => { if (isToolId(id)) chooseTool(id) }} /> : null}
         options={state ? (
@@ -2017,6 +2001,9 @@ export function App({ host, phrase }: { host: HostConnection; phrase: Phrases })
               {selectedMatch ? <SearchHighlights page={pages[selectedMatch.page - 1]?.area} pageNumber={selectedMatch.page} rects={selectedMatch.rects} view={canvasView} /> : null}
               <SelectionHighlights selected={selection.selected} pages={pages} view={canvasView} />
               {picking?.page != null ? <PickMarks area={pages[picking.page - 1]?.area} points={picking.points} view={canvasView} /> : null}
+              {toolId === 'select' && !reading && !picking && !fillMark && !viewTool ? (
+                <RangeMarkers items={objects.comments} pages={pages} view={canvasView} onPress={selectLocalComment} />
+              ) : null}
               <FormFields
                 fields={objects.fields}
                 pages={pages}

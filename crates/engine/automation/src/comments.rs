@@ -230,7 +230,7 @@ impl Automation {
                 let state = thread.iter().rev().filter(|r| !r.is_mark()).find_map(|r| r.state.as_deref()).and_then(ReviewState::from_name);
                 let mut comments = vec![comment(c)];
                 comments.extend(thread.iter().filter(|r| r.state.is_none()).map(|r| comment(r)));
-                json!({
+                let mut entry = json!({
                     "id": id_of(c),
                     "anchor": {
                         "page": (c.page + 1).to_string(),
@@ -247,7 +247,21 @@ impl Automation {
                     "reviewState": state.map(|s| s.name().to_ascii_lowercase()),
                     "marked": thread.iter().rev().find(|r| r.is_mark()).is_some_and(|r| r.state.as_deref() == Some("Marked")),
                     "locked": c.locked,
-                })
+                });
+                if !doc.comments_hidden() && !c.hidden_in_view && matches!(c.subtype.as_str(), "Highlight" | "Underline" | "StrikeOut" | "Squiggly") {
+                    let rects: Vec<_> = c
+                        .quads
+                        .iter()
+                        .map(|&[ax, ay, bx, by, cx, cy, dx, dy]| {
+                            rect_to_view(
+                                p,
+                                [ax.min(bx).min(cx).min(dx), ay.min(by).min(cy).min(dy), ax.max(bx).max(cx).max(dx), ay.max(by).max(cy).max(dy)],
+                            )
+                        })
+                        .collect();
+                    entry["rects"] = json!(rects);
+                }
+                entry
             })
             .collect())
     }

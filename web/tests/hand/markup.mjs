@@ -171,7 +171,7 @@ try {
     // Reply.
     await kit.getByTestId('pdf-comments-panel-thread-reply-input').click()
     await page.keyboard.type('A reply')
-    await page.keyboard.press('Enter')
+    await page.keyboard.press(`${mod}+Enter`)
     await until(async () => ((await note())?.comments.slice(1) ?? []).some((item) => item.body === 'A reply'), 60)
     await step('the panel replies to the comment', ((await note())?.comments.slice(1) ?? []).some((item) => item.body === 'A reply'))
     // The chosen thread shows every comment, the replies after the first.
@@ -196,6 +196,30 @@ try {
     await until(async () => (await comments()).length === left - 1, 60)
     await step('Delete deletes the chosen comment', (await comments()).length === left - 1, `${left} -> ${(await comments()).length}`)
     await kit.getByTestId('ribbon-tab-home').click()
+  })
+
+  await part('a discussion spanning two lines', async () => {
+    if ((await kit.getByTestId('pdf-comments').getAttribute('aria-pressed')) === 'true') await kit.getByTestId('pdf-comments').click()
+    await openFixture()
+    await press(`${mod}+0`)
+    const from = await toScreen(0, 110, lineMiddle(5))
+    const to = await toScreen(0, 200, lineMiddle(6))
+    await page.mouse.move(from.x, from.y)
+    await page.mouse.down()
+    await page.mouse.move(to.x, to.y, { steps: 8 })
+    await page.mouse.up()
+    await kit.getByTestId('pdf-bar-comment').click()
+    await kit.getByTestId('pdf-selection-note').fill('Across both lines')
+    await kit.getByTestId('pdf-selection-post').click()
+    const marker = kit.locator('.kui-comment-marker[data-rects="true"]')
+    await marker.waitFor()
+    const rects = marker.locator('.kui-comment-rect')
+    await step('the range marks each line separately', (await rects.count()) === 2)
+    await rects.last().click()
+    const popover = kit.locator('.kui-comment-popover')
+    await popover.waitFor()
+    await step('pressing the second line opens its thread and leaves the panel closed',
+      (await popover.textContent()).includes('Across both lines') && (await kit.getByTestId('pdf-comments').getAttribute('aria-pressed')) === 'false')
   })
 } catch (error) {
   await step('ran to the end', false, error instanceof Error ? error.message.split('\n').slice(0, 6).join(' / ') : String(error))

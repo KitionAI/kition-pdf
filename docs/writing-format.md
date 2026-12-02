@@ -500,7 +500,7 @@ Defaults the engine states in its schemas (other defaults are named in the param
 
 ### Comment
 
-- `comment.list` (reads): Every comment thread (an annotation other than links, form widgets, pop-ups and replies) in document order: its id, anchor { page, point, label } (page as a string, point the top-left of its rectangle), resolved (its review state is accepted, rejected, cancelled or completed), comments (the thread's first comment, then its replies, each with id, author, name, body and created), and this kit's own page, index, type, rectangle, colour, reviewState (none, accepted, rejected, cancelled, completed or null), marked and locked.
+- `comment.list` (reads): Every comment thread (an annotation other than links, form widgets, pop-ups and replies) in document order: its id, anchor { page, point, label } (page as a string, point the top-left of its rectangle), resolved (its review state is accepted, rejected, cancelled or completed), comments (the thread's first comment, then its replies, each with id, author, name, body and created), and this kit's own page, index, type, rectangle, rects (one page-local rectangle per visible text markup quad), colour, reviewState (none, accepted, rejected, cancelled, completed or null), marked and locked.
   - `author` string, Only threads with a comment by this author.
   - `page` integer, Only this page. (minimum 1)
   - `resolved` boolean, Only resolved threads (true) or only open ones (false). Default: both.

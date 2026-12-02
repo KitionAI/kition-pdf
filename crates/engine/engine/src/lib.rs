@@ -1982,6 +1982,7 @@ fn comment_list(doc: &kition_pdf_cos::Document) -> Vec<kition_pdf_render::Annota
             index: s.index,
             state: s.state,
             quads: s.quads,
+            hidden_in_view: s.hidden_in_view,
             locked: s.locked,
             intent: s.intent,
             fill_sign: s.fill_sign,

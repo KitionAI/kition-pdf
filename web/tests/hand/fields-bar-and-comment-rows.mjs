@@ -184,7 +184,7 @@ try {
     const note = list.find((item) => item.comments[0].body === 'Fixture note')
     const noteBox = await row('Fixture note').boundingBox()
     await page.mouse.dblclick(noteBox.x + noteBox.width / 2, noteBox.y + noteBox.height / 2)
-    const editor = kit.getByTestId('pdf-comment-edit-text')
+    const editor = kit.getByTestId('pdf-comment-edit-input')
     await until(async () => (await editor.count()) > 0, 20)
     await step('a double-click edits the row\'s comment, even after another one was chosen', (await editor.count()) > 0 && (await editor.inputValue()) === note?.comments[0].body, (await editor.count()) ? await editor.inputValue() : 'no editor')
     await press('Escape')

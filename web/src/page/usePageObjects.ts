@@ -11,17 +11,22 @@ type Engine = { execute: (command: string, params: Record<string, unknown>) => P
  * text lines (`text.listLines`) for the pointer's cursor, read when first asked for in a revision,
  * or null while they are on the way (or when the engine cannot read them).
  */
-export function usePageObjects(doc: Engine | null, revision: number) {
+export function usePageObjects(doc: Engine | null, revision: number, gesture: boolean) {
   const [state, setState] = useState<{ doc: Engine | null; revision: number; objects: PageObjects }>({ doc: null, revision: -1, objects: NO_OBJECTS })
   useEffect(() => {
-    if (!doc) return undefined
+    if (!doc || gesture) return undefined
     let live = true
     const read = (command: string) => doc.execute(command, {}).then((text) => JSON.parse(text) as unknown).catch(() => null)
-    void Promise.all([read('comment.list'), read('form.listFields'), read('link.list')]).then(([comments, fields, links]) => {
-      if (live) setState({ doc, revision, objects: objectsFrom(comments, fields, links) })
-    })
-    return () => { live = false }
-  }, [doc, revision])
+    const timer = setTimeout(() => {
+      void Promise.all([read('comment.list'), read('form.listFields'), read('link.list')]).then(([comments, fields, links]) => {
+        if (live) setState({ doc, revision, objects: objectsFrom(comments, fields, links) })
+      })
+    }, revision ? 120 : 0)
+    return () => {
+      live = false
+      clearTimeout(timer)
+    }
+  }, [doc, revision, gesture])
   const objects = state.doc === doc ? state.objects : NO_OBJECTS
 
   const lineCache = useRef<{ doc: Engine | null; revision: number; pages: Map<number, Rect[] | 'reading' | 'unknown'> }>({ doc: null, revision: -1, pages: new Map() })

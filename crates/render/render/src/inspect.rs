@@ -271,6 +271,8 @@ pub struct Annotation {
     pub state: Option<String>,
     /// Text markup quadrilaterals (`/QuadPoints`), 8 numbers each.
     pub quads: Vec<[f32; 8]>,
+    /// Hidden or NoView in the annotation flags.
+    pub hidden_in_view: bool,
     /// The Locked flag (`/F` bit 8): the comment can't be moved, resized, restyled or deleted.
     pub locked: bool,
     /// `/IT`, the intent: `FreeTextCallout`, `PolygonCloud`, `FreeTextTypeWriter`…
@@ -940,6 +942,7 @@ impl<'a> Inspector<'a> {
                 };
                 let in_reply_to = d.get(b"IRT").ok().and_then(|o| self.dict(o)).and_then(|p| self.text(p, b"NM"));
                 let fill_sign = self.is_fill_sign(d, &subtype);
+                let flags = d.get(b"F").ok().and_then(|f| self.resolve(f).as_i64().ok()).unwrap_or(0);
                 info.annotations.push(Annotation {
                     page,
                     subtype,
@@ -953,7 +956,8 @@ impl<'a> Inspector<'a> {
                     index,
                     state: self.text(d, b"State"),
                     quads,
-                    locked: d.get(b"F").ok().and_then(|f| self.resolve(f).as_i64().ok()).unwrap_or(0) & 128 != 0,
+                    hidden_in_view: flags & (2 | 32) != 0,
+                    locked: flags & 128 != 0,
                     intent: self.name(d, b"IT"),
                     fill_sign,
                 });
