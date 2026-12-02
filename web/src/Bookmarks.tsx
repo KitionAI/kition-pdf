@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
-import { ContextMenu, IconButton, MenuItem, MenuSeparator, TesseraIcons, useEngineQuery, useKitEditor, type ContextMenuPoint } from '@kition/sdk/editor'
+import { ContextMenu, IconButton, MenuItem, MenuSeparator, TesseraIcons, useEngineQuery, useKitEditor, useReadOnly, type ContextMenuPoint } from '@kition/sdk/editor'
 import { TreeView, type ListRow } from '@kition/tessera/ui'
 
 type BookmarkItem = { path: number[]; title: string; page: number | null; open?: boolean; children?: BookmarkItem[] }
@@ -86,6 +86,8 @@ export function Bookmarks({ onPage, current, draft, onDraftTaken }: { onPage: (i
     element.focus({ preventScroll: true })
   })
 
+  // A read-only document's bookmarks are only gone to: no New Bookmark button and no menu (each row edits).
+  const readOnly = useReadOnly()
   const canAdd = enabled('bookmark.add')
   const canRename = enabled('bookmark_rename')
   const canDelete = enabled('bookmark_delete')
@@ -195,7 +197,7 @@ export function Bookmarks({ onPage, current, draft, onDraftTaken }: { onPage: (i
         }}
         onContextMenu={(key, event) => {
           const row = rowOf(key)
-          if (!row) return
+          if (!row || readOnly) return
           if ('clientX' in event) setMenu({ at: { x: event.clientX, y: event.clientY }, row })
           else if (event.target instanceof Element) {
             const box = event.target.getBoundingClientRect()
@@ -220,9 +222,11 @@ export function Bookmarks({ onPage, current, draft, onDraftTaken }: { onPage: (i
 
   return (
     <div className="pdf-bookmarks">
-      <div className="pdf-bookmarks-bar">
-        <IconButton icon={TesseraIcons.BookmarkIcon} label={t('newBookmark')} disabled={!canAdd} onClick={() => startNew(null)} data-testid="pdf-bookmark-new" />
-      </div>
+      {readOnly ? null : (
+        <div className="pdf-bookmarks-bar">
+          <IconButton icon={TesseraIcons.BookmarkIcon} label={t('newBookmark')} disabled={!canAdd} onClick={() => startNew(null)} data-testid="pdf-bookmark-new" />
+        </div>
+      )}
       <div ref={tree} className="pdf-bookmark-list" onContextMenuCapture={() => {
         opening.current = true
         window.setTimeout(() => { opening.current = false }, 0)

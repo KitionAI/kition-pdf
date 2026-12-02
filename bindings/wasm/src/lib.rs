@@ -363,7 +363,17 @@ pub struct PdfDocument {
     layout: layout::Layout,
     /// The person's last undo or redo: the editor names it and shows the page it changed.
     last_step: RefCell<Option<HistoryStep>>,
+    /// The page text [`KitDocument::inspect`] answers (`text`), and the working file it was read
+    /// from: read again only when the file changes, not on every inspect.
+    inspect_text: RefCell<Option<(std::sync::Weak<Vec<u8>>, Value)>>,
 }
+
+/// At most this many characters of page text in `inspect` (`text`): enough for a notice, a letter
+/// or the first pages of a report, small enough for every inspect. `text.extract` reads the rest.
+pub const INSPECT_TEXT_LIMIT: usize = 12_000;
+/// At most this many pages are read for `inspect`'s `text`, so a long file of scans (pages without
+/// words) is not read to its end on every change.
+pub const INSPECT_TEXT_PAGES: usize = 12;
 
 /// An undo or redo of the person's history ([`PdfDocument::inspect`]'s `lastStep`).
 #[derive(Clone, Debug, PartialEq)]
@@ -440,6 +450,7 @@ impl PdfDocument {
             exchange: Default::default(),
             paints: Default::default(),
             last_step: RefCell::new(None),
+            inspect_text: RefCell::new(None),
             view_turns: 0,
             layout: Default::default(),
         })
@@ -689,6 +700,51 @@ impl KitDocument for PdfDocument {
         Ok(text.finish())
     }
 
+    /// The page text `inspect` answers (`text`), so an agent reads what the document says from its
+    /// first call, a viewer's agent too (it may run no command): `pages`, each page's words in
+    /// reading order (`{ page, text }`, page counted from 1; a page without words, such as a scan,
+    /// has empty text), from the first page on, at most [`INSPECT_TEXT_LIMIT`] characters over at
+    /// most [`INSPECT_TEXT_PAGES`] pages. A page cut at the limit says `"cut": true`. `truncated`
+    /// says the file has pages after these or a page was cut, and `nextPage` is then the first page
+    /// not given in full (`text.extract` reads any pages). The engine's text extraction of the
+    /// working file, as `text.extract` and `file.text` read it; it changes nothing.
+    fn inspect_text(&self, doc: &Document) -> Value {
+        if let Some((bytes, text)) = self.inspect_text.borrow().as_ref()
+            && std::sync::Weak::ptr_eq(bytes, &Arc::downgrade(&doc.bytes))
+        {
+            return text.clone();
+        }
+        let config = RenderConfig { password: doc.password.as_deref().map(Arc::from), ..Default::default() };
+        let mut renderer = PageRenderer::new(doc.bytes.clone(), config);
+        let count = doc.info.pages.len();
+        let mut pages = Vec::new();
+        let mut used = 0usize;
+        let mut next = None;
+        for page in 0..count {
+            if page >= INSPECT_TEXT_PAGES {
+                next = Some(page + 1);
+                break;
+            }
+            let rendered = renderer.render(RenderRequest { page, kind: RequestKind::Text, scale: 1.0, ..Default::default() });
+            let words = rendered.text.filter(|_| rendered.error.is_none()).map(|text| text.plain_text().trim().to_owned()).unwrap_or_default();
+            let room = INSPECT_TEXT_LIMIT.saturating_sub(used);
+            let length = words.chars().count();
+            if length > room {
+                if room > 0 {
+                    let taken: String = words.chars().take(room).collect();
+                    pages.push(json!({ "page": page + 1, "text": taken, "cut": true }));
+                }
+                next = Some(page + 1);
+                break;
+            }
+            used += length;
+            pages.push(json!({ "page": page + 1, "text": words }));
+        }
+        let text = json!({ "pages": pages, "truncated": next.is_some(), "nextPage": next });
+        *self.inspect_text.borrow_mut() = Some((Arc::downgrade(&doc.bytes), text.clone()));
+        text
+    }
+
     /// A new PDF with one blank page of `width` × `height` points (US Letter when not given).
     fn create(name: &str, width: u32, height: u32) -> Result<Self, String> {
         let (width, height) = if width == 0 || height == 0 { (612.0, 792.0) } else { (f64::from(width), f64::from(height)) };
@@ -817,7 +873,8 @@ impl KitDocument for PdfDocument {
     /// The document: its pages (with where each lies on the canvas, as the view shows it), whether
     /// it can be edited, undone, and redone, the panel it asks to open with (`/PageMode`:
     /// `bookmarks`, `pages`, `attachments`, `layers`, or `page` for none), and the view's rotation
-    /// (`viewRotation`, degrees clockwise: `view.rotate`).
+    /// (`viewRotation`, degrees clockwise: `view.rotate`), and the first pages' text (`text`:
+    /// [`PdfDocument::inspect_text`]).
     fn inspect(&self) -> Result<Value, String> {
         let doc = self.doc().ok_or("the document is not open")?;
         let mut rows = vec![0; doc.info.pages.len()];
@@ -848,6 +905,7 @@ impl KitDocument for PdfDocument {
             "canRedo": doc.can_redo().is_some(),
             "viewRotation": u32::from(self.view_turns()) * 90,
             "layout": self.layout_answer(),
+            "text": self.inspect_text(doc),
         }))
     }
 

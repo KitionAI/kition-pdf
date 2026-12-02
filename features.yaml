@@ -12,6 +12,16 @@ features:
     requirements: [AX13]
     cases: [pdf.agent.observe/budget-page, pdf.agent.observe/one-comment-id, regressions/issue-pdf-model-reply-cost]
     since: "2026-11-17"
+  - id: pdf.agent.read-text
+    title: "An agent reads what the pages say from inspect (text: each page's words in reading order from page 1, bounded, with truncated and nextPage), a viewer's agent too, which may run no editing command"
+    dimension: [ai]
+    priority: P1
+    status: has
+    commands: [text.extract]
+    paths: [bindings/wasm/src/lib.rs, bindings/wasm/src/tests.rs, bindings/headless/tests/viewer.rs, agent/guide.md]
+    gap: "inspect gives the first 12 pages and 12,000 characters only. Past them a viewer's agent in an embedded page has no way to ask for other pages: the page's agent port refuses every run on a read-only document (even text.extract, which only reads) and its inspect takes no page; both are the SDK's. Headless and in an editable document, text.extract reads any pages."
+    cases: [pdf.agent.read-text/inspect-bounds, pdf.agent.read-text/viewer-inspect]
+    since: "2026-12-01"
   - id: pdf.document-text
     title: "Hosts read a PDF's words page by page through file.text, for search"
     dimension: [function, ai]
@@ -345,6 +355,15 @@ features:
     gap: "A new bookmark goes to the top of the current page (the page in the middle of the view), not the place on it, and a bookmark goes to the top of its page: bookmark.add and bookmark.list carry no position or zoom. No drag to reorder and no current bookmark marked; no Move up, Move down, Indent, Outdent, Set to current page, style, colour, cut, copy or paste in the menu (bookmark_move and bookmark_set_page exist), no search box, no Expand all. Only the bookmarks panel follows /PageMode (not thumbnails' own, attachments or layers; a document with comments does not open the Comments panel). A landscape page in Fit Width is not refitted page by page. The bookmark tools rest on the whole document for an agent's premises. Measured in dev.html only."
     cases: [regressions/issue-hand-bookmark-rename, regressions/issue-hand-bookmark-tools, regressions/issue-hand-opening-panel]
     since: "2026-11-27"
+  - id: pdf.editor.viewer
+    title: "A read-only document (a viewer's, as an embedded viewer opens it) invites no editing: the page's, the selection's and a comment's menus hold only what reads (the Select and Hand tools, Copy with a selection, Select All, the fits, the view turns, Find, Copy text), with none of the rows that edit; no tool options bar, no floating selection or markup bar, no Page or Comment editing groups on the Home tab; a chosen comment has no resize handles and a double-click opens no card to edit it; the thumbnails and bookmarks have no editing menu and no New Bookmark button; and the pages draw no focus ring"
+    dimension: [function]
+    priority: P1
+    status: has
+    paths: [web/src/App.tsx, web/src/page/PageMenu.tsx, web/src/page/PageOverlays.tsx, web/src/page/usePageTool.ts, web/src/Thumbnails.tsx, web/src/Bookmarks.tsx, web/src/ribbon/HomeTab.tsx, web/src/strings.ts, web/src/app.css, web/tests/hand/viewer.mjs]
+    gap: "The ribbon, its Comment tab, the read-only notice and the comments panel are the shared editor's. A comment's menu keeps Copy text greyed when the comment has no text. Measured in dev.html only."
+    cases: [regressions/issue-viewer-menus, regressions/issue-viewer-panels, regressions/issue-viewer-focus-ring]
+    since: "2026-12-01"
   - id: pdf.editor.repaint
     title: "An edit repaints only what it changed: the engine stamps each page with what it draws, so after a page is turned, a comment added or a field filled only the thumbnails whose stamp changed draw again, each keeping its old picture until the new one arrives, and undo draws back only the page it changes; the page canvas keeps its picture until the new one lands, its zoomed tiles (above 1:1, as at device pixel ratio 2) kept by stamp so scrolling back and repainting after an edit of another page take them from the cache, and a page that fits one renderer call is interpreted once and cut into its tiles"
     dimension: [function, performance]

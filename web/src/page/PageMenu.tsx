@@ -1,9 +1,12 @@
 /**
  * The pages' right-click menus: one for a comment (it is selected first),
  * one for selected text (a right-click on the selection), and the page's own (anywhere else on a
- * page). Rows that cannot run are off, never hidden, so the menu keeps its shape.
+ * page). Rows that cannot run are off, never hidden, so the menu keeps its shape. A read-only
+ * document's menus (a viewer's) hold only what reads: the Select and Hand tools, Copy (with a
+ * selection), Select All, the fit and view-turn rows, Find, and a comment's Copy text; the rows that
+ * edit are left out, not shown off.
  */
-import { ColorGrid, ContextMenu, MenuItem, MenuSeparator, TesseraIcons, useKitEditor, type ContextMenuPoint } from '@kition/sdk/editor'
+import { ColorGrid, ContextMenu, MenuItem, MenuSeparator, TesseraIcons, useKitEditor, useReadOnly, type ContextMenuPoint } from '@kition/sdk/editor'
 import type { MarkupType } from '../markup'
 import type { PageComment } from './geometry'
 import { ROTATE_VIEW_KEYS } from '../ribbon/HomeTab'
@@ -39,6 +42,8 @@ export type PageMenuActions = {
   /** Turns the view (not the file) a quarter, clockwise (90) or back (-90). */
   rotateView: (degrees: 90 | -90) => void
   find: () => void
+  /** Select All (Cmd+A): the document's text, as the keys select it. */
+  selectAll: () => void
   /** New Comment (KitCommon CM-C7): a thread on the selected text, or at the point pressed on the page. */
   newComment: (at?: { page: number; point: [number, number] }) => void
 }
@@ -53,6 +58,7 @@ export function PageMenu({ target, onClose, actions, hasSelection, pageCount, ha
   hasComments: boolean
 }) {
   const { t, enabled } = useKitEditor()
+  const readOnly = useReadOnly()
   if (!target) return null
   const mac = /Mac|iPhone|iPad/i.test(navigator.platform)
   const mod = mac ? '⌘' : 'Ctrl+'
@@ -60,7 +66,7 @@ export function PageMenu({ target, onClose, actions, hasSelection, pageCount, ha
   const newComment = (at?: { page: number; point: [number, number] }) => (
     <MenuItem icon={TesseraIcons.MessageSquarePlusIcon} label={t('commonNewComment')} shortcut={mac ? '⌥⌘M' : 'Ctrl+Alt+M'} onSelect={() => actions.newComment(at)} disabled={!canMark} testId="pdf-menu-new-comment" />
   )
-  const rows = (() => {
+  const rows = readOnly ? <ReaderRows target={target} actions={actions} hasSelection={hasSelection} onClose={onClose} mod={mod} /> : (() => {
     switch (target.kind) {
       case 'comment':
         return <CommentMenuRows comment={target.comment} actions={actions} onClose={onClose} />
@@ -117,13 +123,55 @@ export function PageMenu({ target, onClose, actions, hasSelection, pageCount, ha
   )
 }
 
+/** A read-only document's rows for `target`: what reads, selects, finds or changes the view only. */
+function ReaderRows({ target, actions, hasSelection, onClose, mod }: { target: PageMenuTarget; actions: PageMenuActions; hasSelection: boolean; onClose: () => void; mod: string }) {
+  const { t } = useKitEditor()
+  const copy = <MenuItem icon={TesseraIcons.CopyIcon} label={t('copy')} shortcut={`${mod}C`} onSelect={actions.copy} testId="pdf-menu-copy" />
+  const selectAll = <MenuItem label={t('selectAll')} shortcut={`${mod}A`} onSelect={actions.selectAll} testId="pdf-menu-select-all" />
+  switch (target.kind) {
+    case 'comment':
+      return <CommentMenuRows comment={target.comment} actions={actions} onClose={onClose} />
+    case 'selection':
+      return (
+        <>
+          {copy}
+          {selectAll}
+          <MenuSeparator />
+          <MenuItem icon={TesseraIcons.SearchIcon} label={t('menuFindSelection')} onSelect={actions.findSelection} testId="pdf-menu-find-selection" />
+        </>
+      )
+    case 'page':
+      return (
+        <>
+          <MenuItem icon={TesseraIcons.MousePointer2Icon} label={t('toolSelect')} shortcut="V" onSelect={() => actions.tool('select')} testId="pdf-menu-tool-select" />
+          <MenuItem icon={TesseraIcons.HandIcon} label={t('toolHand')} shortcut="H" onSelect={() => actions.tool('hand')} testId="pdf-menu-tool-hand" />
+          <MenuSeparator />
+          {hasSelection ? copy : null}
+          {selectAll}
+          <MenuSeparator />
+          <MenuItem label={t('fitPage')} shortcut={`${mod}0`} onSelect={() => actions.fit('page')} testId="pdf-menu-fit-page" />
+          <MenuItem label={t('fitWidth')} shortcut={`${mod}2`} onSelect={() => actions.fit('width')} testId="pdf-menu-fit-width" />
+          <MenuItem icon={TesseraIcons.RotateCcwIcon} label={t('menuRotateViewLeft')} shortcut={ROTATE_VIEW_KEYS.left} onSelect={() => actions.rotateView(-90)} testId="pdf-menu-rotate-view-left" />
+          <MenuItem icon={TesseraIcons.RotateCwIcon} label={t('menuRotateViewRight')} shortcut={ROTATE_VIEW_KEYS.right} onSelect={() => actions.rotateView(90)} testId="pdf-menu-rotate-view-right" />
+          <MenuSeparator />
+          <MenuItem icon={TesseraIcons.SearchIcon} label={t('menuFind')} shortcut={`${mod}F`} onSelect={actions.find} testId="pdf-menu-find" />
+        </>
+      )
+  }
+}
+
 /**
  * A comment's menu rows: on the page (a right-click on it) and in the Comments panel (a right-click
  * on its thread, or its More button).
  */
 export function CommentMenuRows({ comment: item, actions, onClose }: { comment: PageComment; actions: PageMenuActions; onClose: () => void }) {
   const { t, enabled } = useKitEditor()
+  const readOnly = useReadOnly()
   const canEdit = enabled('comment.edit') && !item.locked
+  // A read-only document's comment: its text to copy, nothing that edits it.
+  if (readOnly) {
+    return <MenuItem icon={TesseraIcons.CopyIcon} label={t('menuCopyText')} onSelect={() => actions.copyText(item)} disabled={!item.contents} testId="pdf-menu-copy-text" />
+  }
   return (
     <>
       <MenuItem icon={TesseraIcons.PencilIcon} label={t('menuEditText')} onSelect={() => actions.editText(item)} disabled={!canEdit} testId="pdf-menu-edit-text" />

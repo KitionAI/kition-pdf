@@ -1,0 +1,21 @@
+format: 1
+id: pdf.agent.read-text/inspect-bounds
+feature: pdf.agent.read-text
+intent: >-
+  inspect answers what the pages say (text.pages, each page's words in reading order from page 1),
+  so an agent reads the document from its first call: the three-page report's exact text, a blank
+  page with empty text, an edit read again, at most INSPECT_TEXT_PAGES pages and
+  INSPECT_TEXT_LIMIT characters with truncated and nextPage naming the first page left out, and
+  reading it changes nothing.
+layer: unit
+source:
+  kind: synthetic
+  from: bindings/wasm/src/tests.rs; report.pdf from cases/pdf.agent.observe/budget-page
+  license: Apache-2.0
+input: []
+steps:
+  - cargo-test: { package: kition-pdf-kit, filter: "tests::inspect_answers_the_first_pages_text_within_its_bounds" }
+expected:
+  - actual: out:exit
+    compare: exit
+since: "2026-12-01"

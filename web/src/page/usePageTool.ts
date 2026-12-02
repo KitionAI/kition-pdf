@@ -47,6 +47,8 @@ type Options = {
   open: (item: PageComment) => void
   onDrag: (drag: Dragging | null) => void
   onHover: (hover: Hovering | null) => void
+  /** A read-only document: a comment is chosen (to read it) but never moved, resized or opened to edit. */
+  readOnly?: boolean
 }
 
 const travelled = (a: KitPointer, b: KitPointer) => Math.hypot(b.clientX - a.clientX, b.clientY - a.clientY)
@@ -100,6 +102,11 @@ export function usePageTool(options: Options): KitTool {
         const { hit } = where(start)
         const o = live.current
         o.onHover(null)
+        if (o.readOnly && (hit.kind === 'handle' || hit.kind === 'comment')) {
+          o.clearText()
+          o.choose(hit.comment)
+          return {}
+        }
         switch (hit.kind) {
           case 'handle': {
             const from = asRect(hit.comment.rect)
@@ -166,6 +173,7 @@ export function usePageTool(options: Options): KitTool {
         const o = live.current
         o.onHover(hit.kind === 'comment' || hit.kind === 'markup' ? { comment: hit.comment, clientX: pointer.clientX, clientY: pointer.clientY } : null)
         // The canvas shows the cursor the hover answers until the next hover or the pointer leaving.
+        if (o.readOnly && (hit.kind === 'handle' || hit.kind === 'comment')) return 'default'
         return cursorFor(hit, at && hit.kind === 'page' ? o.lines(at.page) : null, at?.point ?? null, at ? turnsOfArea(o.pages[at.page - 1]?.area) : 0)
       },
       leave() {
@@ -173,7 +181,10 @@ export function usePageTool(options: Options): KitTool {
       },
       doubleClick(pointer) {
         const { hit } = where(pointer)
-        if ((hit.kind === 'comment' || hit.kind === 'markup') && hit.comment.type !== 'FreeText') live.current.open(hit.comment)
+        if ((hit.kind === 'comment' || hit.kind === 'markup') && hit.comment.type !== 'FreeText') {
+          if (live.current.readOnly) live.current.choose(hit.comment)
+          else live.current.open(hit.comment)
+        }
       },
     }
     return tool

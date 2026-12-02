@@ -113,6 +113,9 @@ export function App({ host, phrase }: { host: HostConnection; phrase: Phrases })
     }
   }, [host, phrase])
   const engine = useMemo(engineManifest, [])
+  // A viewer's document (Kit UI protocol `document.readOnly`, rule UI-K7): fixed for the session.
+  // Nothing on screen invites editing: no tool options, no floating bars, no editing menu rows.
+  const readOnly = host.readOnly === true
   // An agent step that rewrites the whole file takes the whole document's lease too (UI-L2).
   // A PDF changed outside Kition opens with its stored replica all the same: the engine records
   // what the file changed as one import, so the document keeps its identity and object ids (UI-R1).
@@ -1139,6 +1142,7 @@ export function App({ host, phrase }: { host: HostConnection; phrase: Phrases })
     },
     onDrag: setDrag,
     onHover: (next) => setHover((now) => (now?.comment === next?.comment ? now : next)),
+    readOnly,
   })
 
   /** Selects the comment `comment.add` answered (its page and place), remembering the look it was made with. */
@@ -1553,6 +1557,7 @@ export function App({ host, phrase }: { host: HostConnection; phrase: Phrases })
     fit: (to) => zoomTo(to),
     rotateView: (degrees) => rotateView(degrees),
     find: () => openFind(),
+    selectAll: () => selection.selectAll(current),
     newComment: (at) => {
       if (at) where.current.click = at
       void editor.run('comment.add')
@@ -1906,7 +1911,8 @@ export function App({ host, phrase }: { host: HostConnection; phrase: Phrases })
     // The selected thread's review state (and its text edited in place after a double-click on its
     // row), and the comment's own menu on a right-click: what the page's comment menu has.
     threadActions: (thread: { id: string }) => {
-      if (chosen?.id !== thread.id) return null
+      // A read-only document's thread has no review state to set and no text to edit.
+      if (readOnly || chosen?.id !== thread.id) return null
       const item = chosen
       return (
         <>
@@ -1982,7 +1988,7 @@ export function App({ host, phrase }: { host: HostConnection; phrase: Phrases })
         ownKeys={manifest.ui.keys}
         zoomControl={zoomControl}
         rail={state && railShown ? <ToolRail tools={rail} active={toolId} onSelect={(id) => { if (isToolId(id)) chooseTool(id) }} /> : null}
-        options={state ? (
+        options={state && !readOnly ? (
           <ToolOptions
             tool={toolId}
             style={styles[toolId]}
@@ -2022,7 +2028,7 @@ export function App({ host, phrase }: { host: HostConnection; phrase: Phrases })
           <FormBar count={fieldCount} highlight={highlightFields} onHighlight={setHighlightFields} onClose={() => setFormBarClosed(doc)} />
         ) : null}
         <div className="pdf-workspace" data-full-screen={fullScreen ?? undefined} data-testid="pdf-workspace">
-          <div ref={region} id={viewportId} className="pdf-pages" tabIndex={-1} onContextMenu={contextMenu} data-playing={reading || undefined}>
+          <div ref={region} id={viewportId} className="pdf-pages" tabIndex={-1} onContextMenu={contextMenu} data-playing={reading || undefined} data-read-only={readOnly || undefined}>
             <KitDocumentCanvas canvas={canvas} viewMemory={viewMemory} initialArea={largestPageArea(pages.map((item) => item.area), pages[0]?.area)} panBounds={panBounds} framed={false} onView={follow} tool={canvasTool}>
               {reading ? <PlayInk strokes={playInk} view={canvasView} /> : null}
               {(viewTool === 'loupe' && !reading) || (reading && magnifier) ? <Loupe doc={doc} at={loupeAt} zoom={canvasView?.zoom ?? 1} /> : null}
@@ -2064,7 +2070,7 @@ export function App({ host, phrase }: { host: HostConnection; phrase: Phrases })
                   onCancel={() => { setCard(null); focusPages() }}
                 />
               ) : null}
-              {toolId === 'select' && chosen && MARKUPS.has(chosen.type) && !drag && !menu && !card && !picking && !fillMark && !selection.selected?.text ? (
+              {!readOnly && toolId === 'select' && chosen && MARKUPS.has(chosen.type) && !drag && !menu && !card && !picking && !fillMark && !selection.selected?.text ? (
                 <MarkupBar
                   comment={chosen as PageComment}
                   pages={pages}
@@ -2083,7 +2089,7 @@ export function App({ host, phrase }: { host: HostConnection; phrase: Phrases })
                   }}
                 />
               ) : null}
-              {showBar && selection.selected ? (
+              {showBar && !readOnly && selection.selected ? (
                 <SelectionBar
                   key={JSON.stringify(selection.selected.pages.map((item) => item.rects))}
                   selected={selection.selected}

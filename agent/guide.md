@@ -11,7 +11,7 @@ The kit's prefix is `pdf`. Its tools are:
 
 | Tool | Does |
 |---|---|
-| `pdf_inspect` | The file as JSON (its pages, the number of form fields, whether it is editable), with a preview |
+| `pdf_inspect` | The file as JSON (its pages, the number of form fields, whether it is editable, the first pages' text), with a preview |
 | `pdf_query` | Reads objects of the file's object model by id, or by following fields from the root |
 | `pdf_commands` | Finds commands by keywords, each with its parameter schema |
 | `pdf_run` | Runs a list of command steps |
@@ -150,8 +150,12 @@ Where the guard is blind or coarse:
 
 ## Workflow
 
-1. `pdf_inspect` for the pages and the preview. It does **not** answer the text: read it with
-   [`text.extract`](/kits/pdf/commands/text.extract/), in reading order, per page.
+1. `pdf_inspect` for the pages, the preview and the text of the first pages: `details.text.pages`
+   holds each page's words in reading order (`{ "page": 1, "text": "..." }`; a scan without a
+   text layer has empty text), at most 12 pages and 12,000 characters. When `details.text.truncated`
+   is true, `details.text.nextPage` is the first page not given in full: read it and the rest with
+   [`text.extract`](/kits/pdf/commands/text.extract/) `{ "pages": [...] }`. A document open
+   read-only (a viewer's) may refuse every `pdf_run`; then the inspect text is what you can read.
 2. Find the command: `pdf_commands { "query": "rotate page" }`. Use specific words (`fill form`,
    `delete link`). Use the exact id it returns and follow its parameter schema; never guess a
    command id.

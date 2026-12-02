@@ -60,3 +60,37 @@ fn a_viewer_lists_the_revisions() {
     assert_eq!(refused.code, ErrorReason::CommandDisabled.code(), "{refused}");
     let _ = std::fs::remove_dir_all(root);
 }
+
+/// A viewer's agent may run no command that edits, but it reads what the document says from
+/// `inspect` (`text`: each page's words, from the first page on), the same text `text.extract`
+/// answers; reading it changes nothing.
+#[test]
+fn a_viewer_reads_the_pages_text_from_inspect() {
+    let root = workspace("text");
+    std::fs::write(root.join("report.pdf"), REPORT).unwrap();
+    let mut kit = Headless::<PdfDocument>::with_replica_port(
+        KitInfo::from_manifest(include_str!("../../../kit.json"), &[], kition_pdf_kit::EDITOR_STATE).unwrap(),
+    );
+    let folder = HostFolder::new(&root).unwrap();
+    kit.set_host(folder.host());
+    let id = kit.open(OpenRequest { file: &folder.read_only("report.pdf").unwrap(), read_only: true, create: None }).unwrap().id;
+
+    let described = kit.describe(&id).unwrap();
+    let text = described.state.get("text").cloned().unwrap_or(Value::Null);
+    let page = |n: usize| text["pages"][n]["text"].as_str().unwrap_or_default().to_owned();
+    assert_eq!(text["pages"].as_array().map(Vec::len), Some(3), "{text}");
+    assert_eq!(page(1), "Budget for 2026\nSpending stays within the plan.", "{text}");
+    assert_eq!(text["truncated"], json!(false), "{text}");
+
+    let extracted = kit
+        .execute(&id, "text.extract", params(json!({ "pages": [2] })), Origin::Agent)
+        .unwrap_or_else(|error| panic!("a viewer extracts the text: {error}"))
+        .result
+        .unwrap_or(Value::Null);
+    assert_eq!(extracted["pages"][0]["text"].as_str().map(str::trim), Some(page(1).as_str()), "inspect and text.extract read the same words");
+
+    let again = kit.describe(&id).unwrap();
+    assert_eq!((again.summary, Value::Object(again.state)), (described.summary, Value::Object(described.state)), "reading changes nothing");
+    assert!(!kit.document(&id).unwrap().dirty);
+    let _ = std::fs::remove_dir_all(root);
+}

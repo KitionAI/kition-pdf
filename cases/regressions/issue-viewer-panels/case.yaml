@@ -1,0 +1,26 @@
+format: 1
+id: regressions/issue-viewer-panels
+feature: pdf.editor.viewer
+intent: >-
+  In a read-only document a chosen comment shows no resize handles and a double-click opens no
+  card to edit it; a right-click on a thumbnail or a bookmark opens no editing menu, and the
+  bookmarks panel has no New Bookmark button; nothing is written. web/tests/hand/viewer.mjs,
+  opened as role=viewer.
+layer: gate
+dimension: function
+source:
+  kind: probe
+  from: web/tests/hand/viewer.mjs
+  license: owned
+input: []
+steps:
+  - exec:
+      cmd: [pnpm, --dir, web, exec, node, tests/hand/viewer.mjs, chromium]
+expected:
+  - actual: out:exec
+    compare: exit
+    value: 0
+requires: [chromium]
+tags: [browser]
+timeout_s: 600
+since: "2026-12-01"

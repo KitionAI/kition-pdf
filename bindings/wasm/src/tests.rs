@@ -243,3 +243,47 @@ fn commands_flagged_as_not_mutating_never_commit_to_the_replica() {
         assert!(!doc.dirty(), "{} made the document unsaved", command.id);
     }
 }
+
+/// Three pages headed Overview, Budget for 2026 and Appendix (written by
+/// bindings/wasm/examples/ai_inputs.rs for the case pdf.agent.observe/budget-page).
+const REPORT: &[u8] = include_bytes!("../../../cases/pdf.agent.observe/budget-page/input/report.pdf");
+
+/// `inspect` answers what the pages say (`text`), so an agent that may run no command (a
+/// viewer's) still reads the document: each page's words from the first page on, within
+/// [`INSPECT_TEXT_PAGES`] pages and [`INSPECT_TEXT_LIMIT`] characters, `nextPage` naming the first
+/// page left out; and reading it changes nothing.
+#[test]
+fn inspect_answers_the_first_pages_text_within_its_bounds() {
+    let mut doc = PdfDocument::open("report.pdf", REPORT).unwrap();
+    let version = doc.version().unwrap();
+    let revision = doc.revision();
+    let text = doc.inspect().unwrap()["text"].clone();
+    assert_eq!(
+        text["pages"],
+        json!([
+            { "page": 1, "text": "Overview\nSales rose in every region." },
+            { "page": 2, "text": "Budget for 2026\nSpending stays within the plan." },
+            { "page": 3, "text": "Appendix\nFigures are in thousands." },
+        ]),
+        "{text}"
+    );
+    assert_eq!((&text["truncated"], &text["nextPage"]), (&json!(false), &Value::Null), "{text}");
+    assert_eq!(doc.inspect().unwrap()["text"], text, "asking again answers the same");
+    assert_eq!((doc.revision(), doc.version().unwrap(), doc.dirty()), (revision, version, false), "reading the text changes nothing");
+
+    // An edit is read again: a blank page after the first has no words, and the rest move on.
+    doc.execute("page.insertBlank", json!({ "at": 2 })).unwrap();
+    let text = doc.inspect().unwrap()["text"].clone();
+    assert_eq!(text["pages"][1], json!({ "page": 2, "text": "" }), "{text}");
+    assert_eq!(text["pages"][2]["text"], json!("Budget for 2026\nSpending stays within the plan."), "{text}");
+
+    // A long file: only the first pages, and where the rest starts.
+    while doc.inspect().unwrap()["pages"].as_array().map_or(0, Vec::len) <= INSPECT_TEXT_PAGES {
+        doc.execute("page.insertBlank", json!({ "at": 2 })).unwrap();
+    }
+    let text = doc.inspect().unwrap()["text"].clone();
+    assert_eq!(text["pages"].as_array().map(Vec::len), Some(INSPECT_TEXT_PAGES), "{text}");
+    assert_eq!((&text["truncated"], &text["nextPage"]), (&json!(true), &json!(INSPECT_TEXT_PAGES + 1)), "{text}");
+    let shown: usize = text["pages"].as_array().unwrap().iter().map(|page| page["text"].as_str().unwrap().chars().count()).sum();
+    assert!(shown <= INSPECT_TEXT_LIMIT, "{shown} characters");
+}

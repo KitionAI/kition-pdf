@@ -827,3 +827,9 @@ input.pdf-form-control[type='radio'][data-focused] {
   min-width: 48px;
   text-align: center;
 }
+
+/* A read-only document's pages draw no focus ring: the ring reads as a place to edit. The pages are
+   no tab stop (tabindex -1); the controls around them keep their rings. */
+.pdf-pages[data-read-only]:focus-visible {
+  outline: none;
+}

@@ -4,7 +4,7 @@
  * a comment's text is written in.
  */
 import { useEffect, useRef, useState } from 'react'
-import { Button, CommentMarker, Textarea, useFrameComments, useKitEditor, type KitCanvasView, type RasterView } from '@kition/sdk/editor'
+import { Button, CommentMarker, Textarea, useFrameComments, useKitEditor, useReadOnly, type KitCanvasView, type RasterView } from '@kition/sdk/editor'
 import type { CommentItem } from '../comments'
 import type { PdfInfo } from '../pdf'
 import { searchScreenRects } from '../searchGeometry'
@@ -39,6 +39,8 @@ export function RangeMarkers({ items, pages, view, onPress }: {
 
 /** The frame round the selected comment: 3 px outside its rectangle, with handles when it resizes; during a drag, where the drag puts it, and a faint frame where it was. */
 export function SelectionFrame({ comment, area, view, drag }: { comment: PageComment; area: Area | undefined; view: RasterView | null; drag: Dragging | null }) {
+  // A read-only document's comment is outlined to show it is chosen, with no handles to resize it.
+  const readOnly = useReadOnly()
   const rect = asRect(comment.rect)
   if (!rect) return null
   const moving = drag && drag.page === comment.page && drag.index === comment.index && drag.id === comment.id ? drag.rect : null
@@ -50,7 +52,7 @@ export function SelectionFrame({ comment, area, view, drag }: { comment: PageCom
     <>
       {before ? <div className="pdf-comment-ghost" style={{ left: before.left - 3, top: before.top - 3, width: before.width + 6, height: before.height + 6 }} aria-hidden="true" /> : null}
       <div className="pdf-comment-outline" style={{ left: box.left - 3, top: box.top - 3, width: box.width + 6, height: box.height + 6 }} data-testid="pdf-comment-outline" data-dragging={moving ? drag?.kind : undefined} aria-hidden="true" />
-      {resizable(comment)
+      {resizable(comment) && !readOnly
         ? HANDLES.map((handle) => {
             const [x, y] = handlePoint(shown, handle)
             const point = screenBox(area, [x, y, x, y], view)

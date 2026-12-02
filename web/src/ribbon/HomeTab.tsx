@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react'
 import { TesseraIcons } from '@kition/sdk/editor'
-import { MenuItem, RibbonGroup, RibbonItem, RibbonMenu, RibbonRow, RibbonStack, TextInput, toast, useKitEditor } from '@kition/sdk/editor'
+import { MenuItem, RibbonGroup, RibbonItem, RibbonMenu, RibbonRow, RibbonStack, TextInput, toast, useKitEditor, useReadOnly } from '@kition/sdk/editor'
 import { pageFromField, type PdfInfo } from '../pdf'
 import type { MarkupType } from '../markup'
 import type { ToolId } from '../page/tools'
@@ -68,6 +68,8 @@ export function HomeTab({ info, current, targets, onPage, onZoom, onFullScreen, 
   const count = info.pages.length
   const page = [current + 1]
   const pages = targets.map((index) => index + 1)
+  // A read-only document (a viewer's) has no Page or Comment groups: every button of them edits but Copy text, which moves to Select text.
+  const readOnly = useReadOnly()
   const editable = info.editable
   const label = info.pages[current]?.label ?? String(current + 1)
 
@@ -158,6 +160,7 @@ export function HomeTab({ info, current, targets, onPage, onZoom, onFullScreen, 
 
       {pageDisplay}
 
+      {readOnly ? null : (<>
       <RibbonGroup label={p('Page')} icon={FileIcon}>
         <RibbonStack>
           <NamedButton icon={RotateCcw} label={t('rotateLeft')} disabled={!editable || !enabled('page.rotate')} onClick={() => void run('page.rotate', { degrees: -90, pages })} data-testid="pdf-rotate-left" />
@@ -187,7 +190,9 @@ export function HomeTab({ info, current, targets, onPage, onZoom, onFullScreen, 
           </RibbonMenu>
         </RibbonStack>
       </RibbonGroup>
+      </>)}
       <RibbonGroup label={p('Select text')} icon={SelectTool}>
+        {readOnly ? <NamedButton icon={Copy} label={t('copyText')} disabled={!enabled('text.extract')} onClick={() => void copyText()} data-testid="pdf-copy-text" /> : null}
         <NamedButton icon={Copy} label={p('Copy selection')} title={p('Drag to select text. Alt-drag selects a column. Hold Space to pan.')} disabled={!selectionAvailable} onClick={onCopySelection} data-testid="pdf-copy-selection" />
       </RibbonGroup>
     </>

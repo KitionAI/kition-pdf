@@ -1,0 +1,25 @@
+format: 1
+id: regressions/issue-viewer-focus-ring
+feature: pdf.editor.viewer
+intent: >-
+  A read-only document's pages draw no focus ring when they have the keyboard: the ring around
+  the page area looked like a place to edit. The pages are no tab stop; the controls around them
+  keep their rings. web/tests/hand/viewer.mjs, opened as role=viewer.
+layer: gate
+dimension: function
+source:
+  kind: probe
+  from: web/tests/hand/viewer.mjs
+  license: owned
+input: []
+steps:
+  - exec:
+      cmd: [pnpm, --dir, web, exec, node, tests/hand/viewer.mjs, chromium]
+expected:
+  - actual: out:exec
+    compare: exit
+    value: 0
+requires: [chromium]
+tags: [browser]
+timeout_s: 600
+since: "2026-12-01"

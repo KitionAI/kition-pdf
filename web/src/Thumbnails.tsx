@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent } from 'react'
-import { Button, ContextMenu, MenuItem, MenuSeparator, TesseraIcons, useKitEditor, type ContextMenuPoint } from '@kition/sdk/editor'
+import { Button, ContextMenu, MenuItem, MenuSeparator, TesseraIcons, useKitEditor, useReadOnly, type ContextMenuPoint } from '@kition/sdk/editor'
 import type { PdfInfo } from './pdf'
 import { parseStamps, ThumbnailQueue, THUMB_ROW_HEIGHT, thumbnailWindow, type PageStamps, type Thumbnail, type ThumbnailSource } from './thumbnailQueue'
 import { dropGap, pageTargets, rangeSelection, toggleSelection } from './organize'
@@ -50,7 +50,9 @@ export function Thumbnails({ info, current, onPage, selected, onSelect, actions 
   const [drag, setDrag] = useState<{ pages: number[]; gap: number | null; x: number; y: number } | null>(null)
   // A press that became a drag: the click that follows it is not a click.
   const dragged = useRef(false)
-  const canEdit = info.editable
+  // A read-only document's pages are only gone to: no page menu (every row of it edits).
+  const readOnly = useReadOnly()
+  const canEdit = info.editable && !readOnly
   const can = (command: string) => canEdit && enabled(command)
 
   useEffect(() => () => queue.dispose(), [queue])
@@ -172,6 +174,7 @@ export function Thumbnails({ info, current, onPage, selected, onSelect, actions 
   }
 
   const openMenu = (index: number, at: ContextMenuPoint) => {
+    if (readOnly) return
     const shown = selected.length ? selected : [current]
     const pages = shown.includes(index) ? pageTargets(selected, current) : [index]
     if (!shown.includes(index)) {

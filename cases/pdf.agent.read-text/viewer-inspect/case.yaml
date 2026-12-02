@@ -1,0 +1,19 @@
+format: 1
+id: pdf.agent.read-text/viewer-inspect
+feature: pdf.agent.read-text
+intent: >-
+  A viewer's agent (the file opened read-only, as an embedded viewer opens it) reads the pages'
+  text from inspect, the same words text.extract answers, and reading changes nothing: an agent
+  that may run no editing command still answers what the document says.
+layer: unit
+source:
+  kind: synthetic
+  from: bindings/headless/tests/viewer.rs; report.pdf from cases/pdf.agent.observe/budget-page
+  license: Apache-2.0
+input: []
+steps:
+  - cargo-test: { package: kition-pdf, test: viewer, filter: a_viewer_reads_the_pages_text_from_inspect }
+expected:
+  - actual: out:exit
+    compare: exit
+since: "2026-12-01"
