@@ -57,6 +57,7 @@ impl PdfDocument {
                 exchange: Default::default(),
                 paints: Default::default(),
                 last_step: RefCell::new(None),
+                inspected_text: RefCell::new(None),
                 view_turns: 0,
                 layout: Default::default(),
             }),
@@ -357,6 +358,7 @@ impl kition_kit::session::model::ReplicaPort for PdfDocument {
             exchange: Default::default(),
             paints: Default::default(),
             last_step: RefCell::new(None),
+            inspected_text: RefCell::new(None),
             view_turns: 0,
             layout: Default::default(),
         })
