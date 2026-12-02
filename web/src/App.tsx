@@ -531,19 +531,31 @@ export function App({ host, phrase }: { host: HostConnection; phrase: Phrases })
       // fields bar keeps the place at the view's top; the options bar, which comes and goes with a
       // click on the pages, keeps every point of the pages where it was on screen, at the same zoom
       // (a fit kept takes the new view size as its own, so it is not fitted again for the bar).
+      // The options bar measures from the view just before the new size, so a jump made as it came
+      // (choosing a comment in the Comments panel goes to its page) is kept; a view that moved further
+      // than the bar's size could move it (a jump the canvas told of only now) is left as it is.
+      const previous = lastView.current
       lastView.current = view
       const anchor = barAnchor.current
       if (anchor && view.height !== anchor.height) {
         barAnchor.current = null
         if (performance.now() - anchor.at < 1500) {
-          const y = anchor.onScreen ? anchor.y + (anchor.height - view.height) / anchor.zoom : anchor.y
+          const base = anchor.onScreen && previous && previous.height === anchor.height ? previous : anchor
+          const y = anchor.onScreen ? base.y + (anchor.height - view.height) / base.zoom : base.y
+          const reach = 2 * Math.abs(anchor.height - view.height) + 8
+          const zoom = Math.min(view.zoom, base.zoom)
+          const movedElsewhere = anchor.onScreen && (Math.abs(view.x - base.x) * zoom > reach || Math.abs(view.y - base.y) * zoom > reach)
+          if (movedElsewhere) {
+            keepFitRef.current(view)
+            return
+          }
           if (anchor.onScreen) {
             const kept = fitKept.current
-            if (kept && kept.zoom != null) Object.assign(kept, { zoom: anchor.zoom, width: view.width, height: view.height })
-            if (view.zoom !== anchor.zoom) canvas.current?.zoomTo(anchor.zoom)
+            if (kept && kept.zoom != null) Object.assign(kept, { zoom: base.zoom, width: view.width, height: view.height })
+            if (view.zoom !== base.zoom) canvas.current?.zoomTo(base.zoom)
           }
-          if (view.x !== anchor.x || view.y !== y || (anchor.onScreen && view.zoom !== anchor.zoom)) {
-            canvas.current?.panTo(anchor.x, y)
+          if (view.x !== base.x || view.y !== y || (anchor.onScreen && view.zoom !== base.zoom)) {
+            canvas.current?.panTo(base.x, y)
             return
           }
         }
