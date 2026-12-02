@@ -127,7 +127,7 @@ export function App({ host, phrase }: { host: HostConnection; phrase: Phrases })
   const editor = useKitEditorState(session, host, t, 'pdf', phrase, defaults)
   const { state } = session
   const { doc } = session
-  const { objects, lines, pageQuery, pendingComment, refreshThread } = usePageObjects(doc, session.change.revision, session.change.gesture === true, editor.query)
+  const { objects, lines, pageQuery, refreshThread } = usePageObjects(doc, session.change.revision, session.change.gesture === true, editor.query)
   // A command that rewrites the whole file takes the whole document's lease while it runs, and no
   // edit runs while someone else holds it (`rewriteLease.ts`).
   const leases = useMemo(() => kitLeases(host), [host])
@@ -186,19 +186,13 @@ export function App({ host, phrase }: { host: HostConnection; phrase: Phrases })
     if (frameComments.current?.selected === params.id) frameComments.current.select(null)
   }, [])
   const commentWrite = useCallback(async (command: string, params: Record<string, unknown>, work: Promise<string | null>) => {
-    pendingComment.current = work
-    frameComments.current?.refresh()
-    try {
-      const result = await work
-      afterDelete(command, params, result)
-      if (result != null && typeof params.id === 'string' && (command === 'comment.edit' || command === 'comment.move')) {
-        await refreshThread(params.id)
-      }
-      return result
-    } finally {
-      if (pendingComment.current === work) pendingComment.current = null
+    const result = await work
+    afterDelete(command, params, result)
+    if (result != null && typeof params.id === 'string' && (command === 'comment.edit' || command === 'comment.move')) {
+      await refreshThread(params.id)
     }
-  }, [afterDelete, pendingComment, refreshThread])
+    return result
+  }, [afterDelete, refreshThread])
   /**
    * The session the frame's shared parts run commands through: the engine's, except that a New
    * Comment the frame sends with no place goes on the selection the editor holds (the text
@@ -279,7 +273,9 @@ export function App({ host, phrase }: { host: HostConnection; phrase: Phrases })
             const values = { ...personOf(host, command), ...given }
             if (id.startsWith('comment.') && command?.mutates) {
               // A following pointer or agent command sees the completed page edit and its hit target together.
-              return await editor.session.inOrder(() => runLeased(id, () => commentWrite(id, values, editor.run(id, values, { inOrder: true }))))
+              const result = await editor.session.inOrder(() => runLeased(id, () => commentWrite(id, values, editor.run(id, values, { inOrder: true }))))
+              if (result != null) frameComments.current?.refresh()
+              return result
             }
             return await runLeased(id, () => editor.run(id, values))
           } finally {
@@ -1438,7 +1434,13 @@ export function App({ host, phrase }: { host: HostConnection; phrase: Phrases })
   // The find bar's answers (`findOptions.onMatch`): its match is shown, and every match marked,
   // while the bar is open.
   const findMatched = (answer: { matches?: Match[]; current?: number | null; match?: Match | null } | null) => {
-    if (!answer) return
+    if (!answer) {
+      setSearchMatch(null)
+      setFoundMatches(null)
+      // A cleared or closed search starts at the first match when its text is entered again.
+      void session.run('edit.find', { text: '' }, null, { refresh: 'none' }).catch(() => undefined)
+      return
+    }
     setFinding(true)
     setFoundMatches(answer.matches?.length ? { doc, revision: pagesKey, matches: answer.matches } : null)
     // The match shown is one of the matches (the same object), so it is not marked twice.
@@ -1640,15 +1642,10 @@ export function App({ host, phrase }: { host: HostConnection; phrase: Phrases })
 
   /** Opens the frame's find bar (a menu's Find; Cmd+F is the frame's own key). */
   const openFind = () => void editor.run('edit.find')
-  /** The find bar closed: its matches leave the pages, and the pages take the keyboard back. */
+  /** Closing the find bar gives the pages the keyboard back. */
   const findShown = (open: boolean) => {
     setFinding(open)
-    if (open) return
-    setSearchMatch(null)
-    setFoundMatches(null)
-    // The engine forgets the search: the query found again later starts at its first match.
-    void doc?.execute('edit.find', { text: '' }).catch(() => undefined)
-    focusPages()
+    if (!open) focusPages()
   }
 
   const keyDown = (event: KeyboardEvent<HTMLDivElement>) => {
@@ -1927,6 +1924,9 @@ export function App({ host, phrase }: { host: HostConnection; phrase: Phrases })
   // The frame's zoom control, on this editor's ladder and limits (300 % among its steps).
   const zoomControl = { presets: ZOOM_LADDER, min: MIN_ZOOM, max: MAX_ZOOM, sliderMin: MIN_ZOOM, sliderMax: 8, sliderWidth: 160, step: ladderStep, onActualSize: () => zoomTo('actual') }
   const commentOptions = {
+    // The engine revision tracks PDF edits and Hide All Comments, which changes the visible
+    // markup rectangles without changing the replica. Clicking and navigating leave it alone.
+    revisionKey: session.info?.revision,
     markers: 'kit' as const,
     onActivate: (thread: { id: string }) => {
       if (!editor.enabled('comment.edit')) return

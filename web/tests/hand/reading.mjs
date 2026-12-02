@@ -148,6 +148,14 @@ try {
     await step('and its marks', shown.length === AURORA_PER_PAGE - 1, JSON.stringify(shown))
     await press(`${mod}+g`)
     await step('Cmd+G still steps after the click', (await count()) === `2 of ${total}`, await count())
+
+    const input = kit.getByTestId('pdf-find-bar-input')
+    await input.fill('')
+    await step('clearing the query removes the count and every mark',
+      (await count()) === '' && (await marks()).length === 0 && (await kit.getByTestId('pdf-search-highlight').count()) === 0)
+    await input.fill('aurora')
+    await until(async () => (await count()) === `1 of ${total}`, 60)
+    await step('entering the cleared query starts again at its first match', (await count()) === `1 of ${total}`, await count())
   })
 
   await part('find options', async () => {

@@ -13,13 +13,13 @@ publish = false
 
 [workspace.dependencies]
 # kition-sdk, pinned by commit (one revision for every crate of it)
-kition-headless = { git = "https://github.com/KitionAI/kition-sdk", rev = "40785cc5605a168aa04972862e17e9e5eace4616" }
-kition-kit-server = { git = "https://github.com/KitionAI/kition-sdk", rev = "40785cc5605a168aa04972862e17e9e5eace4616" }
-kition-kit = { git = "https://github.com/KitionAI/kition-sdk", rev = "40785cc5605a168aa04972862e17e9e5eace4616" }
+kition-headless = { git = "https://github.com/KitionAI/kition-sdk", rev = "108e3509e1566a0ea48cb5518701f72d399af4bc" }
+kition-kit-server = { git = "https://github.com/KitionAI/kition-sdk", rev = "108e3509e1566a0ea48cb5518701f72d399af4bc" }
+kition-kit = { git = "https://github.com/KitionAI/kition-sdk", rev = "108e3509e1566a0ea48cb5518701f72d399af4bc" }
 # A host of kit processes (`HeadlessKit`), for the `file.identity` tests.
-kition-kit-host = { git = "https://github.com/KitionAI/kition-sdk", rev = "40785cc5605a168aa04972862e17e9e5eace4616" }
+kition-kit-host = { git = "https://github.com/KitionAI/kition-sdk", rev = "108e3509e1566a0ea48cb5518701f72d399af4bc" }
 # The kits' MCP server's tools (kition-kits-mcp), for the headless kit's end-to-end guard tests.
-kition-kits = { git = "https://github.com/KitionAI/kition-sdk", rev = "40785cc5605a168aa04972862e17e9e5eace4616" }
+kition-kits = { git = "https://github.com/KitionAI/kition-sdk", rev = "108e3509e1566a0ea48cb5518701f72d399af4bc" }
 # internal
 kition-pdf-filters = { path = "crates/formats/filters", version = "0.1.0" }
 kition-pdf-cos = { path = "crates/engine/cos", version = "0.1.0" }

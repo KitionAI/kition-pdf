@@ -17,12 +17,10 @@ export function usePageObjects(doc: Engine | null, revision: number, gesture: bo
   const [threads, setThreads] = useState<{ doc: Engine; items: PageObjects['comments'] } | null>(null)
   const currentDoc = useRef(doc)
   currentDoc.current = doc
-  const pendingComment = useRef<Promise<string | null> | null>(null)
   // The frame reads the threads after an edit or once a burst of changes ends. Keep the PDF
   // geometry from the same answer for the page. Fields and links follow their edits immediately.
   const pageQuery = useCallback(async <R,>(command: string, params: Record<string, unknown> = {}) => {
     const list = command === 'comment.list' && !Object.keys(params).length
-    if (list && pendingComment.current) await pendingComment.current.catch(() => undefined)
     const answer = await query<R>(command, params)
     if (doc && currentDoc.current === doc && list && answer != null) {
       setThreads({ doc, items: commentItems(answer) })
@@ -66,5 +64,5 @@ export function usePageObjects(doc: Engine | null, revision: number, gesture: bo
     }).catch(() => pages.set(page, 'unknown'))
     return null
   }, [doc, revision])
-  return { objects, lines, pageQuery, pendingComment, refreshThread }
+  return { objects, lines, pageQuery, refreshThread }
 }
