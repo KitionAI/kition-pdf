@@ -6,9 +6,8 @@
  * (Tab, a press elsewhere) or on Enter; Escape puts the field's value back; a check box, a radio
  * button or a drop-down's choice fills at once. Each fill is one `form.fill`, one undo step. Tab
  * and Shift+Tab go through the document's tab order (`tab`), across pages, bringing the next field
- * into view. A read-only field takes no input (a press says so). A control is made again when its
- * field's value changes, so an undo or an agent's fill shows, as in the Fields panel: both read the
- * same `form.listFields`.
+ * into view. A read-only field takes no input (a press says so). Undo and an agent's fill update the control in place, as in
+ * the Fields panel: both read the same `form.listFields`.
  *
  * The page's own pixels show a field that has an appearance; the control over it is clear until it
  * has the keyboard. A field without one (a file that leaves them to the viewer, `/NeedAppearances`)
@@ -170,9 +169,7 @@ export function FormFields({ fields, pages, view, active, highlight, canFill, fi
           : shownBox
         return (
           <FieldControl
-            // A text control is made again when its field's value changes (it holds what is typed);
-            // the others follow the value as it is, so the one with the keyboard keeps it.
-            key={slot.field.type === 'text' || slot.field.type === 'combo' && slot.field.editable ? `${slot.key}:${JSON.stringify(slot.field.value ?? null)}` : slot.key}
+            key={slot.key}
             slot={slot}
             box={box}
             turn={turns ? `rotate(${turns * 90}deg)` : undefined}
@@ -228,6 +225,13 @@ function FieldControl({ slot, box, turn, zoom, takes, focused, label, noChoice, 
   const keyed = useRef(false)
   const name = field.name
   const text = textOf(field.value)
+  const input = useRef<HTMLInputElement | HTMLTextAreaElement | null>(null)
+  useLayoutEffect(() => {
+    // A fill coming back from the engine leaves the caret (or Tab's selection) where it is.
+    // Undo and external fills replace the value in the same focused control.
+    if (input.current && sent.current !== text && input.current.value !== text) input.current.value = text
+    sent.current = null
+  }, [text])
   const style = { left: box.left, top: box.top, width: box.width, height: box.height, fontSize: Math.max(3, pointSize(field, slot.rect) * zoom), ...(turn ? { transform: turn } : {}) }
   const common = {
     className: 'pdf-form-control',
@@ -387,7 +391,7 @@ function FieldControl({ slot, box, turn, zoom, takes, focused, label, noChoice, 
   })
   if (field.multiline) {
     return (
-      <textarea {...common} defaultValue={text} maxLength={field.max_length || undefined} onBlur={(event) => { commit(event.currentTarget); onBlur() }} onKeyDown={textKeys} />
+      <textarea {...common} ref={(element) => { input.current = element }} defaultValue={text} maxLength={field.max_length || undefined} onBlur={(event) => { commit(event.currentTarget); onBlur() }} onKeyDown={textKeys} />
     )
   }
   return (
@@ -395,6 +399,7 @@ function FieldControl({ slot, box, turn, zoom, takes, focused, label, noChoice, 
       <input
         {...common}
         type="text"
+        ref={(element) => { input.current = element }}
         defaultValue={text}
         list={listId}
         maxLength={field.max_length || undefined}

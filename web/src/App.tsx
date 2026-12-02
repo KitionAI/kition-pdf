@@ -47,7 +47,7 @@ import { PagesTab } from './ribbon/PagesTab'
 import type { PageActions } from './Thumbnails'
 import type { BookmarkDraft } from './Bookmarks'
 import { currentAfterDelete, moveParams, orderAfterDrop, pageTargets, placeAfterMove } from './organize'
-import { STATUSES, commentItem, commentItems, commentRef, sameComment, shownDate, statusOf, type CommentItem } from './comments'
+import { STATUSES, commentItem, commentRef, sameComment, shownDate, statusOf, type CommentItem, type Thread } from './comments'
 import { ParamsDialog, paramLabel, type Asking } from './ParamsDialog'
 import { shownValue } from './params'
 import { pickedValue, type PickSpec } from './page/pick'
@@ -124,6 +124,7 @@ export function App({ host, phrase }: { host: HostConnection; phrase: Phrases })
   const editor = useKitEditorState(session, host, t, 'pdf', phrase, defaults)
   const { state } = session
   const { doc } = session
+  const { objects, lines, pageQuery, pendingComment } = usePageObjects(doc, session.change.revision, session.change.gesture === true, editor.query)
   // A command that rewrites the whole file takes the whole document's lease while it runs, and no
   // edit runs while someone else holds it (`rewriteLease.ts`).
   const leases = useMemo(() => kitLeases(host), [host])
@@ -173,6 +174,14 @@ export function App({ host, phrase }: { host: HostConnection; phrase: Phrases })
   const newCommentAt = useRef<() => Record<string, unknown>>(() => ({}))
   const pendingNew = useRef<Record<string, unknown> | null>(null)
   const applyRef = useRef<(params: Record<string, unknown>) => void>(() => undefined)
+  const afterDelete = useCallback((command: string, params: Record<string, unknown> | undefined, result: string | null) => {
+    if (result == null || command !== 'comment.delete' || !params?.id || (params.comment && params.comment !== params.id)) return
+    if (chosenRef.current?.id === params.id) {
+      chosenRef.current = null
+      setChosen(null)
+    }
+    if (frameComments.current?.selected === params.id) frameComments.current.select(null)
+  }, [])
   /**
    * The session the frame's shared parts run commands through: the engine's, except that a New
    * Comment the frame sends with no place goes on the selection the editor holds (the text
@@ -187,9 +196,21 @@ export function App({ host, phrase }: { host: HostConnection; phrase: Phrases })
         given = { ...(pendingNew.current ?? newCommentAt.current()), ...params }
         pendingNew.current = null
       }
-      return session.run(command, given, damage, options)
+      const work = session.run(command, given, damage, options)
+      if (!command.startsWith('comment.') || !editor.byId.get(command)?.mutates) return work
+      // A panel edit refreshes the open thread as soon as the engine answers. A read already
+      // scheduled by the frame waits for that edit, including when another change interrupted it.
+      pendingComment.current = work
+      frameComments.current?.refresh()
+      try {
+        const result = await work
+        afterDelete(command, given, result)
+        return result
+      } finally {
+        if (pendingComment.current === work) pendingComment.current = null
+      }
     },
-  }), [session])
+  }), [session, editor.byId, afterDelete, pendingComment])
   const leased = useMemo(
     () => {
       /** The chosen comment for a command that names one (`id`) and was given none. */
@@ -217,6 +238,7 @@ export function App({ host, phrase }: { host: HostConnection; phrase: Phrases })
       return {
         ...editor,
         session: frameSession,
+        query: pageQuery,
         dialog: null,
         setDialog: (command: KitCommand | null, values?: Record<string, unknown>) => (command ? openDialog(command, values) : setAsking(null)),
         ask,
@@ -247,7 +269,9 @@ export function App({ host, phrase }: { host: HostConnection; phrase: Phrases })
           }
           try {
             // A command that writes an author is given the host's person (CM-C5).
-            return await runLeased(id, () => editor.run(id, { ...personOf(host, command), ...given }))
+            const result = await runLeased(id, () => editor.run(id, { ...personOf(host, command), ...given }))
+            afterDelete(id, given, result)
+            return result
           } finally {
             // A parameters dialog that ran (or failed) leaves the keyboard on the body: the pages take it.
             returnKeyboardLater()
@@ -266,7 +290,7 @@ export function App({ host, phrase }: { host: HostConnection; phrase: Phrases })
       }
     },
     // `chosen`: the commands that act on a comment turn on and off with it.
-    [editor, frameSession, openDialog, runLeased, chosen],
+    [editor, frameSession, pageQuery, afterDelete, openDialog, runLeased, chosen],
   )
   /** The dialog's Run: the command runs under its lease; a failure stays in the dialog (it throws). */
   const runDialog = useCallback(async (command: KitCommand, params: Record<string, unknown>) => {
@@ -1009,7 +1033,6 @@ export function App({ host, phrase }: { host: HostConnection; phrase: Phrases })
 
   // The page layer (web/src/page): what is on the pages, the pointer tool that sends a
   // press to it, the selected comment's frame, its tip, its menu, the card its text is written in.
-  const { objects, lines } = usePageObjects(doc, session.change.revision, session.change.gesture === true)
   useEffect(() => {
     setChosen((item) => item && (objects.comments.find((other) => sameComment(other, item)) ?? null))
   }, [objects.comments])
@@ -1113,12 +1136,12 @@ export function App({ host, phrase }: { host: HostConnection; phrase: Phrases })
 
   /** Selects the comment `comment.add` answered (its page and place), remembering the look it was made with. */
   const chooseMade = async (answer: string | null, tool: ToolId) => {
-    let made: { page?: number; index?: number } | null = null
-    try { made = (JSON.parse(answer ?? '') as { comment?: { page?: number; index?: number } }).comment ?? null } catch { made = null }
-    if (!doc || !made?.page || !made.index) return
-    const list = await doc.execute('comment.list', { page: made.page }).then((text) => JSON.parse(text) as unknown).catch(() => null)
-    const found = commentItems(list).find((item) => item.index === made.index)
-    if (!found) return
+    let made: { id?: string } | null = null
+    try { made = (JSON.parse(answer ?? '') as { comment?: { id?: string } }).comment ?? null } catch { made = null }
+    if (!doc || !made?.id) return
+    const result = await editor.query<{ thread: Thread }>('comment.goto', { id: made.id })
+    if (!result?.thread) return
+    const found = commentItem(result.thread)
     const style = stylesRef.current[tool]
     knownStyles.current.set(styleKey(found), { opacity: style.opacity, width: style.width })
     choosePageComment(found)
@@ -1674,7 +1697,6 @@ export function App({ host, phrase }: { host: HostConnection; phrase: Phrases })
     const viewing = toolDef(toolId).kind === 'view'
     if (plain && viewing && (key === 'Delete' || key === 'Backspace') && chosen && event.target instanceof Element && !isTextControl(event.target) && !event.target.closest('.pdf-thumbs, [role="menu"], [role="listbox"], [role="dialog"]')) {
       void leased.run('comment.delete', commentRef(chosen))
-      setChosen(null)
       return true
     }
     // The arrow keys move the selected comment a point (Shift or Cmd: ten) while the pages (or

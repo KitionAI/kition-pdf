@@ -25,8 +25,10 @@ export function RangeMarkers({ items, pages, view, onPress }: {
     if (!item.id || !item.rects?.length || (!item.contents && !item.replies?.length)) return null
     const boxes = searchScreenRects(pages[item.page - 1]?.area, item.rects, view)
     if (!boxes.some((box) => box.left < view.width && box.top < view.height && box.left + box.width > 0 && box.top + box.height > 0)) return null
-    const rects = boxes.map(({ left, top, width, height }) => ({ x: left, y: top, width, height }))
-    const marker = comments.markerProps(item.id, { variant: 'range', rects, style: { position: 'absolute', left: 0, top: 0 } })
+    // The first line gives the marker its position and size. The other lines extend outside it.
+    const origin = boxes[0]
+    const rects = boxes.map(({ left, top, width, height }) => ({ x: left - origin.left, y: top - origin.top, width, height }))
+    const marker = comments.markerProps(item.id, { variant: 'range', rects, style: { position: 'absolute', ...origin } })
     if (!marker || marker.resolved) return null
     return <CommentMarker key={item.id} {...marker} onPress={(event) => {
       onPress(item)

@@ -11,7 +11,7 @@
  */
 
 import { fromView, rectToView, toView, turnedSize, turnsOf, type Turns } from './viewRotation.ts'
-import { commentItems, type CommentItem } from '../comments.ts'
+import type { CommentItem } from '../comments.ts'
 
 export type Rect = [number, number, number, number]
 /** A page as the view shows it: its box in the document, and the view's quarter turns clockwise (none when absent). */
@@ -331,13 +331,12 @@ export function clientToDocument(clientX: number, clientY: number, box: { left: 
 }
 
 /** The page layer's lists from the engine's answers, each page's in its order (paint order: the last is on top). */
-export function objectsFrom(comments: unknown, fields: unknown, links: unknown): PageObjects {
+export function fieldsAndLinks(fields: unknown, links: unknown): Pick<PageObjects, 'fields' | 'links'> {
   const list = <T>(value: unknown, key: string): T[] => {
     const items = value && typeof value === 'object' ? (value as Record<string, unknown>)[key] : null
     return Array.isArray(items) ? (items as T[]) : []
   }
   return {
-    comments: commentItems(comments),
     fields: list<PageField>(fields, 'fields').filter((item) => item && typeof item.name === 'string'),
     links: list<PageLink>(links, 'links').filter((item) => item && typeof item.page === 'number'),
   }

@@ -1,6 +1,8 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
-import { NO_OBJECTS, asRect, objectsFrom, type PageObjects, type Rect } from './geometry'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { NO_OBJECTS, asRect, fieldsAndLinks, type PageObjects, type Rect } from './geometry'
+import { commentItems } from '../comments'
 
+type Query = <R>(command: string, params?: Record<string, unknown>) => Promise<R | null>
 type Engine = { execute: (command: string, params: Record<string, unknown>) => Promise<string> }
 
 /**
@@ -11,23 +13,32 @@ type Engine = { execute: (command: string, params: Record<string, unknown>) => P
  * text lines (`text.listLines`) for the pointer's cursor, read when first asked for in a revision,
  * or null while they are on the way (or when the engine cannot read them).
  */
-export function usePageObjects(doc: Engine | null, revision: number, gesture: boolean) {
-  const [state, setState] = useState<{ doc: Engine | null; revision: number; objects: PageObjects }>({ doc: null, revision: -1, objects: NO_OBJECTS })
+export function usePageObjects(doc: Engine | null, revision: number, gesture: boolean, query: Query) {
+  const [widgets, setWidgets] = useState<{ doc: Engine; items: Pick<PageObjects, 'fields' | 'links'> } | null>(null)
+  const [threads, setThreads] = useState<{ doc: Engine; items: PageObjects['comments'] } | null>(null)
+  const pendingComment = useRef<Promise<string | null> | null>(null)
+  // The frame reads the threads after an edit or once a burst of changes ends. Keep the PDF
+  // geometry from the same answer for the page. Fields and links follow their edits immediately.
+  const pageQuery = useCallback(async <R,>(command: string, params: Record<string, unknown> = {}) => {
+    const list = command === 'comment.list' && !Object.keys(params).length
+    if (list && pendingComment.current) await pendingComment.current.catch(() => undefined)
+    const answer = await query<R>(command, params)
+    if (doc && list && answer != null) {
+      setThreads({ doc, items: commentItems(answer) })
+    }
+    return answer
+  }, [doc, query])
   useEffect(() => {
     if (!doc || gesture) return undefined
     let live = true
-    const read = (command: string) => doc.execute(command, {}).then((text) => JSON.parse(text) as unknown).catch(() => null)
-    const timer = setTimeout(() => {
-      void Promise.all([read('comment.list'), read('form.listFields'), read('link.list')]).then(([comments, fields, links]) => {
-        if (live) setState({ doc, revision, objects: objectsFrom(comments, fields, links) })
-      })
-    }, revision ? 120 : 0)
-    return () => {
-      live = false
-      clearTimeout(timer)
-    }
-  }, [doc, revision, gesture])
-  const objects = state.doc === doc ? state.objects : NO_OBJECTS
+    void Promise.all([query('form.listFields'), query('link.list')]).then(([fields, links]) => {
+      if (live) setWidgets({ doc, items: fieldsAndLinks(fields, links) })
+    })
+    return () => { live = false }
+  }, [doc, revision, gesture, query])
+  const comments = threads?.doc === doc ? threads.items : NO_OBJECTS.comments
+  const other = widgets?.doc === doc ? widgets.items : NO_OBJECTS
+  const objects = useMemo(() => ({ fields: other.fields, links: other.links, comments }), [other, comments])
 
   const lineCache = useRef<{ doc: Engine | null; revision: number; pages: Map<number, Rect[] | 'reading' | 'unknown'> }>({ doc: null, revision: -1, pages: new Map() })
   const lines = useCallback((page: number): Rect[] | null => {
@@ -46,5 +57,5 @@ export function usePageObjects(doc: Engine | null, revision: number, gesture: bo
     }).catch(() => pages.set(page, 'unknown'))
     return null
   }, [doc, revision])
-  return { objects, lines, fresh: state.doc === doc && state.revision === revision }
+  return { objects, lines, pageQuery, pendingComment }
 }
