@@ -200,10 +200,10 @@ try {
 
   await part('a discussion spanning two lines', async () => {
     if ((await kit.getByTestId('pdf-comments').getAttribute('aria-pressed')) === 'true') await kit.getByTestId('pdf-comments').click()
-    await openFixture()
     await press(`${mod}+0`)
-    const from = await toScreen(0, 110, lineMiddle(5))
-    const to = await toScreen(0, 200, lineMiddle(6))
+    await press('Home')
+    const from = await toScreen(0, 110, lineMiddle(21))
+    const to = await toScreen(0, 200, lineMiddle(22))
     await page.mouse.move(from.x, from.y)
     await page.mouse.down()
     await page.mouse.move(to.x, to.y, { steps: 8 })
@@ -211,7 +211,12 @@ try {
     await kit.getByTestId('pdf-bar-comment').click()
     await kit.getByTestId('pdf-selection-note').fill('Across both lines')
     await kit.getByTestId('pdf-selection-post').click()
-    const marker = kit.locator('.kui-comment-marker[data-rects="true"]')
+    let thread
+    await until(async () => {
+      thread = (await comments()).find((item) => item.comments[0].body === 'Across both lines')
+      return thread != null
+    })
+    const marker = kit.locator('.kui-comment-marker[data-rects="true"]').and(kit.getByTestId(`pdf-comment-marker-${thread.id}`))
     await marker.waitFor()
     const rects = marker.locator('.kui-comment-rect')
     await step('the range marks each line separately', (await rects.count()) === 2)
