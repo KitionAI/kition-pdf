@@ -464,8 +464,8 @@
   font-size: var(--kui-font-size-sm);
 }
 
-/* The options bar under the ribbon: a tool's look, or the selected comment's. Always
-   drawn at one height, so choosing a comment never moves the pages. */
+/* The options bar under the ribbon: a tool's look, or the selected comment's. Drawn only
+   while it has something to offer; the pages keep their place on screen as it comes and goes. */
 .pdf-tool-options {
   display: flex;
   align-items: center;

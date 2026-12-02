@@ -85,7 +85,7 @@ import { CommentMenuRows, PageMenu, type PageMenuActions, type PageMenuTarget } 
 import { LinkDialog } from './page/LinkDialog'
 import { FormBar, FormFields, fillableCount, type FormFieldsHandle } from './page/FormFields'
 import { useDrawTool } from './page/useDrawTool'
-import { ToolOptions, railTools } from './page/ToolOptions'
+import { ToolOptions, optionsOffered, railTools } from './page/ToolOptions'
 import { DEFAULT_STYLES, fitTextBox, isToolId, styleParams, toolDef, type ToolId, type ToolStyle } from './page/tools'
 
 /**
@@ -354,8 +354,10 @@ export function App({ host, phrase }: { host: HostConnection; phrase: Phrases })
   /** The fit the view keeps (Cmd+0, Cmd+2, Fit), with the zoom and view size it came to. */
   const fitKept = useRef<{ to: 'page' | 'width'; zoom: number | null; width: number; height: number } | null>(null)
   const keepFitRef = useRef<(view: KitCanvasView) => void>(() => undefined)
-  // The view as it was when the form fields bar above the pages came or went (`fieldsBar`).
-  const barAnchor = useRef<{ x: number; y: number; height: number; at: number } | null>(null)
+  // The view as it was when a bar above the pages came or went: the form fields bar (`fieldsBar`),
+  // which keeps the pages' place at the view's top, or the options bar (`optionsShown`), which keeps
+  // them where they are on screen and keeps the zoom (`onScreen`).
+  const barAnchor = useRef<{ x: number; y: number; zoom: number; height: number; at: number; onScreen: boolean } | null>(null)
   const lastView = useRef<KitCanvasView | null>(null)
   /** The open document and when it opened: its opening view is looked at for a fit. */
   const openedFit = useRef<{ doc: unknown; at: number; done: boolean }>({ doc: null, at: 0, done: false })
@@ -524,15 +526,26 @@ export function App({ host, phrase }: { host: HostConnection; phrase: Phrases })
           keepView(viewKey(pathRef.current, pagesRef.current), leftView.current)
         }, 500)
       }
-      // The fields bar made the view shorter or taller: the canvas kept its middle, which moved the
-      // pages by half the bar. They stay where they were instead.
+      // A bar above the pages made the view shorter or taller: the canvas kept its middle (or refitted
+      // a fitted area), which moved the pages by half the bar. They stay where they were instead: the
+      // fields bar keeps the place at the view's top; the options bar, which comes and goes with a
+      // click on the pages, keeps every point of the pages where it was on screen, at the same zoom
+      // (a fit kept takes the new view size as its own, so it is not fitted again for the bar).
       lastView.current = view
       const anchor = barAnchor.current
       if (anchor && view.height !== anchor.height) {
         barAnchor.current = null
-        if (performance.now() - anchor.at < 1500 && (view.x !== anchor.x || view.y !== anchor.y)) {
-          canvas.current?.panTo(anchor.x, anchor.y)
-          return
+        if (performance.now() - anchor.at < 1500) {
+          const y = anchor.onScreen ? anchor.y + (anchor.height - view.height) / anchor.zoom : anchor.y
+          if (anchor.onScreen) {
+            const kept = fitKept.current
+            if (kept && kept.zoom != null) Object.assign(kept, { zoom: anchor.zoom, width: view.width, height: view.height })
+            if (view.zoom !== anchor.zoom) canvas.current?.zoomTo(anchor.zoom)
+          }
+          if (view.x !== anchor.x || view.y !== y || (anchor.onScreen && view.zoom !== anchor.zoom)) {
+            canvas.current?.panTo(anchor.x, y)
+            return
+          }
         }
       }
       keepFitRef.current(view)
@@ -1331,7 +1344,7 @@ export function App({ host, phrase }: { host: HostConnection; phrase: Phrases })
   if (barShown.current !== fieldsBar) {
     barShown.current = fieldsBar
     const view = lastView.current
-    barAnchor.current = view ? { x: view.x, y: view.y, height: view.height, at: performance.now() } : null
+    barAnchor.current = view ? { x: view.x, y: view.y, zoom: view.zoom, height: view.height, at: performance.now(), onScreen: false } : null
   }
   const fillField = useCallback((name: string, value: unknown) => leased.run('form.fill', { values: { [name]: value } }), [leased])
   /** Brings a document rectangle into view when it is not all in it: a little below the view's top. */
@@ -1357,7 +1370,18 @@ export function App({ host, phrase }: { host: HostConnection; phrase: Phrases })
     return context.measureText(line).width
   }
   // The options bar: a comment tool's look for what it makes next; with Select, the selected comment's.
+  // It is drawn only while it has something to offer (`optionsOffered`): with Select or the hand and
+  // no comment it can change, it takes no room and the pages have it.
   const barComment = toolId === 'select' ? chosen : null
+  const optionsShown = !!state && !readOnly && optionsOffered(toolId, barComment, editor.enabled('comment.edit'))
+  // Taken as the bar comes or goes, before the canvas hears of its new size (in full screen the
+  // pages cover the bars, so their view keeps its size).
+  const optionsWere = useRef(false)
+  if (optionsWere.current !== optionsShown) {
+    optionsWere.current = optionsShown
+    const view = lastView.current
+    barAnchor.current = view && !fullScreen ? { x: view.x, y: view.y, zoom: view.zoom, height: view.height, at: performance.now(), onScreen: true } : null
+  }
   const restyle = (change: Partial<ToolStyle>) => {
     const def = toolDef(toolId)
     const item = chosen
@@ -1988,7 +2012,7 @@ export function App({ host, phrase }: { host: HostConnection; phrase: Phrases })
         ownKeys={manifest.ui.keys}
         zoomControl={zoomControl}
         rail={state && railShown ? <ToolRail tools={rail} active={toolId} onSelect={(id) => { if (isToolId(id)) chooseTool(id) }} /> : null}
-        options={state && !readOnly ? (
+        options={optionsShown ? (
           <ToolOptions
             tool={toolId}
             style={styles[toolId]}

@@ -1,0 +1,28 @@
+format: 1
+id: pdf.editor.annotation-tools/idle-options-bar
+feature: pdf.editor.annotation-tools
+intent: >-
+  The options bar is there only while it has something to offer: with Select (or the hand) and
+  nothing selected it is not drawn and takes no height, so the pages start right under the
+  ribbon; a tool with options (the rectangle) or a selected comment brings it with its colours,
+  opacity and line width, and letting go of the comment takes it away again. As it comes and goes
+  the pages stay where they are on screen, at the same zoom, so nothing moves under the pointer.
+  web/tests/hand/annotation-tools.mjs ("options bar") does it with real pointer and keys.
+layer: gate
+dimension: function
+source:
+  kind: synthetic
+  from: web/tests/hand/fixture.mjs (handPdf)
+  license: owned
+input: []
+steps:
+  - exec:
+      cmd: [pnpm, --dir, web, exec, node, tests/hand/annotation-tools.mjs, chromium]
+expected:
+  - actual: out:exec
+    compare: exit
+    value: 0
+requires: [chromium]
+tags: [browser]
+timeout_s: 600
+since: "2026-12-02"

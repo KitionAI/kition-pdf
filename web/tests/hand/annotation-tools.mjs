@@ -8,13 +8,15 @@
 // line (Shift: level), an arrow, a drawing, a text box dragged and one clicked, and page text are
 // each made with one gesture, read back with comment.list; a shape is selected once made;
 // the options bar sets the next comment's colour and changes the selected comment's colour, width
-// and opacity. Prints PASS or FAIL per step.
+// and opacity; with Select and nothing selected there is no options bar (the pages start right
+// under the ribbon), and as it comes and goes the pages stay where they are on screen, at the same
+// zoom. Prints PASS or FAIL per step.
 import { handPdf } from './fixture.mjs'
 import { openHand } from './harness.mjs'
 
 const which = process.argv[2] ?? 'chromium'
 const hand = await openHand('hand-annotation-tools', which)
-const { page, kit, step, until, part, finish, mod, openFixture, ask, view, toScreen, settle, press } = hand
+const { page, kit, step, until, part, finish, mod, openFixture, ask, view, surface, toScreen, settle, press } = hand
 
 /** The middle of line `i` (1-based) of a fixture page, page-local points from the top-left. */
 const lineMiddle = (i) => 792 - (690 - 15 * (i - 1)) - 4
@@ -42,6 +44,8 @@ async function click(point) {
 const tool = async (id) => {
   await kit.getByTestId(`pdf-tool-${id}`).click()
   await until(() => pressed(id), 20)
+  // The options bar can come or go with the tool: the view takes its new size first.
+  await settle(150)
 }
 /** One new comment made since `before`, once it is listed. */
 async function made(before) {
@@ -211,9 +215,30 @@ try {
   })
 
   await part('options bar', async () => {
+    const options = () => kit.getByTestId('pdf-options')
+    const strip = () => kit.locator('.kui-options-strip')
+    // Select with nothing selected: the bar would offer nothing, so it is not there and the pages
+    // have its room.
+    await press('Escape')
+    await tool('select')
+    await until(async () => (await options().count()) === 0, 20)
+    await step('with Select and nothing selected there is no options bar', (await options().count()) === 0 && (await strip().count()) === 0)
+    await settle(400)
+    const idle = await surface()
+    const idleView = await view()
+    const mark = await at([450, 300])
     // A tool's colour: what it makes next.
     const before = await comments()
     await tool('rectangle')
+    await options().waitFor({ timeout: 5000 })
+    await settle(400)
+    const bar = await strip().boundingBox()
+    const shown = await surface()
+    await step('a tool with options brings the bar, its colours, opacity and line width', (await options().getAttribute('data-target')) === 'tool' && (await kit.getByTestId('pdf-options-colors').count()) === 1 && (await kit.getByTestId('pdf-options-opacity').count()) === 1 && (await kit.getByTestId('pdf-options-width').count()) === 1)
+    await step('without the bar the pages started right under the ribbon, where the bar now starts', !!bar && Math.abs(idle.y - bar.y) <= 2, `${idle.y.toFixed(1)} vs ${bar?.y.toFixed(1)}`)
+    await step('with the bar the pages start right under it', !!bar && Math.abs(shown.y - (bar.y + bar.height)) <= 2, `${shown.y.toFixed(1)} vs ${bar ? (bar.y + bar.height).toFixed(1) : '-'}`)
+    const moved = await at([450, 300])
+    await step('the bar coming leaves the pages where they were on screen, at the same zoom', Math.abs(moved.x - mark.x) <= 2 && Math.abs(moved.y - mark.y) <= 2 && near((await view()).zoom, idleView.zoom, idleView.zoom * 1e-3), `${mark.x.toFixed(1)},${mark.y.toFixed(1)} -> ${moved.x.toFixed(1)},${moved.y.toFixed(1)}`)
     await kit.getByTestId('pdf-options-colors').locator('[aria-label="#1A73E8"]').click()
     await step('the bar shows the tool\'s new colour', (await kit.getByTestId('pdf-options-color').getAttribute('data-color')) === '#1A73E8')
     await drag([400, 420], [500, 480])
@@ -243,6 +268,15 @@ try {
     await press(`${mod}+z`)
     await until(async () => (await pixels(around)) !== look3, 30)
     await step('Cmd+Z takes the last change back', (await pixels(around)) !== look3)
+    // Letting go of the comment takes the bar away again; the pages stay where they are on screen.
+    const held = await at([450, 300])
+    await press('Escape')
+    await until(async () => (await options().count()) === 0, 20)
+    await step('letting go of the comment takes the options bar away', (await options().count()) === 0 && (await outline().count()) === 0)
+    await settle(400)
+    const after = await at([450, 300])
+    await step('the bar going leaves the pages where they were on screen', Math.abs(after.x - held.x) <= 2 && Math.abs(after.y - held.y) <= 2, `${held.x.toFixed(1)},${held.y.toFixed(1)} -> ${after.x.toFixed(1)},${after.y.toFixed(1)}`)
+    await step('without the bar the pages start right under the ribbon again', Math.abs((await surface()).y - idle.y) <= 2, `${(await surface()).y.toFixed(1)} vs ${idle.y.toFixed(1)}`)
   })
 } catch (error) {
   await step('ran to the end', false, error instanceof Error ? error.message.split('\n').slice(0, 6).join(' / ') : String(error))

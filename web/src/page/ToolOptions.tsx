@@ -3,8 +3,9 @@
  * on, the bar sets what the tool makes next: its colour, opacity and line width (a colour also
  * goes to the selected comment when that tool made its kind); a one-shot tool (sticky note, text
  * box, page text) can be kept on. With Select on and a comment selected, the bar changes that
- * comment (`comment.edit`: one undo step each). It is always drawn, its controls off when there is
- * nothing for them, so choosing a comment never moves the pages under the pointer.
+ * comment (`comment.edit`: one undo step each). It is drawn only while it has something to change
+ * (`optionsOffered`): with Select or the hand and no comment it can change, it takes no room and the
+ * pages have it; the pages stay where they are on screen as it comes and goes (App.tsx).
  */
 import { BarSeparator, Checkbox, Choice, ColorGrid, Hint, TesseraIcons, useKitEditor, type RailTool } from '@kition/sdk/editor'
 import { COMMENT_COLORS } from './PageMenu'
@@ -58,6 +59,16 @@ const WIDE = new Set(['Square', 'Circle', 'Line', 'Ink', 'Polygon', 'PolyLine', 
 /** The comment kinds that take no opacity from the bar (a stamp keeps its own look). */
 const OPAQUE = new Set(['Stamp'])
 
+/**
+ * Whether the bar has anything to offer: a comment tool's look, or the selected comment's when it
+ * can be changed. With Select or the hand and nothing it can change, every control would be off.
+ */
+export function optionsOffered(tool: ToolId, comment: PageComment | null, canEditComment: boolean): boolean {
+  if (toolDef(tool).kind !== 'view') return true
+  return !!comment && !comment.locked && canEditComment
+}
+
+/** The options bar, drawn only when `optionsOffered` says it has something to offer. */
 export function ToolOptions({ tool, style, comment, known, keep, onColor, onOpacity, onWidth, onKeep }: {
   tool: ToolId
   /** The active comment tool's look (unused with Select or the hand). */
@@ -74,9 +85,8 @@ export function ToolOptions({ tool, style, comment, known, keep, onColor, onOpac
 }) {
   const { t, enabled } = useKitEditor()
   const def = toolDef(tool)
-  const drawing = def.kind !== 'view'
-  const target = drawing ? 'tool' : comment ? 'comment' : 'none'
-  const canEdit = target === 'tool' || (target === 'comment' && !!comment && !comment.locked && enabled('comment.edit'))
+  const target = def.kind !== 'view' ? 'tool' : 'comment'
+  const canEdit = optionsOffered(tool, comment, enabled('comment.edit'))
   const color = target === 'tool' ? style.color : comment?.color ?? ''
   const hasWidth = target === 'tool' ? !!def.width : !!comment && WIDE.has(comment.type)
   const hasOpacity = target === 'tool' ? def.opacity : !!comment && !OPAQUE.has(comment.type)
@@ -91,7 +101,7 @@ export function ToolOptions({ tool, style, comment, known, keep, onColor, onOpac
   const widthValue = width == null ? '' : String(width)
   const widthChoices: Array<[string, string]> = WIDTHS.filter((value) => value >= minWidth).map((value) => [String(value), value === 0 ? t('widthNone') : `${value} pt`])
   if (!widthChoices.some(([value]) => value === widthValue)) widthChoices.unshift(width == null ? unknown : [widthValue, `${widthValue} pt`])
-  const hint = target === 'tool' ? t('optionsForTool', { tool: t(TOOL_LABELS[tool]) }) : target === 'comment' ? t('optionsForComment') : t('optionsNone')
+  const hint = target === 'tool' ? t('optionsForTool', { tool: t(TOOL_LABELS[tool]) }) : t('optionsForComment')
   return (
     <div className="pdf-tool-options" data-testid="pdf-options" data-target={target}>
       <Hint testId="pdf-options-hint">{hint}</Hint>
