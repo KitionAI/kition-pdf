@@ -363,9 +363,21 @@ pub struct PdfDocument {
     layout: layout::Layout,
     /// The person's last undo or redo: the editor names it and shows the page it changed.
     last_step: RefCell<Option<HistoryStep>>,
-    /// The page text [`KitDocument::inspect`] answers (`text`), and the working file it was read
-    /// from: read again only when the file changes, not on every inspect.
-    inspected_text: RefCell<Option<(std::sync::Weak<Vec<u8>>, Value)>>,
+    /// The page text [`KitDocument::inspect`] answers (`text`) and what it was read from
+    /// ([`InspectedText`]): read again only when the file changes, and then only the pages whose
+    /// stamps changed.
+    inspected_text: RefCell<Option<InspectedText>>,
+}
+
+/// The page text `inspect` last answered ([`PdfDocument::inspect_text`]).
+struct InspectedText {
+    /// The working file it was read from.
+    bytes: std::sync::Weak<Vec<u8>>,
+    /// What `inspect` answers as `text`.
+    value: Value,
+    /// Each page read, by its stamp ([`PdfDocument::stamps`]): a page whose stamp is unchanged
+    /// after an edit has the same words and is not read again.
+    pages: std::collections::HashMap<u64, String>,
 }
 
 /// At most this many characters of page text in `inspect` (`text`): enough for a notice, a letter
@@ -971,13 +983,39 @@ impl PdfDocument {
     /// not given in full (`text.extract` reads any pages). The engine's text extraction of the
     /// working file, as `text.extract` and `file.text` read it; it changes nothing.
     fn inspect_text(&self, doc: &Document) -> Value {
-        if let Some((bytes, text)) = self.inspected_text.borrow().as_ref()
-            && std::sync::Weak::ptr_eq(bytes, &Arc::downgrade(&doc.bytes))
-        {
-            return text.clone();
-        }
-        let config = RenderConfig { password: doc.password.as_deref().map(Arc::from), ..Default::default() };
-        let mut renderer = PageRenderer::new(doc.bytes.clone(), config);
+        let last = self.inspected_text.borrow_mut().take();
+        let mut known = match last {
+            Some(last) if std::sync::Weak::ptr_eq(&last.bytes, &Arc::downgrade(&doc.bytes)) => {
+                let value = last.value.clone();
+                *self.inspected_text.borrow_mut() = Some(last);
+                return value;
+            }
+            Some(last) => last.pages,
+            None => std::collections::HashMap::new(),
+        };
+        let stamps = self.stamps();
+        let mut read = std::collections::HashMap::new();
+        // Made only when a page has to be read (an edit usually changes one page).
+        let mut renderer: Option<PageRenderer> = None;
+        let mut words_of = |page: usize| -> String {
+            let stamp = stamps.get(page).copied();
+            if let Some(words) = stamp.and_then(|stamp| known.remove(&stamp)) {
+                if let Some(stamp) = stamp {
+                    read.insert(stamp, words.clone());
+                }
+                return words;
+            }
+            let renderer = renderer.get_or_insert_with(|| {
+                let config = RenderConfig { password: doc.password.as_deref().map(Arc::from), ..Default::default() };
+                PageRenderer::new(doc.bytes.clone(), config)
+            });
+            let rendered = renderer.render(RenderRequest { page, kind: RequestKind::Text, scale: 1.0, ..Default::default() });
+            let words = rendered.text.filter(|_| rendered.error.is_none()).map(|text| text.plain_text().trim().to_owned()).unwrap_or_default();
+            if let Some(stamp) = stamp {
+                read.insert(stamp, words.clone());
+            }
+            words
+        };
         let count = doc.info.pages.len();
         let mut pages = Vec::new();
         let mut used = 0usize;
@@ -987,8 +1025,7 @@ impl PdfDocument {
                 next = Some(page + 1);
                 break;
             }
-            let rendered = renderer.render(RenderRequest { page, kind: RequestKind::Text, scale: 1.0, ..Default::default() });
-            let words = rendered.text.filter(|_| rendered.error.is_none()).map(|text| text.plain_text().trim().to_owned()).unwrap_or_default();
+            let words = words_of(page);
             let room = INSPECT_TEXT_LIMIT.saturating_sub(used);
             let length = words.chars().count();
             if length > room {
@@ -1003,7 +1040,7 @@ impl PdfDocument {
             pages.push(json!({ "page": page + 1, "text": words }));
         }
         let text = json!({ "pages": pages, "truncated": next.is_some(), "nextPage": next });
-        *self.inspected_text.borrow_mut() = Some((Arc::downgrade(&doc.bytes), text.clone()));
+        *self.inspected_text.borrow_mut() = Some(InspectedText { bytes: Arc::downgrade(&doc.bytes), value: text.clone(), pages: read });
         text
     }
 

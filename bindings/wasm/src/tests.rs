@@ -276,6 +276,11 @@ fn inspect_answers_the_first_pages_text_within_its_bounds() {
     let text = doc.inspect().unwrap()["text"].clone();
     assert_eq!(text["pages"][1], json!({ "page": 2, "text": "" }), "{text}");
     assert_eq!(text["pages"][2]["text"], json!("Budget for 2026\nSpending stays within the plan."), "{text}");
+    // Text added to a page is read again; the pages it did not touch keep their words.
+    doc.execute("page.addText", json!({ "page": 1, "at": [72, 700], "width": 300, "text": "Reviewed" })).unwrap();
+    let text = doc.inspect().unwrap()["text"].clone();
+    assert!(text["pages"][0]["text"].as_str().is_some_and(|words| words.contains("Reviewed") && words.contains("Overview")), "{text}");
+    assert_eq!(text["pages"][2]["text"], json!("Budget for 2026\nSpending stays within the plan."), "{text}");
 
     // A long file: only the first pages, and where the rest starts.
     while doc.inspect().unwrap()["pages"].as_array().map_or(0, Vec::len) <= INSPECT_TEXT_PAGES {
