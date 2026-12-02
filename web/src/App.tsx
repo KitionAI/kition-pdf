@@ -2209,6 +2209,44 @@ function CommentsWatch({ into, onSelected }: { into: RefObject<CommentsControlle
   const report = useRef(onSelected)
   report.current = onSelected
   useEffect(() => report.current(selected), [selected])
+  const shown = comments?.available && comments.shown
+  useEffect(() => {
+    const panel = shown ? document.querySelector<HTMLElement>('[data-testid="pdf-comments-panel"]') : null
+    if (!panel) return undefined
+    // Expanding a collapsed row can put its reply field or a different row under the second
+    // click. Keep the thread the first click selected. A double-click begun in a field stays there.
+    let first: { id: string; x: number; y: number; at: number } | null = null
+    let activated = false
+    const click = (event: MouseEvent) => {
+      const previous = first
+      first = null
+      activated = false
+      if (event.button !== 0 || event.detail === 0 || !(event.target instanceof Element)) return
+      const frame = into.current
+      if (previous && frame?.selected === previous.id && event.timeStamp - previous.at <= 500 &&
+          Math.abs(event.clientX - previous.x) <= 6 && Math.abs(event.clientY - previous.y) <= 6) {
+        const thread = frame.threads.find((item) => item.id === previous.id)
+        if (thread && frame.panelProps.onActivate) {
+          event.preventDefault()
+          event.stopPropagation()
+          frame.panelProps.onActivate(thread)
+          activated = true
+        }
+        return
+      }
+      const row = event.target.closest<HTMLElement>('[data-thread][data-compact]')
+      if (row?.dataset.thread && !event.target.closest('textarea, input, select, button, [role="menu"]')) {
+        first = { id: row.dataset.thread, x: event.clientX, y: event.clientY, at: event.timeStamp }
+      }
+    }
+    const twice = (event: MouseEvent) => { if (activated) event.stopPropagation() }
+    panel.addEventListener('click', click, true)
+    panel.addEventListener('dblclick', twice, true)
+    return () => {
+      panel.removeEventListener('click', click, true)
+      panel.removeEventListener('dblclick', twice, true)
+    }
+  }, [into, shown])
   return null
 }
 
