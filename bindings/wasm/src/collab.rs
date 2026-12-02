@@ -1049,3 +1049,7 @@ mod tests {
         assert_eq!(doc.model_reply(&plain.to_string()).unwrap(), plain.to_string(), "a reply naming no object comes back unchanged");
     }
 }
+
+#[cfg(test)]
+#[path = "collab/tests/live.rs"]
+mod live;
