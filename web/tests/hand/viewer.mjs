@@ -100,14 +100,17 @@ try {
       const pages = document.querySelector('.pdf-pages')
       if (!pages) return { error: 'no pages' }
       const style = getComputedStyle(pages)
-      const rules = []
+      // The pages' own focus-visible rules (the global ring is `:focus-visible` alone, less specific).
+      const own = []
       for (const sheet of Array.from(document.styleSheets)) {
         let list = []
         try { list = Array.from(sheet.cssRules) } catch { continue }
-        for (const rule of list) if (rule instanceof CSSStyleRule && rule.selectorText.includes(':focus-visible') && pages.matches(rule.selectorText.replace(/:focus-visible/g, ''))) rules.push({ selector: rule.selectorText, outline: rule.style.outlineStyle || rule.style.outline })
+        for (const rule of list) {
+          if (!(rule instanceof CSSStyleRule) || !rule.selectorText.includes('.pdf-pages') || !rule.selectorText.includes(':focus-visible')) continue
+          const base = rule.selectorText.replace(/:focus-visible/g, '').trim()
+          if (base && pages.matches(base)) own.push({ selector: rule.selectorText, outline: rule.style.outlineStyle || rule.style.outline })
+        }
       }
-      // The rule that wins is the most specific one naming the pages; the global ring is `:focus-visible` alone.
-      const own = rules.filter((rule) => rule.selector.includes('pdf-pages'))
       return { readOnly: pages.hasAttribute('data-read-only'), visible: pages.matches(':focus-visible'), outline: `${style.outlineStyle} ${style.outlineWidth}`, own }
     })
     const detail = JSON.stringify(ring)
