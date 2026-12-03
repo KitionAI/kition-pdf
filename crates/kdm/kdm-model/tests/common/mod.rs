@@ -62,7 +62,7 @@ pub fn corpus_pdfs() -> Vec<PathBuf> {
 }
 
 pub fn meta(id: &str) -> Meta {
-    Meta { date: Some("D:20261017120000Z".into()), id: id.into() }
+    Meta { date: Some("D:20261017120000Z".into()), id: id.into(), author_id: None }
 }
 
 /// Adds a sticky note with `text` on `page`.

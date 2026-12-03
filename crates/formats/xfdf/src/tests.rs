@@ -39,7 +39,7 @@ fn blank() -> Document {
 /// The blank document with comments and values.
 fn filled() -> Document {
     let mut doc = blank();
-    let meta = |id: &str| Meta { date: Some("D:20261002120000Z".into()), id: id.into() };
+    let meta = |id: &str| Meta { date: Some("D:20261002120000Z".into()), id: id.into(), author_id: None };
     let note = Shape::Note { at: [100.0, 500.0], icon: kition_pdf_annot::NoteIcon::Comment };
     add_annotation(
         &mut doc,
@@ -184,7 +184,7 @@ fn threads(doc: &Document) -> Vec<(Option<String>, Option<String>, Option<String
 #[test]
 fn fdf_keeps_replies_and_review_status_on_their_note() {
     let mut src = blank();
-    let meta = |id: &str| Meta { date: Some("D:20261002120000Z".into()), id: id.into() };
+    let meta = |id: &str| Meta { date: Some("D:20261002120000Z".into()), id: id.into(), author_id: None };
     let note = Shape::Note { at: [100.0, 100.0], icon: kition_pdf_annot::NoteIcon::Comment };
     add_annotation(
         &mut src,
@@ -374,7 +374,7 @@ fn vertices(doc: &Document) -> Vec<(String, Vec<f64>)> {
 #[test]
 fn xfdf_keeps_polygon_and_polyline_vertices() {
     let mut src = blank();
-    let meta = |id: &str| Meta { date: Some("D:20261002120000Z".into()), id: id.into() };
+    let meta = |id: &str| Meta { date: Some("D:20261002120000Z".into()), id: id.into(), author_id: None };
     let polygon = Shape::Polygon { vertices: vec![[100.0, 100.0], [200.0, 120.0], [150.0, 220.5]], cloud: false };
     let polyline = Shape::PolyLine {
         vertices: vec![[50.0, 300.0], [120.0, 380.0], [200.0, 310.0]],
@@ -419,7 +419,7 @@ fn xfdf_keeps_callout_leader_inset_and_ending() {
         font_size: 12.0,
         ending: kition_pdf_annot::LineEnding::ClosedArrow,
     };
-    let meta = Meta { date: Some("D:20261002120000Z".into()), id: "c1".into() };
+    let meta = Meta { date: Some("D:20261002120000Z".into()), id: "c1".into(), author_id: None };
     add_annotation(
         &mut src,
         &NewAnnotation { page: 0, style: Style::default_for(&shape), shape, contents: "leader".into(), author: "Ada".into() },

@@ -611,7 +611,15 @@ pub struct NewAnnotation {
 pub struct Meta {
     pub date: Option<String>,
     pub id: String,
+    /// Who writes the comment, as the host knows them (their identity, not their display name):
+    /// written as [`AUTHOR_ID_KEY`] beside `/T`, the name.
+    pub author_id: Option<String>,
 }
+
+/// The private key of an annotation dictionary that holds its author's identity (the host's id
+/// of the person, KitCommon CM-C5), beside `/T`, their display name (ISO 32000-2 §7.3.7 allows
+/// keys of one's own): a PDF text string.
+pub const AUTHOR_ID_KEY: &[u8] = b"KitionAuthor";
 
 /// Review states a reply can set (§12.5.6.3, Table 172; the Set status command).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -943,6 +951,9 @@ fn base_dict(subtype: &str, rect: [f64; 4], page: ObjRef, contents: &str, author
     d.set(b"Contents".to_vec(), PdfString::text(contents));
     if !author.is_empty() {
         d.set(b"T".to_vec(), PdfString::text(author));
+    }
+    if let Some(id) = meta.author_id.as_deref().filter(|id| !id.is_empty()) {
+        d.set(AUTHOR_ID_KEY.to_vec(), PdfString::text(id));
     }
     if let Some(date) = &meta.date {
         d.set(b"M".to_vec(), PdfString::literal(date.as_bytes().to_vec()));
@@ -1903,6 +1914,8 @@ pub struct Summary {
     pub index: usize,
     pub subtype: String,
     pub author: Option<String>,
+    /// [`AUTHOR_ID_KEY`]: the author's identity.
+    pub author_id: Option<String>,
     pub contents: Option<String>,
     /// `/M` as written (a PDF date string).
     pub modified: Option<String>,
@@ -1978,6 +1991,7 @@ pub fn summaries(doc: &Document) -> Vec<Summary> {
                 index,
                 subtype,
                 author: text_value(doc, d, b"T"),
+                author_id: text_value(doc, d, AUTHOR_ID_KEY),
                 contents: text_value(doc, d, b"Contents"),
                 modified: text_value(doc, d, b"M"),
                 name: text_value(doc, d, b"NM"),

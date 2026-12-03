@@ -69,7 +69,7 @@ fn viewport_precedence_first_point_user_unit_and_roundtrip() {
     // An annotation carries the chosen scale even when its second point leaves the viewport.
     let mut m = new(Kind::Distance, vec![[25.0, 35.0], [100.0, 35.0]]);
     m.scale = scale_at(&d, 0, m.points[0]).unwrap();
-    add(&mut d, &m, &Meta { date: None, id: "measure".into() }).unwrap();
+    add(&mut d, &m, &Meta { date: None, id: "measure".into(), author_id: None }).unwrap();
     let bytes = write_full(&d, &SaveOptions::default()).unwrap();
     let reopened = Document::open(Arc::new(bytes)).unwrap();
     let measurements = list(&reopened).measurements;
@@ -80,7 +80,7 @@ fn viewport_precedence_first_point_user_unit_and_roundtrip() {
 #[test]
 fn standard_annotations_captions_restyle_move_and_unknown_keys() {
     let mut d = fixture("", "", &[]);
-    let meta = Meta { date: None, id: String::new() };
+    let meta = Meta { date: None, id: String::new(), author_id: None };
     for m in [
         new(Kind::Distance, vec![[0.0, 0.0], [3.0, 4.0]]),
         new(Kind::Perimeter, vec![[20.0, 0.0], [23.0, 0.0], [23.0, 4.0]]),

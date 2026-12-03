@@ -103,10 +103,10 @@ features:
     priority: P0
     status: has
     commands: [comment.list, comment.add, comment.reply, comment.edit, comment.resolve, comment.setReviewState, comment.move, comment.delete, comment.goto, comment.next, comment.previous, comment.mark, comment.lock, comment.previewImage, comment.hide, view.comments]
-    paths: [bindings/wasm/src/collab.rs, web/tests/hand/annotation-tools.mjs, web/tests/hand/annotations.mjs, web/tests/hand/markup.mjs]
+    paths: [bindings/wasm/src/collab.rs, bindings/wasm/tests/comment_authors.rs, web/src/hostComments.ts, web/tests/hand/annotation-tools.mjs, web/tests/hand/annotations.mjs, web/tests/hand/markup.mjs]
     gap: "In the editor comments are drawn with the rail's tools, chosen, moved, resized, recoloured and deleted on the page, and edited, replied to, given a status and deleted in the Comments panel (web/tests/hand/annotation-tools.mjs, annotations.mjs, markup.mjs); marking, locking and hiding a comment go only through the parameters dialog."
     target: "Adobe Acrobat"
-    cases: [pdf.comments/incremental-save-reopen, pdf.comments/save-reopen, regressions/issue-2, regressions/issue-4, regressions/issue-pdf-random-ids]
+    cases: [pdf.comments/incremental-save-reopen, pdf.comments/save-reopen, regressions/issue-2, regressions/issue-4, regressions/issue-pdf-random-ids, pdf.comments/annotation-authors]
     since: "2026-11-17"
   - id: pdf.pages.organize
     title: "Inserted, duplicated, rotated and moved pages, crop boxes and page labels survive saving and reopening"
@@ -235,7 +235,7 @@ features:
     priority: P1
     status: has
     paths: [bindings/wasm/src/collab/tests/live.rs, web/src/liveLeases.ts, web/src/leaseScopes.ts, web/src/leaseGrants.ts, web/src/Collaboration.tsx, web/tests/live-co-editing.mjs]
-    cases: [pdf.collab.live/ordered-writers, pdf.collab.live/peer-colours, pdf.collab.live/lease-coverage]
+    cases: [pdf.collab.live/ordered-writers, pdf.collab.live/peer-colours, pdf.collab.live/lease-coverage, pdf.collab.live/headless-replay]
     since: "2026-12-02"
   - id: pdf.collab.drafts
     title: "Drafts merge in and earlier versions restore as one undo step (engine members mergeChanges, compareChanges, restoreState)"

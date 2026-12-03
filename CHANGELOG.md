@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Comments are PDF annotations on every host; a comment written for a known person carries their
+  identity in `/KitionAuthor` beside the name. The headless kit declares `model.liveStart` and
+  `model.liveReceive`.
 - A PDF carries its document id in `/Info /KitionDocId`, written by the kit's first save;
   `file.identity` reads it and `file.fork` writes a new one.
 - A certified document refuses, before the edit, what its certification's DocMDP level does not

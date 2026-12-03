@@ -256,7 +256,10 @@ pub struct OutlineItem {
 pub struct Annotation {
     pub page: usize,
     pub subtype: String,
+    /// `/T`: the author's display name.
     pub author: Option<String>,
+    /// `/KitionAuthor`: the author's identity, when Kition wrote the comment for a known person.
+    pub author_id: Option<String>,
     pub contents: Option<String>,
     pub modified: Option<String>,
     /// `/NM` of this annotation, and of the one it replies to (`/IRT`), for threading.
@@ -947,6 +950,7 @@ impl<'a> Inspector<'a> {
                     page,
                     subtype,
                     author: self.text(d, b"T"),
+                    author_id: self.text(d, b"KitionAuthor"),
                     contents: self.text(d, b"Contents"),
                     modified: self.text(d, b"M").map(|m| pretty_date(&m)),
                     name: self.text(d, b"NM"),

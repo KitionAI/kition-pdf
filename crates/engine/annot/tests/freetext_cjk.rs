@@ -106,7 +106,7 @@ fn chinese_in_a_text_box_is_drawn_from_a_document_face() {
         contents: "文本框 Text box 测试".into(),
         author: "Ada".into(),
     };
-    add_annotation(&mut doc, &new, &Meta { date: None, id: "t".into() }).unwrap();
+    add_annotation(&mut doc, &new, &Meta { date: None, id: "t".into(), author_id: None }).unwrap();
     let doc = reopen(&doc);
 
     let (content, fonts) = appearance(&doc);
@@ -128,7 +128,8 @@ fn chinese_in_a_text_box_is_drawn_from_a_document_face() {
 
     // Changing the text redraws it the same way, and the box grows for the wider characters.
     let mut doc = doc;
-    set_contents(&mut doc, 0, 0, "北极光在冬季的夜晚最常见，北极光在冬季的夜晚最常见", &Meta { date: None, id: "t".into() }).unwrap();
+    set_contents(&mut doc, 0, 0, "北极光在冬季的夜晚最常见，北极光在冬季的夜晚最常见", &Meta { date: None, id: "t".into(), author_id: None })
+        .unwrap();
     let doc = reopen(&doc);
     let (content, fonts) = appearance(&doc);
     assert!(!content.contains('?'), "{content}");

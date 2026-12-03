@@ -201,6 +201,22 @@ impl Automation {
             return Err(hosted_refusal(name));
         }
         let a = Args(args);
+        // The comments this tool writes are by the person the host names (CM-C5): `author` is
+        // their identity when `name` gives their display name too.
+        let author = comments::author_identity(&a);
+        let doc = author.as_ref().and_then(|_| self.doc(&a).ok().map(|doc| doc.id));
+        if let (Some(doc), Some(author)) = (doc, author) {
+            self.session.set_comment_author(doc, Some(author)).map_err(failed)?;
+        }
+        let answer = self.dispatch(name, a);
+        if let Some(doc) = doc {
+            let _ = self.session.set_comment_author(doc, None);
+        }
+        answer
+    }
+
+    /// [`Self::call`]'s tool `name`, its arguments checked.
+    fn dispatch(&mut self, name: &str, a: Args) -> Result<Vec<Content>> {
         let out = match name {
             "doc_open" => self.doc_open(&a)?,
             "doc_list" => json!({ "documents": self.session.docs().iter().map(summary).collect::<Vec<_>>() }),

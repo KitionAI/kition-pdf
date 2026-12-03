@@ -111,7 +111,7 @@ fn prepare(leg: Leg, bytes: &[u8]) -> Result<Prepared, String> {
                 contents: "Fidelity".into(),
                 author: "Kition".into(),
             };
-            let meta = kition_pdf_annot::Meta { date: Some("D:20261018120000Z".into()), id: "fidelity".into() };
+            let meta = kition_pdf_annot::Meta { date: Some("D:20261018120000Z".into()), id: "fidelity".into(), author_id: None };
             kition_pdf_annot::add_annotation(&mut doc, &note, &meta).map_err(|error| format!("annotation failed: {error}"))?;
         }
         Leg::Fill => {
@@ -1029,7 +1029,7 @@ fn scorer_flags_a_lost_object() {
         contents: "Lost".into(),
         author: "Kition".into(),
     };
-    kition_pdf_annot::add_annotation(&mut first, &note, &kition_pdf_annot::Meta { date: None, id: "lost".into() }).unwrap();
+    kition_pdf_annot::add_annotation(&mut first, &note, &kition_pdf_annot::Meta { date: None, id: "lost".into(), author_id: None }).unwrap();
     let saved = write_incremental(&import(&bytes).unwrap(), &SaveOptions::default()).unwrap();
     let (a, b) = (leaves(&model_value(&first)), leaves(&model_value(&import(&saved).unwrap())));
     let empty = BTreeMap::new();

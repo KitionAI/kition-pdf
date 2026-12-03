@@ -167,7 +167,7 @@ fn invalid_requests_change_nothing() {
 fn flattening_draws_appearances_into_the_page_and_removes_the_comments() {
     use kition_pdf_annot::{Meta, NewAnnotation, NoteIcon, Shape, Style, add_annotation, add_reply};
     let mut doc = fixture();
-    let meta = Meta { date: None, id: "x".into() };
+    let meta = Meta { date: None, id: "x".into(), author_id: None };
     let add = |doc: &mut Document, shape: Shape| {
         let style = Style::default_for(&shape);
         add_annotation(doc, &NewAnnotation { page: 0, shape, style, contents: "c".into(), author: "a".into() }, &meta).unwrap()
@@ -1481,7 +1481,7 @@ fn fill_sign_flatten_bakes_marks_keeps_other_comments_and_does_not_reuse_pcfl0()
     assert_eq!(flatten_fill_sign(&mut doc, &[0]).unwrap(), 0);
     assert!(!doc.is_modified(), "nothing to flatten leaves the file alone");
 
-    let meta = Meta { date: None, id: "x".into() };
+    let meta = Meta { date: None, id: "x".into(), author_id: None };
     let add = |doc: &mut Document, shape: Shape, contents: &str| {
         let style = Style::default_for(&shape);
         add_annotation(doc, &NewAnnotation { page: 0, shape, style, contents: contents.into(), author: "a".into() }, &meta).unwrap()

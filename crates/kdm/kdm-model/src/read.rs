@@ -177,7 +177,7 @@ pub fn read_document(
                 if let Some((body, modified)) = bodies.get(&comment.id)
                     && comment.fields["contents"].as_str().unwrap_or_default() != body
                 {
-                    let meta = kition_pdf_annot::Meta { date: modified.clone(), id: String::new() };
+                    let meta = kition_pdf_annot::Meta { date: modified.clone(), id: String::new(), author_id: None };
                     kition_pdf_annot::set_contents(&mut doc, page, comment.index - 1, body, &meta).map_err(kdm_err)?;
                 }
             }

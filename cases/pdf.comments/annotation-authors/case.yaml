@@ -1,0 +1,15 @@
+format: 1
+id: pdf.comments/annotation-authors
+feature: pdf.comments
+intent: >-
+  A comment is a PDF annotation on every host, Kition One too: the comments panel writes new threads with comment.add into the file, never to a host that keeps threads itself. The author's display name is /T and the identity the host gives (author beside name) is the private key /KitionAuthor; comment.list answers the identity as author and the name as name, a comment with a name alone answers it for both, and both survive saving and opening again.
+layer: gate
+source: { kind: synthetic, from: bindings/wasm/tests/comment_authors.rs, license: owned }
+input: []
+steps:
+  - cargo-test: { package: kition-pdf-kit, test: comment_authors, filter: a_comment_carries_its_authors_identity_beside_the_name }
+  - exec: { cmd: [pnpm, --dir, web, exec, node, --test, src/hostComments.test.mjs] }
+expected:
+  - actual: out:exit
+    compare: exit
+since: "2026-12-03"

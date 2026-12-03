@@ -18,6 +18,14 @@ use crate::{Args, Automation, Content, DEFAULT_DPI, MAX_DPI, Result, ToolError, 
 /// The author a comment-writing tool writes (`/T`): `name` (the author's display name) when given,
 /// else `author`, else none (an empty author leaves `/T` out). The kit has no name of its own
 /// (`KitCommon` CM-C5).
+/// The author's identity a comment-writing tool writes beside their name: `author`, when `name`
+/// (the display name) is given too and differs from it; else none (CM-C5).
+pub(crate) fn author_identity(a: &Args) -> Option<String> {
+    let name = a.opt_str("name").ok().flatten()?;
+    let author = a.opt_str("author").ok().flatten()?;
+    (!author.is_empty() && author != name).then(|| author.to_owned())
+}
+
 pub(crate) fn author_of(a: &Args) -> Result<String> {
     Ok(a.opt_str("name")?.or(a.opt_str("author")?).unwrap_or_default().to_string())
 }
@@ -238,7 +246,7 @@ impl Automation {
         let comment = |c: &Annotation| -> Value {
             json!({
                 "id": id_of(c),
-                "author": c.author,
+                "author": c.author_id.as_ref().or(c.author.as_ref()),
                 "name": c.author,
                 "body": c.contents.clone().unwrap_or_default(),
                 "created": c.modified,

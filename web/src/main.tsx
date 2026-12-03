@@ -4,6 +4,7 @@ import '@kition/sdk/editor/styles.css'
 import './app.css'
 import { App } from './App'
 import { CATALOGS, PHRASES } from './strings'
+import { keepCommentsInFile } from './hostComments'
 import manifest from '../../kit.json'
 import './commandIcons'
 
@@ -20,6 +21,8 @@ const UPSTREAM = import.meta.glob('./i18n/upstream/*.tsv', { query: '?raw', impo
 
 void connectHost({ id: 'kit.pdf', version: '0.1.0', capabilities: ['ai', 'replica', 'lease', 'presence', 'history-authors'], brand: manifest.ui.brand, display: manifest.ui.display }).then(async (host) => {
   window.clearTimeout(alone)
+  // Comments are the PDF's annotations on every host, Kition One too (no `comment-anchors`).
+  keepCommentsInFile(host)
   const phrase = withPhrases(await loadPhrases(UPSTREAM, host.init.locale), PHRASES, host.init.locale)
   // No StrictMode: its doubled effects would open the document twice, in two engine workers.
   root.render(<App host={host} phrase={phrase} />)

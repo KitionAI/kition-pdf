@@ -321,6 +321,8 @@ pub struct Document {
     link: kdm_bridge::Link,
     /// Whether the comments panel shows (View ▸ Comments): a view setting, not saved.
     comments_panel: bool,
+    /// The identity the comments the next edits write are by ([`Session::set_comment_author`]).
+    comment_author: Option<String>,
 }
 
 impl Document {
@@ -1594,6 +1596,8 @@ struct EditCtx {
     today: (i64, u32, u32),
     seed: u64,
     count: u64,
+    /// The identity new comments are written by ([`Document::comment_author`]).
+    author_id: Option<String>,
 }
 
 impl EditCtx {
@@ -1617,6 +1621,7 @@ impl EditCtx {
             today: (1970, 1, 1),
             seed,
             count: 0,
+            author_id: None,
         }
     }
 
@@ -1653,7 +1658,7 @@ impl EditCtx {
             0x8000 | (b >> 48) & 0x3fff,
             b & 0xffff_ffff_ffff
         );
-        kition_pdf_annot::Meta { date: self.date.clone(), id }
+        kition_pdf_annot::Meta { date: self.date.clone(), id, author_id: self.author_id.clone() }
     }
 }
 
@@ -1973,6 +1978,7 @@ fn comment_list(doc: &kition_pdf_cos::Document) -> Vec<kition_pdf_render::Annota
             page: s.page,
             subtype: s.subtype,
             author: s.author,
+            author_id: s.author_id,
             contents: s.contents,
             modified: s.modified.map(|m| kition_pdf_render::pretty_date(&m)),
             name: s.name,
@@ -2643,8 +2649,17 @@ impl Session {
             xfa_warnings: Vec::new(),
             link,
             comments_panel: false,
+            comment_author: None,
         });
         Ok(id)
+    }
+
+    /// Who the comments the next edits of document `id` write are by: the host's identity of the
+    /// person (KitCommon CM-C5), written into each new comment beside its author's name
+    /// (`kition_pdf_annot::AUTHOR_ID_KEY`); `None` writes the name alone.
+    pub fn set_comment_author(&mut self, id: DocId, author: Option<String>) -> Result<(), EditError> {
+        self.doc_mut(id)?.comment_author = author;
+        Ok(())
     }
 
     fn doc_mut(&mut self, id: DocId) -> Result<&mut Document, EditError> {
@@ -2728,6 +2743,7 @@ impl Session {
         }
         cx.pages = doc.info.pages.len();
         cx.today = moment.today;
+        cx.author_id = doc.comment_author.clone();
         let reason = doc.read_only_reason.clone().unwrap_or_default();
         let signed = doc.is_signed();
         let editor = doc.editor.as_ref().ok_or(EditError::ReadOnly(reason))?;

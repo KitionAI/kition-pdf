@@ -197,3 +197,31 @@ fn refuses_changes_it_cannot_take_and_closes_the_document() {
     let closed = kit.model("model.export", json!({ "documentId": id })).unwrap_err();
     assert_eq!(closed.code, ErrorReason::DocumentNotFound.code());
 }
+
+/// A server's headless kit replays a shared document's ordered changes (`model.liveStart`,
+/// `model.liveReceive`, both in `kit.json`'s `headless.features`) and saves the file with them,
+/// as Kition One does when it checkpoints a co-edited PDF.
+#[test]
+fn replays_live_changes_and_saves_them() {
+    use kition_kit::kdm::live_port::LiveRequest;
+    let manifest: Value = serde_json::from_str(include_str!("../../../kit.json")).unwrap();
+    for feature in ["model.liveStart", "model.liveReceive"] {
+        assert!(manifest["headless"]["features"].as_array().unwrap().iter().any(|listed| listed == feature), "{feature} declared");
+    }
+    let mut kit = kit();
+    let mut peer = peer();
+    let (snapshot, blobs) = (peer.snapshot().unwrap(), peer.blobs().unwrap());
+    let opened = kit.model("model.open", json!({ "name": "Report.pdf", "snapshot": encode(&snapshot), "blobs": encode(&blobs) })).unwrap();
+    let id = opened["documentId"].as_str().unwrap().to_owned();
+    kit.model("model.liveStart", json!({ "documentId": id, "seq": 0 })).unwrap();
+    LiveRequest::Start(0).through(|key| peer.import_changes(key), str::to_owned).unwrap();
+    peer.execute("comment.add", note(1, "typed live")).unwrap();
+    let changes = LiveRequest::Export.through(|key| peer.export_changes(key), str::to_owned).unwrap();
+    assert!(!changes.is_empty());
+    LiveRequest::Accept(1, changes.clone()).through(|key| peer.import_changes(key), str::to_owned).unwrap();
+    let blobs = peer.blobs().unwrap();
+    kit.model("model.liveReceive", json!({ "documentId": id, "seq": 1, "changes": encode(&changes), "blobs": encode(&blobs) })).unwrap();
+    let saved = kit.model("model.save", json!({ "documentId": id })).unwrap();
+    let mut file = PdfDocument::open("Report.pdf", &decode(saved["data"].as_str().unwrap())).unwrap();
+    assert_eq!(notes(&mut file), ["typed live"]);
+}

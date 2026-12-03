@@ -117,7 +117,9 @@
       "model.export",
       "model.save",
       "model.describe",
-      "model.batch"
+      "model.batch",
+      "model.liveStart",
+      "model.liveReceive"
     ],
     "capabilities": [
       "document-text"

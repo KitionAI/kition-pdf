@@ -69,6 +69,20 @@ or repaired silently: a lenient reader that falls back records the repair.
    document's structure are refused at every level. The refusal (`EditError::Certified`) names
    the edit, what the certification permits and what the edit would change, and nothing changes.
 
+### Comments
+
+A comment is a PDF annotation on every host: the comments panel reads threads from
+`comment.list` (a top-level annotation and its `/IRT` replies) and writes them with the
+`comment.*` commands, so a new comment is in the file the next save writes. A host that keeps
+comment threads itself (capability `comment-anchors`, Kition One) is not handed the PDF's: the
+editor turns the host connection's `commentAnchors` off before it draws (`web/src/hostComments.ts`).
+The author's display name is `/T`; the identity the host gives (`author` beside `name`, KitCommon
+CM-C5) is written beside it as the private key `/KitionAuthor` (`kition_pdf_annot::AUTHOR_ID_KEY`),
+and `comment.list` answers it as `author` (the name for a comment without one). The model's
+`Comment` type stays the PDF's own read-only projection; `comment.list` answers the shared thread
+shape. `kit.json` declares no `collaboration.comments`: the manifest check requires the shared
+`CommentThread` and `Comment` schema types for it.
+
 ### Document identity
 
 A PDF carries its Kition document id (KitModel M7) in a private key of its information

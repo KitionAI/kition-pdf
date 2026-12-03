@@ -1,0 +1,15 @@
+format: 1
+id: pdf.collab.live/headless-replay
+feature: pdf.collab.live
+intent: >-
+  The headless kit declares model.liveStart and model.liveReceive and replays a shared PDF's ordered changes with their blobs, then saves a file that holds them, as a server checkpoints a co-edited document.
+layer: gate
+tags: [headless]
+source: { kind: synthetic, from: bindings/headless/tests/replica.rs, license: owned }
+input: []
+steps:
+  - cargo-test: { package: kition-pdf, test: replica, filter: replays_live_changes_and_saves_them }
+expected:
+  - actual: out:exit
+    compare: exit
+since: "2026-12-03"
