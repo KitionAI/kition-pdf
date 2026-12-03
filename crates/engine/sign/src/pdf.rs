@@ -953,6 +953,18 @@ fn validate_x509_rsa_sha1(
     finish_validation(doc, bytes, trust, info, cache, covered, cert, &certs, None, None);
 }
 
+/// What changing `before` into `after` would change that a certification signature with DocMDP
+/// permissions `p` (1 no changes, 2 form fill and signing, 3 also comments) does not allow: the
+/// kinds of change ("comments", "page content", ...) the validator would report as disallowed
+/// once the change is saved; empty when it is allowed. The editor asks before an edit, so a
+/// certified document is never changed in a way that breaks its certification.
+pub fn disallowed_changes(after: &Document, before: &Document, p: u8) -> Vec<String> {
+    match classify_changes(after, Some(before.clone()), Some(p.clamp(1, 3))) {
+        Modification::Disallowed(kinds) => kinds,
+        _ => Vec::new(),
+    }
+}
+
 /// What later revisions changed, classified under DocMDP `p` (or none:
 /// an approval signature permits form fill, comments and further signatures).
 fn classify_changes(doc: &Document, old: Option<Document>, p: Option<u8>) -> Modification {

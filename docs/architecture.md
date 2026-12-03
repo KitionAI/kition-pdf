@@ -62,6 +62,12 @@ or repaired silently: a lenient reader that falls back records the repair.
    host decides when (the SDK's save machine can save on a timer). There is no autosave or crash
    recovery of the kit's own. A save keeps an encrypted document encrypted; signed documents are
    protected from rewrites.
+6. A certified document (a certification signature with DocMDP permissions) takes only the edits
+   its level allows, checked before the edit is made with the same classification the signature
+   validator applies to later revisions (`kition_pdf_sign::disallowed_changes`): level 1 allows
+   none, level 2 filling in forms and signing, level 3 also comments; page content, pages and the
+   document's structure are refused at every level. The refusal (`EditError::Certified`) names
+   the edit, what the certification permits and what the edit would change, and nothing changes.
 
 ## Rendering and text
 

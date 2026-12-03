@@ -1731,6 +1731,48 @@ fn signing_saving_trusting_and_commenting_afterwards() {
     assert!(!s.get(id).unwrap().dirty && s.get(id).unwrap().can_undo().map(str::to_owned) == before);
 }
 
+/// A certified document takes only the edits its DocMDP level allows (1 none, 2 form fill and
+/// signing, 3 also comments); page content is never allowed. A refused edit says why and changes
+/// nothing; an allowed one leaves the certification valid.
+#[test]
+fn a_certified_document_refuses_the_edits_its_level_does_not_allow() {
+    let p12 = std::fs::read(concat!(env!("CARGO_MANIFEST_DIR"), "/../sign/tests/data/ec-p256.p12")).unwrap();
+    let digital_id = sign::pkcs12::open(&p12, "test").unwrap();
+    let fill = || Edit::SetFieldValue { name: "name".into(), value: FieldValue::Text("Ada".into()) };
+    let comment = || rect_comment(0, [40.0, 40.0, 90.0, 90.0]);
+    let rotate = || Edit::RotatePages { pages: vec![0], degrees: 90 };
+    for level in 1..=3u8 {
+        let mut s = Session::new().with_clock(|| 1_800_000_000);
+        let id = s.open("form.pdf", None, Arc::new(form_fixture()), None).unwrap();
+        let opts = SignOptions { rect: None, certify: Some(level), ..SignOptions::default() };
+        let signed = s.sign(id, &digital_id, opts).unwrap();
+        s.mark_signed(id, signed, None).unwrap();
+        assert_eq!(s.get(id).unwrap().signatures[0].certify, Some(level));
+        for (what, edit, allowed) in [("form fill", fill(), level >= 2), ("comments", comment(), level == 3), ("page content", rotate(), false)] {
+            let state = |s: &Session| (s.get(id).unwrap().dirty, s.get(id).unwrap().can_undo().map(str::to_owned));
+            let before = state(&s);
+            match s.apply(id, edit) {
+                Ok(_) => {
+                    assert!(allowed, "level {level}: {what} is refused");
+                    let sig = &s.get(id).unwrap().signatures[0];
+                    assert!(
+                        !matches!(sig.modification, sign::Modification::Disallowed(_)),
+                        "level {level}: {what} keeps the certification: {:?}",
+                        sig.modification
+                    );
+                }
+                Err(e) => {
+                    assert!(!allowed, "level {level}: {what} is allowed, but was refused: {e}");
+                    let EditError::Certified { changes, .. } = &e else { panic!("level {level}: {what}: {e:?}") };
+                    assert!(changes.contains(what), "level {level}: the refusal names {what}: {e}");
+                    assert!(e.to_string().contains("certified document"), "{e}");
+                    assert_eq!(state(&s), before, "level {level}: a refused {what} changes nothing");
+                }
+            }
+        }
+    }
+}
+
 #[test]
 #[ignore = "timing probe"]
 fn probe_edit_latency_on_a_large_signed_document() {

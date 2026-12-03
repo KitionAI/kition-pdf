@@ -577,7 +577,7 @@ features:
     paths: [bindings/wasm/src/lib.rs, bindings/wasm/examples/checks.rs, bindings/wasm/src/hosting.rs, bindings/wasm/src/check.rs, crates/engine/automation/src/lib.rs]
     target: "Adobe Acrobat"
     gap: "The engine has these commands; no case yet shows the area working end to end in the editor and surviving save and reopen."
-    cases: [regressions/issue-reads-outside-workspace]
+    cases: [regressions/issue-reads-outside-workspace, pdf.security/certified-edits]
     since: "2026-11-17"
   - id: pdf.page-marks
     title: "Headers and footers, watermarks, backgrounds and removing them"

@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- A certified document refuses, before the edit, what its certification's DocMDP level does not
+  allow, and says why.
 - Co-editing: a writing command the lease table does not name locks the pages it names, or the whole
   document; a lease held from a press or a focus is confirmed before its commit writes.
 

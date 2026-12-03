@@ -1,0 +1,15 @@
+format: 1
+id: pdf.security/certified-edits
+feature: pdf.security
+intent: >-
+  A certified document takes only the edits its certification's DocMDP level allows: none at level 1, filling in forms (and signing) at level 2, also comments at level 3; changing page content is refused at every level. A refused edit names what it would change, says the document is certified, and changes nothing; an allowed edit leaves the certification valid.
+layer: gate
+source: { kind: synthetic, from: crates/engine/engine/src/tests.rs, license: owned }
+input: []
+steps:
+  - cargo-test: { package: kition-pdf-engine, filter: "a_certified_document_refuses_the_edits_its_level_does_not_allow" }
+expected:
+  - actual: out:cargo-test
+    compare: exit
+    value: 0
+since: "2026-12-03"

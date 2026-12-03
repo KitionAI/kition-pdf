@@ -2190,6 +2190,8 @@ pub enum EditError {
     SignedRewrite(String),
     #[error("this document is signed: rewriting it would invalidate its signatures (save it incrementally instead)")]
     Signed,
+    #[error("{edit} isn't allowed in this certified document: its certification permits {permits} only, and this would change its {changes}")]
+    Certified { edit: String, permits: &'static str, changes: String },
     #[error("{0}")]
     Invalid(String),
     #[error("the document's replica: {0}")]
@@ -2218,6 +2220,22 @@ pub struct Session {
     date_language: Option<String>,
     /// Who the edits act for on the replicas ([`kdm_bridge`]); `None`: the local person.
     origin: Option<Origin>,
+}
+
+/// The DocMDP permissions of the document's certification signature (1 no changes, 2 form fill
+/// and signing, 3 also comments), when it has one that is signed; the strictest when several
+/// claim to certify.
+fn certification_level(doc: &Document) -> Option<u8> {
+    doc.signatures.iter().filter(|s| s.signed).filter_map(|s| s.certify).min()
+}
+
+/// What a certification level permits, as the refusal says it.
+fn certification_permits(level: u8) -> &'static str {
+    match level {
+        1 => "no changes",
+        2 => "filling in forms and signing",
+        _ => "filling in forms, signing and commenting",
+    }
 }
 
 /// Lay a dynamic XFA form out (pages and fields) and give its widgets appearances.
@@ -2775,6 +2793,15 @@ impl Session {
         let rewrites = |c: &kition_pdf_cos::Document| c.full_save_required() || c.encryption_changed();
         if signed && rewrites(&next) && !rewrites(&editor.cos) {
             return Err(EditError::SignedRewrite(edit.label()));
+        }
+        // A certified document (a certification signature's DocMDP permissions) takes only the
+        // changes its certification allows: anything else would leave the certification invalid
+        // once saved, so it is refused before it is made, saying why.
+        if let Some(level) = certification_level(doc) {
+            let changes = kition_pdf_sign::disallowed_changes(&next, &editor.cos, level);
+            if !changes.is_empty() {
+                return Err(EditError::Certified { edit: edit.label(), permits: certification_permits(level), changes: changes.join(", ") });
+            }
         }
         let keys = keys_after(edit).unwrap_or_else(|| editor.keys.clone());
         // A full rewrite (redaction, security, sanitizing) is written and reopened now: a new
