@@ -12,6 +12,9 @@ workspace = true
 [dependencies]
 kition-pdf-kit = { path = "../wasm" }
 kition-headless = { workspace = true }
+# file.identity and file.fork: the document id in the PDF's information dictionary.
+kdm-model = { workspace = true }
+kition-kit-server = { workspace = true }
 
 [dev-dependencies]
 # workspace_only.rs makes a PDF with an added picture with the engine, outside the kit.
@@ -25,7 +28,6 @@ kition-pdf-forms = { workspace = true }
 # full and appends an incremental update.
 lopdf = { workspace = true }
 kition-kit = { workspace = true, features = ["session"] }
-kition-kit-server = { workspace = true }
 serde_json = { workspace = true }
 # outside.rs, premises.rs, ids.rs: the kits' MCP server's tools drive the executable as an agent.
 kition-kits = { workspace = true }

@@ -65,6 +65,13 @@ impl PdfSession {
     /// written in its creating transaction (not an undo step). The view is `doc` itself, with
     /// its own object numbers.
     pub fn create(doc: &Document, password: Option<&str>) -> Result<Self> {
+        Self::create_as(doc, password, crate::identity::embedded(doc).unwrap_or_else(DocId::new))
+    }
+
+    /// [`PdfSession::create`] under the document id `doc_id`; the id the file carries wins
+    /// ([`crate::identity`]).
+    pub fn create_as(doc: &Document, password: Option<&str>, doc_id: DocId) -> Result<Self> {
+        let doc_id = crate::identity::embedded(doc).unwrap_or(doc_id);
         if doc.bytes().is_empty() {
             return Err(kit_err("a document made in memory has no base file to replicate; save it first"));
         }
@@ -72,7 +79,7 @@ impl PdfSession {
         let actor = ActorId::random();
         let mut blobs = MemoryBlobs::default();
         let mut ids = Ids::new(actor.get());
-        let (mut replica, written) = Replica::create_with(PdfModel::schema(), DocId::new(), actor, &Origin::system("create"), |tx| {
+        let (mut replica, written) = Replica::create_with(PdfModel::schema(), doc_id, actor, &Origin::system("create"), |tx| {
             write_document(tx, doc, &pristine, &mut ids, &mut blobs)
         })
         .map_err(kit_err)?;
@@ -523,7 +530,8 @@ impl PdfSession {
         if !doc.is_modified() && crate::write::same_trailer(doc.trailer(), pristine.trailer()) {
             return Ok(doc.bytes().as_ref().clone());
         }
-        kition_pdf_cos::write_incremental(&doc, &kition_pdf_cos::SaveOptions::default()).map_err(kit_err)
+        let opts = kition_pdf_cos::SaveOptions { doc_id: crate::identity::to_write(&doc, self.doc_id()), ..Default::default() };
+        kition_pdf_cos::write_incremental(&doc, &opts).map_err(kit_err)
     }
 
     pub fn export_changes(&self, since: &Version) -> Result<Vec<u8>> {

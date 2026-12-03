@@ -3050,7 +3050,11 @@ impl Session {
         if !editor.cos.is_modified() {
             return Ok(editor.cos.bytes().clone());
         }
-        let opts = SaveOptions { mod_date: editor.edited.map(kition_pdf_cos::pdf_date), ..SaveOptions::default() };
+        let opts = SaveOptions {
+            mod_date: editor.edited.map(kition_pdf_cos::pdf_date),
+            doc_id: doc.link.doc_id_to_write(&editor.cos),
+            ..SaveOptions::default()
+        };
         guard(|| write_incremental(&editor.cos, &opts)).map_err(EditError::Write)?.map(Arc::new).map_err(|e| EditError::Write(e.to_string()))
     }
 
@@ -3062,7 +3066,11 @@ impl Session {
             return Err(EditError::Signed);
         }
         let editor = doc.editor.as_ref().ok_or_else(|| EditError::ReadOnly(doc.read_only_reason.clone().unwrap_or_default()))?;
-        let opts = SaveOptions { mod_date: editor.edited.map(kition_pdf_cos::pdf_date), ..SaveOptions::default() };
+        let opts = SaveOptions {
+            mod_date: editor.edited.map(kition_pdf_cos::pdf_date),
+            doc_id: doc.link.doc_id_to_write(&editor.cos),
+            ..SaveOptions::default()
+        };
         guard(|| write_full(&editor.cos, &opts)).map_err(EditError::Write)?.map(Arc::new).map_err(|e| EditError::Write(e.to_string()))
     }
 

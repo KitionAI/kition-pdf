@@ -141,6 +141,9 @@ fn write_indirect(num: u32, generation: u16, o: &Object, out: &mut Vec<u8>) {
 pub struct SaveOptions {
     /// Replace or add `/Info /ModDate` with this PDF date string (e.g. from `pdf_date`).
     pub mod_date: Option<String>,
+    /// The document id to write as `/Info /KitionDocId` ([`DOC_ID_KEY`]) when the document
+    /// carries none yet; one it carries is kept.
+    pub doc_id: Option<String>,
     /// Seed for a new file identifier when the document has none (deterministic in tests).
     pub id_seed: u64,
     /// Full saves: pack non-stream objects into compressed object streams with a cross-reference
@@ -150,7 +153,7 @@ pub struct SaveOptions {
 
 impl Default for SaveOptions {
     fn default() -> Self {
-        Self { mod_date: None, id_seed: 0x5052_494E_5443_5241, object_streams: true }
+        Self { mod_date: None, doc_id: None, id_seed: 0x5052_494E_5443_5241, object_streams: true }
     }
 }
 
@@ -182,7 +185,7 @@ pub fn write_incremental(doc: &Document, opts: &SaveOptions) -> Result<Vec<u8>, 
         return write_full(doc, opts);
     }
     let mut doc = doc.clone();
-    stamp_mod_date(&mut doc, opts);
+    stamp_info(&mut doc, opts);
     let original = doc.bytes().clone();
     // The revision is written on its own and joined to the original at the end, so the result is
     // allocated once at its exact size: growing a buffer that holds a large original past a
@@ -272,7 +275,7 @@ pub fn write_full(doc: &Document, opts: &SaveOptions) -> Result<Vec<u8>, CosErro
     // A full traversal must not fill the editor's shared caches (which undo snapshots also
     // own). Parsed objects and decoded object streams are temporary working data here.
     let mut reader = doc.object_reader();
-    stamp_mod_date(&mut reader.document, opts);
+    stamp_info(&mut reader.document, opts);
     let trailer_in = reader.document.trailer().clone();
     // Breadth-first walk from the trailer, assigning new numbers in visit order.
     let mut map: HashMap<ObjRef, u32> = HashMap::new();
@@ -533,16 +536,46 @@ fn write_xref_stream(out: &mut Vec<u8>, base: u64, trailer: &mut Dict, mut rows:
     trailer.set(b"Size".to_vec(), Object::Int(num as i64 + 1));
 }
 
-fn stamp_mod_date(doc: &mut Document, opts: &SaveOptions) {
-    let Some(date) = &opts.mod_date else { return };
-    let date = Object::String(PdfString::literal(date.as_bytes().to_vec()));
+/// The private key of the document information dictionary that holds the Kition document id a
+/// file carries (ISO 32000-2 §14.3.3 allows keys of one's own there): a PDF text string.
+pub const DOC_ID_KEY: &[u8] = b"KitionDocId";
+
+/// The document id the file carries in its information dictionary ([`DOC_ID_KEY`]), if any.
+pub fn info_doc_id(doc: &Document) -> Option<String> {
+    let info = doc.trailer().get(b"Info").cloned()?;
+    let info = doc.resolve(&info);
+    let id = info.as_dict()?.get(DOC_ID_KEY)?;
+    let id = doc.resolve(id);
+    let text = std::str::from_utf8(&id.as_string()?.bytes).ok()?.trim().to_owned();
+    (!text.is_empty()).then_some(text)
+}
+
+/// Writes what a save stamps into the information dictionary: `/ModDate`, and the document id
+/// when the file carries none yet.
+fn stamp_info(doc: &mut Document, opts: &SaveOptions) {
+    let mut entries: Vec<(&[u8], Object)> = Vec::new();
+    if let Some(date) = &opts.mod_date {
+        entries.push((b"ModDate", Object::String(PdfString::literal(date.as_bytes().to_vec()))));
+    }
+    if let Some(id) = opts.doc_id.as_ref().filter(|_| info_doc_id(doc).is_none()) {
+        entries.push((DOC_ID_KEY, Object::String(PdfString::literal(id.as_bytes().to_vec()))));
+    }
+    if entries.is_empty() {
+        return;
+    }
     match doc.trailer().get(b"Info").cloned() {
         Some(Object::Ref(r)) => {
-            let _ = doc.update_dict(r, |d| d.set(b"ModDate".to_vec(), date.clone()));
+            let _ = doc.update_dict(r, |d| {
+                for (key, value) in &entries {
+                    d.set(key.to_vec(), value.clone());
+                }
+            });
         }
         _ => {
             let mut info = Dict::new();
-            info.set(b"ModDate".to_vec(), date);
+            for (key, value) in entries {
+                info.set(key.to_vec(), value);
+            }
             let r = doc.add(info);
             doc.trailer_mut().set(b"Info".to_vec(), Object::Ref(r));
         }

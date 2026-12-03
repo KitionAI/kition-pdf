@@ -26,7 +26,9 @@ pub use document::{Document, Revision, SourceIdentity, XrefEntry};
 pub use kition_pdf_crypt::{Algorithm, Auth, Method as CryptMethod, NewEncryption, Permissions, SecurityHandler, pdfdoc_byte, pdfdoc_char};
 pub use object::{Dict, MAX_DECODED, Name, ObjRef, Object, PdfString, Stream};
 pub use parser::{Lexer, parse_indirect};
-pub use writer::{SaveOptions, check_write_capability, generated_file_id, pdf_date, serialize, write_full, write_incremental};
+pub use writer::{
+    DOC_ID_KEY, SaveOptions, check_write_capability, generated_file_id, info_doc_id, pdf_date, serialize, write_full, write_incremental,
+};
 
 #[derive(Debug, thiserror::Error, Clone, PartialEq)]
 pub enum CosError {

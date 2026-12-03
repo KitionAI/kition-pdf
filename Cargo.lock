@@ -1737,6 +1737,7 @@ dependencies = [
 name = "kition-pdf"
 version = "0.1.0"
 dependencies = [
+ "kdm-model",
  "kition-headless",
  "kition-kit",
  "kition-kit-host",

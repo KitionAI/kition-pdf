@@ -6,7 +6,8 @@
 //! base itself (and the view has no edits), or when it is the base with appended updates
 //! whose objects are exactly the view's edits: the base's objects by number, the added ones by
 //! where the edited objects reference them (a numbering found while comparing), the document
-//! information dictionary compared without `/ModDate`, and streams without `/Length`.
+//! information dictionary compared without what a save stamps (`/ModDate`, and the document id
+//! when the file carried none, [`crate::identity`]), and streams without `/Length`.
 //!
 //! A false negative is safe (the file then wins, recorded onto the replica); only a match is
 //! taken as "nothing changed".
@@ -14,7 +15,10 @@
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::sync::Arc;
 
-use kition_pdf_cos::{Dict, Document, Object, SaveOptions, XrefEntry, generated_file_id};
+use kition_pdf_cos::{DOC_ID_KEY, Dict, Document, Object, SaveOptions, XrefEntry, generated_file_id};
+
+/// What a save stamps into the information dictionary, beside the view's edits.
+const STAMPED: &[&[u8]] = &[b"ModDate", DOC_ID_KEY];
 
 /// Most objects compared before giving up (the file then counts as changed).
 const MAX_COMPARED: usize = 200_000;
@@ -142,16 +146,16 @@ pub(crate) fn match_saved(
             // This also checks an unchanged base Info object, which has no overlay entry.
             let (a, b) = (view.resolve(a), saved.resolve(b));
             let (a, b) = (a.as_dict()?, b.as_dict()?);
-            if !same_dict(&without(a, &[b"ModDate"]), &without(b, &[b"ModDate"]), base_max, &mut m, 0) {
+            if !same_dict(&without(a, STAMPED), &without(b, STAMPED), base_max, &mut m, 0) {
                 return None;
             }
         }
         (None, None) => {}
-        // A generated Info object is permitted to contain only the save timestamp.
+        // A generated Info object is permitted to contain only what a save stamps.
         (None, Some(Object::Ref(r))) => {
             let object = saved.try_get(r.num).ok()?;
             let dict = object.as_dict()?;
-            if r.num <= base_max || dict.len() != 1 || dict.get(b"ModDate").and_then(Object::as_string).is_none() {
+            if r.num <= base_max || dict.is_empty() || dict.iter().any(|(k, v)| !STAMPED.contains(&k.as_slice()) || v.as_string().is_none()) {
                 return None;
             }
         }
@@ -162,7 +166,7 @@ pub(crate) fn match_saved(
         let (Ok(a), Ok(b)) = (view.try_get(v), saved.try_get(f)) else { return false };
         if Some(f) == info.map(|r| r.num) {
             match (a.as_dict(), b.as_dict()) {
-                (Some(x), Some(y)) => same_dict(&without(x, &[b"ModDate"]), &without(y, &[b"ModDate"]), base_max, m, 0),
+                (Some(x), Some(y)) => same_dict(&without(x, STAMPED), &without(y, STAMPED), base_max, m, 0),
                 _ => same(&a, &b, base_max, m, 0),
             }
         } else {

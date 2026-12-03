@@ -42,6 +42,7 @@ mod blob_gc;
 pub mod codec;
 mod dangling;
 mod held;
+pub mod identity;
 mod ids;
 mod lists;
 pub mod projection;
@@ -228,17 +229,19 @@ impl KitModel for PdfModel {
     fn import(_name: &str, bytes: &[u8], blobs: &mut dyn BlobSink, actor: ActorId) -> Result<Replica> {
         let doc = decode(bytes, None)?;
         let mut ids = Ids::new(actor.get());
-        let (replica, _) = Replica::create_with(Self::schema(), DocId::new(), actor, &Origin::system("import"), |tx| {
-            write_document(tx, &doc, &doc, &mut ids, blobs)
-        })
-        .map_err(kit_err)?;
+        let doc_id = identity::embedded(&doc).unwrap_or_else(DocId::new);
+        let (replica, _) =
+            Replica::create_with(Self::schema(), doc_id, actor, &Origin::system("import"), |tx| write_document(tx, &doc, &doc, &mut ids, blobs))
+                .map_err(kit_err)?;
         Ok(replica)
     }
 
     /// The view saved incrementally on its base (a full rewrite when the view needs one).
-    fn export(&self, _replica: &Replica, _name: &str, _blobs: &dyn BlobSource) -> Result<Vec<u8>> {
+    /// A file that carries no document id yet gets the replica's (`identity`).
+    fn export(&self, replica: &Replica, _name: &str, _blobs: &dyn BlobSource) -> Result<Vec<u8>> {
         if self.doc.is_modified() || !write::same_trailer(self.doc.trailer(), self.pristine.trailer()) {
-            kition_pdf_cos::write_incremental(&self.doc, &kition_pdf_cos::SaveOptions::default()).map_err(kit_err)
+            let opts = kition_pdf_cos::SaveOptions { doc_id: identity::to_write(&self.doc, replica.doc_id()), ..Default::default() };
+            kition_pdf_cos::write_incremental(&self.doc, &opts).map_err(kit_err)
         } else {
             Ok(self.doc.bytes().to_vec())
         }

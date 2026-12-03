@@ -36,7 +36,7 @@
 use std::sync::Arc;
 
 use kdm_model::PdfSession;
-use kdm_model::kition_kit::kdm::{Origin, OriginKind, UndoScope, Version};
+use kdm_model::kition_kit::kdm::{DocId as KdmDocId, Origin, OriginKind, UndoScope, Version};
 use kdm_model::kition_kit::session::{Damage, MemoryBlobs};
 use kition_pdf_cos::{SaveOptions, write_full};
 use kition_pdf_render::inspect;
@@ -81,19 +81,40 @@ pub struct Link {
     pub(crate) undo_steps: Vec<u32>,
     /// The same for the redo steps (beside `Editor::redo`).
     pub(crate) redo_steps: Vec<u32>,
+    /// The document id when there is no replica: the one the file carries, or the one the
+    /// replica had before a reset (a replica made again keeps it).
+    pub(crate) identity: Option<KdmDocId>,
 }
 
 impl Link {
     pub(crate) fn new(cos: Option<&kition_pdf_cos::Document>) -> Self {
-        Self { synced: cos.cloned(), ..Self::default() }
+        Self { synced: cos.cloned(), identity: cos.and_then(kdm_model::identity::embedded), ..Self::default() }
+    }
+
+    /// The document id: the replica's, else the one it had or the file carries.
+    pub(crate) fn doc_id(&self) -> Option<KdmDocId> {
+        self.kdm.as_ref().map(PdfSession::doc_id).or(self.identity)
+    }
+
+    /// What a save writes as the file's document id (`SaveOptions::doc_id`), when `cos` carries
+    /// none yet and may carry one ([`kdm_model::identity`]): this document's id, or a new one
+    /// for a document that has none yet (a replica made later takes the one the file carries).
+    pub(crate) fn doc_id_to_write(&self, cos: &kition_pdf_cos::Document) -> Option<String> {
+        if kition_pdf_cos::info_doc_id(cos).is_some() || !kdm_model::identity::may_carry(cos) {
+            return None;
+        }
+        Some(self.doc_id().unwrap_or_else(KdmDocId::new).to_string())
     }
 
     /// The replica, made now from what it last saw if there is none yet.
     pub(crate) fn ensure(&mut self, password: Option<&str>) -> Option<&mut PdfSession> {
         if self.kdm.is_none() {
             let base = self.synced.as_ref()?;
-            match PdfSession::create(base, password) {
-                Ok(kdm) => self.kdm = Some(kdm),
+            match PdfSession::create_as(base, password, self.identity.unwrap_or_else(KdmDocId::new)) {
+                Ok(kdm) => {
+                    self.identity = Some(kdm.doc_id());
+                    self.kdm = Some(kdm);
+                }
                 Err(error) => {
                     log::warn!("the document can't be held in a replica: {error}");
                     return None;
@@ -201,6 +222,7 @@ impl Link {
     pub(crate) fn detach(&mut self, current: &kition_pdf_cos::Document) {
         if let Some(kdm) = self.kdm.take() {
             self.dropped_before = self.dropped_before.saturating_add(kdm.dropped());
+            self.identity = Some(kdm.doc_id());
         }
         self.resets = self.resets.saturating_add(1);
         self.synced = Some(current.clone());

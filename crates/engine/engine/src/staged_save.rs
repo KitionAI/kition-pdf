@@ -207,7 +207,11 @@ impl Session {
         #[cfg(test)]
         preparation_failure(PreparationStage::Write)?;
         // Dated at the last edit, as `save_bytes` dates (never the time of saving).
-        let opts = SaveOptions { mod_date: editor.edited.map(kition_pdf_cos::pdf_date), ..SaveOptions::default() };
+        let opts = SaveOptions {
+            mod_date: editor.edited.map(kition_pdf_cos::pdf_date),
+            doc_id: doc.link.doc_id_to_write(&editor.cos),
+            ..SaveOptions::default()
+        };
         let bytes = if full {
             Arc::new(write_full(&editor.cos, &opts).map_err(|error| EditError::Write(error.to_string()))?)
         } else if editor.cos.is_modified() {

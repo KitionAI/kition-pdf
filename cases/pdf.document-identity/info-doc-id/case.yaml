@@ -1,0 +1,26 @@
+format: 1
+id: pdf.document-identity/info-doc-id
+feature: pdf.document-identity
+intent: >-
+  Through the real kition-pdf process: the kit's first save of a PDF that writes a revision puts
+  the document id into the information dictionary (/KitionDocId), so file.identity answers that
+  docId for the file and for a byte copy of it, and opening the file makes the replica under it;
+  file.fork writes the source's bytes with a new docId appended to a new file, leaves the source
+  unchanged, and never replaces an existing file. A PDF another program wrote carries no docId
+  and forks as the same bytes; saving it unchanged writes nothing, and its first save with an
+  edit writes the id. A file certified with DocMDP level 1 never gets one.
+layer: gate
+tags: [headless]
+source:
+  kind: synthetic
+  from: bindings/headless/tests/identity.rs, crates/kdm/kdm-model/src/identity.rs
+  license: Apache-2.0
+input: []
+steps:
+  - cargo-test: { package: kition-pdf, test: identity, filter: a_pdf_carries_its_identity_and_forks_under_a_new_one }
+  - cargo-test: { package: kition-pdf, test: identity, filter: a_pdf_another_program_wrote_carries_none_until_the_kit_saves_it }
+  - cargo-test: { package: kdm-model, filter: "identity::tests" }
+expected:
+  - actual: out:exit
+    compare: exit
+since: "2026-12-03"

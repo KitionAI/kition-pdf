@@ -69,6 +69,27 @@ or repaired silently: a lenient reader that falls back records the repair.
    document's structure are refused at every level. The refusal (`EditError::Certified`) names
    the edit, what the certification permits and what the edit would change, and nothing changes.
 
+### Document identity
+
+A PDF carries its Kition document id (KitModel M7) in a private key of its information
+dictionary, `/Info /KitionDocId` (a text string; `crates/kdm/kdm-model/src/identity.rs`). The
+information dictionary is metadata, which every DocMDP level allows and other programs keep when
+they save; the catalog's `/PieceInfo` would count as a change of the document's structure and
+invalidate a signature, and the trailer's `/ID` changes when other programs save.
+
+- The id is written by the kit's first save that writes a revision anyway (the editor's save, a
+  live checkpoint, the headless `model.save`): opening a file, or saving one nothing changed,
+  leaves its bytes alone. A file certified with DocMDP level 1 never gets one. A save keeps the id
+  a file already carries.
+- Opening a file that carries an id makes its replica under that id, so a byte copy is the same
+  document; a file without one gets a new id, kept across replica resets.
+- `file.identity` reads it and `file.fork` writes a new one into the copy, as one incremental
+  update (`bindings/headless/src/identity.rs`; the protocol reads an identity as an embedded
+  replica, so the kit answers with a replica that holds only the id). A file another program wrote
+  carries none and forks as the same bytes.
+- A saved file still "holds" its replica's view when its information dictionary differs only by
+  what a save stamps (`/ModDate`, the id): `held.rs`.
+
 ## Rendering and text
 
 - Pages are rasterized on the CPU by the vendored `hayro` family (`hayro`, `hayro-interpret`,

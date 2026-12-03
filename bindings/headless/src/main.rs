@@ -2,10 +2,13 @@
 //! (`kition-pdf-kit`), served headless over the Kit Protocol by `kition-headless`, as the kit's
 //! `kit.json` declares it, with the object model
 //! (`model.describe`, `model.batch`) over the document's change exchange, and the identity a file
-//! carries (`file.identity`, `file.fork`): a `.pdf` embeds no replica (the kit makes one
-//! under a new id each time it opens a file), so it carries none and a fork is the same bytes. The
-//! host owns every file (KHP A29): the kit reaches none by path, starts no program and opens no
-//! connection.
+//! carries (`file.identity`, `file.fork`): the document id the kit's first save writes into the
+//! PDF's information dictionary ([`identity`]); a fork writes a new one. The host owns every file
+//! (KHP A29): the kit reaches none by path, starts no program and opens no connection.
+
+mod identity;
+
+use std::sync::Arc;
 
 use kition_headless::{FileIdentity, Headless, KitInfo};
 
@@ -21,6 +24,7 @@ fn main() -> std::process::ExitCode {
             return std::process::ExitCode::from(2);
         }
     };
-    let backend = Headless::<kition_pdf_kit::PdfDocument>::with_replica_port(kit.clone()).with_file_identity(FileIdentity::NotEmbedded);
+    let backend = Headless::<kition_pdf_kit::PdfDocument>::with_replica_port(kit.clone())
+        .with_file_identity(FileIdentity::Embedded(Arc::new(identity::InfoDocId)));
     kition_headless::serve_backend(&kit, backend)
 }
