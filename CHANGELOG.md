@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Co-editing: a writing command the lease table does not name locks the pages it names, or the whole
+  document; a lease held from a press or a focus is confirmed before its commit writes.
+
 ## 0.1.0
 
 The first public version of Kition PDF.

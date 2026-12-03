@@ -173,6 +173,21 @@ try {
   await form.fill('draft')
   await form.press('Escape')
   assert(await h.until(() => requested('host/leaseRelease')), 'cancel releases field')
+  // A text control holds its field's lease from its focus to its commit, which confirms it first
+  // (L2): when the lease expired and Ada holds it now, nothing is written and the person is told.
+  await form.focus()
+  await form.fill('lost lease')
+  const beforeLost = await version()
+  await page.locator('#status').evaluate(e => { e.textContent = '' })
+  await page.evaluate(leases => window.devHost.connection().leasesChanged(leases), [held(formScope)])
+  await form.press('Enter')
+  assert(await h.until(() => page.locator('#status').textContent().then(s => s.includes('Ada'))), 'a lost lease names who holds it now')
+  assert.deepEqual(await version(), beforeLost, 'nothing is written under a lost lease')
+  await peers([], [])
+  await form.focus()
+  await form.fill('kept lease')
+  await form.press('Enter')
+  assert(await h.until(async () => ((await h.ask('form.listFields')).fields ?? []).some(f => f.name === 'observer' && f.value === 'kept lease')), 'a lease still held commits')
   await h.step('ordered editing, coloured leases, continuity and outputs', true)
 } catch (error) {
   await h.step('ordered editing, coloured leases, continuity and outputs', false, error.stack)

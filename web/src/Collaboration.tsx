@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import { CollaborationOverlay, useKitEditor, usePresence, type CollaborationLocate, type KitPresence, type RasterView } from '@kition/sdk/editor'
 import type { PdfInfo } from './pdf'
 import { asRect, pageSize, screenBox, type Rect } from './page/geometry'
-import { parseScope, type Scene } from './liveLeases'
+import { parseScope, type Scene } from './leaseScopes'
 import type { SelectionResult } from './textSelection'
 
 type Target = Parameters<CollaborationLocate>[0]

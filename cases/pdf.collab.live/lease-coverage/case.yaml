@@ -1,0 +1,15 @@
+format: 1
+id: pdf.collab.live/lease-coverage
+feature: pdf.collab.live
+intent: >-
+  Every writing command takes a lease unless it is listed as lease-free with its reason: a command the scope table does not name locks the pages it names, or the whole document when it names none. A lease held from a press or a focus is confirmed before its commit writes; when someone else holds it now or the host cannot be reached, nothing is written and the person is told.
+layer: gate
+source: { kind: synthetic, from: web/src/leaseScopes.test.mjs, license: owned }
+input: []
+steps:
+  - exec: { cmd: [pnpm, --dir, web, exec, node, --test, src/leaseScopes.test.mjs, src/leaseGrants.test.mjs] }
+expected:
+  - actual: out:exec
+    compare: exit
+    value: 0
+since: "2026-12-03"
