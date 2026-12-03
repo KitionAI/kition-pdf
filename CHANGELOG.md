@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- The person's view (page and camera) is kept by the host (`view-state`), not in the browser's
+  storage.
 - Comments are PDF annotations on every host; a comment written for a known person carries their
   identity in `/KitionAuthor` beside the name. The headless kit declares `model.liveStart` and
   `model.liveReceive`.

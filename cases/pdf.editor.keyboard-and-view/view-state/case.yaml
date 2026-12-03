@@ -1,0 +1,23 @@
+format: 1
+id: pdf.editor.keyboard-and-view/view-state
+feature: pdf.editor.keyboard-and-view
+intent: >-
+  The person's view of a PDF (the page and the camera) is kept by the host, per person and device,
+  as { v: 1, page, camera: { x, y, zoom } } with page the page's number as text, never in the file
+  or the browser's storage; a document opened again shows that page at that zoom, a page that is
+  gone leaves the opening fit, and a malformed or other version of the state is ignored.
+layer: gate
+dimension: function
+source: { kind: synthetic, from: web/src/viewState.test.mjs, license: owned }
+input: []
+steps:
+  - exec: { cmd: [pnpm, --dir, web, exec, node, --test, src/viewState.test.mjs] }
+  - exec: { cmd: [pnpm, --dir, web, exec, node, tests/hand/ribbon-and-fits.mjs, chromium] }
+expected:
+  - actual: out:exec
+    compare: exit
+    value: 0
+requires: [chromium]
+tags: [browser]
+timeout_s: 600
+since: "2026-12-03"

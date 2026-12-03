@@ -26,6 +26,7 @@ import {
   type KitCanvasHandle,
   type KitCommand,
   type KitCanvasView,
+  type KitViewState,
   type KitPointer,
   type KitTool,
   type Phrases,
@@ -53,7 +54,7 @@ import { shownValue } from './params'
 import { pickedValue, type PickSpec } from './page/pick'
 import { usePickTool } from './page/usePickTool'
 import { PickBar, PickMarks } from './page/PickBar'
-import { keepView, keptView, viewKey, type KeptView } from './viewStore'
+import { usePdfViewState, type KeptView } from './viewState'
 import { useFillTool } from './page/useFillTool'
 import { FillSignGroup, type FillMark } from './ribbon/FillSignGroup'
 import { SelectionBar } from './SelectionBar'
@@ -121,8 +122,11 @@ export function App({ host, phrase }: { host: HostConnection; phrase: Phrases })
   // An agent step that rewrites the whole file takes the whole document's lease too (UI-L2).
   // A PDF changed outside Kition opens with its stored replica all the same: the engine records
   // what the file changed as one import, so the document keeps its identity and object ids (UI-R1).
+  // The person's view (page and camera), kept by the host after each save too (viewState.ts).
+  const keptViewState = useRef<() => KitViewState | undefined>(() => undefined)
   const session = useKitSession(host, engine, describe, {
     agentLeaseScope: () => null,
+    viewState: () => keptViewState.current(),
   })
   const [current, setCurrent] = useState(0)
   const defaults = useMemo(() => commandDefaults({ current, click: null, selection: null }), [current])
@@ -361,9 +365,9 @@ export function App({ host, phrase }: { host: HostConnection; phrase: Phrases })
   const lastView = useRef<KitCanvasView | null>(null)
   /** The open document and when it opened: its opening view is looked at for a fit. */
   const openedFit = useRef<{ doc: unknown; at: number; done: boolean }>({ doc: null, at: 0, done: false })
-  // The view the file is at, kept a moment after it stops changing (viewStore).
-  const leftView = useRef<KeptView>({ page: 0, zoom: 1 })
-  const leftTimer = useRef(0)
+  // The view the person left this document at, read from the host as it opens (viewState.ts),
+  // until the opening fit takes it: `undefined` while it is being read.
+  const keptOpening = useRef<{ doc: unknown; view: KeptView | null } | null>(null)
   useEngineBackdrop(doc, canvas)
   const viewMemory = useRef<RasterView | null>(null)
   const region = useRef<HTMLDivElement>(null)
@@ -405,6 +409,28 @@ export function App({ host, phrase }: { host: HostConnection; phrase: Phrases })
   pagesRef.current = pages
   const pathRef = useRef(session.path)
   pathRef.current = session.path
+  // The person's view of this document as the host keeps it (viewState.ts): read as it opens and
+  // shown by the opening fit (or at once, when it arrives after the fit, before anything moved).
+  const viewKeeper = useRef<{ moved: () => void }>({ moved: () => undefined })
+  const keeper = usePdfViewState({
+    host,
+    doc,
+    page: current,
+    pages: state ? pages.length : null,
+    camera: () => {
+      const view = canvas.current?.view()
+      return view ? { x: view.x, y: view.y, zoom: view.zoom } : null
+    },
+    restore: (view) => {
+      // The opening fit waited for it (keepFit): it runs now, with the kept view to show.
+      keptOpening.current = { doc, view }
+      if (openedFit.current.doc === doc && !openedFit.current.done) openedFit.current.at = performance.now()
+      const shown = canvas.current?.view()
+      if (shown) keepFitRef.current(shown)
+    },
+  })
+  viewKeeper.current = keeper
+  keptViewState.current = keeper.current
   // The side panel shown (session state), and the one a document asks to open with (/PageMode).
   const [panel, setPanel] = useState<Panel>('pages')
   const panelFor = useRef<unknown>(null)
@@ -518,14 +544,8 @@ export function App({ host, phrase }: { host: HostConnection; phrase: Phrases })
       const inRow = rows[row] ?? [0]
       const best = inRow[0] ?? 0
       setCurrent((previous) => (inRow.includes(previous) ? previous : best))
-      // The page and zoom the file is left at, kept for the next time it opens.
-      leftView.current = { page: best, zoom: view.zoom }
-      if (!leftTimer.current) {
-        leftTimer.current = window.setTimeout(() => {
-          leftTimer.current = 0
-          keepView(viewKey(pathRef.current, pagesRef.current), leftView.current)
-        }, 500)
-      }
+      // The view the person is at, kept for the next time the document opens.
+      viewKeeper.current.moved()
       // A bar above the pages made the view shorter or taller: the canvas kept its middle (or refitted
       // a fitted area), which moved the pages by half the bar. They stay where they were instead: the
       // fields bar keeps the place at the view's top; the options bar, which comes and goes with a
@@ -733,6 +753,23 @@ export function App({ host, phrase }: { host: HostConnection; phrase: Phrases })
     if (match && jump) jumpRef.current(match.page - 1, match.rects[0] ?? null)
   }, [doc, pagesKey, selection.clear])
 
+  /** Shows `kept`, the view the person left the document at; answers whether it changed `view`. */
+  function showKept(kept: KeptView, view: KitCanvasView): boolean {
+    // The page comes back whole at the zoom it was left at (the camera's place on it follows from
+    // the layout, which a window of another size changes).
+    const zoom = kept.camera?.zoom ?? view.zoom
+    if (kept.page === 0 && Math.abs(zoom - view.zoom) <= view.zoom * 0.01) return false
+    fitKept.current = null
+    canvas.current?.zoomTo(clampZoom(zoom))
+    requestAnimationFrame(() => {
+      // A bar that came while the document opened keeps the place from before, not this page.
+      barAnchor.current = null
+      goTo(kept.page)
+      // A bar that comes before the canvas tells of the jump keeps this place.
+      lastView.current = canvas.current?.view() ?? lastView.current
+    })
+    return true
+  }
   const zoomTo = (to: Fit, { keepPlace = false } = {}) => {
     const page = pages[current]?.area
     fitKept.current = to === 'actual' ? null : { to, zoom: null, width: 0, height: 0 }
@@ -776,6 +813,8 @@ export function App({ host, phrase }: { host: HostConnection; phrase: Phrases })
     const first = pages[0]?.area
     if (openedFit.current.doc !== doc) openedFit.current = { doc, at: performance.now(), done: false }
     const extent = pagesExtent(pages.map((item) => item.area))
+    // With a host that keeps the person's view, the opening fit waits until it is read.
+    if (host.files.viewState !== undefined && keptOpening.current?.doc !== doc && !openedFit.current.done) return
     if (!fitKept.current && first && extent && !openedFit.current.done && performance.now() - openedFit.current.at < 2000) {
       // A document opens with its largest page box whole in view (Fit Page):
       // that fit is kept too, unless the view it opened at is another (one kept from before a newer
@@ -785,13 +824,9 @@ export function App({ host, phrase }: { host: HostConnection; phrase: Phrases })
       const off = Math.abs(view.zoom - fit) / fit
       if (off <= 0.1) {
         openedFit.current.done = true
-        // A file opened before goes back to the page and zoom it was left at.
-        const left = keptView(viewKey(session.path, pages))
-        if (left && left.page < pages.length && (left.page > 0 || Math.abs(left.zoom - view.zoom) > view.zoom * 0.01)) {
-          canvas.current?.zoomTo(clampZoom(left.zoom))
-          requestAnimationFrame(() => goTo(left.page))
-          return
-        }
+        // A document opened before goes back to the view the person left it at.
+        const left = keptOpening.current?.doc === doc ? keptOpening.current.view : null
+        if (left && showKept(left, view)) return
       }
       if (off <= 0.005) fitKept.current = { to: 'page', zoom: view.zoom, width: view.width, height: view.height }
       else if (off <= 0.1) zoomTo('page', { keepPlace: true })

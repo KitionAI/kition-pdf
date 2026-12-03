@@ -104,6 +104,41 @@ invalidate a signature, and the trailer's `/ID` changes when other programs save
 - A saved file still "holds" its replica's view when its information dictionary differs only by
   what a save stamps (`/ModDate`, the id): `held.rs`.
 
+### What a save keeps and what a full rewrite drops
+
+An incremental save keeps every byte of the file it extends: objects the kit does not understand,
+earlier revisions, XMP, embedded files, scripts and XFA packets stay as they were, and only the
+objects an edit changed (and the revision's cross-reference section, trailer and `/Info`) are
+appended. The replica keeps the base file byte for byte too. Earlier revisions stay readable in the
+file: a deleted comment or replaced text is still in the bytes before the last revision.
+
+A few edits rewrite the whole file instead: applying redactions, sanitizing, adding, changing or
+removing a password, converting an encrypted file to PDF/A, print imposition, Save As with
+optimization, and saving a damaged file whose cross-reference chain had to be rebuilt. A full
+rewrite writes only the objects reachable from the trailer's `/Root`, `/Info` and `/Encrypt`,
+renumbered, so it drops unreachable objects and every earlier revision (which is what redaction and
+sanitizing are for). It refuses, rather than guesses, when the trailer holds keys other than
+`/Size`, `/Root`, `/Info`, `/Encrypt` and `/ID` (a `/DocChecksum`, for example). A signed document
+is never rewritten in full.
+
+### Encrypted PDFs on Kition One
+
+A password is never replicated: each person opens a protected base with their own. The headless
+kit that writes a shared document's checkpoints on Kition One has no password, so it cannot open an
+encrypted base. An encrypted PDF on Kition One is therefore edited by one person at a time, the
+others following (the host's whole-document mode), not co-edited.
+
+### The person's view
+
+The page shown and the camera (`x`, `y`, `zoom`) are kept by the host per person and device, by
+document id (Kit UI protocol section 7n, capability `view-state`), in the shape every kit shares:
+`{ v: 1, page, camera: { x, y, zoom } }`, with `page` the page's number as text
+(`web/src/viewState.ts`, `web/src/viewStateShape.ts`). Never in the file, the replica or the
+shared changes. With a host that keeps it, the opening fit waits until it is read and then shows
+the page it names at its zoom (a page that is gone leaves the opening fit); it is written a second
+after the view stops changing, when the page changes, when the page goes away and with each save.
+A host that keeps no view state opens every document at the fit.
+
 ## Rendering and text
 
 - Pages are rasterized on the CPU by the vendored `hayro` family (`hayro`, `hayro-interpret`,

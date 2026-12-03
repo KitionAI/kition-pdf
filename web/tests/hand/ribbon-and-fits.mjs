@@ -11,7 +11,9 @@ import { AURORA_PAGES, AURORA_PER_PAGE, MARKS, handPdf } from './fixture.mjs'
 import { FILE, openHand } from './harness.mjs'
 
 const which = process.argv[2] ?? 'chromium'
-const hand = await openHand('hand-ribbon-and-fits', which)
+// A host that keeps the person's view of each document (capability `view-state`): a file opened
+// again comes back to the view it was left at.
+const hand = await openHand('hand-ribbon-and-fits', which, { query: 'locale=en-US&view-state=1' })
 const { page, kit, step, until, part, finish, mod, openFixture, ask, focused, toScreen, settle, press, status, view, pages } = hand
 
 /** The middle of line `i` (1-based) of a fixture page, page-local points from the top-left. */
@@ -124,6 +126,9 @@ try {
     await settle(600)
     await step('a file opened again shows the page it was left at', (await status()) === left, `${await status()} (left at ${left})`)
     await step('at the zoom it was left at', Math.abs((await view()).zoom - leftZoom) <= leftZoom * 0.02, `${(await view()).zoom.toFixed(3)} vs ${leftZoom.toFixed(3)}`)
+    // Kept by the host, not the file: the page and the camera in the shape every kit shares.
+    const kept = await page.evaluate((file) => window.devHost.history.viewState(file)?.state ?? null, FILE)
+    await step('the host keeps the view as { v: 1, page, camera }', kept?.v === 1 && kept.page === '5' && ['x', 'y', 'zoom'].every((key) => Number.isFinite(kept.camera?.[key])), JSON.stringify(kept))
     // Fit Width takes the widest page (page 8 is turned to landscape) and holds still.
     await press('Home')
     await press(`${mod}+2`)

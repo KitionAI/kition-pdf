@@ -6,8 +6,8 @@ intent: >-
   current page's width), and a document always opened at Fit Width. Now, in continuous pages Fit Width and Fit Page
   take the document's widest and tallest page and hold still while pages of other sizes scroll
   past, so the landscape page fits the window; a document opens at Fit Page, and a file opened
-  again goes back to the page and zoom it was left at (kept in the browser's storage by the
-  file's path and shape, never in the file). web/tests/hand/ribbon-and-fits.mjs fits the width on a
+  again goes back to the page and zoom it was left at (kept by a host that keeps the person's
+  view, capability view-state, never in the file). web/tests/hand/ribbon-and-fits.mjs fits the width on a
   document with a landscape page, scrolls to it, and reopens the file.
 layer: gate
 dimension: function
