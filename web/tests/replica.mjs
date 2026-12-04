@@ -122,12 +122,13 @@ try {
   step('the objects made before the change keep their ids', madeComment !== null && made.includes(madeComment) && now === madeComment, `${madeComment} then ${now}`)
   step('the stored replica is still kept', await page.evaluate((path) => window.devHost.history.replica(path) !== null, path))
 
-  // The control: the same file opened alone starts another history, which does not hold it.
+  // The control: the same file opened alone keeps the docId the file names (P4, owner approved
+  // 2026-12-04) but starts another history, which does not hold the earlier version.
   await page.evaluate((bytes) => window.devHost.open('Sample.pdf', new Uint8Array(bytes).buffer), Array.from(changed))
   await until(async () => (await titles()).includes('Outside'))
   await ask('bookmark.add', { page: 1, title: 'Alone' })
   const alone = await changesSince(before)
-  step('a file opened alone has another replica', (await docId()) !== id && alone.changes === null && !alone.error, `${await docId()} ${why(alone)}`)
+  step('a file opened alone keeps its docId and has no earlier history', (await docId()) === id && alone.changes == null && (!alone.error || /history missing/.test(alone.error)), `${await docId()} ${why(alone)}`)
 } catch (error) {
   failures += 1
   console.log(`FAIL ${error instanceof Error ? error.message.split('\n')[0] : String(error)}`)
