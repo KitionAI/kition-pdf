@@ -1454,6 +1454,8 @@ export function App({ host, phrase }: { host: HostConnection; phrase: Phrases })
       if (change.color && item && !item.locked && item.type === def.subtype && editor.enabled('comment.edit')) void leased.run('comment.edit', { ...commentRef(item), color: change.color })
     } else if (item && !item.locked) {
       const key = styleKey(item)
+      // The keyboard goes back to the pages after a choice in the bar, as for a tool's look.
+      focusPages()
       return leased.run('comment.edit', { ...commentRef(item), ...change }).then((done) => {
         if (done != null && (change.opacity != null || change.width != null)) knownStyles.current.set(key, { ...knownStyles.current.get(key), ...(change.opacity != null ? { opacity: change.opacity } : {}), ...(change.width != null ? { width: change.width } : {}) })
       })

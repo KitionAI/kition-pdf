@@ -54,7 +54,7 @@ mod write;
 use std::collections::BTreeSet;
 use std::sync::Arc;
 
-use kition_kit::kdm::{ActorId, DocId, KdmError, ObjectId, Origin, Replica, Schema, Tx};
+use kition_kit::kdm::{ActorId, KdmError, ObjectId, Origin, Replica, Schema, Tx};
 use kition_kit::session::{BlobSink, BlobSource, Damage, KitError, KitModel};
 use kition_pdf_cos::Document;
 
@@ -229,7 +229,7 @@ impl KitModel for PdfModel {
     fn import(_name: &str, bytes: &[u8], blobs: &mut dyn BlobSink, actor: ActorId) -> Result<Replica> {
         let doc = decode(bytes, None)?;
         let mut ids = Ids::new(actor.get());
-        let doc_id = identity::embedded(&doc).unwrap_or_else(DocId::new);
+        let doc_id = identity::of(&doc);
         let (replica, _) =
             Replica::create_with(Self::schema(), doc_id, actor, &Origin::system("import"), |tx| write_document(tx, &doc, &doc, &mut ids, blobs))
                 .map_err(kit_err)?;

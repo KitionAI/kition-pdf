@@ -96,7 +96,10 @@ invalidate a signature, and the trailer's `/ID` changes when other programs save
   leaves its bytes alone. A file certified with DocMDP level 1 never gets one. A save keeps the id
   a file already carries.
 - Opening a file that carries an id makes its replica under that id, so a byte copy is the same
-  document; a file without one gets a new id, kept across replica resets.
+  document. A file without one has the id its bytes name (a version 8 UUID of their SHA-256), so
+  the same file opened twice, in the editor or headless, is the same document and saves the same
+  bytes; the id is kept across replica resets. A document the kit creates (New, from images or
+  text) carries a new id from the start.
 - `file.identity` reads it and `file.fork` writes a new one into the copy, as one incremental
   update (`bindings/headless/src/identity.rs`; the protocol reads an identity as an embedded
   replica, so the kit answers with a replica that holds only the id). A file another program wrote

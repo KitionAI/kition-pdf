@@ -21,6 +21,28 @@ pub fn embedded(doc: &Document) -> Option<DocId> {
     DocId::parse(&kition_pdf_cos::info_doc_id(doc)?).ok()
 }
 
+/// The document id of the file `doc` was read from: the one it carries, else the one its bytes
+/// name ([`from_content`]). The same file opened twice, in the editor or headless, is the same
+/// document until a save writes the id into it.
+pub fn of(doc: &Document) -> DocId {
+    embedded(doc).unwrap_or_else(|| from_content(doc.bytes()))
+}
+
+/// The document id a file that carries none has: a UUID (version 8) made of the SHA-256 of its
+/// bytes.
+pub fn from_content(bytes: &[u8]) -> DocId {
+    let hash = kition_kit::session::sha256_hex(bytes);
+    let mut hex: Vec<char> = hash.chars().take(32).collect();
+    hex.resize(32, '0');
+    // Version 8 (a UUID of one's own making), variant 10 (RFC 9562).
+    hex[12] = '8';
+    let variant = hex[16].to_digit(16).unwrap_or(0) & 0x3 | 0x8;
+    hex[16] = char::from_digit(variant, 16).unwrap_or('8');
+    let hex: String = hex.into_iter().collect();
+    let text = format!("{}-{}-{}-{}-{}", &hex[0..8], &hex[8..12], &hex[12..16], &hex[16..20], &hex[20..32]);
+    DocId::parse(&text).unwrap_or_default()
+}
+
 /// Whether a save may write a document id into the file: not into one certified with DocMDP
 /// level 1, which allows no change at all.
 pub fn may_carry(doc: &Document) -> bool {

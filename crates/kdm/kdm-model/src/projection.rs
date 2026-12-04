@@ -432,7 +432,10 @@ pub fn project_keyed(doc: &Document, key: &dyn Fn(u32) -> String) -> Projection 
             f.insert("id".into(), json!(comment.id));
             f.insert("type".into(), json!(name(doc, annot, b"Subtype")));
             f.insert("index".into(), json!(comment.index));
-            f.insert("contents".into(), json!(text(doc, annot, b"Contents")));
+            let contents = text(doc, annot, b"Contents");
+            // A comment with text holds it as its body too (the replica writes `bodySet` with it).
+            f.insert("bodySet".into(), if contents.is_some() { json!(true) } else { Value::Null });
+            f.insert("contents".into(), json!(contents));
             f.insert("author".into(), json!(text(doc, annot, b"T")));
             f.insert("modified".into(), json!(text(doc, annot, b"M")));
             f.insert("rect".into(), rect(&numbers(doc, annot.get(b"Rect"))));

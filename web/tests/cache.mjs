@@ -70,6 +70,9 @@ try {
   // A single init script guarantees installation order for the two Worker observers.
   // Carried pixels: the canvas fills its margins in slices after the page is drawn; those leave the page shown.
   await context.addInitScript({ content: `(${installPerformanceProbe.toString()})({ carriedPixels: true });\n(${installCacheQuietProbe.toString()})();` })
+  // The editor's autosave off: a save a second after the measured edit would render the pages
+  // again between the measured steps.
+  await context.addInitScript(() => window.localStorage.setItem('kit.pdf.autosave', 'off'))
   const page = await context.newPage()
   page.setDefaultTimeout(options.timeoutMs)
   page.on('pageerror', error => report.pageErrors.push(safeError(error)))

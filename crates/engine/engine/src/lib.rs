@@ -3535,7 +3535,12 @@ impl Session {
     }
 
     fn write_new(&self, doc: &kition_pdf_cos::Document) -> Result<Arc<Vec<u8>>, EditError> {
-        let opts = SaveOptions { mod_date: self.now().map(kition_pdf_cos::pdf_date), ..SaveOptions::default() };
+        // A new document is one of its own from the start: it carries a new document id.
+        let opts = SaveOptions {
+            mod_date: self.now().map(kition_pdf_cos::pdf_date),
+            doc_id: Some(kdm_model::kition_kit::kdm::DocId::new().to_string()),
+            ..SaveOptions::default()
+        };
         write_full(doc, &opts).map(Arc::new).map_err(|e| EditError::Write(e.to_string()))
     }
 

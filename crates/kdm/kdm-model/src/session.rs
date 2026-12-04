@@ -65,7 +65,7 @@ impl PdfSession {
     /// written in its creating transaction (not an undo step). The view is `doc` itself, with
     /// its own object numbers.
     pub fn create(doc: &Document, password: Option<&str>) -> Result<Self> {
-        Self::create_as(doc, password, crate::identity::embedded(doc).unwrap_or_else(DocId::new))
+        Self::create_as(doc, password, crate::identity::of(doc))
     }
 
     /// [`PdfSession::create`] under the document id `doc_id`; the id the file carries wins

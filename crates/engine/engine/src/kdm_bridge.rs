@@ -84,16 +84,31 @@ pub struct Link {
     /// The document id when there is no replica: the one the file carries, or the one the
     /// replica had before a reset (a replica made again keeps it).
     pub(crate) identity: Option<KdmDocId>,
+    /// The bytes of the file the document was read from: a file that carries no id has the one
+    /// they name ([`kdm_model::identity::from_content`]), worked out when first asked for.
+    source: Option<Arc<Vec<u8>>>,
+    content_id: std::sync::OnceLock<KdmDocId>,
 }
 
 impl Link {
     pub(crate) fn new(cos: Option<&kition_pdf_cos::Document>) -> Self {
-        Self { synced: cos.cloned(), identity: cos.and_then(kdm_model::identity::embedded), ..Self::default() }
+        Self {
+            synced: cos.cloned(),
+            identity: cos.and_then(kdm_model::identity::embedded),
+            source: cos.map(|cos| cos.bytes().clone()),
+            ..Self::default()
+        }
     }
 
-    /// The document id: the replica's, else the one it had or the file carries.
+    /// The document id: the replica's, else the one it had or the file carries, else the one the
+    /// file's bytes name (the same file opened twice is the same document until a save writes it).
     pub(crate) fn doc_id(&self) -> Option<KdmDocId> {
-        self.kdm.as_ref().map(PdfSession::doc_id).or(self.identity)
+        self.kdm.as_ref().map(PdfSession::doc_id).or_else(|| self.file_identity())
+    }
+
+    /// The id the document had or the file carries, else the one the file's bytes name.
+    fn file_identity(&self) -> Option<KdmDocId> {
+        self.identity.or_else(|| self.source.as_ref().map(|bytes| *self.content_id.get_or_init(|| kdm_model::identity::from_content(bytes))))
     }
 
     /// What a save writes as the file's document id (`SaveOptions::doc_id`), when `cos` carries
@@ -103,14 +118,14 @@ impl Link {
         if kition_pdf_cos::info_doc_id(cos).is_some() || !kdm_model::identity::may_carry(cos) {
             return None;
         }
-        Some(self.doc_id().unwrap_or_else(KdmDocId::new).to_string())
+        Some(self.doc_id().unwrap_or_default().to_string())
     }
 
     /// The replica, made now from what it last saw if there is none yet.
     pub(crate) fn ensure(&mut self, password: Option<&str>) -> Option<&mut PdfSession> {
         if self.kdm.is_none() {
             let base = self.synced.as_ref()?;
-            match PdfSession::create_as(base, password, self.identity.unwrap_or_else(KdmDocId::new)) {
+            match PdfSession::create_as(base, password, self.file_identity().unwrap_or_default()) {
                 Ok(kdm) => {
                     self.identity = Some(kdm.doc_id());
                     self.kdm = Some(kdm);
