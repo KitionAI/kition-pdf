@@ -23,6 +23,8 @@ const server = await createServer({ configFile: new URL('../vite.config.ts', imp
 await server.listen()
 const browser = await (which === 'webkit' ? webkit : chromium).launch()
 const page = await browser.newPage({ viewport: { width: 1440, height: 900 } })
+// The editor's autosave off: this test saves with the Save button, which shows only while unsaved.
+await page.addInitScript(() => window.localStorage.setItem('kit.pdf.autosave', 'off'))
 const kit = page.frameLocator('#kit')
 const errors = []
 page.on('pageerror', (error) => errors.push(error.message))

@@ -75,6 +75,8 @@ try {
   await server.listen()
   browser = await ({ chromium, webkit })[options.browser].launch(); report.browserVersion = browser.version()
   context = await browser.newContext({ viewport: { width: 1440, height: 900 }, deviceScaleFactor: 1 })
+  // The editor's autosave off: the scenarios hold unsaved edits and save with the Save button.
+  await context.addInitScript(() => window.localStorage.setItem('kit.pdf.autosave', 'off'))
   page = await context.newPage(); page.setDefaultTimeout(60000)
   page.on('pageerror', error => report.pageErrors.push(safe(error)))
   await page.route('**/sample/Sample.pdf', route => route.fulfill({ status: 404, body: '' }))

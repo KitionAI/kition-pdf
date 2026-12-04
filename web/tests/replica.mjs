@@ -23,6 +23,8 @@ await server.listen()
 const origin = `http://127.0.0.1:${server.httpServer.address().port}`
 const browser = await (which === 'webkit' ? webkit : chromium).launch()
 const page = await (await browser.newContext({ viewport: { width: 1280, height: 800 } })).newPage()
+// The editor's autosave off: this test saves with the Save button, which shows only while unsaved.
+await page.addInitScript(() => window.localStorage.setItem('kit.pdf.autosave', 'off'))
 const errors = []
 let failures = 0
 page.on('pageerror', (error) => errors.push(error.message))

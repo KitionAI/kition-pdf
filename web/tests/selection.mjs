@@ -64,6 +64,8 @@ try {
     const result = { dpr, status: 'running', geometry, checks: lifecycleNames.map(name => ({ name, status: 'untested' })), clipboard: { status: 'untested' }, pageErrors: [], errors: [] }
     report.cases.push(result)
     const context = await browser.newContext({ viewport: { width: 1440, height: 900 }, deviceScaleFactor: dpr })
+    // The editor's autosave off: the lifecycle checks save with the Save button, which shows only while unsaved.
+    await context.addInitScript(() => window.localStorage.setItem('kit.pdf.autosave', 'off'))
     if (options.browser === 'chromium') await context.grantPermissions(['clipboard-read', 'clipboard-write'])
     try {
       const page = await context.newPage(); page.setDefaultTimeout(options.timeoutMs)

@@ -2080,6 +2080,7 @@ export function App({ host, phrase }: { host: HostConnection; phrase: Phrases })
         tab={active.id}
         onTab={setTab}
         canvas={canvas}
+        autosave
         zoom={canvasView ? zoom : null}
         onKeyDown={keyDown}
         onFit={fitPage}
