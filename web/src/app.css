@@ -828,9 +828,13 @@ input.pdf-form-control[type='radio'][data-focused] {
   text-align: center;
 }
 
-/* A read-only document's pages draw no focus ring: the ring reads as a place to edit. The pages are
-   no tab stop (tabindex -1); the controls around them keep their rings. */
-.pdf-pages[data-read-only]:focus-visible {
+/* The pages draw no focus ring. They take the keyboard from a script (an opened document, a closed
+   dialog: `focusPages`) and on a press, and the global `:focus-visible` ring counted a script's focus
+   at load as visible: a ring in the accent colour around the whole canvas area. On a read-only
+   document a ring would also read as a place to edit. The pages are no tab stop (tabindex -1); the
+   controls around them keep their rings. */
+.pdf-pages:focus,
+.pdf-pages:focus-visible {
   outline: none;
 }
 

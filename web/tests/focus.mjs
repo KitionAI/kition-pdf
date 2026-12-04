@@ -25,6 +25,24 @@ try {
   }
   await page.waitForTimeout(500)
 
+  // An opened document gives the pages the keyboard (`focusPages`), and a click on them does too:
+  // neither draws a ring around the whole canvas area (the global `:focus-visible` ring counts a
+  // script's focus at load as visible). The pages are no tab stop; the controls keep their rings.
+  const pagesRing = (how) => kit.locator('.pdf-pages').evaluate((pages, how) => {
+    if (how === 'script') pages.focus({ preventScroll: true })
+    const style = getComputedStyle(pages)
+    return { focused: document.activeElement === pages, visible: pages.matches(':focus-visible'), outline: `${style.outlineStyle} ${style.outlineWidth}` }
+  }, how)
+  const opened = await pagesRing('open')
+  console.log(`the pages after open (${which}): ${JSON.stringify(opened)}`)
+  assert(!opened.focused || opened.outline.startsWith('none') || opened.outline.endsWith(' 0px'), `the opened pages draw no focus ring: ${JSON.stringify(opened)}`)
+  const scripted = await pagesRing('script')
+  assert.equal(scripted.focused, true, '(setup) the pages take the focus from a script')
+  assert(scripted.outline.startsWith('none') || scripted.outline.endsWith(' 0px'), `the pages focused by a script draw no focus ring: ${JSON.stringify(scripted)}`)
+  await kit.getByTestId('kit-canvas-surface').click({ position: { x: 5, y: 5 } })
+  const clicked = await pagesRing('click')
+  assert(!clicked.focused || clicked.outline.startsWith('none') || clicked.outline.endsWith(' 0px'), `the pages clicked draw no focus ring: ${JSON.stringify(clicked)}`)
+
   // The find bar (the frame's): hidden while full screen, back after it.
   await app.focus()
   await page.keyboard.press('ControlOrMeta+f')
