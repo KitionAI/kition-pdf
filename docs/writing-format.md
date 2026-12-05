@@ -310,7 +310,7 @@ Defaults the engine states in its schemas (other defaults are named in the param
 
 ### Bookmarks
 
-- `bookmark.list` (reads): The bookmarks in outline order, one page at a time: each with its path (1-based, as the other bookmark tools take it), title, target page and open state, and its children on the same page. next is the offset of the following page, or null at the end. Bookmarks nested deeper than 33 levels are not listed.
+- `bookmark.list` (reads): The bookmarks in outline order, one page at a time: each with its path (1-based, as the other bookmark tools take it), title, target page (left out when it goes to none) and open state, and its children on the same page. next is the offset of the following page, or null at the end. Bookmarks nested deeper than 33 levels are not listed.
   - `limit` integer, Bookmarks in the page (default 100) (maximum 1000, minimum 1)
   - `offset` integer, Where the page starts, counted from 0 (the previous page's next) (minimum 0)
 - `bookmark.add` (writes): Add a bookmark that goes to a page, under a parent bookmark (or at the top level), at a position. Undoable.
@@ -500,7 +500,7 @@ Defaults the engine states in its schemas (other defaults are named in the param
 
 ### Comment
 
-- `comment.list` (reads): Every comment thread (an annotation other than links, form widgets, pop-ups and replies) in document order: its id, anchor { page, point, label } (page as a string, point the top-left of its rectangle), resolved (its review state is accepted, rejected, cancelled or completed), comments (the thread's first comment, then its replies, each with id, author, name, body and created), and this kit's own page, index, type, rectangle, rects (one page-local rectangle per visible text markup quad), colour, reviewState (none, accepted, rejected, cancelled, completed or null), marked and locked.
+- `comment.list` (reads): Every comment thread (an annotation other than links, form widgets, pop-ups and replies) in document order: its id, anchor { page, point, label } (page as a string, point the top-left of its rectangle), resolved (its review state is accepted, rejected, cancelled or completed), comments (the thread's first comment, then its replies, each with id, author, name, body and created: ISO 8601 UTC, empty when the file gives no date), and this kit's own page, index, type, rectangle, rects (one page-local rectangle per visible text markup quad), colour (#RRGGBB, or a grey or CMYK colour as {gray} or {cmyk} with fractions from 0 to 1), reviewState (none, accepted, rejected, cancelled or completed; left out when no reply set one), marked and locked. A member the thread does not have is left out.
   - `author` string, Only threads with a comment by this author.
   - `page` integer, Only this page. (minimum 1)
   - `resolved` boolean, Only resolved threads (true) or only open ones (false). Default: both.

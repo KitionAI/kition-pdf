@@ -142,7 +142,7 @@ fn tool_name(command: &str) -> &str {
 }
 
 /// Marks what a command's parameters address ([`premises`]): a comment thread's `id` is its
-/// target, a `Comment`'s tool id; a page number (`page`, `pages`, `toPage`, a move's `to`, an
+/// target, an `Annotation`'s tool id; a page number (`page`, `pages`, `toPage`, a move's `to`, an
 /// insertion's `at`) and an item's `index` are places, which [`KitDocument::under`] answers with
 /// the objects there now.
 fn mark_addresses(command: &mut KitCommand) {
@@ -161,7 +161,7 @@ fn mark_addresses(command: &mut KitCommand) {
     // A comment's own writes; `comment.add` makes one and `comment.hide` is a view setting.
     if id.starts_with("comment.") && !matches!(id, "comment.add" | "comment.hide") {
         command.targets = Some("id");
-        command.object_types = &[("id", &["Comment"])];
+        command.object_types = &[("id", &["Annotation"])];
         return;
     }
     let has = |key: &str| command.schema.as_ref().and_then(|schema| schema.get(key)).is_some();

@@ -183,13 +183,13 @@ fn readings(doc: &mut PdfDocument) -> Vec<Row> {
             &["covered"],
         ),
         // annot reply: copies the comment's /Rect and /C. was: only that it is there.
-        row("comment.reply", json!({ "id": c21, "body": "r" }), &[("comment:2/1", &["rect", "color"])], &[], &[]),
-        row("comment.setReviewState", json!({ "id": c11, "state": "accepted" }), &[("comment:1/1", &["status", "rect", "color"])], &[], &[]),
+        row("comment.reply", json!({ "id": c21, "body": "r" }), &[("comment:2/1", &["pdfRect", "color"])], &[], &[]),
+        row("comment.setReviewState", json!({ "id": c11, "state": "accepted" }), &[("comment:1/1", &["status", "pdfRect", "color"])], &[], &[]),
         // comment.resolve: reads the state the thread has, then writes a state reply like
         // comment.setReviewState.
-        row("comment.resolve", json!({ "id": c11 }), &[("comment:1/1", &["status", "rect", "color"])], &[], &[]),
+        row("comment.resolve", json!({ "id": c11 }), &[("comment:1/1", &["status", "pdfRect", "color"])], &[], &[]),
         // annot set_marked: copies /Rect.
-        row("comment.mark", json!({ "id": c31, "marked": true }), &[("comment:3/1", &["marked", "rect"])], &[], &[]),
+        row("comment.mark", json!({ "id": c31, "marked": true }), &[("comment:3/1", &["marked", "pdfRect"])], &[], &[]),
         row("comment.lock", json!({ "id": c31, "locked": true }), &[("comment:3/1", &["locked"])], &[], &[]),
         row("comment.edit", json!({ "id": c21, "body": "x" }), &[("comment:2/1", &["contents", "type"])], &[], &[]),
         // New text in a text box refits the box (annot set_contents fitted_box: /Rect, /BS).
@@ -197,7 +197,7 @@ fn readings(doc: &mut PdfDocument) -> Vec<Row> {
         row(
             "comment.edit",
             json!({ "id": ctb, "body": "longer text" }),
-            &[(&format!("comment:3/{tb}"), &["contents", "type", "rect", "width"])],
+            &[(&format!("comment:3/{tb}"), &["contents", "type", "pdfRect", "width"])],
             &[],
             &[],
         ),
@@ -206,7 +206,7 @@ fn readings(doc: &mut PdfDocument) -> Vec<Row> {
         row(
             "comment.move",
             json!({ "id": c21, "anchor": { "point": { "x": 105, "y": 105 } } }),
-            &[("page:2", G), ("comment:2/1", &["rect"])],
+            &[("page:2", G), ("comment:2/1", &["pdfRect"])],
             &[],
             &[],
         ),
@@ -337,7 +337,7 @@ fn readings(doc: &mut PdfDocument) -> Vec<Row> {
         row(
             "link.edit",
             json!({ "page": 1, "index": l1, "rect": [10, 10, 60, 30] }),
-            &[("page:1", G), (&format!("link:1/{l1}"), &["rect"]), ("comment:1/1", STAR)],
+            &[("page:1", G), (&format!("link:1/{l1}"), &["pdfRect"]), ("comment:1/1", STAR)],
             &[("pdf", "pages"), ("page:1", "links")],
             &[],
         ),

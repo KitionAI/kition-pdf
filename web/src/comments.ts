@@ -9,7 +9,8 @@ export type Thread = {
   type: string
   rects?: number[][]
   rect?: number[] | null
-  color?: string | null
+  /** `#RRGGBB`, or a grey or CMYK colour as `{ gray }` or `{ cmyk }` (fractions from 0 to 1). */
+  color?: string | { gray: number } | { cmyk: number[] } | null
   reviewState?: string | null
   resolved?: boolean
   marked?: boolean
@@ -48,7 +49,8 @@ export function commentItem(thread: Thread): CommentItem {
     modified: first?.created ?? null,
     rect: thread.rect,
     rects: thread.rects,
-    color: thread.color,
+    // The editor draws and picks RGB colours only.
+    color: typeof thread.color === 'string' ? thread.color : null,
     status: thread.reviewState ?? null,
     locked: thread.locked,
     replies: replies.map(reply),
@@ -82,7 +84,8 @@ export function statusOf(item: Pick<CommentItem, 'status'>): (typeof STATUSES)[n
 /** A PDF date (`D:20261127093000+01'00'`, or an ISO date) as a time, or null. */
 export function pdfDate(text: string | null | undefined): Date | null {
   if (!text) return null
-  // `comment.list` answers `2026-11-20 10:00` (WebKit's Date does not read that form).
+  // A date without a time zone, `2026-11-20 10:00`, is local time (WebKit's Date does not read
+  // that form); `comment.list` answers ISO 8601 in UTC, `2026-11-20T09:00:00Z`.
   const plain = /^(\d{4})-(\d{2})-(\d{2})[ T](\d{2}):(\d{2})(?::(\d{2}))?$/.exec(text.trim())
   if (plain) {
     const [year, month, day, hour, minute, second = '0'] = plain.slice(1).map((part) => part ?? '0')

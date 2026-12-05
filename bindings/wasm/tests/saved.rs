@@ -139,8 +139,9 @@ fn every_write_on_every_fixture_is_what_its_saved_file_opens_as() {
     assert!(problems.is_empty(), "{problems:#?}");
 }
 
-/// The typed objects a replica holds, by tool id: each one's fields (lists left out) and where it
-/// is (its holder's tool id and its place there).
+/// The typed objects a replica holds, by tool id: each one's fields (lists left out, and registers
+/// that are not set, as the projection leaves them out) and where it is (its holder's tool id and
+/// its place there).
 fn replica_objects(snapshot: &[u8]) -> std::collections::BTreeMap<String, Value> {
     use kition_kit::session::KitModel;
     let replica = kition_kit::kdm::Replica::load(kdm_model::PdfModel::schema(), snapshot, kition_kit::kdm::ActorId::random()).unwrap();
@@ -151,15 +152,16 @@ fn replica_objects(snapshot: &[u8]) -> std::collections::BTreeMap<String, Value>
             .iter()
             .filter(|(_, field)| !field.kind.is_container())
             .map(|(name, _)| (name.clone(), replica.get(id, name).unwrap_or(Value::Null)))
+            .filter(|(_, value)| !value.is_null())
             .collect()
     };
     let root = kdm_model::root_id();
     for (at, page) in replica.list(&root, "pages").unwrap().iter().enumerate() {
         let tool = format!("page:{}", replica.get(page, "id").unwrap().as_str().unwrap());
         out.insert(tool.clone(), json!({ "fields": fields_of(page, "Page"), "at": ["pdf", at] }));
-        for (place, comment) in replica.list(page, "comments").unwrap().iter().enumerate() {
+        for (place, comment) in replica.list(page, "annotations").unwrap().iter().enumerate() {
             let id = replica.get(comment, "id").unwrap().as_str().unwrap().to_owned();
-            out.insert(id, json!({ "fields": fields_of(comment, "Comment"), "at": [tool, place] }));
+            out.insert(id, json!({ "fields": fields_of(comment, "Annotation"), "at": [tool, place] }));
         }
         for (place, link) in replica.list(page, "links").unwrap().iter().enumerate() {
             let id = replica.get(link, "id").unwrap().as_str().unwrap().to_owned();
@@ -169,6 +171,16 @@ fn replica_objects(snapshot: &[u8]) -> std::collections::BTreeMap<String, Value>
     for (at, field) in replica.list(&root, "fields").unwrap().iter().enumerate() {
         let tool = format!("field:{}", replica.get(field, "id").unwrap().as_str().unwrap());
         out.insert(tool, json!({ "fields": fields_of(field, "Field"), "at": ["pdf", at] }));
+    }
+    for (at, thread) in replica.list(&root, "comments").unwrap().iter().enumerate() {
+        let tool = format!("thread:{}", replica.get(thread, "annotation").unwrap().as_str().unwrap());
+        out.insert(tool.clone(), json!({ "fields": fields_of(thread, "CommentThread"), "at": ["pdf", "comments", at] }));
+        for (place, comment) in replica.list(thread, "comments").unwrap().iter().enumerate() {
+            let id = format!("comment:{}", replica.get(comment, "annotation").unwrap().as_str().unwrap());
+            let mut fields = fields_of(comment, "Comment");
+            fields.insert("body".into(), json!(replica.text(comment, "body").unwrap()));
+            out.insert(id, json!({ "fields": fields, "at": [tool, place] }));
+        }
     }
     let mut levels = vec![(root.clone(), "pdf".to_owned(), "bookmarks")];
     while let Some((holder, holder_tool, list)) = levels.pop() {
@@ -183,7 +195,7 @@ fn replica_objects(snapshot: &[u8]) -> std::collections::BTreeMap<String, Value>
 
 /// The typed objects a document reads as (its projection), in [`replica_objects`]' form.
 fn projected(doc: &PdfDocument) -> std::collections::BTreeMap<String, Value> {
-    use kition_pdf_engine::projection::{bookmark_tool_id, field_tool_id, page_tool_id};
+    use kition_pdf_engine::projection::{bookmark_tool_id, comment_tool_id, field_tool_id, page_tool_id, thread_tool_id};
     let objects = doc.objects();
     let mut out = std::collections::BTreeMap::new();
     for (at, page) in objects.pages.iter().enumerate() {
@@ -198,6 +210,13 @@ fn projected(doc: &PdfDocument) -> std::collections::BTreeMap<String, Value> {
     }
     for (at, field) in objects.fields.iter().enumerate() {
         out.insert(field_tool_id(&field.id), json!({ "fields": field.fields, "at": ["pdf", at] }));
+    }
+    for (at, thread) in objects.threads.iter().enumerate() {
+        let tool = thread_tool_id(&thread.id);
+        out.insert(tool.clone(), json!({ "fields": thread.fields, "at": ["pdf", "comments", at] }));
+        for (place, comment) in thread.comments.iter().enumerate() {
+            out.insert(comment_tool_id(&comment.id), json!({ "fields": comment.fields, "at": [tool, place] }));
+        }
     }
     let mut levels: Vec<(String, &[kition_pdf_engine::projection::BookmarkView])> = vec![("pdf".to_owned(), &objects.bookmarks)];
     while let Some((holder, list)) = levels.pop() {

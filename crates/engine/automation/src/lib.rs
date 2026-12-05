@@ -1883,7 +1883,11 @@ fn nest_rows(rows: &[kition_pdf_engine::BookmarkRow]) -> Vec<Value> {
             close_row(&mut open, &mut roots);
         }
         let path: Vec<usize> = row.path.iter().map(|p| p.saturating_add(1)).collect();
-        let fields = json!({ "path": path, "title": row.title, "page": row.page.map(|p| p.saturating_add(1)), "open": row.open });
+        let mut fields = json!({ "path": path, "title": row.title, "open": row.open });
+        // A bookmark that goes to no page has no `page`.
+        if let Some(page) = row.page {
+            fields["page"] = json!(page.saturating_add(1));
+        }
         open.push((depth, fields, Vec::new()));
     }
     while !open.is_empty() {
@@ -1946,6 +1950,7 @@ pub(crate) fn summary(d: &Document) -> Value {
 
 fn info(d: &Document) -> Value {
     let i = &d.info;
+    let objects = d.projection().unwrap_or_default();
     let page1 = |p: usize| p + 1;
     let mut security = security(d);
     if let Some(s) = d.security_summary() {
@@ -1974,10 +1979,28 @@ fn info(d: &Document) -> Value {
         // Rectangles use the tools' convention (top-left of the displayed page, like
         // comment.list and link.list), not raw PDF user space, so they can be fed back to
         // geometry-taking tools.
-        "annotations": i.annotations.iter().map(|a| json!({
-            "page": page1(a.page), "type": a.subtype, "author": a.author, "contents": a.contents,
-            "modified": a.modified, "name": a.name, "in_reply_to": a.in_reply_to, "rect": view_rect(i, a.page, a.rect),
-        })).collect::<Vec<_>>(),
+        // A member the annotation does not have is left out; `modified` is ISO 8601 UTC, as the
+        // object model's `Annotation` reads it.
+        "annotations": i.annotations.iter().map(|a| {
+            let mut entry = json!({ "page": page1(a.page), "type": a.subtype, "rect": view_rect(i, a.page, a.rect) });
+            let modified = objects
+                .page(a.page as u64 + 1)
+                .and_then(|page| page.comments.iter().find(|c| c.index == a.index + 1))
+                .and_then(|c| c.fields.get("modified").cloned());
+            let optional = [
+                ("author", a.author.clone().map(Value::String)),
+                ("contents", a.contents.clone().map(Value::String)),
+                ("modified", modified),
+                ("name", a.name.clone().map(Value::String)),
+                ("in_reply_to", a.in_reply_to.clone().map(Value::String)),
+            ];
+            for (key, value) in optional {
+                if let Some(value) = value {
+                    entry[key] = value;
+                }
+            }
+            entry
+        }).collect::<Vec<_>>(),
         "fields": i.fields.iter().map(|f| json!({
             "name": f.name, "kind": format!("{:?}", f.kind), "value": f.value, "page": f.page.map(page1),
             "tooltip": f.tooltip, "has_actions": f.has_actions,

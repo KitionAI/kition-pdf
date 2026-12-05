@@ -28,11 +28,11 @@ impl PdfDocument {
         };
         let mut rows = Vec::new();
         for (index, page) in pages.iter().enumerate() {
-            for (field, kind) in [("comments", "comment"), ("links", "link")] {
+            for (field, kind) in [("annotations", "comment"), ("links", "link")] {
                 for id in replica.list(page, field).map_err(engine_error)? {
                     let parent = if kind == "comment" { get(&id, "replyTo") } else { Value::Null };
                     rows.push(json!({"id":id.as_str(),"tool":get(&id,"id"),"kind":kind,"page":index+1,"parent":parent,
-                        "index":get(&id,"index"),"rect":geometry(index, &get(&id,"rect"))}));
+                        "index":get(&id,"index"),"rect":geometry(index, &get(&id,"pdfRect"))}));
                 }
             }
         }
@@ -40,7 +40,7 @@ impl PdfDocument {
             let widgets = get(&id, "widgets");
             for widget in widgets.as_array().into_iter().flatten() {
                 if let Some(page) = page_for(&widget["page"]) {
-                    rows.push(json!({"id":id.as_str(),"tool":get(&id,"name"),"kind":"field","page":page+1,"rect":geometry(page,&widget["rect"])}));
+                    rows.push(json!({"id":id.as_str(),"tool":get(&id,"name"),"kind":"field","page":page+1,"rect":geometry(page,&widget["pdfRect"])}));
                 }
             }
             if !rows.iter().any(|row| row["id"] == id.as_str()) {

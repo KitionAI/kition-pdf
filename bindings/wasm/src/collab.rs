@@ -695,8 +695,8 @@ mod tests {
     /// The KDM object id of the comment whose tool id is `tool`.
     fn comment_object(doc: &mut PdfDocument, tool: &str) -> String {
         let state = doc.replicated_state().unwrap();
-        let found = state["objects"].as_object().unwrap().iter().find(|(_, object)| object["$type"] == "Comment" && object["id"] == tool);
-        found.map(|(id, _)| id.clone()).unwrap_or_else(|| panic!("no Comment with tool id {tool}: {state}"))
+        let found = state["objects"].as_object().unwrap().iter().find(|(_, object)| object["$type"] == "Annotation" && object["id"] == tool);
+        found.map(|(id, _)| id.clone()).unwrap_or_else(|| panic!("no Annotation with tool id {tool}: {state}"))
     }
 
     /// The id the kit lists for the comment whose contents are `text`.

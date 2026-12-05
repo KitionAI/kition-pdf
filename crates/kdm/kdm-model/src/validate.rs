@@ -20,7 +20,7 @@ use crate::{KdmResult, root_id};
 pub(crate) fn validate(tx: &mut Tx<'_>, changed: &BTreeSet<ObjectId>) -> KdmResult<bool> {
     let mut wrote = false;
     for id in changed {
-        if tx.exists(id) && tx.object_type(id)? == "Comment" && tx.get(id, "bodySet")? == true {
+        if tx.exists(id) && tx.object_type(id)? == "Annotation" && tx.get(id, "bodySet")? == true {
             let body = Value::String(tx.text(id, "body")?);
             if tx.get(id, "contents")? != body {
                 tx.set(id, "contents", body)?;

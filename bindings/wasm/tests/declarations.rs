@@ -267,9 +267,11 @@ fn shuffled<T>(mut all: Vec<T>) -> Vec<T> {
 }
 
 /// Fields of an object that changed between two projections (`None`: it is gone).
+/// A member left out is not set (KitModel M28): one set on either side only changed too.
 fn changed_fields(before: &serde_json::Map<String, Value>, after: Option<&serde_json::Map<String, Value>>) -> Option<Vec<String>> {
     let after = after?;
-    Some(before.iter().filter(|(key, value)| after.get(*key) != Some(value)).map(|(key, _)| key.clone()).collect())
+    let keys: BTreeSet<&String> = before.keys().chain(after.keys()).collect();
+    Some(keys.into_iter().filter(|key| before.get(*key) != after.get(*key)).cloned().collect())
 }
 
 /// Fields that follow from a write's own change and say no more than it does: a comment's
@@ -380,15 +382,15 @@ fn expected() -> Vec<Expected> {
         (
             "comment.move",
             json!({ "id": "comment:2/1", "anchor": { "point": { "x": 105, "y": 105 } } }),
-            &[("page:2", G), ("comment:2/1", &["rect"])],
+            &[("page:2", G), ("comment:2/1", &["pdfRect"])],
             &[],
         ),
         ("comment.edit", json!({ "id": "comment:1/1", "opacity": 0.5, "width": 2 }), &[("comment:1/1", &["opacity", "width"])], &[]),
-        ("comment.setReviewState", json!({ "id": "comment:1/1", "state": "accepted" }), &[("comment:1/1", &["status", "rect", "color"])], &[]),
-        ("comment.mark", json!({ "id": "comment:3/1", "marked": true }), &[("comment:3/1", &["marked", "rect"])], &[]),
+        ("comment.setReviewState", json!({ "id": "comment:1/1", "state": "accepted" }), &[("comment:1/1", &["status", "pdfRect", "color"])], &[]),
+        ("comment.mark", json!({ "id": "comment:3/1", "marked": true }), &[("comment:3/1", &["marked", "pdfRect"])], &[]),
         ("comment.lock", json!({ "id": "comment:3/1", "locked": true }), &[("comment:3/1", &["locked"])], &[]),
         ("comment.delete", json!({ "id": "comment:3/1" }), &[("comment:3/1", &["*"])], &[]),
-        ("comment.reply", json!({ "id": "comment:2/1", "body": "r" }), &[("comment:2/1", &["rect", "color"])], &[]),
+        ("comment.reply", json!({ "id": "comment:2/1", "body": "r" }), &[("comment:2/1", &["pdfRect", "color"])], &[]),
         // comments.rs comment.add: the page, a point converted through its geometry; `find` reads its text.
         ("comment.add", json!({ "page": 2, "type": "note", "at": [300, 300], "body": "n" }), &[("page:2", G)], &[]),
         ("comment.add", json!({ "page": 1, "type": "highlight", "find": "Page" }), &[("page:1", G)], &["text"]),

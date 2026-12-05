@@ -304,7 +304,7 @@ pub fn tools() -> Vec<ToolDef> {
         t(
             "bookmark.list",
             "List bookmarks",
-            "The bookmarks in outline order, one page at a time: each with its path (1-based, as the other bookmark tools take it), title, target page and open state, and its children on the same page. next is the offset of the following page, or null at the end. Bookmarks nested deeper than 33 levels are not listed.",
+            "The bookmarks in outline order, one page at a time: each with its path (1-based, as the other bookmark tools take it), title, target page (left out when it goes to none) and open state, and its children on the same page. next is the offset of the following page, or null at the end. Bookmarks nested deeper than 33 levels are not listed.",
         )
         .ro()
         .with(schema(
@@ -636,7 +636,7 @@ pub fn tools() -> Vec<ToolDef> {
             .ro().cmd("measure.snap").with(schema(json!({"doc":doc(),"page":{"type":"integer","minimum":1},"at":point(),"tolerance":{"type":"number","minimum":0,"maximum":10000},"endpoints":{"type":"boolean"},"midpoints":{"type":"boolean"},"intersections":{"type":"boolean"},"paths":{"type":"boolean"}}), &["doc","page","at"])),
         t("measure_export", "Export measurements as CSV", "Atomically write saved measurement values, labels, authors and scale ratios as spreadsheet-safe CSV. Returns how many unsupported measurements were left out.")
             .cmd("measure.export").with(schema(json!({"doc":doc(),"out":path_arg()}), &["doc","out"])),
-        t("comment.list", "List comments", "Every comment thread (an annotation other than links, form widgets, pop-ups and replies) in document order: its id, anchor { page, point, label } (page as a string, point the top-left of its rectangle), resolved (its review state is accepted, rejected, cancelled or completed), comments (the thread's first comment, then its replies, each with id, author, name, body and created), and this kit's own page, index, type, rectangle, rects (one page-local rectangle per visible text markup quad), colour, reviewState (none, accepted, rejected, cancelled, completed or null), marked and locked.")
+        t("comment.list", "List comments", "Every comment thread (an annotation other than links, form widgets, pop-ups and replies) in document order: its id, anchor { page, point, label } (page as a string, point the top-left of its rectangle), resolved (its review state is accepted, rejected, cancelled or completed), comments (the thread's first comment, then its replies, each with id, author, name, body and created: ISO 8601 UTC, empty when the file gives no date), and this kit's own page, index, type, rectangle, rects (one page-local rectangle per visible text markup quad), colour (#RRGGBB, or a grey or CMYK colour as {gray} or {cmyk} with fractions from 0 to 1), reviewState (none, accepted, rejected, cancelled or completed; left out when no reply set one), marked and locked. A member the thread does not have is left out.")
             .ro()
             .with(schema(
                 json!({

@@ -78,10 +78,60 @@ comment threads itself (capability `comment-anchors`, Kition One) is not handed 
 editor turns the host connection's `commentAnchors` off before it draws (`web/src/hostComments.ts`).
 The author's display name is `/T`; the identity the host gives (`author` beside `name`, KitCommon
 CM-C5) is written beside it as the private key `/KitionAuthor` (`kition_pdf_annot::AUTHOR_ID_KEY`),
-and `comment.list` answers it as `author` (the name for a comment without one). The model's
-`Comment` type stays the PDF's own read-only projection; `comment.list` answers the shared thread
-shape. `kit.json` declares no `collaboration.comments`: the manifest check requires the shared
-`CommentThread` and `Comment` schema types for it.
+and `comment.list` answers it as `author` (the name for a comment without one).
+
+The PDF file stays the store. The object model reads it three ways, all read-only projections the
+kit keeps in step with the file on every change (`crates/kdm/kdm-model/src/projection.rs`), as it
+does pages, links, fields and bookmarks:
+
+- `Annotation` (in its page's `annotations`): a comment annotation as the file holds it, by its
+  `/NM`. Its `body` is the text people type together on a shared document; the annotation's
+  `/Contents` and appearance follow it.
+- `CommentThread` and `Comment`, the shared types of KitModel M23 (in the root's `comments`): a
+  thread is a top-level comment annotation and every annotation under it (`/IRT`, through replies
+  to replies); its comments are the annotation and the replies that are not state replies, in
+  document order (by page, then by top edge, then by place in `/Annots`); it is `resolved` when its
+  last review state reply sets a state other than `None`. The anchor is `{ page, point, label }`
+  (KitCommon CM-C3): the page's number as text, the top-left of the annotation's rectangle in view
+  space, and `Page <n>`. A comment's `author` is `/KitionAuthor`, else `/T`, else empty; `name` is
+  `/T`; `body` is `/Contents`; `created` is `/M` as ISO 8601 UTC (empty when the file has none).
+  Both types carry `annotation`, the id of the annotation (`thread:<id>` and `comment:<id>` are
+  their tool ids), which is what the `comment.*` commands take.
+
+`comment.list`, `comment.goto`, `comment.next` and `comment.previous` answer these threads (the same
+`ThreadView`s the replica holds) with this kit's own members beside them (`page`, `index`, `type`,
+`rect`, `rects`, `color`, `reviewState`, `marked`, `locked`). They are written only through the
+`comment.*` commands, which change the annotations.
+
+`kit.json` declares no `collaboration.comments`. KitModel M23 and K13 list there the commands that
+write only comment threads, so that a commenter (a person who may only comment) can run them while
+everything else is refused; a PDF comment command also writes the file (the replica's `overlay`)
+and the `Annotation` objects, so the commenter's check would refuse every one. Comments on a PDF
+are for people who may edit it.
+
+### Values
+
+The object model's values follow KitModel M28 and M29 (`crates/kdm/kdm-model/model/schema.json`
+says it field by field):
+
+- A member that is not set is left out; nothing is `null`. A link has exactly one of `url`,
+  `toPage` and `other`.
+- Lengths (widths, a page's size, rectangles) are points. A page's `width` and `height` are its
+  displayed size, after `/Rotate` and `/UserUnit`.
+- Two spaces, named apart. A rectangle the file stores is `pdfRect` (an annotation's, a link's, a
+  widget's) and a page's `boxes`: PDF user space, `[left, bottom, right, top]` from the origin of
+  the unrotated page, y up, rounded to 0.001 pt, as the file stores it. The premise guard compares
+  these with what an agent saw, and a page turned or cropped since does not change them. Every tool
+  reports and takes view space instead (a thread's anchor point too): points from the top-left
+  corner of the displayed page, y down, after `/Rotate`, rounded to 0.01 pt
+  (`projection::PageGeometry`). The tools never give a user-space rectangle; the object model
+  gives one only as `pdfRect` or `boxes`.
+- Dates are ISO 8601 in UTC (`2026-11-20T09:00:00Z`), converted from the PDF's date strings
+  (`D:20261120100000+01'00'`). The file keeps its own string: an annotation's `/M` is written back
+  unchanged when its text changes.
+- A colour is `#rrggbb` (RGB), `{ "gray": g }` (grey) or `{ "cmyk": [c, m, y, k] }` (CMYK), with
+  fractions from 0 to 1; an annotation without a colour (or with an empty one, transparent) has
+  none. Opacity is a separate fraction.
 
 ### Document identity
 

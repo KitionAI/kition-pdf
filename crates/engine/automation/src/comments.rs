@@ -230,70 +230,55 @@ impl Automation {
         Err(failed(format!("comment {comment:?} is not a reply in thread {:?} (see comment.list)", a.opt_str("id")?.unwrap_or_default())))
     }
 
-    /// Every thread of the document in document order, as `comment.list` answers them.
+    /// Every thread of the document in document order, as `comment.list` answers them: the
+    /// object model's `CommentThread` and `Comment` objects (`kition_pdf_engine::projection`,
+    /// `ThreadView`), and this kit's own members of the thread's annotation (`page`, `index`,
+    /// `type`, `rect` and `rects` in view space, `color`, `reviewState`, `marked`, `locked`).
     fn threads(&self, a: &Args) -> Result<Vec<Value>> {
         let doc = self.doc(a)?;
         let all = self.comments(a)?;
         let objects = doc.projection().unwrap_or_default();
-        // A comment's id: the object model's (its `/NM` when it has a unique one).
-        let id_of = |c: &Annotation| -> Option<String> {
-            objects
-                .page(c.page as u64 + 1)
-                .and_then(|p| p.comments.iter().find(|o| o.index == c.index + 1))
-                .map(|o| o.id.clone())
-                .or_else(|| c.name.clone())
-        };
-        let comment = |c: &Annotation| -> Value {
-            json!({
-                "id": id_of(c),
-                "author": c.author_id.as_ref().or(c.author.as_ref()),
-                "name": c.author,
-                "body": c.contents.clone().unwrap_or_default(),
-                "created": c.modified,
-            })
-        };
-        Ok(all
+        Ok(objects
+            .threads
             .iter()
-            .filter(|c| c.in_reply_to.is_none())
-            .map(|c| {
-                let p = &doc.info.pages[c.page.min(doc.info.pages.len().saturating_sub(1))];
-                let rect = rect_to_view(p, c.rect);
-                // Every reply under this comment, at any depth, in document order. A reply to a
-                // reply keeps its `/IRT` on the direct parent, so following one level would drop it.
-                let thread: Vec<&Annotation> = match c.name.as_deref() {
-                    Some(nm) => all.iter().filter(|r| r.in_reply_to.is_some() && descends_from(&all, r, nm)).collect(),
-                    None => Vec::new(),
-                };
-                let state = thread.iter().rev().filter(|r| !r.is_mark()).find_map(|r| r.state.as_deref()).and_then(ReviewState::from_name);
-                let mut comments = vec![comment(c)];
-                comments.extend(thread.iter().filter(|r| r.state.is_none()).map(|r| comment(r)));
-                let mut entry = json!({
-                    "id": id_of(c),
-                    "anchor": {
-                        "page": (c.page + 1).to_string(),
-                        "point": { "x": rect[0], "y": rect[1] },
-                        "label": format!("Page {}", c.page + 1),
-                    },
-                    "resolved": state.is_some_and(resolves),
-                    "comments": comments,
-                    "page": c.page + 1,
-                    "index": c.index + 1,
-                    "type": c.subtype,
-                    "rect": rect,
-                    "color": c.color.map(hex),
-                    "reviewState": state.map(|s| s.name().to_ascii_lowercase()),
-                    "marked": thread.iter().rev().find(|r| r.is_mark()).is_some_and(|r| r.state.as_deref() == Some("Marked")),
-                    "locked": c.locked,
-                });
-                if !doc.comments_hidden() && !c.hidden_in_view && matches!(c.subtype.as_str(), "Highlight" | "Underline" | "StrikeOut" | "Squiggly") {
+            .map(|thread| {
+                let annotation = objects.pages.get(thread.page).and_then(|page| page.comments.iter().find(|c| c.index == thread.index));
+                let field = |key: &str| annotation.and_then(|c| c.fields.get(key)).cloned();
+                // The annotation as the renderer reads it: the colour it draws with (a text box's
+                // text colour), its text marks, and whether the view hides it.
+                let drawn = all.iter().find(|c| c.page == thread.page && c.index + 1 == thread.index);
+                let mut entry = thread.tool_json();
+                entry["page"] = json!(thread.page + 1);
+                entry["index"] = json!(thread.index);
+                if let Some(subtype) = field("type") {
+                    entry["type"] = subtype;
+                }
+                entry["rect"] = json!(thread.rect);
+                // RGB as `#RRGGBB`; a grey or CMYK colour as the object model writes it.
+                if let Some(colour) = drawn.and_then(|c| c.color).map(hex).map(Value::String).or_else(|| field("color").filter(Value::is_object)) {
+                    entry["color"] = colour;
+                }
+                if let Some(state) = thread.status.as_deref().and_then(ReviewState::from_name) {
+                    entry["reviewState"] = json!(state.name().to_ascii_lowercase());
+                }
+                entry["marked"] = json!(thread.marked);
+                entry["locked"] = field("locked").unwrap_or(Value::Bool(false));
+                if let Some(c) = drawn
+                    && !doc.comments_hidden()
+                    && !c.hidden_in_view
+                    && matches!(c.subtype.as_str(), "Highlight" | "Underline" | "StrikeOut" | "Squiggly")
+                {
+                    let geometry = objects.pages.get(thread.page).map(|page| page.geometry).unwrap_or_default();
                     let rects: Vec<_> = c
                         .quads
                         .iter()
                         .map(|&[ax, ay, bx, by, cx, cy, dx, dy]| {
-                            rect_to_view(
-                                p,
-                                [ax.min(bx).min(cx).min(dx), ay.min(by).min(cy).min(dy), ax.max(bx).max(cx).max(dx), ay.max(by).max(cy).max(dy)],
-                            )
+                            geometry.view_rect([
+                                ax.min(bx).min(cx).min(dx),
+                                ay.min(by).min(cy).min(dy),
+                                ax.max(bx).max(cx).max(dx),
+                                ay.max(by).max(cy).max(dy),
+                            ])
                         })
                         .collect();
                     entry["rects"] = json!(rects);

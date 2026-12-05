@@ -153,7 +153,7 @@ fn simultaneous_additions_on_one_page_keep_both_and_report_the_touched_ids() {
         let id = rows.iter().find(|(_, body)| *body == wanted).unwrap().0.clone();
         let replica = docs[0].auto.session().kdm(docs[0].id).unwrap().replica();
         assert!(
-            replica.objects_of_type("Comment").iter().any(|object| replica.get(object, "id").unwrap() == id && ids.contains(&object.to_string()))
+            replica.objects_of_type("Annotation").iter().any(|object| replica.get(object, "id").unwrap() == id && ids.contains(&object.to_string()))
         );
     }
     assert_eq!(docs[0].snapshot().unwrap(), docs[1].snapshot().unwrap());

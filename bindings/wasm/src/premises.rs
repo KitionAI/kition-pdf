@@ -980,15 +980,21 @@ impl Holds<'_> {
 /// the box's rectangle and border.
 fn comment_edit_fields(params: &Value, free_text: bool) -> Vec<&'static str> {
     let mut fields = Vec::new();
-    for (param, field) in
-        [("body", "contents"), ("body", "type"), ("color", "color"), ("opacity", "opacity"), ("width", "width"), ("fill", "fill"), ("rect", "rect")]
-    {
+    for (param, field) in [
+        ("body", "contents"),
+        ("body", "type"),
+        ("color", "color"),
+        ("opacity", "opacity"),
+        ("width", "width"),
+        ("fill", "fill"),
+        ("rect", "pdfRect"),
+    ] {
         if params.get(param).is_some() && !fields.contains(&field) {
             fields.push(field);
         }
     }
     if free_text && params.get("body").is_some() {
-        for field in ["rect", "width"] {
+        for field in ["pdfRect", "width"] {
             if !fields.contains(&field) {
                 fields.push(field);
             }
@@ -1034,7 +1040,7 @@ fn field_props(params: &Value) -> Vec<&'static str> {
 fn link_edit_fields(params: &Value) -> Vec<&'static str> {
     let mut fields = Vec::new();
     if params.get("rect").is_some() {
-        fields.push("rect");
+        fields.push("pdfRect");
     }
     if params.get("url").is_some() || params.get("toPage").is_some() {
         fields.extend(LINK_ACTION);
@@ -1241,12 +1247,12 @@ pub fn under(command: &str, params: &Value, objects: &Projection) -> Under {
             let fields = comment_edit_fields(params, free_text);
             h.comment(params, &fields, params.get("rect").is_some());
         }
-        "comment.move" => h.comment(params, &["rect"], true),
+        "comment.move" => h.comment(params, &["pdfRect"], true),
         // A reply (state and check replies too) copies the comment's rectangle (and colour);
         // resolving reads the state it has.
-        "comment.reply" => h.comment(params, &["rect", "color"], false),
-        "comment.setReviewState" | "comment.resolve" => h.comment(params, &["status", "rect", "color"], false),
-        "comment.mark" => h.comment(params, &["marked", "rect"], false),
+        "comment.reply" => h.comment(params, &["pdfRect", "color"], false),
+        "comment.setReviewState" | "comment.resolve" => h.comment(params, &["status", "pdfRect", "color"], false),
+        "comment.mark" => h.comment(params, &["marked", "pdfRect"], false),
         "comment.lock" => h.comment(params, &["locked"], false),
         "comment.delete" => h.comment(params, &[], false),
         // ---- Form fields, by their fully qualified names.
