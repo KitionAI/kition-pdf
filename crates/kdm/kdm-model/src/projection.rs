@@ -940,11 +940,16 @@ fn project_bookmarks(doc: &Document, page_ids: &[String]) -> Vec<BookmarkView> {
             obj: item.obj,
             path: item.path.clone(),
             ambiguous: false,
-            fields: Map::from_iter([
-                ("title".to_owned(), json!(item.title)),
-                ("page".to_owned(), json!(item.page.and_then(|page| page_ids.get(page)))),
-                ("open".to_owned(), json!(item.open)),
-            ]),
+            fields: Map::from_iter(
+                [
+                    Some(("title".to_owned(), json!(item.title))),
+                    // A bookmark that goes to no page has no `page`.
+                    item.page.and_then(|page| page_ids.get(page)).map(|page| ("page".to_owned(), json!(page))),
+                    Some(("open".to_owned(), json!(item.open))),
+                ]
+                .into_iter()
+                .flatten(),
+            ),
             children: Vec::new(),
         };
         last_at_depth.push(flat.len());
@@ -1106,7 +1111,7 @@ static KINDS: LazyLock<HashMap<String, Kinds>> = LazyLock::new(|| {
 
 /// The register fields of `ty`: what the projection leaves out of an object is unset.
 fn registers(ty: &str) -> &'static [String] {
-    KINDS.get(ty).map_or(&[], |kinds| kinds.registers.as_slice())
+    KINDS.get(ty).map(|kinds| kinds.registers.as_slice()).unwrap_or(&[])
 }
 
 /// Whether `field` of `ty` is a `text` field (the projection gives its text as a string).

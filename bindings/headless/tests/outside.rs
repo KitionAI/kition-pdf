@@ -52,11 +52,13 @@ async fn an_unrelated_change_applies_and_others_names_the_document() {
     .await;
     let others = &ran["others"];
     assert_eq!(others["by"], json!(["outside"]), "{ran}");
-    // The comment the colleague changed, by its id, and the document object (its base and epoch,
-    // and `~state`: see `waiting_for_sdk_a_private_content_fact_holds_after_an_outside_reread`).
+    // The comment the colleague changed, by its id, the thread's comment it is (KitModel M23,
+    // `comment:<id>`), and the document object (its base and epoch, and `~state`: see
+    // `waiting_for_sdk_a_private_content_fact_holds_after_an_outside_reread`).
     let changed: Vec<&str> = others["changed"].as_array().unwrap().iter().map(|c| c["id"].as_str().unwrap()).collect();
     let theirs = read_on_disk(&f.file(), "comment.list", json!({ "page": 3 }))["threads"][0]["id"].clone();
-    assert_eq!(changed, [theirs.as_str().unwrap(), "pdf"], "{others}");
+    let thread_comment = format!("comment:{}", theirs.as_str().unwrap());
+    assert_eq!(changed, [theirs.as_str().unwrap(), thread_comment.as_str(), "pdf"], "{others}");
     // Its text (and its modification date, when the clock moved on a second).
     assert!(others["changed"][0]["fields"].as_array().unwrap().contains(&json!("contents")), "{others}");
     println!("s1: others for one unrelated comment edit: {} bytes", others.to_string().len());
@@ -828,7 +830,8 @@ async fn independent_writer_incremental_comment() {
     let ran = f.ok("run", json!({ "basis": basis, "steps": [step("comment.edit", json!({ "id": mine, "body": "mine" }))] })).await;
     let others = &ran["others"];
     let created: Vec<&str> = others["created"].as_array().unwrap().iter().map(|c| c["id"].as_str().unwrap()).collect();
-    assert_eq!(created, [format!("a{}", note.0)], "{others}");
+    // The annotation, and the comment thread it starts with its comment (KitModel M23).
+    assert_eq!(created, [format!("a{}", note.0), format!("comment:a{}", note.0), format!("thread:a{}", note.0)], "{others}");
     let changed: Vec<&str> = others["changed"].as_array().unwrap().iter().map(|c| c["id"].as_str().unwrap()).collect();
     assert_eq!(changed, ["pdf"], "{others}");
     assert!(others["deleted"].as_array().unwrap().is_empty(), "{others}");
