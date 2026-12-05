@@ -16,6 +16,7 @@
 
 use std::collections::{BTreeSet, HashMap, HashSet, VecDeque};
 
+use kition_kit::kdm::asset::{asset_hash_of, is_asset_ref_value};
 use kition_kit::kdm::{ObjectId, Replica};
 use kition_kit::session::MemoryBlobs;
 use serde_json::Value;
@@ -47,12 +48,15 @@ pub(crate) struct BlobIndex {
     pending: HashSet<String>,
 }
 
-/// Every `{"hash": …, "mime": …}` (a blob reference) inside `value`.
+/// The hash of every asset reference (`{"asset": "kition-asset:<sha256>", "mime": …}`, a blob
+/// reference, `KitModel` M30) inside `value`.
 fn collect(value: &Value, out: &mut Vec<String>) {
     match value {
         Value::Object(map) => {
-            if let (Some(Value::String(hash)), Some(Value::String(_))) = (map.get("hash"), map.get("mime")) {
-                out.push(hash.clone());
+            if is_asset_ref_value(value)
+                && let Some(hash) = map.get("asset").and_then(Value::as_str).and_then(asset_hash_of)
+            {
+                out.push(hash.to_owned());
             }
             for item in map.values() {
                 collect(item, out);

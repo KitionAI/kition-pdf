@@ -9,7 +9,7 @@
 //! | name | `{"name": "<text>"}` when UTF-8, else `{"nameBin": "<hex>"}` |
 //! | array | a JSON array |
 //! | dictionary | `{"dict": [[key, value], …]}` in the dictionary's own order; a key is its text, or `{"bin": "<hex>"}` |
-//! | stream | `{"stream": [[key, value], …], "data": <blob>}` with its *encoded* bytes as a blob; up to [`INLINE`] bytes inline as `"inline": "<hex>"` |
+//! | stream | `{"stream": [[key, value], …], "data": <asset reference>}` with its *encoded* bytes as a blob, named by an asset reference (`{"asset": "kition-asset:<sha256>", "mime": "application/octet-stream", "size": n}`, `KitModel` M30); up to [`INLINE`] bytes inline as `"inline": "<hex>"` |
 //! | reference | `{"ref": "<key>", "gen": <generation>}`: the referenced object's overlay key ([`crate::Ids`]) |
 //!
 //! A reference names the object by its key, not its number: objects added since the base was
@@ -18,7 +18,8 @@
 
 use std::sync::Arc;
 
-use kition_kit::session::{BlobRef, BlobSink, BlobSource};
+use kition_kit::kdm::asset::AssetRef;
+use kition_kit::session::{BlobSink, BlobSource};
 use kition_pdf_cos::{Dict, ObjRef, Object, PdfString, Stream};
 use serde_json::{Map, Value, json};
 
@@ -181,9 +182,10 @@ impl Decoder<'_> {
                     let raw = if let Some(inline) = text("inline") {
                         unhex(inline)?
                     } else {
-                        let blob: BlobRef =
+                        let blob: AssetRef =
                             serde_json::from_value(map.get("data").cloned().unwrap_or(Value::Null)).map_err(|e| format!("stream data: {e}"))?;
-                        let bytes: Arc<[u8]> = self.blobs.get(&blob.hash).ok_or_else(|| format!("stream data {} is missing", blob.hash))?;
+                        let hash = blob.hash().ok_or_else(|| format!("stream data {} is not an asset reference", blob.asset))?;
+                        let bytes: Arc<[u8]> = self.blobs.get(hash).ok_or_else(|| format!("stream data {} is missing", blob.asset))?;
                         bytes.to_vec()
                     };
                     Object::Stream(Stream::from_raw(dict, raw))

@@ -674,5 +674,5 @@ fn stale_in(state: &serde_json::Value) -> Vec<String> {
 
 /// The hash of the replica's current base blob (empty if unreadable).
 fn blobs_hash(replica: &Replica) -> String {
-    crate::read::base_of(replica).map(|base| base.blob.hash).unwrap_or_default()
+    crate::read::base_of(replica).ok().and_then(|base| base.blob.hash().map(str::to_owned)).unwrap_or_default()
 }

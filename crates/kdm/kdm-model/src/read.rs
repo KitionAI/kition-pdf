@@ -6,8 +6,9 @@
 use std::collections::VecDeque;
 use std::sync::Arc;
 
+use kition_kit::kdm::asset::AssetRef;
 use kition_kit::kdm::{KdmError, Replica};
-use kition_kit::session::{BlobRef, BlobSource};
+use kition_kit::session::BlobSource;
 use kition_pdf_cos::{Document, ObjRef};
 use serde_json::Value;
 
@@ -60,16 +61,20 @@ impl Bases {
     }
 }
 
-/// The replica's base: its blob, highest object number and epoch.
+/// The replica's base: its blob (an asset reference, `KitModel` M30), highest object number and
+/// epoch.
 pub(crate) struct Base {
-    pub blob: BlobRef,
+    pub blob: AssetRef,
     pub max: u32,
     pub epoch: String,
 }
 
 pub(crate) fn base_of(replica: &Replica) -> KdmResult<Base> {
     let root = root_id();
-    let blob: BlobRef = serde_json::from_value(replica.get(&root, "base")?).map_err(|e| kdm_err(format!("base: {e}")))?;
+    let blob: AssetRef = serde_json::from_value(replica.get(&root, "base")?).map_err(|e| kdm_err(format!("base: {e}")))?;
+    if blob.hash().is_none() {
+        return Err(kdm_err(format!("base: {} is not an asset reference", blob.asset)));
+    }
     let max = replica.get(&root, "baseMax")?.as_u64().and_then(|n| u32::try_from(n).ok()).unwrap_or(0);
     let epoch = replica.get(&root, "epoch")?.as_str().unwrap_or_default().to_owned();
     Ok(Base { blob, max, epoch })
@@ -97,7 +102,7 @@ pub fn read_document(
     password: Option<&str>,
 ) -> KdmResult<(Document, Document)> {
     let base = base_of(replica)?;
-    let pristine = bases.open(&base.blob.hash, blobs, password)?;
+    let pristine = bases.open(base.blob.hash().unwrap_or_default(), blobs, password)?;
     ids.enter(&base.epoch, base.max);
     let mut doc = pristine.clone();
     let floor = pristine.next_num();

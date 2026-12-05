@@ -137,6 +137,11 @@ says it field by field):
   (`comment.add`, `comment.edit`, `link.add`, `link.edit`) take `{ "rgb": "#RRGGBB" }` too, besides
   the `#RRGGBB` text and colour names they document; the kit writes RGB colours, so a grey or CMYK
   object is refused.
+- Bytes the replica does not hold inline are named by an asset reference (KitModel M30):
+  `{ "asset": "kition-asset:<sha256>", "mime": "application/pdf", "size": n }`. The `Pdf` object's
+  `base` (a `blob` field) is one, and so is a stream's `data` in an `overlay` entry (`mime`
+  `application/octet-stream`). The session keeps the bytes by that SHA-256 and drops those no
+  state, undo or redo step still names.
 
 ### Document identity
 
