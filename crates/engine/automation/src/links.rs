@@ -4,7 +4,6 @@
 use kition_pdf_engine::{Edit, LinkAction, LinkHighlight, LinkStyle};
 use serde_json::{Value, json};
 
-use crate::comments::parse_color;
 use crate::{Args, Automation, Result, ToolError, failed};
 
 fn bad(m: impl Into<String>) -> ToolError {
@@ -41,8 +40,8 @@ impl Automation {
         if let Some(v) = a.opt_bool("visible")? {
             s.visible = v;
         }
-        if let Some(c) = a.opt_str("color")? {
-            s.color = parse_color(c)?;
+        if let Some(c) = a.color("color")? {
+            s.color = c;
         }
         if let Some(w) = a.opt_num("width")? {
             s.width = w.clamp(1.0, 3.0);

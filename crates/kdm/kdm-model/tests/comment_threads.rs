@@ -142,7 +142,7 @@ fn annotations_leave_out_what_they_do_not_have() {
         annotation(&objects, "hl"),
         json!({
             "id": "hl", "type": "Highlight", "index": 1, "bodySet": true, "contents": "Check this", "author": "Ada",
-            "modified": "2026-11-20T09:00:00Z", "pdfRect": [72, 700, 200, 720], "color": "#ffff00", "opacity": 0.5,
+            "modified": "2026-11-20T09:00:00Z", "pdfRect": [72, 700, 200, 720], "color": { "rgb": "#FFFF00" }, "opacity": 0.5,
             "locked": false, "status": "Accepted", "marked": false
         })
     );
@@ -165,7 +165,7 @@ fn annotations_leave_out_what_they_do_not_have() {
         annotation(&objects, "a16"),
         json!({
             "id": "a16", "type": "Square", "index": 7, "pdfRect": [100, 100, 200, 150], "color": { "cmyk": [0, 0, 0, 1] },
-            "fill": "#00ff00", "width": 2, "locked": true, "marked": false
+            "fill": { "rgb": "#00FF00" }, "width": 2, "locked": true, "marked": false
         })
     );
     let page = &objects.pages[0];
@@ -326,8 +326,8 @@ fn pdf_dates_read_as_iso_8601_in_utc() {
 }
 
 #[test]
-fn colours_tell_rgb_grey_and_cmyk_apart() {
-    assert_eq!(colour(&[1.0, 0.5, 0.0]), Some(json!("#ff8000")));
+fn colours_are_one_object_told_apart_by_its_member() {
+    assert_eq!(colour(&[1.0, 0.5, 0.0]), Some(json!({ "rgb": "#FF8000" })));
     assert_eq!(colour(&[0.5]), Some(json!({ "gray": 0.5 })));
     assert_eq!(colour(&[0.1, 0.2, 0.3, 1.5]), Some(json!({ "cmyk": [0.1, 0.2, 0.3, 1] })));
     assert_eq!(colour(&[]), None, "an empty colour is transparent");

@@ -14,9 +14,9 @@
 //! `/Rotate` and `/UserUnit`), rounded to [`QUANTUM`] points, as the file stores it. A place the
 //! tools share (a thread's anchor point, [`ThreadView::rect`]) is in view space, as every tool
 //! reports and takes one: points from the top-left corner of the displayed page, y down, after
-//! `/Rotate` ([`PageGeometry`]). A date is ISO 8601 in UTC ([`iso_date`]). A colour is `#rrggbb`
-//! (RGB), `{"gray": g}` or `{"cmyk": [c, m, y, k]}` with fractions from 0 to 1 ([`colour`]);
-//! opacity is a fraction.
+//! `/Rotate` ([`PageGeometry`]). A date is ISO 8601 in UTC ([`iso_date`]). A colour is one object
+//! told apart by its one member: `{"rgb": "#RRGGBB"}`, `{"gray": g}` or `{"cmyk": [c, m, y, k]}`,
+//! with fractions from 0 to 1 ([`colour`]); opacity is a separate fraction.
 //!
 //! **Comment threads.** A thread is a top-level annotation (one that replies to none) and the
 //! annotations under it at any depth (`/IRT`); its comments are the annotation and the replies
@@ -420,15 +420,17 @@ fn view_number(v: f32) -> Value {
     if v.fract() == 0.0 && v.abs() < 9.0e15 { json!(v as i64) } else { json!(v) }
 }
 
-/// A colour as the model writes it: `#rrggbb` for three numbers (RGB), `{"gray": g}` for one,
-/// `{"cmyk": [c, m, y, k]}` for four, each a fraction from 0 to 1 (rounded to [`QUANTUM`]).
-/// None for no colour: no numbers (an annotation's empty `/C` is transparent) or another count.
+/// A colour as the model writes it (KitModel M28: one shape, told apart by its one member):
+/// `{"rgb": "#RRGGBB"}` for three numbers (RGB, as the office kits' shared colour writes it),
+/// `{"gray": g}` for one, `{"cmyk": [c, m, y, k]}` for four, each a fraction from 0 to 1 (rounded
+/// to [`QUANTUM`]). None for no colour: no numbers (an annotation's empty `/C` is transparent) or
+/// another count.
 pub fn colour(values: &[f64]) -> Option<Value> {
     let fraction = |v: f64| quantised(v.clamp(0.0, 1.0));
     match values {
         [r, g, b] => {
             let c = |v: f64| (v.clamp(0.0, 1.0) * 255.0).round() as u8;
-            Some(json!(format!("#{:02x}{:02x}{:02x}", c(*r), c(*g), c(*b))))
+            Some(json!({ "rgb": format!("#{:02X}{:02X}{:02X}", c(*r), c(*g), c(*b)) }))
         }
         [g] => Some(json!({ "gray": fraction(*g) })),
         [c, m, y, k] => Some(json!({ "cmyk": [fraction(*c), fraction(*m), fraction(*y), fraction(*k)] })),

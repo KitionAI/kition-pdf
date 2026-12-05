@@ -248,7 +248,7 @@ try {
     await step('the bar shows the tool\'s new colour', (await kit.getByTestId('pdf-options-color').getAttribute('data-color')) === '#1A73E8')
     await drag([400, 420], [500, 480])
     const blue = await made(before)
-    await step('the next rectangle has the colour the bar set', blue?.color === '#1A73E8', String(blue?.color))
+    await step('the next rectangle has the colour the bar set', blue?.color?.rgb === '#1A73E8', JSON.stringify(blue?.color))
     await press('Escape')
     await press('Escape')
     // The selected comment's colour, width and opacity, with Select on.
@@ -256,8 +256,8 @@ try {
     await until(async () => (await outline().count()) === 1, 30)
     await step('with a comment selected the bar is the comment\'s', (await kit.getByTestId('pdf-options').getAttribute('data-target')) === 'comment')
     await kit.getByTestId('pdf-options-colors').locator('[aria-label="#2E9E5B"]').click()
-    await until(async () => (await comments()).find((item) => item.id === blue.id)?.color === '#2E9E5B', 60)
-    await step('a colour changes the selected comment', (await comments()).find((item) => item.id === blue.id)?.color === '#2E9E5B')
+    await until(async () => (await comments()).find((item) => item.id === blue.id)?.color?.rgb === '#2E9E5B', 60)
+    await step('a colour changes the selected comment', (await comments()).find((item) => item.id === blue.id)?.color?.rgb === '#2E9E5B')
     // The rectangle's own pixels (its edge, inside the frame drawn round it).
     const around = [401, 421, 499, 479]
     const look = await pixels(around)

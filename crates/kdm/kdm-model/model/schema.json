@@ -47,7 +47,7 @@
         "toPage": { "kind": "string", "optional": true, "label": "the page it goes to" },
         "other": { "kind": "string", "optional": true, "label": "another action", "sample": false },
         "visible": { "kind": "boolean", "label": "visible rectangle" },
-        "color": { "kind": "json", "optional": true, "label": "border colour: #rrggbb, {gray} or {cmyk} (fractions 0 to 1)" },
+        "color": { "kind": "json", "optional": true, "label": "border colour: {rgb: \"#RRGGBB\"}, {gray: g} or {cmyk: [c, m, y, k]} (fractions 0 to 1)" },
         "width": { "kind": "number", "optional": true, "label": "border width in points", "minimum": 0 },
         "highlight": { "kind": "string", "label": "highlight", "sample": false }
       }
@@ -78,8 +78,8 @@
         "author": { "kind": "string", "optional": true, "label": "author's name" },
         "modified": { "kind": "string", "optional": true, "label": "modification date, ISO 8601 UTC", "sample": false },
         "pdfRect": { "kind": "json", "label": "rectangle in PDF user space: [left, bottom, right, top] in points from the unrotated page's origin, y up", "optional": true },
-        "color": { "kind": "json", "optional": true, "label": "colour: #rrggbb, {gray} or {cmyk} (fractions 0 to 1)" },
-        "fill": { "kind": "json", "optional": true, "label": "fill colour: #rrggbb, {gray} or {cmyk} (fractions 0 to 1)" },
+        "color": { "kind": "json", "optional": true, "label": "colour: {rgb: \"#RRGGBB\"}, {gray: g} or {cmyk: [c, m, y, k]} (fractions 0 to 1)" },
+        "fill": { "kind": "json", "optional": true, "label": "fill colour: {rgb: \"#RRGGBB\"}, {gray: g} or {cmyk: [c, m, y, k]} (fractions 0 to 1)" },
         "opacity": { "kind": "number", "optional": true, "label": "opacity (a fraction)", "minimum": 0, "maximum": 1 },
         "width": { "kind": "number", "optional": true, "label": "border width in points", "minimum": 0 },
         "locked": { "kind": "boolean", "label": "locked" },

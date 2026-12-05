@@ -945,7 +945,7 @@ fn comments_through_tools() {
     let r: Vec<f64> = c["rect"].as_array().unwrap().iter().map(|v| v.as_f64().unwrap()).collect();
     assert!(r[0] >= 15.0 && r[0] <= 25.0 && r[1] > 120.0 && r[3] < 160.0, "{r:?}");
     let rect = list["threads"].as_array().unwrap().iter().find(|c| c["type"] == "Square").unwrap().clone();
-    assert_eq!(rect["color"], "#0078D6");
+    assert_eq!(rect["color"], json!({ "rgb": "#0078D6" }));
     assert_eq!(rect["rect"], json!([10.0, 10.0, 60.0, 40.0]));
     let note = list["threads"].as_array().unwrap().iter().find(|c| c["type"] == "Text").unwrap().clone();
     assert_eq!(note["rect"], json!([150.0, 20.0, 170.0, 40.0]), "note icon hangs from its top-left point");
@@ -956,7 +956,7 @@ fn comments_through_tools() {
     ok(&mut a, "comment.edit", json!({ "doc": doc, "id": rect_id, "color": "#FF0000", "body": "moved" }));
     let list = ok(&mut a, "comment.list", json!({ "doc": doc, "page": 1 }));
     let rect = list["threads"].as_array().unwrap().iter().find(|c| c["type"] == "Square").unwrap().clone();
-    assert_eq!((rect["color"].as_str(), rect["comments"][0]["body"].as_str()), (Some("#FF0000"), Some("moved")));
+    assert_eq!((rect["color"]["rgb"].as_str(), rect["comments"][0]["body"].as_str()), (Some("#FF0000"), Some("moved")));
     assert_eq!(rect["rect"], json!([15.0, 15.0, 65.0, 45.0]));
     let undo = ok(&mut a, "edit_undo", json!({ "doc": doc }));
     assert_eq!(undo["undone"], "Edit comment");

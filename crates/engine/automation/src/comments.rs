@@ -59,6 +59,22 @@ fn post_body(base: &str, current: &str, draft: &str) -> String {
     result
 }
 
+/// A colour parameter: the object model's form `{"rgb": "#RRGGBB"}`, or as text `#RRGGBB` or a
+/// name ([`parse_color`]). The kit writes RGB colours: a grey or CMYK one is refused.
+pub(crate) fn colour_value(key: &str, value: &Value) -> Result<Rgb> {
+    match value {
+        Value::String(s) => parse_color(s),
+        Value::Object(members) => match (members.get("rgb").and_then(Value::as_str), members.len()) {
+            (Some(rgb), 1) => parse_color(rgb),
+            _ if members.contains_key("gray") || members.contains_key("cmyk") => {
+                Err(ToolError::InvalidArgs(format!("{key}: this kit writes RGB colours; give {{\"rgb\": \"#RRGGBB\"}}")))
+            }
+            _ => Err(ToolError::InvalidArgs(format!("{key} must be {{\"rgb\": \"#RRGGBB\"}}, #RRGGBB or a colour name"))),
+        },
+        _ => Err(ToolError::InvalidArgs(format!("{key} must be {{\"rgb\": \"#RRGGBB\"}}, #RRGGBB or a colour name"))),
+    }
+}
+
 pub(crate) fn parse_color(s: &str) -> Result<Rgb> {
     let named = match s.to_ascii_lowercase().as_str() {
         "yellow" => Some("#FFEF00"),
@@ -154,8 +170,9 @@ impl Args<'_> {
         self.nums(key)?.ok_or_else(|| ToolError::InvalidArgs(format!("{why} needs `{key}`")))
     }
 
-    fn color(&self, key: &str) -> Result<Option<Rgb>> {
-        self.opt_str(key)?.map(parse_color).transpose()
+    /// A colour parameter ([`colour_value`]).
+    pub(crate) fn color(&self, key: &str) -> Result<Option<Rgb>> {
+        self.get(key).map(|value| colour_value(key, value)).transpose()
     }
 }
 
@@ -254,8 +271,10 @@ impl Automation {
                     entry["type"] = subtype;
                 }
                 entry["rect"] = json!(thread.rect);
-                // RGB as `#RRGGBB`; a grey or CMYK colour as the object model writes it.
-                if let Some(colour) = drawn.and_then(|c| c.color).map(hex).map(Value::String).or_else(|| field("color").filter(Value::is_object)) {
+                // The colour as the object model writes one (`{"rgb": "#RRGGBB"}`, `{"gray": g}`,
+                // `{"cmyk": [c, m, y, k]}`): the one it draws with when that is RGB (a text box's
+                // text colour), else its own.
+                if let Some(colour) = drawn.and_then(|c| c.color).map(|c| json!({ "rgb": hex(c) })).or_else(|| field("color")) {
                     entry["color"] = colour;
                 }
                 if let Some(state) = thread.status.as_deref().and_then(ReviewState::from_name) {
@@ -760,8 +779,8 @@ impl Automation {
         if color.is_some() || opacity.is_some() || width.is_some() {
             edits.push(Edit::StyleAnnotation { page, index, color, opacity, width, endings: None });
         }
-        if let Some(f) = a.opt_str("fill")? {
-            let fill = if f.eq_ignore_ascii_case("none") { None } else { Some(parse_color(f)?) };
+        if let Some(f) = a.get("fill") {
+            let fill = if f.as_str().is_some_and(|f| f.eq_ignore_ascii_case("none")) { None } else { Some(colour_value("fill", f)?) };
             edits.push(Edit::FillAnnotation { page, index, fill });
         }
         if let Some(r) = a.nums::<4>("rect")? {

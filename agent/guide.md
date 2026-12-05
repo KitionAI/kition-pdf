@@ -58,10 +58,12 @@ How the objects write values: a member the object does not have is left out (nev
 are points. `pdfRect`, a widget's `pdfRect` and a page's `boxes` are in PDF user space,
 `[left, bottom, right, top]` from the origin of the unrotated page with y up, as the file stores
 them; the tools and a thread's `anchor.point` use the top-left space above. Dates are ISO 8601 in
-UTC (`2026-11-20T09:00:00Z`). A colour is `#rrggbb`, or `{ "gray": g }` or
-`{ "cmyk": [c, m, y, k] }` for a grey or CMYK colour, with fractions from 0 to 1; `opacity` is a
-fraction. A comment thread is a top-level comment annotation and its replies (`/IRT`, at any
-depth); state replies set `resolved` and `status` and are not comments of the thread.
+UTC (`2026-11-20T09:00:00Z`). A colour is one object told apart by its one member:
+`{ "rgb": "#RRGGBB" }`, `{ "gray": g }` or `{ "cmyk": [c, m, y, k] }`, with fractions from 0 to 1
+(`comment.list` gives colours the same way, and the colour parameters take `{ "rgb": "#RRGGBB" }`
+as well as `#RRGGBB`); `opacity` is a separate fraction. A comment thread is a top-level comment
+annotation and its replies (`/IRT`, at any depth); state replies set `resolved` and `status` and
+are not comments of the thread.
 
 The objects are read-only through `pdf_batch`: write with commands. Receipts (`changes`) and
 `others` name these objects. A comment's id is also what `comment.*` commands take as `id` (a thread's)

@@ -103,11 +103,11 @@ does pages, links, fields and bookmarks:
 `rect`, `rects`, `color`, `reviewState`, `marked`, `locked`). They are written only through the
 `comment.*` commands, which change the annotations.
 
-`kit.json` declares no `collaboration.comments`. KitModel M23 and K13 list there the commands that
-write only comment threads, so that a commenter (a person who may only comment) can run them while
-everything else is refused; a PDF comment command also writes the file (the replica's `overlay`)
-and the `Annotation` objects, so the commenter's check would refuse every one. Comments on a PDF
-are for people who may edit it.
+A PDF's comments are the file's annotations, so commenting on a PDF needs the right to edit it: a
+commenter (a person who may only comment) cannot add, reply to or resolve comments on a PDF. So
+`kit.json` declares no `collaboration.comments` (KitModel M23, K13): every comment command also
+writes the file (the replica's `overlay`) and the `Annotation` objects, which a commenter may not
+change.
 
 ### Values
 
@@ -129,9 +129,14 @@ says it field by field):
 - Dates are ISO 8601 in UTC (`2026-11-20T09:00:00Z`), converted from the PDF's date strings
   (`D:20261120100000+01'00'`). The file keeps its own string: an annotation's `/M` is written back
   unchanged when its text changes.
-- A colour is `#rrggbb` (RGB), `{ "gray": g }` (grey) or `{ "cmyk": [c, m, y, k] }` (CMYK), with
-  fractions from 0 to 1; an annotation without a colour (or with an empty one, transparent) has
-  none. Opacity is a separate fraction.
+- A colour is one object told apart by the one member it holds: `{ "rgb": "#RRGGBB" }` (the member
+  the office kits' shared colour uses, so an RGB colour reads the same in every kit),
+  `{ "gray": g }` or `{ "cmyk": [c, m, y, k] }`, with fractions from 0 to 1; an annotation without
+  a colour (or with an empty one, transparent) has none. Opacity is a separate fraction.
+  `comment.list` gives a thread's colour in the same form. The commands that take a colour
+  (`comment.add`, `comment.edit`, `link.add`, `link.edit`) take `{ "rgb": "#RRGGBB" }` too, besides
+  the `#RRGGBB` text and colour names they document; the kit writes RGB colours, so a grey or CMYK
+  object is refused.
 
 ### Document identity
 

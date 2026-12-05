@@ -430,7 +430,7 @@ Defaults the engine states in its schemas (other defaults are named in the param
 
 - `link.list` (reads): Every link: page, 1-based index (for link.edit/link.delete), rect (points from the top-left of the page), and where it goes (url or to_page). No parameters.
 - `link.add` (writes): Add a link over rect on page that opens url or goes to toPage. Appearance: visible (rectangle), color, width 1-3, highlight none/invert/outline/inset. Undoable.
-  - `color` string
+  - `color` string or object, {"rgb": "#RRGGBB"} (as comment.list and the object model give a colour), #RRGGBB, or a name: yellow, red, orange, green, blue, purple, pink, black, gray, white.
   - `highlight` string, one of `none` | `invert` | `outline` | `inset`
   - `page` integer, required, (minimum 1)
   - `rect` number[], required, (maxItems 4, minItems 4)
@@ -439,7 +439,7 @@ Defaults the engine states in its schemas (other defaults are named in the param
   - `visible` boolean
   - `width` number
 - `link.edit` (writes): Change a link's rect, destination (url or toPage) or appearance. Undoable.
-  - `color` string
+  - `color` string or object, {"rgb": "#RRGGBB"} (as comment.list and the object model give a colour), #RRGGBB, or a name: yellow, red, orange, green, blue, purple, pink, black, gray, white.
   - `highlight` string, one of `none` | `invert` | `outline` | `inset`
   - `index` integer, required, (minimum 1)
   - `page` integer, required, (minimum 1)
@@ -500,7 +500,7 @@ Defaults the engine states in its schemas (other defaults are named in the param
 
 ### Comment
 
-- `comment.list` (reads): Every comment thread (an annotation other than links, form widgets, pop-ups and replies) in document order: its id, anchor { page, point, label } (page as a string, point the top-left of its rectangle), resolved (its review state is accepted, rejected, cancelled or completed), comments (the thread's first comment, then its replies, each with id, author, name, body and created: ISO 8601 UTC, empty when the file gives no date), and this kit's own page, index, type, rectangle, rects (one page-local rectangle per visible text markup quad), colour (#RRGGBB, or a grey or CMYK colour as {gray} or {cmyk} with fractions from 0 to 1), reviewState (none, accepted, rejected, cancelled or completed; left out when no reply set one), marked and locked. A member the thread does not have is left out.
+- `comment.list` (reads): Every comment thread (an annotation other than links, form widgets, pop-ups and replies) in document order: its id, anchor { page, point, label } (page as a string, point the top-left of its rectangle), resolved (its review state is accepted, rejected, cancelled or completed), comments (the thread's first comment, then its replies, each with id, author, name, body and created: ISO 8601 UTC, empty when the file gives no date), and this kit's own page, index, type, rectangle, rects (one page-local rectangle per visible text markup quad), colour (one object told apart by its member: {"rgb": "#RRGGBB"}, {"gray": g} or {"cmyk": [c, m, y, k]} with fractions from 0 to 1), reviewState (none, accepted, rejected, cancelled or completed; left out when no reply set one), marked and locked. A member the thread does not have is left out.
   - `author` string, Only threads with a comment by this author.
   - `page` integer, Only this page. (minimum 1)
   - `resolved` boolean, Only resolved threads (true) or only open ones (false). Default: both.
@@ -510,10 +510,10 @@ Defaults the engine states in its schemas (other defaults are named in the param
   - `at` number[], [x, y] in points from the top-left of the displayed page. (maxItems 2, minItems 2)
   - `author` string
   - `body` string, The comment's text (what a text box shows).
-  - `color` string, #RRGGBB or a name: yellow, red, orange, green, blue, purple, pink, black, gray, white.
+  - `color` string or object, {"rgb": "#RRGGBB"} (as comment.list and the object model give a colour), #RRGGBB, or a name: yellow, red, orange, green, blue, purple, pink, black, gray, white.
   - `dynamic` boolean
   - `endings` string[], Line endings. Two names (start, end) for a line, arrow or polyline; one name for a callout. (maxItems 2, minItems 1)
-  - `fill` string, #RRGGBB or a name: yellow, red, orange, green, blue, purple, pink, black, gray, white.
+  - `fill` string or object, {"rgb": "#RRGGBB"} (as comment.list and the object model give a colour), #RRGGBB, or a name: yellow, red, orange, green, blue, purple, pink, black, gray, white.
   - `find` string, Text on the page to mark up (case-insensitive).
   - `fontSize` number
   - `from` number[], [x, y] in points from the top-left of the displayed page. (maxItems 2, minItems 2)
@@ -557,9 +557,9 @@ Defaults the engine states in its schemas (other defaults are named in the param
   - `hidden` boolean, Default true.
 - `comment.edit` (writes): Change a comment's text (`body`; `comment` names a reply of the thread, else the thread's first comment), or the thread's colour, opacity, line width, fill (rectangle/oval/polygon; "none" removes it) or rectangle (rectangle/oval/text box/stamp). Stamps keep their original appearance when resized. comment.move moves a thread. One undo step.
   - `body` string
-  - `color` string, #RRGGBB or a name: yellow, red, orange, green, blue, purple, pink, black, gray, white.
+  - `color` string or object, {"rgb": "#RRGGBB"} (as comment.list and the object model give a colour), #RRGGBB, or a name: yellow, red, orange, green, blue, purple, pink, black, gray, white.
   - `comment` string, One comment of the thread (its id in comment.list's comments). Default: the thread's first comment.
-  - `fill` string, Interior colour of a rectangle, oval or polygon: #RRGGBB, a colour name, or "none" for no fill.
+  - `fill` string or object, Interior colour of a rectangle, oval or polygon: {"rgb": "#RRGGBB"}, #RRGGBB, a colour name, or "none" for no fill.
   - `id` string, required, The thread's id (from comment.list): its annotation's /NM, or for one without, the id the object model gives it.
   - `opacity` number, (maximum 1, minimum 0)
   - `rect` number[], (maxItems 4, minItems 4)

@@ -9,8 +9,8 @@ export type Thread = {
   type: string
   rects?: number[][]
   rect?: number[] | null
-  /** `#RRGGBB`, or a grey or CMYK colour as `{ gray }` or `{ cmyk }` (fractions from 0 to 1). */
-  color?: string | { gray: number } | { cmyk: number[] } | null
+  /** One object told apart by its member: `{ rgb: '#RRGGBB' }`, `{ gray }` or `{ cmyk }` (fractions from 0 to 1). */
+  color?: { rgb: string } | { gray: number } | { cmyk: number[] } | null
   reviewState?: string | null
   resolved?: boolean
   marked?: boolean
@@ -50,7 +50,7 @@ export function commentItem(thread: Thread): CommentItem {
     rect: thread.rect,
     rects: thread.rects,
     // The editor draws and picks RGB colours only.
-    color: typeof thread.color === 'string' ? thread.color : null,
+    color: thread.color && 'rgb' in thread.color ? thread.color.rgb : null,
     status: thread.reviewState ?? null,
     locked: thread.locked,
     replies: replies.map(reply),

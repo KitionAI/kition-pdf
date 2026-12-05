@@ -65,8 +65,16 @@ fn name_arg() -> Value {
     json!({ "type": "string", "description": "The author's display name, written as the comment's author (instead of author when both are given). Without name or author the comment has no author." })
 }
 
+/// A colour parameter: the object model's form, `{"rgb": "#RRGGBB"}`, or as text `#RRGGBB` or a
+/// name (`comments::colour_value`).
 fn color() -> Value {
-    json!({ "type": "string", "description": "#RRGGBB or a name: yellow, red, orange, green, blue, purple, pink, black, gray, white." })
+    json!({
+        "oneOf": [
+            { "type": "string" },
+            { "type": "object", "properties": { "rgb": { "type": "string" } }, "required": ["rgb"], "additionalProperties": false },
+        ],
+        "description": "{\"rgb\": \"#RRGGBB\"} (as comment.list and the object model give a colour), #RRGGBB, or a name: yellow, red, orange, green, blue, purple, pink, black, gray, white.",
+    })
 }
 
 /// Properties that pick one comment thread: its `id` (from comment.list).
@@ -596,7 +604,7 @@ pub fn tools() -> Vec<ToolDef> {
                 json!({
                     "doc": doc(), "page": { "type": "integer", "minimum": 1 }, "rect": { "type": "array", "items": { "type": "number" }, "minItems": 4, "maxItems": 4 },
                     "url": { "type": "string" }, "toPage": { "type": "integer", "minimum": 1 },
-                    "visible": { "type": "boolean" }, "color": { "type": "string" }, "width": { "type": "number" }, "highlight": { "type": "string", "enum": ["none", "invert", "outline", "inset"] },
+                    "visible": { "type": "boolean" }, "color": color(), "width": { "type": "number" }, "highlight": { "type": "string", "enum": ["none", "invert", "outline", "inset"] },
                 }),
                 &["doc", "page", "rect"],
             )),
@@ -606,7 +614,7 @@ pub fn tools() -> Vec<ToolDef> {
                     "doc": doc(), "page": { "type": "integer", "minimum": 1 }, "index": { "type": "integer", "minimum": 1 },
                     "rect": { "type": "array", "items": { "type": "number" }, "minItems": 4, "maxItems": 4 },
                     "url": { "type": "string" }, "toPage": { "type": "integer", "minimum": 1 },
-                    "visible": { "type": "boolean" }, "color": { "type": "string" }, "width": { "type": "number" }, "highlight": { "type": "string", "enum": ["none", "invert", "outline", "inset"] },
+                    "visible": { "type": "boolean" }, "color": color(), "width": { "type": "number" }, "highlight": { "type": "string", "enum": ["none", "invert", "outline", "inset"] },
                 }),
                 &["doc", "page", "index"],
             )),
@@ -636,7 +644,7 @@ pub fn tools() -> Vec<ToolDef> {
             .ro().cmd("measure.snap").with(schema(json!({"doc":doc(),"page":{"type":"integer","minimum":1},"at":point(),"tolerance":{"type":"number","minimum":0,"maximum":10000},"endpoints":{"type":"boolean"},"midpoints":{"type":"boolean"},"intersections":{"type":"boolean"},"paths":{"type":"boolean"}}), &["doc","page","at"])),
         t("measure_export", "Export measurements as CSV", "Atomically write saved measurement values, labels, authors and scale ratios as spreadsheet-safe CSV. Returns how many unsupported measurements were left out.")
             .cmd("measure.export").with(schema(json!({"doc":doc(),"out":path_arg()}), &["doc","out"])),
-        t("comment.list", "List comments", "Every comment thread (an annotation other than links, form widgets, pop-ups and replies) in document order: its id, anchor { page, point, label } (page as a string, point the top-left of its rectangle), resolved (its review state is accepted, rejected, cancelled or completed), comments (the thread's first comment, then its replies, each with id, author, name, body and created: ISO 8601 UTC, empty when the file gives no date), and this kit's own page, index, type, rectangle, rects (one page-local rectangle per visible text markup quad), colour (#RRGGBB, or a grey or CMYK colour as {gray} or {cmyk} with fractions from 0 to 1), reviewState (none, accepted, rejected, cancelled or completed; left out when no reply set one), marked and locked. A member the thread does not have is left out.")
+        t("comment.list", "List comments", "Every comment thread (an annotation other than links, form widgets, pop-ups and replies) in document order: its id, anchor { page, point, label } (page as a string, point the top-left of its rectangle), resolved (its review state is accepted, rejected, cancelled or completed), comments (the thread's first comment, then its replies, each with id, author, name, body and created: ISO 8601 UTC, empty when the file gives no date), and this kit's own page, index, type, rectangle, rects (one page-local rectangle per visible text markup quad), colour (one object told apart by its member: {\"rgb\": \"#RRGGBB\"}, {\"gray\": g} or {\"cmyk\": [c, m, y, k]} with fractions from 0 to 1), reviewState (none, accepted, rejected, cancelled or completed; left out when no reply set one), marked and locked. A member the thread does not have is left out.")
             .ro()
             .with(schema(
                 json!({
@@ -771,7 +779,13 @@ pub fn tools() -> Vec<ToolDef> {
                 "color": color(),
                 "opacity": { "type": "number", "minimum": 0, "maximum": 1 },
                 "width": { "type": "number", "minimum": 0 },
-                "fill": { "type": "string", "description": "Interior colour of a rectangle, oval or polygon: #RRGGBB, a colour name, or \"none\" for no fill." },
+                "fill": {
+                    "oneOf": [
+                        { "type": "string" },
+                        { "type": "object", "properties": { "rgb": { "type": "string" } }, "required": ["rgb"], "additionalProperties": false },
+                    ],
+                    "description": "Interior colour of a rectangle, oval or polygon: {\"rgb\": \"#RRGGBB\"}, #RRGGBB, a colour name, or \"none\" for no fill.",
+                },
                 "rect": { "type": "array", "items": { "type": "number" }, "minItems": 4, "maxItems": 4 },
             })),
             &["doc", "id"],
