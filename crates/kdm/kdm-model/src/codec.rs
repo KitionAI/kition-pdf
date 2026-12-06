@@ -2,14 +2,15 @@
 //!
 //! | Object | JSON |
 //! | --- | --- |
-//! | `null`, booleans | `null`, `true`/`false` |
+//! | `null` | `{"null": true}` (`KitModel` M28(d): a document never writes `null`) |
+//! | booleans | `true`/`false` |
 //! | integer | a JSON integer; beyond ±2^53 (which not every KDM implementation reads exactly) `{"int": "<decimal>"}` |
 //! | real | `{"real": <number>}`; a non-finite one `{"realBits": "<16 hex digits>"}` |
 //! | string | `{"str": "<text>"}` when its bytes are UTF-8, else `{"bin": "<hex>"}`; `"hex": true` when written in hex |
 //! | name | `{"name": "<text>"}` when UTF-8, else `{"nameBin": "<hex>"}` |
 //! | array | a JSON array |
-//! | dictionary | `{"dict": [[key, value], …]}` in the dictionary's own order; a key is its text, or `{"bin": "<hex>"}` |
-//! | stream | `{"stream": [[key, value], …], "data": <asset reference>}` with its *encoded* bytes as a blob, named by an asset reference (`{"asset": "kition-asset:<sha256>", "mime": "application/octet-stream", "size": n}`, `KitModel` M30); up to [`INLINE`] bytes inline as `"inline": "<hex>"` |
+//! | dictionary | `{"dict": [{"key": "<text>", "value": <object>}, …]}` in the dictionary's own order; a key that is not UTF-8 is `"keyBin": "<hex>"` in place of `"key"` |
+//! | stream | `{"stream": [<entry>, …], "data": <asset reference>}` (its dictionary's entries as a dictionary's) with its *encoded* bytes as a blob, named by an asset reference (`{"asset": "kition-asset:<sha256>", "mime": "application/octet-stream", "size": n}`, `KitModel` M30); up to [`INLINE`] bytes inline as `"inline": "<hex>"` |
 //! | reference | `{"ref": "<key>", "gen": <generation>}`: the referenced object's overlay key ([`crate::Ids`]) |
 //!
 //! A reference names the object by its key, not its number: objects added since the base was
@@ -77,11 +78,11 @@ impl Encoder<'_> {
     fn entries(&mut self, dict: &Dict, depth: usize) -> Result<Value, String> {
         let mut out = Vec::with_capacity(dict.len());
         for (key, value) in dict.iter() {
-            let key = match std::str::from_utf8(key) {
-                Ok(text) => Value::String(text.to_owned()),
-                Err(_) => json!({ "bin": hex(key) }),
-            };
-            out.push(Value::Array(vec![key, self.value(value, depth + 1)?]));
+            let value = self.value(value, depth + 1)?;
+            out.push(match std::str::from_utf8(key) {
+                Ok(text) => json!({ "key": text, "value": value }),
+                Err(_) => json!({ "keyBin": hex(key), "value": value }),
+            });
         }
         Ok(Value::Array(out))
     }
@@ -91,7 +92,7 @@ impl Encoder<'_> {
             return Err(format!("an object nested more than {MAX_DEPTH} levels deep"));
         }
         Ok(match object {
-            Object::Null => Value::Null,
+            Object::Null => json!({ "null": true }),
             Object::Bool(b) => Value::Bool(*b),
             Object::Int(i) if i.unsigned_abs() <= MAX_SAFE as u64 => json!(i),
             Object::Int(i) => json!({ "int": i.to_string() }),
@@ -153,12 +154,13 @@ impl Decoder<'_> {
         let list = entries.as_array().ok_or("dictionary entries are not a list")?;
         let mut dict = Dict::new();
         for entry in list {
-            let pair = entry.as_array().filter(|pair| pair.len() == 2).ok_or("a dictionary entry is not a [key, value] pair")?;
-            let key = match &pair[0] {
-                Value::String(text) => text.as_bytes().to_vec(),
-                other => unhex(other.get("bin").and_then(Value::as_str).ok_or("a dictionary key is neither text nor bin")?)?,
+            let key = match (entry.get("key").and_then(Value::as_str), entry.get("keyBin").and_then(Value::as_str)) {
+                (Some(text), None) => text.as_bytes().to_vec(),
+                (None, Some(bin)) => unhex(bin)?,
+                _ => return Err("a dictionary entry has neither or both of `key` and `keyBin`".into()),
             };
-            dict.set(key, self.value(&pair[1], depth + 1)?);
+            let value = entry.get("value").ok_or("a dictionary entry has no `value`")?;
+            dict.set(key, self.value(value, depth + 1)?);
         }
         Ok(dict)
     }
@@ -169,13 +171,15 @@ impl Decoder<'_> {
         }
         let text = |key: &str| value.get(key).and_then(Value::as_str);
         Ok(match value {
-            Value::Null => Object::Null,
+            Value::Null => return Err("`null` is written `{\"null\": true}`".into()),
             Value::Bool(b) => Object::Bool(*b),
             Value::Number(n) => Object::Int(n.as_i64().ok_or_else(|| format!("{n} is not an integer"))?),
             Value::String(_) => return Err("a bare string is not an object".into()),
             Value::Array(items) => Object::Array(items.iter().map(|item| self.value(item, depth + 1)).collect::<Result<_, _>>()?),
             Value::Object(map) => {
-                if let Some(entries) = map.get("dict") {
+                if map.get("null") == Some(&Value::Bool(true)) {
+                    Object::Null
+                } else if let Some(entries) = map.get("dict") {
                     Object::Dict(self.entries(entries, depth)?)
                 } else if let Some(entries) = map.get("stream") {
                     let dict = self.entries(entries, depth)?;

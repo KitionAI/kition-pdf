@@ -14,7 +14,12 @@
         "base": { "kind": "blob", "sample": false },
         "baseMax": { "kind": "integer", "sample": false },
         "epoch": { "kind": "string", "sample": false },
-        "overlay": { "kind": "map", "sample": false },
+        "overlay": {
+          "kind": "map",
+          "type": "OverlayEntry",
+          "sample": false,
+          "description": "The edits over the base, one entry per changed PDF object: the key is the object's number in the base (`\"12\"`), `<actor>.<n>` for an object added since the base (the adding replica's actor id in hexadecimal and a counter), or `trailer` for the file trailer when an edit changed it."
+        },
         "pages": { "kind": "list", "of": "Page", "label": "pages" },
         "fields": { "kind": "list", "of": "Field", "label": "form fields" },
         "bookmarks": { "kind": "list", "of": "Bookmark", "label": "bookmarks" },
@@ -31,7 +36,18 @@
         "width": { "kind": "number", "label": "displayed width in points (after rotation and the page's user unit)", "minimum": 0 },
         "height": { "kind": "number", "label": "displayed height in points (after rotation and the page's user unit)", "minimum": 0 },
         "rotation": { "kind": "integer", "label": "rotation in degrees, clockwise", "minimum": 0, "maximum": 270, "multipleOf": 90 },
-        "boxes": { "kind": "json", "label": "page boxes (media, crop, bleed, trim, art) in PDF user space: [left, bottom, right, top] in points from the unrotated page's origin, y up", "sample": false },
+        "boxes": {
+          "kind": "json",
+          "label": "page boxes (media, crop, bleed, trim, art) in PDF user space: [left, bottom, right, top] in points from the unrotated page's origin, y up",
+          "sample": false,
+          "members": {
+            "media": { "type": "Rect", "description": "The media box." },
+            "crop": { "type": "Rect", "description": "The crop box (the media box when the file gives none)." },
+            "bleed": { "type": "Rect", "description": "The bleed box (the crop box when the file gives none)." },
+            "trim": { "type": "Rect", "description": "The trim box (the crop box when the file gives none)." },
+            "art": { "type": "Rect", "description": "The art box (the crop box when the file gives none)." }
+          }
+        },
         "annotations": { "kind": "list", "of": "Annotation", "label": "annotations" },
         "links": { "kind": "list", "of": "Link", "label": "links" }
       }
@@ -42,12 +58,12 @@
       "fields": {
         "id": { "kind": "string", "readOnly": true },
         "index": { "kind": "integer", "position": true, "label": "place among the page's annotations", "minimum": 1, "sample": false },
-        "pdfRect": { "kind": "json", "label": "rectangle in PDF user space: [left, bottom, right, top] in points from the unrotated page's origin, y up", "optional": true },
+        "pdfRect": { "kind": "json", "type": "Rect", "label": "rectangle in PDF user space: [left, bottom, right, top] in points from the unrotated page's origin, y up", "optional": true },
         "url": { "kind": "string", "optional": true, "label": "web address (a link has one of url, toPage and other)" },
         "toPage": { "kind": "string", "optional": true, "label": "the page it goes to" },
         "other": { "kind": "string", "optional": true, "label": "another action", "sample": false },
         "visible": { "kind": "boolean", "label": "visible rectangle" },
-        "color": { "kind": "json", "optional": true, "label": "border colour: {rgb: \"#RRGGBB\"}, {gray: g} or {cmyk: [c, m, y, k]} (fractions 0 to 1)" },
+        "color": { "kind": "json", "type": "Color", "optional": true, "label": "border colour: {rgb: \"#RRGGBB\"}, {gray: g} or {cmyk: [c, m, y, k]} (fractions 0 to 1)" },
         "width": { "kind": "number", "optional": true, "label": "border width in points", "minimum": 0 },
         "highlight": { "kind": "string", "label": "highlight", "sample": false }
       }
@@ -77,9 +93,9 @@
         "contents": { "kind": "string", "optional": true, "label": "text" },
         "author": { "kind": "string", "optional": true, "label": "author's name" },
         "modified": { "kind": "string", "optional": true, "label": "modification date, ISO 8601 UTC", "sample": false },
-        "pdfRect": { "kind": "json", "label": "rectangle in PDF user space: [left, bottom, right, top] in points from the unrotated page's origin, y up", "optional": true },
-        "color": { "kind": "json", "optional": true, "label": "colour: {rgb: \"#RRGGBB\"}, {gray: g} or {cmyk: [c, m, y, k]} (fractions 0 to 1)" },
-        "fill": { "kind": "json", "optional": true, "label": "fill colour: {rgb: \"#RRGGBB\"}, {gray: g} or {cmyk: [c, m, y, k]} (fractions 0 to 1)" },
+        "pdfRect": { "kind": "json", "type": "Rect", "label": "rectangle in PDF user space: [left, bottom, right, top] in points from the unrotated page's origin, y up", "optional": true },
+        "color": { "kind": "json", "type": "Color", "optional": true, "label": "colour: {rgb: \"#RRGGBB\"}, {gray: g} or {cmyk: [c, m, y, k]} (fractions 0 to 1)" },
+        "fill": { "kind": "json", "type": "Color", "optional": true, "label": "fill colour: {rgb: \"#RRGGBB\"}, {gray: g} or {cmyk: [c, m, y, k]} (fractions 0 to 1)" },
         "opacity": { "kind": "number", "optional": true, "label": "opacity (a fraction)", "minimum": 0, "maximum": 1 },
         "width": { "kind": "number", "optional": true, "label": "border width in points", "minimum": 0 },
         "locked": { "kind": "boolean", "label": "locked" },
@@ -93,7 +109,12 @@
       "readOnly": true,
       "toolId": { "field": "annotation", "prefix": "thread:" },
       "fields": {
-        "anchor": { "kind": "json", "label": "where it is: page (its number), point (view space: points from the top-left of the displayed page, y down) and label" },
+        "anchor": {
+          "kind": "json",
+          "type": "kdm.CommentAnchor",
+          "label": "where it is: page (its number), point (view space: points from the top-left of the displayed page, y down) and label",
+          "description": "`page` is the page's number from 1 as text, `point` the top-left corner of the annotation's rectangle in view space (points from the top-left corner of the displayed page, y down, after the page's rotation), `label` `Page <number>`."
+        },
         "resolved": { "kind": "boolean", "optional": true, "label": "resolved" },
         "comments": { "kind": "list", "of": "Comment", "label": "comments" },
         "annotation": { "kind": "string", "optional": true, "readOnly": true, "label": "the id of its annotation, which the comment commands take", "sample": false }
@@ -120,16 +141,147 @@
         "id": { "kind": "string", "readOnly": true },
         "name": { "kind": "string", "readOnly": true },
         "type": { "kind": "string", "label": "field type", "sample": false },
-        "value": { "kind": "json", "label": "value" },
-        "default": { "kind": "json", "label": "default value" },
+        "value": {
+          "kind": "json",
+          "label": "value",
+          "items": { "kind": "string" },
+          "description": "A text field's text; a check box's or radio group's selected appearance state (none when off); a choice field's selected export values."
+        },
+        "default": { "kind": "json", "label": "default value", "items": { "kind": "string" }, "description": "The value a reset gives back, as `value` holds one." },
         "flags": { "kind": "integer", "label": "field flags", "minimum": 0, "sample": false },
         "maxLength": { "kind": "integer", "optional": true, "label": "maximum length", "minimum": 0 },
-        "options": { "kind": "json", "label": "choices" },
+        "options": {
+          "kind": "json",
+          "label": "choices",
+          "items": {
+            "members": {
+              "value": { "kind": "string", "description": "The export value a choice stores." },
+              "label": { "kind": "string", "description": "The text shown for it." }
+            }
+          },
+          "description": "A choice field's choices, and a check box's or radio group's export values, in the file's order."
+        },
         "tooltip": { "kind": "string", "optional": true, "label": "tooltip" },
         "appearance": { "kind": "string", "label": "default appearance", "sample": false },
         "align": { "kind": "integer", "label": "alignment", "minimum": 0, "maximum": 2 },
         "actions": { "kind": "string", "label": "actions", "sample": false },
-        "widgets": { "kind": "json", "label": "widgets", "sample": false }
+        "widgets": { "kind": "json", "label": "widgets", "sample": false, "items": { "type": "Widget" }, "description": "Where the field shows, one widget after another." }
+      }
+    }
+  },
+  "definitions": {
+    "Rect": {
+      "description": "A rectangle in PDF user space, `[left, bottom, right, top]`: points from the origin of the unrotated page, y up, before the page's `/Rotate` and `/UserUnit`, rounded to 0.001 point.",
+      "tuple": [
+        { "unit": "pt", "description": "Left." },
+        { "unit": "pt", "description": "Bottom." },
+        { "unit": "pt", "description": "Right." },
+        { "unit": "pt", "description": "Top." }
+      ]
+    },
+    "Color": {
+      "description": "A colour as the file gives it, told apart by its one member (KitModel M28(c)).",
+      "variants": {
+        "rgb": { "members": { "rgb": { "format": "rgb", "description": "Red, green and blue, `#RRGGBB`." } } },
+        "gray": { "members": { "gray": { "unit": "ratio", "minimum": 0, "maximum": 1, "description": "The grey level, 0 black to 1 white." } } },
+        "cmyk": {
+          "members": {
+            "cmyk": {
+              "tuple": [
+                { "unit": "ratio", "minimum": 0, "maximum": 1, "description": "Cyan." },
+                { "unit": "ratio", "minimum": 0, "maximum": 1, "description": "Magenta." },
+                { "unit": "ratio", "minimum": 0, "maximum": 1, "description": "Yellow." },
+                { "unit": "ratio", "minimum": 0, "maximum": 1, "description": "Black." }
+              ]
+            }
+          }
+        }
+      }
+    },
+    "Widget": {
+      "description": "One place a form field shows (a widget annotation).",
+      "members": {
+        "page": { "kind": "string", "optional": true, "description": "The page it is on, by tool id (`page:<id>`); left out when it is on none." },
+        "pdfRect": { "type": "Rect", "optional": true, "description": "Its rectangle." },
+        "state": { "kind": "string", "optional": true, "description": "A check box's or radio button's current appearance state (`/AS`), as the file names it." },
+        "onState": { "kind": "string", "optional": true, "description": "The appearance state that shows it on, as the file names it." },
+        "locked": { "kind": "boolean", "description": "Its properties cannot be changed." },
+        "hidden": { "kind": "boolean", "description": "It is not shown and takes no input." },
+        "rotation": { "kind": "integer", "unit": "deg", "minimum": 0, "maximum": 270, "multipleOf": 90, "description": "How far its content is turned, clockwise." }
+      }
+    },
+    "OverlayEntry": {
+      "description": "One edited PDF object of the overlay, or the trailer: the object as the edit left it, or freed.",
+      "members": {
+        "epoch": { "kind": "string", "description": "The base it was written against (the `Pdf` object's `epoch` then); an entry of another epoch is deleted by the repair." },
+        "gen": {
+          "kind": "integer",
+          "minimum": 0,
+          "maximum": 65535,
+          "optional": true,
+          "description": "The object's generation number; left out only in the trailer's entry."
+        },
+        "detached": {
+          "items": { "values": ["annots", "kids", "fields"] },
+          "optional": true,
+          "description": "For an object added since the base, the lists its document leaves it out of (a page's `/Annots`, a `/Kids`, the form's `/Fields`), so that the repair does not put it back."
+        }
+      },
+      "variants": {
+        "object": { "members": { "object": { "type": "CosObject", "description": "The object (the trailer's entry: its dictionary, without `/Size`, `/Prev` and `/XRefStm`)." } } },
+        "freed": { "members": { "freed": { "const": true, "description": "The object was deleted." } } }
+      }
+    },
+    "CosObject": {
+      "description": "A PDF object, losslessly: a boolean, an integer within ±2^53 or an array as itself, everything else an object told apart by its one member (KitModel M28(c)).",
+      "oneOf": [
+        { "kind": "boolean", "description": "A boolean." },
+        { "kind": "integer", "description": "An integer within ±2^53." },
+        { "items": { "type": "CosObject" }, "description": "An array." },
+        {
+          "variants": {
+            "null": { "members": { "null": { "const": true, "description": "The null object." } } },
+            "int": { "members": { "int": { "kind": "string", "description": "An integer beyond ±2^53, in decimal." } } },
+            "real": { "members": { "real": { "kind": "number", "description": "A real number." } } },
+            "realBits": { "members": { "realBits": { "kind": "string", "description": "A real number that is not finite: its 64 bits as 16 hexadecimal digits." } } },
+            "str": {
+              "members": {
+                "str": { "kind": "string", "description": "A string whose bytes are UTF-8, as text." },
+                "hex": { "const": true, "optional": true, "description": "The file writes it in hexadecimal." }
+              }
+            },
+            "bin": {
+              "members": {
+                "bin": { "kind": "string", "description": "A string whose bytes are not UTF-8, in hexadecimal." },
+                "hex": { "const": true, "optional": true, "description": "The file writes it in hexadecimal." }
+              }
+            },
+            "name": { "members": { "name": { "kind": "string", "description": "A name whose bytes are UTF-8, without its `/`." } } },
+            "nameBin": { "members": { "nameBin": { "kind": "string", "description": "A name whose bytes are not UTF-8, in hexadecimal." } } },
+            "dict": { "members": { "dict": { "items": { "type": "CosEntry" }, "description": "A dictionary's entries, in its own order." } } },
+            "stream": {
+              "members": {
+                "stream": { "items": { "type": "CosEntry" }, "description": "The stream dictionary's entries, in its own order." },
+                "inline": { "kind": "string", "optional": true, "description": "Its encoded bytes in hexadecimal, when they are 256 or fewer." },
+                "data": { "type": "kdm.AssetRef", "optional": true, "description": "Its encoded bytes (`application/octet-stream`), when there are more than 256." }
+              }
+            },
+            "ref": {
+              "members": {
+                "ref": { "kind": "string", "description": "The overlay key of the object it references." },
+                "gen": { "kind": "integer", "minimum": 0, "maximum": 65535, "description": "The generation number it names." }
+              }
+            }
+          }
+        }
+      ]
+    },
+    "CosEntry": {
+      "description": "One entry of a dictionary: its key, as text or (when its bytes are not UTF-8) in hexadecimal, and its value.",
+      "members": { "value": { "type": "CosObject" } },
+      "variants": {
+        "key": { "members": { "key": { "kind": "string", "description": "The key without its `/`." } } },
+        "keyBin": { "members": { "keyBin": { "kind": "string", "description": "The key's bytes in hexadecimal." } } }
       }
     }
   }

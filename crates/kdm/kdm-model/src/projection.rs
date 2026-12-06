@@ -800,7 +800,8 @@ pub fn project_keyed(doc: &Document, key: &dyn Fn(u32) -> String) -> Projection 
         if let Some(max_len) = field.max_len {
             f.insert("maxLength".into(), json!(max_len));
         }
-        f.insert("options".into(), json!(field.options));
+        // A choice is an object (KitModel M28(e)): its export value and the text shown for it.
+        f.insert("options".into(), field.options.iter().map(|(value, label)| json!({ "value": value, "label": label })).collect());
         if let Some(tooltip) = &field.tooltip {
             f.insert("tooltip".into(), json!(tooltip));
         }
@@ -826,7 +827,8 @@ pub fn project_keyed(doc: &Document, key: &dyn Fn(u32) -> String) -> Projection 
                 }
                 w.insert("locked".into(), json!(widget.locked));
                 w.insert("hidden".into(), json!(widget.hidden));
-                w.insert("rotation".into(), json!(widget.rotation));
+                // `/MK /R` turns counterclockwise; an angle is stored clockwise (KitModel M29).
+                w.insert("rotation".into(), json!((360 - widget.rotation.rem_euclid(360)) % 360));
                 Value::Object(w)
             })
             .collect();

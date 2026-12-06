@@ -112,7 +112,8 @@ change.
 ### Values
 
 The object model's values follow KitModel M28 and M29 (`crates/kdm/kdm-model/model/schema.json`
-says it field by field):
+says it field by field, and [format.md](format.md), generated from it, describes every stored
+value):
 
 - A member that is not set is left out; nothing is `null`. A link has exactly one of `url`,
   `toPage` and `other`.
@@ -126,6 +127,9 @@ says it field by field):
   corner of the displayed page, y down, after `/Rotate`, rounded to 0.01 pt
   (`projection::PageGeometry`). The tools never give a user-space rectangle; the object model
   gives one only as `pdfRect` or `boxes`.
+- Angles are degrees clockwise: a page's `rotation`, and a widget's `rotation` (the file's
+  `/MK /R` turns counterclockwise; the projection converts it). A field's choices are objects,
+  `{ "value": <export value>, "label": <text shown> }`.
 - Dates are ISO 8601 in UTC (`2026-11-20T09:00:00Z`), converted from the PDF's date strings
   (`D:20261120100000+01'00'`). The file keeps its own string: an annotation's `/M` is written back
   unchanged when its text changes.
