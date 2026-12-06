@@ -255,6 +255,13 @@ read-only (kept as read); tool id `field:` + `id`.
 | `value` | json | array of string | "value", A text field's text; a check box's or radio group's selected appearance state (none when off); a choice field's selected export values. |
 | `widgets` | json | array of [`Widget`](#widget) | "widgets", Where the field shows, one widget after another. |
 
+`Field.options[]` members:
+
+| Member | Value | Unit | Default | Meaning |
+| --- | --- | --- | --- | --- |
+| `value` | string |  | required | The export value a choice stores. |
+| `label` | string |  | required | The text shown for it. |
+
 ### `Link`
 
 read-only (kept as read); tool id `` + `id`.
