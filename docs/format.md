@@ -247,7 +247,7 @@ read-only (kept as read); tool id `field:` + `id`.
 | Field | Kind | Value | Notes |
 | --- | --- | --- | --- |
 | `actions` | string |  | "actions" |
-| `align` | undefined |  | "alignment" |
+| `align` | enum | one of `left`, `center`, `right` | "alignment" |
 | `appearance` | string |  | "default appearance" |
 | `default` | json | array of string | "default value", The value a reset gives back, as `value` holds one. |
 | `flags` | integer |  | "field flags", ≥ 0 |
