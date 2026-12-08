@@ -339,10 +339,10 @@ pub fn tools() -> Vec<ToolDef> {
                 }),
                 &["paths"],
             )),
-        t("doc_split", "Split a document", "Split into several files written to folder: every N pages, before given pages, at top-level bookmarks (bookmarks: true; files named after them, repeated titles get -2, -3), or by file size (maxSize, in MB). Files are <name>-partK.pdf.")
+        t("doc_split", "Split a document", "Split into several files written to folder: every N pages, before given pages, at top-level bookmarks (bookmarks: true; files named after them, repeated titles get -2, -3), or by file size (maxSize, a whole number of bytes). Files are <name>-partK.pdf.")
             .cmd("page.split")
             .with(schema(
-                json!({ "doc": doc(), "every": { "type": "integer", "minimum": 1 }, "before": pages("that start a new part"), "bookmarks": { "type": "boolean" }, "maxSize": { "type": "number", "unit": "MB", "exclusiveMinimum": 0, "description": "The largest size of a part, in megabytes." }, "folder": { "type": "string" } }),
+                json!({ "doc": doc(), "every": { "type": "integer", "minimum": 1 }, "before": pages("that start a new part"), "bookmarks": { "type": "boolean" }, "maxSize": { "type": "integer", "unit": "byte", "minimum": 1, "description": "The largest size of a part, in bytes." }, "folder": { "type": "string" } }),
                 &["doc", "folder"],
             )),
         t(
@@ -1138,7 +1138,7 @@ pub fn tools() -> Vec<ToolDef> {
             }),
             &["from"],
         )),
-        t("doc_reduce", "Reduce file size", "Write a smaller copy of the document to `path` with the Reduce File Size choices: images above 225 ppi downsampled to 150 ppi and JPEG-compressed (medium quality), thumbnails dropped, identical fonts and images merged, unused objects dropped, compressed object streams. If the copy wouldn't be smaller, nothing is written and `written` is false. The open document is unchanged.")
+        t("doc_reduce", "Reduce file size", "Write a smaller copy of the document to `path` with the Reduce File Size choices: images above 225 ppi downsampled to 150 ppi and JPEG-compressed (medium quality), thumbnails dropped, identical fonts and images merged, unused objects dropped, compressed object streams. If the copy wouldn't be smaller, nothing is written and `written` is false. Answers sizeBefore and sizeAfter, whole numbers of bytes. The open document is unchanged.")
             .cmd("optimize.reduce")
             .with(schema(json!({ "doc": doc(), "path": { "type": "string" } }), &["doc", "path"])),
         t("file.setInitialView", "Initial view", "Read or change how the document opens (Document Properties ▸ Initial View) and its reading options: navigation (page, bookmarks, pages, attachments, layers), layout (default, single, continuous, twoUp, twoUpContinuous, twoUpCover, twoUpContinuousCover), magnification (default, actual, fitPage, fitWidth, fitHeight, fitVisible, or a percentage), page, window options (fitWindow, centerWindow, fullScreen, displayTitle), interface options (hideMenubar, hideToolbar, hideWindowUi), language and binding (left, right). Only the given ones change; returns the result. Undoable.").with(schema(
@@ -1220,7 +1220,7 @@ pub fn tools() -> Vec<ToolDef> {
             .with(schema(json!({ "doc": doc() }), &["doc"])),
         t("doc_open_revision", "Open a revision", "Open saved revision `revision` (1 = the oldest) of a document as a new, unsaved document, to see the file as it was then.")
             .with(schema(json!({ "doc": doc(), "revision": { "type": "integer", "minimum": 1 } }), &["doc", "revision"])),
-        t("doc_optimize", "Optimize PDF", "Write an optimized copy to `path` (the PDF Optimizer). color / gray: { downsample, resolution, resampleAbove (both in ppi), compression: jpeg|zip|retain, quality 1–100 } (defaults: downsample to 150 ppi above 225, JPEG 60). Images are measured where pages draw them and replaced only when smaller. discardThumbnails (default true), discardAlternateImages (true), discardTags, discardPrintSettings; compressStreams (true); removeInvalidLinks and removeUnreferencedDestinations (true); images and forms the pages list but never draw are always dropped (unusedXObjects). discard: Remove Hidden Information categories (metadata, attachments, comments, formFields, hiddenText, hiddenLayers, bookmarks, linksActionsScripts, privateData). Signed documents are refused. The open document is unchanged.")
+        t("doc_optimize", "Optimize PDF", "Write an optimized copy to `path` (the PDF Optimizer). color / gray: { downsample, resolution, resampleAbove (both in ppi), compression: jpeg|zip|retain, quality 1–100 } (defaults: downsample to 150 ppi above 225, JPEG 60). Images are measured where pages draw them and replaced only when smaller. discardThumbnails (default true), discardAlternateImages (true), discardTags, discardPrintSettings; compressStreams (true); removeInvalidLinks and removeUnreferencedDestinations (true); images and forms the pages list but never draw are always dropped (unusedXObjects). discard: Remove Hidden Information categories (metadata, attachments, comments, formFields, hiddenText, hiddenLayers, bookmarks, linksActionsScripts, privateData). Answers sizeBefore and sizeAfter (the file) and imageSizeBefore and imageSizeAfter (the images), each a whole number of bytes. Signed documents are refused. The open document is unchanged.")
             .cmd("optimize.advanced")
             .with(schema(
                 json!({

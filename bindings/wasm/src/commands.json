@@ -335,7 +335,8 @@
      "type": "array"
     },
     "fileSize": {
-     "type": "number"
+     "type": "integer",
+     "unit": "byte"
     },
     "fonts": {
      "type": "array"
@@ -499,7 +500,8 @@
      "type": "array"
     },
     "fileSize": {
-     "type": "number"
+     "type": "integer",
+     "unit": "byte"
     },
     "fonts": {
      "type": "array"

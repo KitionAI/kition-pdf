@@ -1500,19 +1500,20 @@ impl Automation {
         let id = doc.id;
         let stem = Path::new(&doc.name).file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_else(|| "part".into());
         let bookmarks = a.opt_bool("bookmarks")?.unwrap_or(false);
-        let max_mb = a.opt_num("maxSize")?;
-        let chosen = [a.get("every").is_some(), a.get("before").is_some(), bookmarks, max_mb.is_some()].iter().filter(|x| **x).count();
+        let max_bytes = a.opt_int("maxSize")?;
+        let chosen = [a.get("every").is_some(), a.get("before").is_some(), bookmarks, max_bytes.is_some()].iter().filter(|x| **x).count();
         if chosen != 1 {
             return Err(ToolError::InvalidArgs(
                 "pass exactly one of every (pages per file), before (page numbers), bookmarks: true, or maxSize".into(),
             ));
         }
         let mut titles: Vec<(usize, String)> = Vec::new();
-        let parts = if let Some(mb) = max_mb {
-            if !mb.is_finite() || mb <= 0.0 {
-                return Err(ToolError::InvalidArgs("maxSize must be positive".into()));
-            }
-            self.session.split_by_size(id, (mb * 1_048_576.0) as usize).map_err(failed)?
+        let parts = if let Some(bytes) = max_bytes {
+            let bytes = usize::try_from(bytes)
+                .ok()
+                .filter(|b| *b > 0)
+                .ok_or_else(|| ToolError::InvalidArgs(format!("maxSize got {bytes}; it takes a whole number of bytes from 1")))?;
+            self.session.split_by_size(id, bytes).map_err(failed)?
         } else {
             let by = match (a.opt_int("every")?, a.opt_ints("before")?) {
                 (Some(n), None) if n > 0 => kition_pdf_organize::SplitBy::PageCount(n as usize),

@@ -2517,7 +2517,7 @@ fn organizing_with_filters_bookmark_splits_and_extract_options() {
         .map(|f| std::path::Path::new(f["path"].as_str().unwrap()).file_name().unwrap().to_string_lossy().into_owned())
         .collect();
     assert_eq!(files, ["a-Start.pdf", "a-End_Part.pdf"]);
-    let s = ok(&mut a, "doc_split", json!({ "doc": doc, "maxSize": 0.0001, "folder": "sized" }));
+    let s = ok(&mut a, "doc_split", json!({ "doc": doc, "maxSize": 104, "folder": "sized" }));
     assert_eq!(s["files"].as_array().unwrap().len(), 3, "tiny limit: a page per file");
     // Extract as separate files and delete them from the original.
     let e = ok(&mut a, "page_extract", json!({ "doc": doc, "pages": [1, 2], "separate": true, "folder": "pages", "delete": true }));
