@@ -189,20 +189,20 @@ read-only (kept as read); tool id `` + `id`.
 | `author` | string |  | optional, "author's name" |
 | `body` | text | plain text |  |
 | `bodySet` | boolean |  | optional |
-| `color` | json | [`Color`](#color) | optional, "colour: {rgb: "#RRGGBB"}, {gray: g} or {cmyk: [c, m, y, k]} (fractions 0 to 1)" |
+| `color` | json | [`kdm.Color`](https://github.com/KitionAI/kition-sdk/blob/main/docs/platform/shared-types.md#kdmcolor) | optional, "colour: {rgb: "#RRGGBB"}, {gray: g} or {cmyk: [c, m, y, k]} (fractions 0 to 1)" |
 | `contents` | string |  | optional, "text" |
-| `fill` | json | [`Color`](#color) | optional, "fill colour: {rgb: "#RRGGBB"}, {gray: g} or {cmyk: [c, m, y, k]} (fractions 0 to 1)" |
+| `fill` | json | [`kdm.Color`](https://github.com/KitionAI/kition-sdk/blob/main/docs/platform/shared-types.md#kdmcolor) | optional, "fill colour: {rgb: "#RRGGBB"}, {gray: g} or {cmyk: [c, m, y, k]} (fractions 0 to 1)" |
 | `id` | string |  | read-only |
 | `index` | integer |  | position, "place among the page's annotations", ≥ 1 |
+| `kind` | string |  | optional, "annotation kind: the word comment.add takes (note, highlight, underline, strikeout, squiggly, replace, rectangle, oval, line, arrow, ink, textbox, callout, stamp, polygon, cloud, polyline, caret, attachment), else redaction, sound or another lower camel case word" |
 | `locked` | boolean |  | "locked" |
 | `marked` | boolean |  | "checked" |
 | `modified` | string |  | optional, "modification date, ISO 8601 UTC" |
 | `opacity` | number |  | optional, "opacity (a fraction)", ≥ 0, ≤ 1 |
 | `pdfRect` | json | [`Rect`](#rect) | optional, "rectangle in PDF user space: [left, bottom, right, top] in points from the unrotated page's origin, y up" |
 | `replyTo` | string |  | optional, "the annotation it replies to" |
-| `state` | string |  | optional, "the state a status reply sets" |
-| `status` | string |  | optional, "review status" |
-| `type` | string |  | optional, "annotation type" |
+| `reviewState` | string |  | optional, "review state, a lower camel case word: accepted, rejected, cancelled, completed or none" |
+| `state` | string |  | optional, "the state a status reply sets, a lower camel case word: accepted, rejected, cancelled, completed, none, marked or unmarked" |
 | `width` | number |  | optional, "border width in points", ≥ 0 |
 
 ### `Bookmark`
@@ -247,16 +247,16 @@ read-only (kept as read); tool id `field:` + `id`.
 | Field | Kind | Value | Notes |
 | --- | --- | --- | --- |
 | `actions` | string |  | "actions" |
-| `align` | integer |  | "alignment", ≥ 0, ≤ 2 |
+| `align` | undefined |  | "alignment" |
 | `appearance` | string |  | "default appearance" |
 | `default` | json | array of string | "default value", The value a reset gives back, as `value` holds one. |
 | `flags` | integer |  | "field flags", ≥ 0 |
 | `id` | string |  | read-only |
+| `kind` | string |  | "field kind: text, checkbox, radio, combo, list, button or signature" |
 | `maxLength` | integer |  | optional, "maximum length", ≥ 0 |
 | `name` | string |  | read-only |
 | `options` | json | array of object: `value`, `label` | "choices", A choice field's choices, and a check box's or radio group's export values, in the file's order. |
 | `tooltip` | string |  | optional, "tooltip" |
-| `type` | string |  | "field type" |
 | `value` | json | array of string | "value", A text field's text; a check box's or radio group's selected appearance state (none when off); a choice field's selected export values. |
 | `widgets` | json | array of [`Widget`](#widget) | "widgets", Where the field shows, one widget after another. |
 
@@ -273,7 +273,8 @@ read-only (kept as read); tool id `` + `id`.
 
 | Field | Kind | Value | Notes |
 | --- | --- | --- | --- |
-| `color` | json | [`Color`](#color) | optional, "border colour: {rgb: "#RRGGBB"}, {gray: g} or {cmyk: [c, m, y, k]} (fractions 0 to 1)" |
+| `border` | boolean |  | "draws its border rectangle" |
+| `color` | json | [`kdm.Color`](https://github.com/KitionAI/kition-sdk/blob/main/docs/platform/shared-types.md#kdmcolor) | optional, "border colour: {rgb: "#RRGGBB"}, {gray: g} or {cmyk: [c, m, y, k]} (fractions 0 to 1)" |
 | `highlight` | string |  | "highlight" |
 | `id` | string |  | read-only |
 | `index` | integer |  | position, "place among the page's annotations", ≥ 1 |
@@ -281,7 +282,6 @@ read-only (kept as read); tool id `` + `id`.
 | `pdfRect` | json | [`Rect`](#rect) | optional, "rectangle in PDF user space: [left, bottom, right, top] in points from the unrotated page's origin, y up" |
 | `toPage` | string |  | optional, "the page it goes to" |
 | `url` | string |  | optional, "web address (a link has one of url, toPage and other)" |
-| `visible` | boolean |  | "visible rectangle" |
 | `width` | number |  | optional, "border width in points", ≥ 0 |
 
 ### `Page`
@@ -312,18 +312,6 @@ read-only (kept as read); tool id `page:` + `id`.
 ## Definitions
 
 The value shapes the schema defines once and names by `type` (KitModel M31):
-
-### `Color`
-
-A colour as the file gives it, told apart by its one member (KitModel M28(c)).
-
-Value: object that is one of `rgb`, `gray`, `cmyk`.
-
-Told apart by the one member it holds:
-
-- `rgb`: `rgb`: `#RRGGBB`
-- `gray`: `gray`: number (≥ 0, ≤ 1)
-- `cmyk`: `cmyk`: [number (≥ 0, ≤ 1), number (≥ 0, ≤ 1), number (≥ 0, ≤ 1), number (≥ 0, ≤ 1)]
 
 ### `CosEntry`
 
@@ -384,6 +372,7 @@ One place a form field shows (a widget annotation).
 The shared types this format stores, defined in kition-sdk:
 
 - [`kdm.AssetRef`](https://github.com/KitionAI/kition-sdk/blob/main/docs/platform/shared-types.md#kdmassetref)
+- [`kdm.Color`](https://github.com/KitionAI/kition-sdk/blob/main/docs/platform/shared-types.md#kdmcolor)
 - [`kdm.CommentAnchor`](https://github.com/KitionAI/kition-sdk/blob/main/docs/platform/shared-types.md#kdmcommentanchor)
 
 ## Not yet described
