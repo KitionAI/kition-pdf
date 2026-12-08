@@ -740,8 +740,8 @@ pub fn tools() -> Vec<ToolDef> {
             &["doc", "id"],
         )),
         t("comment.setReviewState", "Set a comment's review state", "Set a thread's review state (none, accepted, rejected, cancelled, completed), recorded as a state reply. accepted, rejected, cancelled and completed resolve the thread. Undoable.").with(schema(
-            comment_ref(json!({ "state": { "type": "string", "enum": ["none", "accepted", "rejected", "cancelled", "completed"] }, "author": { "type": "string" }, "name": name_arg() })),
-            &["doc", "id", "state"],
+            comment_ref(json!({ "reviewState": { "type": "string", "enum": ["none", "accepted", "rejected", "cancelled", "completed"] }, "author": { "type": "string" }, "name": name_arg() })),
+            &["doc", "id", "reviewState"],
         )),
         t("signature.list", "List and validate signatures", "Every signature field with its validation: status (valid, unknown = intact but the signer isn't trusted, invalid, unsigned), signer and certificate, date, reason, location, certification level, page and area, the revision it covers and changes made after signing (none, allowed, disallowed), each with an explanation.")
             .ro()

@@ -2022,7 +2022,7 @@ export function App({ host, phrase }: { host: HostConnection; phrase: Phrases })
       const item = chosen
       return (
         <>
-          <select className="kui-select pdf-comment-status" aria-label={t('commentStatus')} value={statusOf(item)} disabled={!leased.enabled('comment.setReviewState')} onChange={(event) => void leased.run('comment.setReviewState', { ...commentRef(item), state: event.target.value })} data-testid="pdf-comment-set-status">
+          <select className="kui-select pdf-comment-status" aria-label={t('commentStatus')} value={statusOf(item)} disabled={!leased.enabled('comment.setReviewState')} onChange={(event) => void leased.run('comment.setReviewState', { ...commentRef(item), reviewState: event.target.value })} data-testid="pdf-comment-set-status">
             {STATUSES.map((status) => <option key={status} value={status}>{t(`status_${status}`)}</option>)}
           </select>
           {rowEditing === thread.id ? (

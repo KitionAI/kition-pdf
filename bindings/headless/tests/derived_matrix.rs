@@ -316,7 +316,7 @@ fn mine(bytes: &[u8], d: Derived) -> Value {
         TabMove => step("form.setTabOrder", json!({"field":"F2","move":"later"})),
         TabSet => step("form.setTabOrder", json!({"pages":[2],"order":"row"})),
         Reply => step("comment.reply", json!({"id":note,"body":"mine"})),
-        Status => step("comment.setReviewState", json!({"id":note,"state":"accepted"})),
+        Status => step("comment.setReviewState", json!({"id":note,"reviewState":"accepted"})),
         TextBox => step("comment.edit", json!({"id":textbox,"body":"mine refits this text box"})),
         Distance | Perimeter | Area => step(
             match d {

@@ -880,11 +880,11 @@ fn comment_threads_follow_kit_common() {
     let thread = ok(&mut a, "comment.goto", json!({ "doc": doc, "id": first }))["thread"].clone();
     assert_eq!((thread["resolved"].as_bool(), thread["reviewState"].as_str()), (Some(false), Some("none")));
     // Every review state but none resolves; resolving a resolved thread keeps its state.
-    ok(&mut a, "comment.setReviewState", json!({ "doc": doc, "id": first, "state": "rejected" }));
+    ok(&mut a, "comment.setReviewState", json!({ "doc": doc, "id": first, "reviewState": "rejected" }));
     ok(&mut a, "comment.resolve", json!({ "doc": doc, "id": first }));
     let thread = ok(&mut a, "comment.goto", json!({ "doc": doc, "id": first }))["thread"].clone();
     assert_eq!((thread["resolved"].as_bool(), thread["reviewState"].as_str()), (Some(true), Some("rejected")));
-    assert!(matches!(a.call("comment.setReviewState", &json!({ "doc": doc, "id": first, "state": "maybe" })), Err(ToolError::InvalidArgs(_))));
+    assert!(matches!(a.call("comment.setReviewState", &json!({ "doc": doc, "id": first, "reviewState": "maybe" })), Err(ToolError::InvalidArgs(_))));
 
     // The author filter: threads with a comment by that author.
     let by_bob = ok(&mut a, "comment.list", json!({ "doc": doc, "author": "Bob" }));
@@ -943,7 +943,7 @@ fn comments_through_tools() {
     ok(&mut a, "comment.add", json!({ "doc": doc, "page": 1, "kind": "ink", "strokes": [[[10, 280], [50, 260], [90, 285]]] }));
     ok(&mut a, "comment.add", json!({ "doc": doc, "page": 3, "kind": "arrow", "from": [10, 10], "to": [100, 100] }));
     ok(&mut a, "comment.reply", json!({ "doc": doc, "id": id, "body": "Looks right", "author": "Bob" }));
-    ok(&mut a, "comment.setReviewState", json!({ "doc": doc, "id": id, "state": "accepted", "author": "Bob" }));
+    ok(&mut a, "comment.setReviewState", json!({ "doc": doc, "id": id, "reviewState": "accepted", "author": "Bob" }));
 
     let list = ok(&mut a, "comment.list", json!({ "doc": doc }));
     assert_eq!(list["count"], 6, "{list}");
@@ -2743,7 +2743,7 @@ fn comment_checkmarks_locks_hiding_and_summaries_through_tools() {
     let doc = ok(&mut a, "doc_open", json!({ "path": "a.pdf" }))["doc"].as_u64().unwrap();
     let c = ok(&mut a, "comment.add", json!({ "doc": doc, "page": 1, "kind": "note", "at": [20, 20], "body": "Sticky", "author": "Ada" }));
     let id = c["comment"]["id"].as_str().unwrap().to_string();
-    ok(&mut a, "comment.setReviewState", json!({ "doc": doc, "id": id, "state": "accepted" }));
+    ok(&mut a, "comment.setReviewState", json!({ "doc": doc, "id": id, "reviewState": "accepted" }));
     ok(&mut a, "comment.mark", json!({ "doc": doc, "id": id }));
     ok(&mut a, "comment.lock", json!({ "doc": doc, "id": id }));
     let list = ok(&mut a, "comment.list", json!({ "doc": doc }));
@@ -4177,13 +4177,13 @@ fn values_read_back_go_back_unchanged() {
     // A comment's review state.
     ok(&mut a, "comment.add", json!({ "doc": doc, "page": 2, "kind": "note", "at": [30, 30], "body": "Check" }));
     let id = thread_id(&mut a, doc, 2, 1);
-    ok(&mut a, "comment.setReviewState", json!({ "doc": doc, "id": id, "state": "accepted" }));
+    ok(&mut a, "comment.setReviewState", json!({ "doc": doc, "id": id, "reviewState": "accepted" }));
     let thread = |a: &mut Automation| {
         ok(a, "comment.list", json!({ "doc": doc }))["threads"].as_array().unwrap().iter().find(|t| t["page"] == 2).cloned().unwrap()
     };
     let before = thread(&mut a);
     assert_eq!(before["reviewState"], json!("accepted"), "{before}");
-    ok(&mut a, "comment.setReviewState", json!({ "doc": doc, "id": id, "state": before["reviewState"] }));
+    ok(&mut a, "comment.setReviewState", json!({ "doc": doc, "id": id, "reviewState": before["reviewState"] }));
     assert_eq!(thread(&mut a)["reviewState"], before["reviewState"]);
 
     // Added content: an item's frame, and an image's rotation and flips, written back change

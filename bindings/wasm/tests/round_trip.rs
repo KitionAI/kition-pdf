@@ -119,7 +119,7 @@ fn comments_and_replies_survive_save_and_reopen() {
         .clone();
     run(&mut doc, "comment.add", json!({ "page": 1, "kind": "highlight", "find": "this sentence", "author": "Ana" }));
     run(&mut doc, "comment.reply", json!({ "id": note, "body": "Done", "author": "Ben" }));
-    run(&mut doc, "comment.setReviewState", json!({ "id": note, "state": "completed", "author": "Ben" }));
+    run(&mut doc, "comment.setReviewState", json!({ "id": note, "reviewState": "completed", "author": "Ben" }));
     let comments = run(&mut doc, "comment.list", json!({}));
     assert!(comments.to_string().contains("Check 中文 ✓"), "{comments}");
     assert_round_trip(&mut doc);
