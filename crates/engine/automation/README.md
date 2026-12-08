@@ -22,7 +22,7 @@ tools() -> Vec<ToolDef>                                  // name, title, descrip
 - Pages and positions are **1-based**. Rectangles are PDF points with the origin at the top-left of the displayed page.
 - Unknown arguments are rejected, so typos fail loudly.
 - Tools that change a document return its summary (`doc`, `pages`, `dirty`, `undo`, `redo`, …).
-- `comment.previewImage` returns JSON and a PNG: `layer: "background"` (the default) gives the page without the selected image signature/initials; `layer: "image"` gives its embedded image with alpha. The metadata supplies its displayed rectangle, document rotation, `image_rotation` (how far clockwise the image is shown turned: 0 for one placed by Kition PDF, which keeps it upright as displayed) and annotation opacity. Each result can be saved with the CLI's `--out`. Cache the background and transform the image for live movement/resizing; `comment.edit` commits the final geometry in one undo step. Previewing never changes the document.
+- `comment.previewImage` returns JSON and a PNG: `layer: "background"` (the default) gives the page without the selected image signature/initials; `layer: "image"` gives its embedded image with alpha. The metadata supplies its displayed rectangle, document rotation, `imageRotation` (how far clockwise the image is shown turned: 0 for one placed by Kition PDF, which keeps it upright as displayed) and annotation opacity. Each result can be saved with the CLI's `--out`. Cache the background and transform the image for live movement/resizing; `comment.edit` commits the final geometry in one undo step. Previewing never changes the document.
 - For proportional image signature resizing, use the embedded image layer's width/height ratio rather than a previously stretched annotation rectangle. The GUI preserves this ratio at corners with the opposite corner anchored; edge midpoint handles change only their own axis. `comment.edit` accepts the resulting rectangle.
 - `doc_close` refuses to drop unsaved changes unless `discardChanges: true`. `doc_save` writes atomically, incrementally in place, and in full for a new path.
 - `doc_save` with `flattenFillSign: true` prepares the edit, exact saved bytes,
@@ -46,7 +46,7 @@ intermediate pages contribute all their text. `endPage` defaults to `page`.
 `column` mode requires one page and includes glyphs whose centers lie inside the
 rectangle. It uses the existing visual row ordering (with reading-order fallback
 for vertical text); its rectangles remain glyph runs in reading order. Output is
-`{text, pages: [{page, text, rects}]}` with ascending pages, including blank pages.
+`{text, pages: [{page, text, areas}]}` (each area `{x, y, width, height}`) with ascending pages, including blank pages.
 The combined text joins page texts with a newline. More than 64 pages, 1 MiB of
 combined UTF-8 text including separators, or 16384 rectangles returns an explicit
 error without a partial result. Coordinates must be finite and fit `f32`.
@@ -109,7 +109,7 @@ document is not saved.
 `edit.find {doc, text, matchCase?, wholeWord?, backward?, page?}` is the find bar: each document
 keeps its search, so the same call again steps to the next match (`backward`: the previous),
 wrapping round; new text or options, or an edit since, search again from `page`. It returns
-`{count, current, match, matches}` with `current` from 1 and each match `{page, rects}` as
+`{count, current, match, matches}` with `current` from 1 and each match `{page, areas}` as
 `text.find` gives them.
 `view.comments {doc, value?}` records whether the comments panel shows (toggles without `value`),
 a view setting like `comment.hide`, and returns `{value}`.

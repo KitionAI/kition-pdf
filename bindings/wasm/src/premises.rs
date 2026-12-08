@@ -1363,7 +1363,7 @@ pub fn under(command: &str, params: &Value, objects: &Projection) -> Under {
                 h.bookmark_gap(holder, field, count, params.get("position").and_then(Value::as_u64), &path);
             }
         }
-        // `tab-order`: every page's `/Tabs`.
+        // `tabOrder`: every page's `/Tabs`.
         "accessibility.fix" if params.get("rule").and_then(Value::as_str) == Some("tabOrder") => h.all_pages(&[]),
         // The page the document opens at, by number.
         "file.setInitialView" => {

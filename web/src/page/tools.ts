@@ -2,7 +2,7 @@
  * The comment tools: what each tool on the rail makes, how it
  * looks by default, and the geometry a drag on the page turns into for `comment.add`. Points here
  * are page-local, as everywhere in the page layer (`geometry.ts`): from the displayed page's
- * top-left, y down, the space `comment.add` takes its `at`, `rect`, `from`/`to`, `quads` and
+ * top-left, y down, the space `comment.add` takes its `at`, `frame`, `from`/`to`, `quads` and
  * `strokes` in.
  */
 import type { Rect } from './geometry'

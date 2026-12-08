@@ -60,7 +60,7 @@ const travelled = (a: KitPointer, b: KitPointer) => Math.hypot(b.clientX - a.cli
  * a comment (chosen, and dragged it moves), a link (a click follows it), a highlight (a click
  * chooses it), and else to text selection, which a press on the blank page starts too (clearing
  * the chosen comment). A drag only moves the frame drawn over the page; the release sends one
- * `comment.edit` (`move`, or `rect` for a resize), so a gesture is one undo step, and Escape during
+ * `comment.edit` (`move`, or `frame` for a resize), so a gesture is one undo step, and Escape during
  * the drag (the canvas cancels the gesture) sends nothing. The cursor follows what the pointer is
  * over: the text cursor on text, a move cursor on a comment, a resize cursor on a handle, a hand
  * on a link, an arrow elsewhere.

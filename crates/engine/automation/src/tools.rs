@@ -493,7 +493,7 @@ pub fn tools() -> Vec<ToolDef> {
         t(
             "redaction.mark",
             "Mark for redaction",
-            "Mark content for redaction (nothing is removed until redaction.apply). One of: frame {x, y, width, height} (points from the top-left of the displayed page) with page; quads (selected text: one mark over its lines, each [x1, y1, x2, y2, x3, y3, x4, y4], the corners upper-left, upper-right, lower-left, lower-right in the same space, as comment.add takes quads) with page; find (text, every match); words (a list of words or phrases, every match of each; the result's matchedWords says how many marks each made); pattern (phone, email, credit-card, ssn, date: every match, the Search & Redact patterns); wholePages: true. find, words, pattern and wholePages work on pages (default all). overlay: text shown on the box once applied, or codeSet (foia: U.S. FOIA (b)(1)(A)…(b)(9); privacy-act: U.S. Privacy Act (d)(5), (j)(1)…(k)(7)) with codes, shown as \"(b)(6), (b)(7)(C)\"; fill: box colour (default black). Undoable.",
+            "Mark content for redaction (nothing is removed until redaction.apply). One of: frame {x, y, width, height} (points from the top-left of the displayed page) with page; quads (selected text: one mark over its lines, each [x1, y1, x2, y2, x3, y3, x4, y4], the corners upper-left, upper-right, lower-left, lower-right in the same space, as comment.add takes quads) with page; find (text, every match); words (a list of words or phrases, every match of each; the result's matchedWords says how many marks each made); pattern (phone, email, creditCard, ssn, date: every match, the Search & Redact patterns); wholePages: true. find, words, pattern and wholePages work on pages (default all). overlay: text shown on the box once applied, or codeSet (foia: U.S. FOIA (b)(1)(A)…(b)(9); privacyAct: U.S. Privacy Act (d)(5), (j)(1)…(k)(7)) with codes, shown as \"(b)(6), (b)(7)(C)\"; fill: box colour (default black). Undoable.",
         )
         .with(schema(
             json!({
@@ -970,7 +970,7 @@ pub fn tools() -> Vec<ToolDef> {
                 }),
                 &["doc", "path"],
             )),
-        t("accessibility.fix", "Fix an accessibility problem", "Apply the checker's automatic fix for a rule: primary-language (value: the language, e.g. en-US), title (value: the title; default the current title or file name; also shows it in the title bar) or tab-order (every page tabs in structure order). Returns the rule's new status. Undoable.")
+        t("accessibility.fix", "Fix an accessibility problem", "Apply the checker's automatic fix for a rule: primaryLanguage (value: the language, e.g. en-US), title (value: the title; default the current title or file name; also shows it in the title bar) or tabOrder (every page tabs in structure order). Returns the rule's new status. Undoable.")
             .with(schema(json!({ "doc": doc(), "rule": { "type": "string", "enum": ["primaryLanguage", "title", "tabOrder"] }, "value": { "type": "string" } }), &["doc", "rule"])),
         t("accessibility.listFigures", "List figures", "The tagged figures (Figure elements, through the role map) in document order: figure number, page, alternate text and where the figure is drawn (top-left-origin points).")
             .ro()
