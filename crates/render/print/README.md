@@ -20,8 +20,8 @@ spool::submit(&pdf, &spool::Job { printer: None, copies: 2, ..Default::default()
   keep sheets in output order, cut at the marks, then stack the cell piles from
   left to right, top to bottom. Blank cells can be discarded. Page ranges and
   Reverse pages are applied before imposition. Duplex imposition is not supported.
-  Headless: `doc_print` with `layout: "multiple"`, `order: "cut-stack"` and
-  `per_sheet: 4` (or any supported grid size), plus `path` or `printer`.
+  Headless: `doc_print` with `layout: "multiple"`, `order: "cutStack"` and
+  `perSheet: 4` (or any supported grid size), plus `path` or `printer`.
 - **Booklet**: saddle-stitch imposition padded to a multiple of 4; both sides, front or back
   only; left or right binding.
 - **Poster**: tile scale, overlap shared by neighbouring tiles, cut marks.

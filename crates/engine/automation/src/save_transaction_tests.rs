@@ -163,7 +163,7 @@ fn staged_filesystem_failures_preserve_working_replica_and_real_redo_branch() {
                 std::fs::write(&staging, b"occupied staging sentinel").unwrap();
             }
             let before = snapshot(&mut a, id);
-            let args = json!({ "doc": id.0, "path": "output.pdf", "flatten_fill_sign": true, "full": full });
+            let args = json!({ "doc": id.0, "path": "output.pdf", "flattenFillSign": true, "full": full });
             let error = a
                 .doc_save_with(&Args(&args), |path, bytes| {
                     write_atomic_using(
@@ -211,7 +211,7 @@ fn staged_default_save_as_full_and_incremental_commit_exact_bytes() {
         let (mut a, id) = prepared(&dir, "");
         let original = std::fs::read(dir.0.join("input.pdf")).unwrap();
         let before = snapshot(&mut a, id);
-        let mut args = json!({ "doc": id.0, "path": "output.pdf", "flatten_fill_sign": true });
+        let mut args = json!({ "doc": id.0, "path": "output.pdf", "flattenFillSign": true });
         if let Some(full) = full {
             args["full"] = json!(full);
         }
@@ -240,7 +240,7 @@ fn staged_default_save_as_full_and_incremental_commit_exact_bytes() {
 fn staged_incremental_save_preserves_actual_undo_and_redo() {
     let dir = Workdir::new("staged-incremental-history");
     let (mut a, id) = prepared(&dir, "");
-    ok(&mut a, "doc_save", json!({ "doc": id.0, "path": "output.pdf", "full": false, "flatten_fill_sign": true }));
+    ok(&mut a, "doc_save", json!({ "doc": id.0, "path": "output.pdf", "full": false, "flattenFillSign": true }));
     assert_eq!(ok(&mut a, "comment.list", json!({ "doc": id.0 }))["count"], 1);
     ok(&mut a, "edit_undo", json!({ "doc": id.0 }));
     assert_eq!(ok(&mut a, "comment.list", json!({ "doc": id.0 }))["count"], 2);

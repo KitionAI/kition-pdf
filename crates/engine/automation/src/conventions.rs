@@ -143,7 +143,7 @@ impl Automation {
                 return Err(ToolError::InvalidArgs("step params must be an object".into()));
             }
         }
-        let stop = args.opt_bool("stop_on_error")?.unwrap_or(true);
+        let stop = args.opt_bool("stopOnError")?.unwrap_or(true);
         let (mut completed, mut failed, mut results) = (0usize, 0usize, Vec::new());
         for step in steps {
             match self.command_run(&Args(step)) {

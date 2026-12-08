@@ -46,13 +46,13 @@ impl Automation {
             "shrink" => Layout::Size(SizeMode::Shrink),
             "custom" => Layout::Size(SizeMode::Custom(a.opt_num("scale")?.ok_or_else(|| bad("custom needs scale (percent)"))?)),
             "multiple" => {
-                let per = a.opt_int("per_sheet")?.unwrap_or(2).clamp(1, 256) as usize;
+                let per = a.opt_int("perSheet")?.unwrap_or(2).clamp(1, 256) as usize;
                 let order = match a.opt_str("order")?.unwrap_or("horizontal") {
                     "horizontal" => PageOrder::Horizontal,
-                    "horizontal-reversed" => PageOrder::HorizontalReversed,
+                    "horizontalReversed" => PageOrder::HorizontalReversed,
                     "vertical" => PageOrder::Vertical,
-                    "vertical-reversed" => PageOrder::VerticalReversed,
-                    "cut-stack" => PageOrder::CutStack,
+                    "verticalReversed" => PageOrder::VerticalReversed,
+                    "cutStack" => PageOrder::CutStack,
                     o => return Err(bad(format!("unknown order {o:?}"))),
                 };
                 match Layout::multiple(per) {
@@ -61,32 +61,32 @@ impl Automation {
                         rows,
                         order,
                         border: a.opt_bool("border")?.unwrap_or(false),
-                        auto_rotate: a.opt_bool("auto_rotate")?.unwrap_or(true),
+                        auto_rotate: a.opt_bool("autoRotate")?.unwrap_or(true),
                     },
                     l => l,
                 }
             }
             "booklet" => Layout::Booklet {
-                subset: match a.opt_str("booklet_subset")?.unwrap_or("both") {
+                subset: match a.opt_str("bookletSubset")?.unwrap_or("both") {
                     "both" => BookletSubset::BothSides,
                     "front" => BookletSubset::FrontOnly,
                     "back" => BookletSubset::BackOnly,
-                    s => return Err(bad(format!("unknown booklet_subset {s:?}"))),
+                    s => return Err(bad(format!("bookletSubset: got {s:?}; use one of both, front, back"))),
                 },
                 binding: if a.opt_str("binding")? == Some("right") { Binding::Right } else { Binding::Left },
             },
             "poster" => Layout::Poster {
                 scale: a.opt_num("scale")?.unwrap_or(200.0),
                 overlap: a.opt_num("overlap")?.unwrap_or(18.0),
-                cut_marks: a.opt_bool("cut_marks")?.unwrap_or(true),
+                cut_marks: a.opt_bool("cutMarks")?.unwrap_or(true),
             },
             l => return Err(bad(format!("unknown layout {l:?}"))),
         };
         if matches!(layout, Layout::Multiple { order: PageOrder::CutStack, .. }) && a.opt_str("duplex")?.unwrap_or("off") != "off" {
             return Err(bad("cut-and-stack printing needs duplex off (single-sided sheets)"));
         }
-        if a.opt_str("order")? == Some("cut-stack") && !matches!(layout, Layout::Multiple { .. }) {
-            return Err(bad("cut-stack order needs layout multiple"));
+        if a.opt_str("order")? == Some("cutStack") && !matches!(layout, Layout::Multiple { .. }) {
+            return Err(bad("order cutStack needs layout multiple"));
         }
         let orientation = match a.opt_str("orientation")?.unwrap_or("auto") {
             "auto" => Orientation::Auto,
@@ -94,12 +94,12 @@ impl Automation {
             "landscape" => Orientation::Landscape,
             o => return Err(bad(format!("unknown orientation {o:?}"))),
         };
-        let content = match a.opt_str("comments_forms")?.unwrap_or("document-and-markups") {
+        let content = match a.opt_str("commentsAndForms")?.unwrap_or("documentAndMarkups") {
             "document" => Content::Document,
-            "document-and-markups" => Content::DocumentAndMarkups,
-            "document-and-stamps" => Content::DocumentAndStamps,
-            "form-fields-only" => Content::FormFieldsOnly,
-            c => return Err(bad(format!("unknown comments_forms {c:?}"))),
+            "documentAndMarkups" => Content::DocumentAndMarkups,
+            "documentAndStamps" => Content::DocumentAndStamps,
+            "formFieldsOnly" => Content::FormFieldsOnly,
+            c => return Err(bad(format!("commentsAndForms: got {c:?}; use one of document, documentAndMarkups, documentAndStamps, formFieldsOnly"))),
         };
         let paper = match a.opt_str("paper")? {
             None => PAPERS[0].1,
@@ -128,8 +128,8 @@ impl Automation {
                     collate: a.opt_bool("collate")?.unwrap_or(true),
                     duplex: match a.opt_str("duplex")?.unwrap_or("off") {
                         "off" => spool::Duplex::Off,
-                        "long-edge" => spool::Duplex::LongEdge,
-                        "short-edge" => spool::Duplex::ShortEdge,
+                        "longEdge" => spool::Duplex::LongEdge,
+                        "shortEdge" => spool::Duplex::ShortEdge,
                         d => return Err(bad(format!("unknown duplex {d:?}"))),
                     },
                     grayscale: a.opt_bool("grayscale")?.unwrap_or(false),

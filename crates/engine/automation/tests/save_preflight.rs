@@ -145,7 +145,7 @@ fn unsupported_full_and_default_save_as_keep_working_history_and_replica_state()
                 let sentinel = b"existing destination sentinel";
                 std::fs::write(dir.0.join("output.pdf"), sentinel).unwrap();
                 let before = snapshot(&mut a, id);
-                let mut args = json!({ "doc": id.0, "path": "output.pdf", "flatten_fill_sign": true });
+                let mut args = json!({ "doc": id.0, "path": "output.pdf", "flattenFillSign": true });
                 if explicit_full {
                     args["full"] = json!(true);
                 }
@@ -166,7 +166,7 @@ fn ordinary_incremental_flatten_still_saves_extensions_and_keeps_original_prefix
         let dir = Workdir::new("incremental");
         let (mut a, id) = prepared(&dir, extension);
         let original = std::fs::read(dir.0.join("input.pdf")).unwrap();
-        ok(&mut a, "doc_save", json!({ "doc": id.0, "path": "output.pdf", "full": false, "flatten_fill_sign": true }));
+        ok(&mut a, "doc_save", json!({ "doc": id.0, "path": "output.pdf", "full": false, "flattenFillSign": true }));
         let saved = std::fs::read(dir.0.join("output.pdf")).unwrap();
         assert!(saved.starts_with(&original) && saved.len() > original.len());
         assert_eq!(std::fs::read(dir.0.join("input.pdf")).unwrap(), original);
@@ -188,7 +188,7 @@ fn ordinary_incremental_flatten_still_saves_extensions_and_keeps_original_prefix
 fn supported_full_flatten_still_saves_and_reopens() {
     let dir = Workdir::new("full");
     let (mut a, id) = prepared(&dir, "");
-    ok(&mut a, "doc_save", json!({ "doc": id.0, "path": "output.pdf", "full": true, "flatten_fill_sign": true }));
+    ok(&mut a, "doc_save", json!({ "doc": id.0, "path": "output.pdf", "full": true, "flattenFillSign": true }));
     assert!(!a.session().get(id).unwrap().dirty);
     let reopened = ok(&mut a, "doc_open", json!({ "path": "output.pdf" }));
     let comments = ok(&mut a, "comment.list", json!({ "doc": reopened["doc"] }));

@@ -4902,7 +4902,7 @@ status = "shipped"
 commands = ["comment.flatten"]
 tools = ["doc_save", "file.flatten"]
 evidence = ["crates/engine/edit/src/tests.rs::fill_sign_flatten_bakes_marks_keeps_other_comments_and_does_not_reuse_pcfl0", "crates/engine/engine/src/tests.rs::flattening_fill_and_sign_keeps_other_comments_fields_and_undoes", "crates/engine/engine/src/tests.rs::flattening_fill_and_sign_is_refused_without_permission_to_change", "crates/engine/automation/tests/automation.rs::saving_with_flatten_fill_sign_bakes_marks_and_leaves_other_comments"]
-notes = "Preferences ▸ Fill & Sign, and doc_save flatten_fill_sign, bake text, marks and signatures into the page. The option defaults off, so a normal save leaves them editable. Other comments and form fields stay. Flatten comments still flattens every comment."
+notes = "Preferences ▸ Fill & Sign, and doc_save flattenFillSign, bake text, marks and signatures into the page. The option defaults off, so a normal save leaves them editable. Other comments and form fields stay. Flatten comments still flattens every comment."
 
 [[feature]]
 id = "form.autofill-profile"

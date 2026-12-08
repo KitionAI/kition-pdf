@@ -24,8 +24,8 @@ tools() -> Vec<ToolDef>                                  // name, title, descrip
 - Tools that change a document return its summary (`doc`, `pages`, `dirty`, `undo`, `redo`, …).
 - `comment.previewImage` returns JSON and a PNG: `layer: "background"` (the default) gives the page without the selected image signature/initials; `layer: "image"` gives its embedded image with alpha. The metadata supplies its displayed rectangle, document rotation, `image_rotation` (how far clockwise the image is shown turned: 0 for one placed by Kition PDF, which keeps it upright as displayed) and annotation opacity. Each result can be saved with the CLI's `--out`. Cache the background and transform the image for live movement/resizing; `comment.edit` commits the final geometry in one undo step. Previewing never changes the document.
 - For proportional image signature resizing, use the embedded image layer's width/height ratio rather than a previously stretched annotation rectangle. The GUI preserves this ratio at corners with the opposite corner anchored; edge midpoint handles change only their own axis. `comment.edit` accepts the resulting rectangle.
-- `doc_close` refuses to drop unsaved changes unless `discard_changes: true`. `doc_save` writes atomically, incrementally in place, and in full for a new path.
-- `doc_save` with `flatten_fill_sign: true` prepares the edit, exact saved bytes,
+- `doc_close` refuses to drop unsaved changes unless `discardChanges: true`. `doc_save` writes atomically, incrementally in place, and in full for a new path.
+- `doc_save` with `flattenFillSign: true` prepares the edit, exact saved bytes,
   reopened graph and derived view before the atomic filesystem write. Returned
   preparation, directory, staging-open, partial-write and rename errors preserve
   live marks, annotations, bytes, history, generation and replica state. Successful
@@ -87,13 +87,13 @@ and fonts. A refusal changes nothing; success is one undo step. See
 
 ## Common command tools
 
-`command_list {doc?, filter?, enabled_only?}` keeps its
+`command_list {doc?, filter?, enabledOnly?}` keeps its
 `{commands: [...]}` result and adds each mapped tool's parameter schema. `command_run {id, params?}`
 runs that command through its existing headless tool: include `doc` and other tool arguments in
 `params`. Commands without a headless mapping return a tool error. Unknown parameter keys are
 ignored with a `warnings` array; required values and paths still go through the original validation.
 
-`command_batch {steps: [{id, params?}], stop_on_error?}` returns `completed`, `failed`, and per-step
+`command_batch {steps: [{id, params?}], stopOnError?}` returns `completed`, `failed`, and per-step
 `{ok, result?, error?}` entries. The default is to stop at the first error; earlier edits remain.
 `file.inspect {doc?}` returns one document's info, or `{documents: [...]}` for all open documents.
 `file.render {doc?, page?, maxSize?}` returns a PNG (page defaults to 1, maximum side defaults

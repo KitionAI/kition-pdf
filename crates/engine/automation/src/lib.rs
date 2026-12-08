@@ -359,7 +359,7 @@ impl Automation {
                 let path = self.resolve(a.str("path")?, false)?;
                 let bytes = Arc::new(crate::read_file(&path)?);
                 let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
-                let src_pages = match a.opt_ints("from_pages")? {
+                let src_pages = match a.opt_ints("fromPages")? {
                     Some(p) => one_based(&p)?,
                     None => (0..pages.len()).collect(),
                 };
@@ -394,7 +394,7 @@ impl Automation {
                 if written {
                     write_atomic(&path, &bytes)?;
                 }
-                json!({ "path": path.to_string_lossy(), "written": written, "bytes_before": before, "bytes_after": bytes.len(), "merged_objects": merged })
+                json!({ "path": path.to_string_lossy(), "written": written, "sizeBefore": before, "sizeAfter": bytes.len(), "mergedObjects": merged })
             }
             "doc_optimize" => self.doc_optimize(&a)?,
             "file.setInitialView" => self.doc_initial_view(&a)?,
@@ -771,9 +771,9 @@ impl Automation {
     fn doc_close(&mut self, a: &Args) -> Result<Value> {
         let doc = self.doc(a)?;
         let id = doc.id;
-        let discard_changes = a.opt_bool("discard_changes")?.unwrap_or(false);
+        let discard_changes = a.opt_bool("discardChanges")?.unwrap_or(false);
         if doc.dirty && !discard_changes {
-            return Err(failed("the document has unsaved changes: save it with doc_save, or pass discard_changes: true"));
+            return Err(failed("the document has unsaved changes: save it with doc_save, or pass discardChanges: true"));
         }
         self.session.close(id);
         self.renderers.remove(&id);
@@ -796,7 +796,7 @@ impl Automation {
         let same_file = doc.path.as_deref().is_some_and(|p| Path::new(p) == target);
         // Saving to a new file is a full rewrite unless asked otherwise, like Save As.
         let full = a.opt_bool("full")?.unwrap_or(!same_file);
-        let flatten_fill_sign = a.opt_bool("flatten_fill_sign")?.unwrap_or(false);
+        let flatten_fill_sign = a.opt_bool("flattenFillSign")?.unwrap_or(false);
         let path = target.to_string_lossy().into_owned();
         let bytes = if flatten_fill_sign {
             self.session
@@ -931,10 +931,10 @@ impl Automation {
             if let Some(d) = v.get("downsample").and_then(Value::as_bool) {
                 s.downsample = d;
             }
-            if let Some(p) = v.get("ppi").and_then(Value::as_f64) {
+            if let Some(p) = v.get("resolution").and_then(Value::as_f64) {
                 s.target_ppi = p.clamp(9.0, 2400.0);
             }
-            if let Some(p) = v.get("above_ppi").and_then(Value::as_f64) {
+            if let Some(p) = v.get("resampleAbove").and_then(Value::as_f64) {
                 s.above_ppi = p.clamp(9.0, 2400.0);
             }
             s.above_ppi = s.above_ppi.max(s.target_ppi);
@@ -952,13 +952,13 @@ impl Automation {
         settings.color = images("color", settings.color)?;
         settings.gray = images("gray", settings.gray)?;
         for (key, flag) in [
-            ("discard_thumbnails", &mut settings.discard_thumbnails),
-            ("discard_alternate_images", &mut settings.discard_alternate_images),
-            ("discard_tags", &mut settings.discard_tags),
-            ("discard_print_settings", &mut settings.discard_print_settings),
-            ("flate_unencoded", &mut settings.flate_unencoded),
-            ("remove_invalid_links", &mut settings.remove_invalid_links),
-            ("remove_unreferenced_dests", &mut settings.remove_unreferenced_dests),
+            ("discardThumbnails", &mut settings.discard_thumbnails),
+            ("discardAlternateImages", &mut settings.discard_alternate_images),
+            ("discardTags", &mut settings.discard_tags),
+            ("discardPrintSettings", &mut settings.discard_print_settings),
+            ("compressStreams", &mut settings.flate_unencoded),
+            ("removeInvalidLinks", &mut settings.remove_invalid_links),
+            ("removeUnreferencedDestinations", &mut settings.remove_unreferenced_dests),
         ] {
             if let Some(b) = a.opt_bool(key)? {
                 *flag = b;
@@ -982,22 +982,22 @@ impl Automation {
         let o = &r.optimize;
         Ok(json!({
             "path": path.to_string_lossy(),
-            "bytes_before": before,
-            "bytes_after": bytes.len(),
+            "sizeBefore": before,
+            "sizeAfter": bytes.len(),
             "images": o.images,
-            "images_resampled": o.images_resampled,
-            "images_recompressed": o.images_recompressed,
-            "image_bytes_before": o.image_bytes_before,
-            "image_bytes_after": o.image_bytes_after,
+            "imagesResampled": o.images_resampled,
+            "imagesRecompressed": o.images_recompressed,
+            "imageSizeBefore": o.image_bytes_before,
+            "imageSizeAfter": o.image_bytes_after,
             "thumbnails": o.thumbnails,
-            "alternate_images": o.alternate_images,
-            "tags_removed": o.tags_removed,
-            "streams_compressed": o.streams_compressed,
-            "invalid_links": o.invalid_links,
-            "invalid_bookmarks": o.invalid_bookmarks,
-            "unreferenced_dests": o.unreferenced_dests,
-            "unused_xobjects": o.unused_xobjects,
-            "merged_objects": r.merged,
+            "alternateImages": o.alternate_images,
+            "tagsRemoved": o.tags_removed,
+            "streamsCompressed": o.streams_compressed,
+            "invalidLinks": o.invalid_links,
+            "invalidBookmarks": o.invalid_bookmarks,
+            "unreferencedDestinations": o.unreferenced_dests,
+            "unusedXObjects": o.unused_xobjects,
+            "mergedObjects": r.merged,
             "discarded": r.discarded.iter().map(|(h, n)| json!({ "category": h.id(), "count": n })).collect::<Vec<_>>(),
         }))
     }
@@ -1111,7 +1111,7 @@ impl Automation {
         let folder = self.resolve(a.str("folder")?, true)?;
         crate::make_dir(&folder)?;
         if tool == "doc_export_all_images" {
-            let min = u32::try_from(a.opt_int("min_size")?.unwrap_or(0).max(0)).unwrap_or(u32::MAX);
+            let min = u32::try_from(a.opt_int("minSize")?.unwrap_or(0).max(0)).unwrap_or(u32::MAX);
             let out = kition_pdf_engine::export::extract_images(&doc.export_source(), &pages, min).map_err(failed)?;
             let mut files = Vec::new();
             for (k, img) in out.images.iter().enumerate() {
@@ -1360,9 +1360,9 @@ impl Automation {
         self.deliver(a, "Combined", bytes)
     }
 
-    /// One PDF per file, written into `out_dir`; a file that fails doesn't stop the others.
+    /// One PDF per file, written into `folder`; a file that fails doesn't stop the others.
     fn create_separate(&mut self, a: &Args, paths: &[&str]) -> Result<Value> {
-        let dir = self.resolve(a.str("out_dir").map_err(|_| ToolError::InvalidArgs("mode \"separate\" needs out_dir".into()))?, true)?;
+        let dir = self.resolve(a.str("folder").map_err(|_| ToolError::InvalidArgs("mode \"separate\" needs folder".into()))?, true)?;
         crate::make_dir(&dir)?;
         let mut out = Vec::new();
         for &p in paths {
@@ -1393,7 +1393,7 @@ impl Automation {
         let pages = self.pages(a, "pages")?;
         let mut out = if a.opt_bool("separate")?.unwrap_or(false) {
             // Each page as its own file.
-            let dir = self.resolve(a.str("out_dir").map_err(|_| ToolError::InvalidArgs("separate files need out_dir".into()))?, true)?;
+            let dir = self.resolve(a.str("folder").map_err(|_| ToolError::InvalidArgs("separate files need folder".into()))?, true)?;
             crate::make_dir(&dir)?;
             let mut files = Vec::new();
             for &p in &pages {
@@ -1499,17 +1499,17 @@ impl Automation {
         let id = doc.id;
         let stem = Path::new(&doc.name).file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_else(|| "part".into());
         let bookmarks = a.opt_bool("bookmarks")?.unwrap_or(false);
-        let max_mb = a.opt_num("max_mb")?;
+        let max_mb = a.opt_num("maxSize")?;
         let chosen = [a.get("every").is_some(), a.get("before").is_some(), bookmarks, max_mb.is_some()].iter().filter(|x| **x).count();
         if chosen != 1 {
             return Err(ToolError::InvalidArgs(
-                "pass exactly one of every (pages per file), before (page numbers), bookmarks: true, or max_mb".into(),
+                "pass exactly one of every (pages per file), before (page numbers), bookmarks: true, or maxSize".into(),
             ));
         }
         let mut titles: Vec<(usize, String)> = Vec::new();
         let parts = if let Some(mb) = max_mb {
             if !mb.is_finite() || mb <= 0.0 {
-                return Err(ToolError::InvalidArgs("max_mb must be positive".into()));
+                return Err(ToolError::InvalidArgs("maxSize must be positive".into()));
             }
             self.session.split_by_size(id, (mb * 1_048_576.0) as usize).map_err(failed)?
         } else {
@@ -1527,7 +1527,7 @@ impl Automation {
             };
             self.session.split(id, &by).map_err(failed)?
         };
-        let dir = self.resolve(a.str("out_dir")?, true)?;
+        let dir = self.resolve(a.str("folder")?, true)?;
         crate::make_dir(&dir)?;
         let mut files = Vec::new();
         let mut used = std::collections::HashSet::new();
@@ -1688,7 +1688,7 @@ impl Automation {
             None => None,
         };
         let filter = a.opt_str("filter")?.unwrap_or("").to_lowercase();
-        let enabled_only = a.opt_bool("enabled_only")?.unwrap_or(false);
+        let enabled_only = a.opt_bool("enabledOnly")?.unwrap_or(false);
         let list: Vec<Value> = commands::COMMANDS
             .iter()
             .map(|c| {

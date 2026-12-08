@@ -214,13 +214,13 @@ pub fn tools() -> Vec<ToolDef> {
             }),
             &["doc"],
         )),
-        t("doc_close", "Close a document", "Close a document. Fails if it has unsaved changes unless discard_changes is true.")
+        t("doc_close", "Close a document", "Close a document. Fails if it has unsaved changes unless discardChanges is true.")
             .cmd("file.close")
-            .with(schema(json!({ "doc": doc(), "discard_changes": { "type": "boolean" } }), &["doc"])),
+            .with(schema(json!({ "doc": doc(), "discardChanges": { "type": "boolean" } }), &["doc"])),
         t(
             "doc_save",
             "Save a document",
-            "Save to its own file (an incremental update, which keeps signatures valid) or to a new path (a full rewrite). The write is atomic. flatten_fill_sign bakes Fill & Sign text, marks and signatures into the page first and removes those annotations; other comments and form fields stay. Omit it, or pass false, to leave them editable.",
+            "Save to its own file (an incremental update, which keeps signatures valid) or to a new path (a full rewrite). The write is atomic. flattenFillSign bakes Fill & Sign text, marks and signatures into the page first and removes those annotations; other comments and form fields stay. Omit it, or pass false, to leave them editable.",
         )
         .destructive()
         .cmd("file.save")
@@ -229,7 +229,7 @@ pub fn tools() -> Vec<ToolDef> {
                 "doc": doc(),
                 "path": { "type": "string", "description": "Save as this file. Omit to save in place." },
                 "full": { "type": "boolean", "description": "Force a full rewrite (or, with false, an incremental update)." },
-                "flatten_fill_sign": { "type": "boolean", "description": "Bake Fill & Sign marks into the page before writing. Default false." }
+                "flattenFillSign": { "type": "boolean", "description": "Bake Fill & Sign marks into the page before writing. Default false." }
             }),
             &["doc"],
         )),
@@ -307,10 +307,10 @@ pub fn tools() -> Vec<ToolDef> {
         t("page_insert_file", "Insert pages from a file", "Insert pages of another PDF so the first becomes page `at`. Undoable.")
             .cmd("page.insert")
             .with(schema(json!({ "doc": doc(), "path": { "type": "string" }, "at": { "type": "integer", "minimum": 1 }, "pages": pages("of the source file (default: all)") }), &["doc", "path", "at"])),
-        t("page_extract", "Extract pages", "Copy pages into a new PDF (links, bookmarks, fields and layers that belong to them come along). separate: true writes each page as its own file into out_dir; delete: true removes the pages from this document afterwards (undoable).")
+        t("page_extract", "Extract pages", "Copy pages into a new PDF (links, bookmarks, fields and layers that belong to them come along). separate: true writes each page as its own file into folder; delete: true removes the pages from this document afterwards (undoable).")
             .cmd("page.extract")
             .with(schema(
-                json!({ "doc": doc(), "pages": pages("to extract"), "out": save_out.clone(), "open": open.clone(), "separate": { "type": "boolean" }, "out_dir": { "type": "string" }, "delete": { "type": "boolean" } }),
+                json!({ "doc": doc(), "pages": pages("to extract"), "out": save_out.clone(), "open": open.clone(), "separate": { "type": "boolean" }, "folder": { "type": "string" }, "delete": { "type": "boolean" } }),
                 &["doc", "pages"],
             )),
         t("doc_combine", "Combine files", "Combine PDFs, in order, into one (bookmarks are kept under one entry per file). pages optionally chooses each file's pages, in step with paths: a range such as \"1-3, 6\" or null for all pages. passwords, also in step with paths, opens encrypted files (the open password, or the permissions password where a file's security doesn't allow copying pages; null for none). The result is not encrypted. Passwords are never echoed back. groups, also in step with paths, splits a file around others: entries with the same number (they must name the same path) are one file, copied once, so it keeps one bookmark at its first page, its links and its form fields; null for a file of its own. A group uses its first entry's password.")
@@ -326,7 +326,7 @@ pub fn tools() -> Vec<ToolDef> {
                 }),
                 &["paths"],
             )),
-        t("doc_create_multiple", "Create PDF from multiple files", "Convert several files (PDFs, PNG/JPEG/JPEG 2000/TIFF/GIF/BMP images, .txt files) to PDF in one run. mode \"combine\" (default) joins them, in order, into one PDF with a bookmark per file; pages optionally chooses each file's pages, in step with paths (a range such as \"1-3, 6\" or null). mode \"separate\" writes one PDF per file into out_dir (files that are already PDFs are skipped; existing files are never overwritten) and reports each file's result.")
+        t("doc_create_multiple", "Create PDF from multiple files", "Convert several files (PDFs, PNG/JPEG/JPEG 2000/TIFF/GIF/BMP images, .txt files) to PDF in one run. mode \"combine\" (default) joins them, in order, into one PDF with a bookmark per file; pages optionally chooses each file's pages, in step with paths (a range such as \"1-3, 6\" or null). mode \"separate\" writes one PDF per file into folder (files that are already PDFs are skipped; existing files are never overwritten) and reports each file's result.")
             .cmd("create.multiple")
             .with(schema(
                 json!({
@@ -335,15 +335,15 @@ pub fn tools() -> Vec<ToolDef> {
                     "pages": { "type": "array", "items": { "type": ["string", "null"] } },
                     "out": save_out.clone(),
                     "open": open.clone(),
-                    "out_dir": { "type": "string", "description": "Folder for mode \"separate\"." },
+                    "folder": { "type": "string", "description": "Folder for mode \"separate\"." },
                 }),
                 &["paths"],
             )),
-        t("doc_split", "Split a document", "Split into several files written to out_dir: every N pages, before given pages, at top-level bookmarks (bookmarks: true; files named after them, repeated titles get -2, -3), or by file size (max_mb). Files are <name>-partK.pdf.")
+        t("doc_split", "Split a document", "Split into several files written to folder: every N pages, before given pages, at top-level bookmarks (bookmarks: true; files named after them, repeated titles get -2, -3), or by file size (maxSize, in MB). Files are <name>-partK.pdf.")
             .cmd("page.split")
             .with(schema(
-                json!({ "doc": doc(), "every": { "type": "integer", "minimum": 1 }, "before": pages("that start a new part"), "bookmarks": { "type": "boolean" }, "max_mb": { "type": "number", "exclusiveMinimum": 0 }, "out_dir": { "type": "string" } }),
-                &["doc", "out_dir"],
+                json!({ "doc": doc(), "every": { "type": "integer", "minimum": 1 }, "before": pages("that start a new part"), "bookmarks": { "type": "boolean" }, "maxSize": { "type": "number", "unit": "MB", "exclusiveMinimum": 0, "description": "The largest size of a part, in megabytes." }, "folder": { "type": "string" } }),
+                &["doc", "folder"],
             )),
         t(
             "bookmark.list",
@@ -552,7 +552,7 @@ pub fn tools() -> Vec<ToolDef> {
         t(
             "doc_print",
             "Print",
-            "Print with the Print dialog's options, or save the print-ready PDF. pages: a range such as \"1-3, 6, 9-\" (page labels allowed; default all); subset odd/even; reverse. layout: fit (default), actual, shrink, custom (scale %), multiple (per_sheet 2/4/6/9/16, order, border, auto_rotate; cut-stack order arranges single-sided sheets for cutting into piles and stacking left to right, top to bottom, keeping sheet order within each pile; duplex must be off), booklet (booklet_subset both/front/back, binding left/right), poster (scale %, overlap pt, cut_marks). orientation auto/portrait/landscape; comments_forms document / document-and-markups (default) / document-and-stamps / formFields-only; paper Letter/Legal/Tabloid/A3/A4/A5. Then path (save) or printer (a name or \"default\") with copies, collate, duplex off/long-edge/short-edge, grayscale, and options (driver options from printer_options, CUPS).",
+            "Print with the Print dialog's options, or save the print-ready PDF. pages: a range such as \"1-3, 6, 9-\" (page labels allowed; default all); subset odd/even; reverse. layout: fit (default), actual, shrink, custom (scale %), multiple (perSheet 2/4/6/9/16, order, border, autoRotate; cutStack order arranges single-sided sheets for cutting into piles and stacking left to right, top to bottom, keeping sheet order within each pile; duplex must be off), booklet (bookletSubset both/front/back, binding left/right), poster (scale %, overlap pt, cutMarks). orientation auto/portrait/landscape; commentsAndForms document / documentAndMarkups (default) / documentAndStamps / formFieldsOnly; paper Letter/Legal/Tabloid/A3/A4/A5. Then path (save) or printer (a name or \"default\") with copies, collate, duplex off/longEdge/shortEdge, grayscale, and options (driver options from printer_options, CUPS).",
         )
         .with(schema(
             json!({
@@ -562,22 +562,22 @@ pub fn tools() -> Vec<ToolDef> {
                 "reverse": { "type": "boolean" },
                 "layout": { "type": "string", "enum": ["fit", "actual", "shrink", "custom", "multiple", "booklet", "poster"] },
                 "scale": { "type": "number", "exclusiveMinimum": 0 },
-                "per_sheet": { "type": "integer", "minimum": 1, "maximum": 256 },
-                "order": { "type": "string", "enum": ["horizontal", "horizontal-reversed", "vertical", "vertical-reversed", "cut-stack"] },
+                "perSheet": { "type": "integer", "minimum": 1, "maximum": 256 },
+                "order": { "type": "string", "enum": ["horizontal", "horizontalReversed", "vertical", "verticalReversed", "cutStack"] },
                 "border": { "type": "boolean" },
-                "auto_rotate": { "type": "boolean" },
-                "booklet_subset": { "type": "string", "enum": ["both", "front", "back"] },
+                "autoRotate": { "type": "boolean" },
+                "bookletSubset": { "type": "string", "enum": ["both", "front", "back"] },
                 "binding": { "type": "string", "enum": ["left", "right"] },
                 "overlap": { "type": "number", "minimum": 0 },
-                "cut_marks": { "type": "boolean" },
+                "cutMarks": { "type": "boolean" },
                 "orientation": { "type": "string", "enum": ["auto", "portrait", "landscape"] },
-                "comments_forms": { "type": "string", "enum": ["document", "document-and-markups", "document-and-stamps", "formFields-only"] },
+                "commentsAndForms": { "type": "string", "enum": ["document", "documentAndMarkups", "documentAndStamps", "formFieldsOnly"] },
                 "paper": { "type": "string" },
                 "path": { "type": "string" },
                 "printer": { "type": "string" },
                 "copies": { "type": "integer", "minimum": 1, "maximum": 999 },
                 "collate": { "type": "boolean" },
-                "duplex": { "type": "string", "enum": ["off", "long-edge", "short-edge"] },
+                "duplex": { "type": "string", "enum": ["off", "longEdge", "shortEdge"] },
                 "grayscale": { "type": "boolean" },
                 "options": { "type": "object", "additionalProperties": { "type": "string" }, "description": "Printer driver options from printer_options: key → choice value." },
             }),
@@ -768,7 +768,7 @@ pub fn tools() -> Vec<ToolDef> {
             .ro()
             .cmd("sign.digital")
             .with(schema(json!({}), &[])),
-        t("sign_document", "Sign a document", "Sign with a digital ID (a .p12/.pfx path, or on macOS a Keychain identity: \"keychain:<common name or fingerprint>\" from sign_keychain_ids, or on Windows a store identity: \"windows:<common name or fingerprint>\" from sign_windows_ids) and save the signed file to `out` (signing always saves; the document then shows the signed file). Sign an existing empty signature field (`field`), or a new one on `page` at `frame` (omit frame for an invisible signature). certify: no_changes, form.fill or comments makes a certification signature. PAdES B-B, SHA-256 (SHA-384 for P-384 keys).")
+        t("sign_document", "Sign a document", "Sign with a digital ID (a .p12/.pfx path, or on macOS a Keychain identity: \"keychain:<common name or fingerprint>\" from sign_keychain_ids, or on Windows a store identity: \"windows:<common name or fingerprint>\" from sign_windows_ids) and save the signed file to `out` (signing always saves; the document then shows the signed file). Sign an existing empty signature field (`field`), or a new one on `page` at `frame` (omit frame for an invisible signature). certify: noChanges, formFill or comments makes a certification signature. PAdES B-B, SHA-256 (SHA-384 for P-384 keys).")
             .cmd("sign.digital")
             .with(schema(
                 json!({
@@ -781,7 +781,7 @@ pub fn tools() -> Vec<ToolDef> {
                     "reason": { "type": "string" },
                     "location": { "type": "string" },
                     "contact": { "type": "string" },
-                    "certify": { "type": "string", "enum": ["no_changes", "form_fill", "comments"] },
+                    "certify": { "type": "string", "enum": ["noChanges", "formFill", "comments"] },
                     "out": { "type": "string", "description": "Where to save the signed document." },
                 }),
                 &["doc", "id", "out"],
@@ -862,7 +862,7 @@ pub fn tools() -> Vec<ToolDef> {
             .with(schema(json!({ "doc": doc() }), &["doc"])),
         t("page_replace", "Replace pages", "Replace the content of pages with pages of another PDF (same count). Links, comments, form fields and bookmarks on the original pages stay. Undoable.")
             .cmd("page.replace")
-            .with(schema(json!({ "doc": doc(), "pages": pages("to replace"), "path": path_arg(), "from_pages": pages("of the other file, in order (default: its first pages)") }), &["doc", "pages", "path"])),
+            .with(schema(json!({ "doc": doc(), "pages": pages("to replace"), "path": path_arg(), "fromPages": pages("of the other file, in order (default: its first pages)") }), &["doc", "pages", "path"])),
         t("page.duplicate", "Duplicate pages", "Insert copies of pages after the last of them (fonts and images are shared, not copied). Undoable.")
             .cmd("page.duplicate")
             .with(schema(json!({ "doc": doc(), "pages": pages("to duplicate") }), &["doc", "pages"])),
@@ -1082,14 +1082,14 @@ pub fn tools() -> Vec<ToolDef> {
             .ro()
             .cmd("ocr.recognize")
             .with(schema(json!({}), &[])),
-        t("doc_export_all_images", "Export all images", "Write the images that pages use into a folder (`<name>_Page_<n>_Image_<k>.jpg|png`), each once: JPEG images unchanged, others as PNG with their soft mask as alpha. min_size skips images with fewer pixels on their shorter side. Images that can't be decoded yet (JPEG 2000, JBIG2, CCITT, separations) are listed under skipped. Includes unsaved edits.")
+        t("doc_export_all_images", "Export all images", "Write the images that pages use into a folder (`<name>_Page_<n>_Image_<k>.jpg|png`), each once: JPEG images unchanged, others as PNG with their soft mask as alpha. minSize skips images with fewer pixels (px) on their shorter side. Images that can't be decoded yet (JPEG 2000, JBIG2, CCITT, separations) are listed under skipped. Includes unsaved edits.")
             .cmd("export.all_images")
             .with(schema(
                 json!({
                     "doc": doc(),
                     "folder": { "type": "string" },
                     "pages": pages("whose images to export (default: all)"),
-                    "min_size": { "type": "integer", "minimum": 0, "description": "Skip images smaller than this many pixels on their shorter side (default 0)." },
+                    "minSize": { "type": "integer", "unit": "px", "minimum": 0, "description": "Skip images smaller than this many pixels on their shorter side (default 0)." },
                 }),
                 &["doc", "folder"],
             )),
@@ -1220,7 +1220,7 @@ pub fn tools() -> Vec<ToolDef> {
             .with(schema(json!({ "doc": doc() }), &["doc"])),
         t("doc_open_revision", "Open a revision", "Open saved revision `revision` (1 = the oldest) of a document as a new, unsaved document, to see the file as it was then.")
             .with(schema(json!({ "doc": doc(), "revision": { "type": "integer", "minimum": 1 } }), &["doc", "revision"])),
-        t("doc_optimize", "Optimize PDF", "Write an optimized copy to `path` (the PDF Optimizer). color / gray: { downsample, ppi, above_ppi, compression: jpeg|zip|retain, quality 1–100 } (defaults: downsample to 150 ppi above 225, JPEG 60). Images are measured where pages draw them and replaced only when smaller. discard_*: thumbnails (default true), alternate_images (true), tags, print_settings; flate_unencoded (true); remove_invalid_links and remove_unreferenced_dests (true); images and forms the pages list but never draw are always dropped (unused_xobjects). discard: Remove Hidden Information categories (metadata, attachments, comments, formFields, hiddenText, hiddenLayers, bookmarks, linksActionsScripts, privateData). Signed documents are refused. The open document is unchanged.")
+        t("doc_optimize", "Optimize PDF", "Write an optimized copy to `path` (the PDF Optimizer). color / gray: { downsample, resolution, resampleAbove (both in ppi), compression: jpeg|zip|retain, quality 1–100 } (defaults: downsample to 150 ppi above 225, JPEG 60). Images are measured where pages draw them and replaced only when smaller. discardThumbnails (default true), discardAlternateImages (true), discardTags, discardPrintSettings; compressStreams (true); removeInvalidLinks and removeUnreferencedDestinations (true); images and forms the pages list but never draw are always dropped (unusedXObjects). discard: Remove Hidden Information categories (metadata, attachments, comments, formFields, hiddenText, hiddenLayers, bookmarks, linksActionsScripts, privateData). Signed documents are refused. The open document is unchanged.")
             .cmd("optimize.advanced")
             .with(schema(
                 json!({
@@ -1228,13 +1228,13 @@ pub fn tools() -> Vec<ToolDef> {
                     "path": { "type": "string" },
                     "color": { "type": "object" },
                     "gray": { "type": "object" },
-                    "discard_thumbnails": { "type": "boolean" },
-                    "discard_alternate_images": { "type": "boolean" },
-                    "discard_tags": { "type": "boolean" },
-                    "discard_print_settings": { "type": "boolean" },
-                    "flate_unencoded": { "type": "boolean" },
-                    "remove_invalid_links": { "type": "boolean" },
-                    "remove_unreferenced_dests": { "type": "boolean" },
+                    "discardThumbnails": { "type": "boolean" },
+                    "discardAlternateImages": { "type": "boolean" },
+                    "discardTags": { "type": "boolean" },
+                    "discardPrintSettings": { "type": "boolean" },
+                    "compressStreams": { "type": "boolean" },
+                    "removeInvalidLinks": { "type": "boolean" },
+                    "removeUnreferencedDestinations": { "type": "boolean" },
                     "discard": { "type": "array", "items": { "type": "string" } },
                 }),
                 &["doc", "path"],
@@ -1253,11 +1253,11 @@ pub fn tools() -> Vec<ToolDef> {
             .with(schema(json!({ "doc": doc(), "steps": { "type": "array", "minItems": 1, "maxItems": 1000, "items": schema(json!({ "command": { "type": "string", "description": "A command id, e.g. comment.add." }, "params": { "type": "object", "description": "The command's parameters, without doc." } }), &["command"]) }, "label": { "type": "string", "description": "The undo step's name." } }), &["doc", "steps"])),
         t("command_list", "List commands", "Every registered Kition PDF command with its menu, shortcut, whether it is enabled now, and the tool that automates it.")
             .ro()
-            .with(schema(json!({ "doc": doc(), "filter":{"type":"string"}, "enabled_only":{"type":"boolean"} }), &[])),
+            .with(schema(json!({ "doc": doc(), "filter":{"type":"string"}, "enabledOnly":{"type":"boolean"} }), &[])),
         t("command_run", "Run a command", "Run a registry command through its headless tool. Pass that tool's arguments in params (see command_list). Unknown params are ignored with warnings; path confinement still applies.")
             .destructive().with(schema(json!({"id":{"type":"string"},"params":{"type":"object"}}), &["id"])),
-        t("command_batch", "Run several commands", "Run steps in order (at most 1000). Returns completed/failed counts and per-step ok/result/error; stop_on_error defaults to true.")
-            .destructive().with(schema(json!({"steps":{"type":"array","items":schema(json!({"id":{"type":"string"},"params":{"type":"object"}}), &["id"])},"stop_on_error":{"type":"boolean"}}), &["steps"])),
+        t("command_batch", "Run several commands", "Run steps in order (at most 1000). Returns completed/failed counts and per-step ok/result/error; stopOnError defaults to true.")
+            .destructive().with(schema(json!({"steps":{"type":"array","items":schema(json!({"id":{"type":"string"},"params":{"type":"object"}}), &["id"])},"stopOnError":{"type":"boolean"}}), &["steps"])),
         t("file.inspect", "Inspect open documents", "With doc, return the document's details as file.properties answers them; otherwise return information for every open document (empty documents array when none are open).")
             .ro().with(schema(json!({"doc":doc()}), &[])),
         t("file.render", "Render a preview", "Render a PNG bounded by maxSize (default 1024), without changing or saving the document. Page defaults to 1; doc may be omitted when exactly one document is open.")

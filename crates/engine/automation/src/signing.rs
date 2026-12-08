@@ -169,10 +169,10 @@ impl Automation {
         let certify = match a.get("certify") {
             None | Some(Value::Null) => None,
             Some(Value::String(s)) => Some(match s.as_str() {
-                "no_changes" => 1,
-                "form_fill" => 2,
+                "noChanges" => 1,
+                "formFill" => 2,
                 "comments" => 3,
-                other => return Err(bad(format!("unknown certify level {other:?} (no_changes, form_fill, comments)"))),
+                other => return Err(bad(format!("unknown certify level {other:?} (noChanges, formFill, comments)"))),
             }),
             Some(v) => Some(v.as_u64().filter(|n| (1..=3).contains(n)).ok_or_else(|| bad("certify must be 1, 2 or 3"))? as u8),
         };

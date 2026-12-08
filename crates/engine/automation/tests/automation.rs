@@ -358,7 +358,7 @@ fn combine_extract_and_split() {
     assert_eq!(page_text(&mut a, ex_doc), ["Page 2", "Page 1"]);
     assert!(ex.get("path").is_none());
 
-    let split = ok(&mut a, "doc_split", json!({ "doc": doc, "every": 2, "out_dir": "parts" }));
+    let split = ok(&mut a, "doc_split", json!({ "doc": doc, "every": 2, "folder": "parts" }));
     let files = split["files"].as_array().unwrap();
     assert_eq!(files.len(), 3);
     assert_eq!((files[2]["first_page"].as_u64(), files[2]["last_page"].as_u64()), (Some(5), Some(5)));
@@ -385,7 +385,7 @@ fn errors_are_specific_and_safe() {
     // Unsaved changes are never dropped silently.
     ok(&mut a, "page.delete", json!({ "doc": doc, "pages": [1] }));
     assert!(matches!(err(&mut a, "doc_close", json!({ "doc": doc })), ToolError::Failed(m) if m.contains("unsaved")));
-    ok(&mut a, "doc_close", json!({ "doc": doc, "discard_changes": true }));
+    ok(&mut a, "doc_close", json!({ "doc": doc, "discardChanges": true }));
     assert_eq!(ok(&mut a, "doc_list", json!({}))["documents"], json!([]));
 
     // The root confines reads and writes.
@@ -613,7 +613,7 @@ fn writing_to_a_folder_touches_nothing_beside_it() {
     ok(&mut a, "image_save", json!({ "doc": pic, "page": 1, "image": 1, "path": "folder/picture" }));
     assert!(root.join("folder/picture.png").is_file());
     // Folder outputs may still name the root.
-    ok(&mut a, "doc_split", json!({ "doc": doc, "every": 1, "out_dir": "." }));
+    ok(&mut a, "doc_split", json!({ "doc": doc, "every": 1, "folder": "." }));
     let _ = std::fs::remove_dir_all(&base);
 }
 
@@ -631,9 +631,9 @@ fn file_names_from_documents_stay_in_the_output_folder() {
         let mut files: Vec<String> = Vec::new();
         let r = ok(&mut a, "doc_export_images", json!({ "doc": doc, "folder": out, "dpi": 10 }));
         files.extend(r["files"].as_array().unwrap().iter().map(|f| f.as_str().unwrap().to_owned()));
-        let r = ok(&mut a, "page_extract", json!({ "doc": doc, "pages": [1], "separate": true, "out_dir": out }));
+        let r = ok(&mut a, "page_extract", json!({ "doc": doc, "pages": [1], "separate": true, "folder": out }));
         files.extend(r["files"].as_array().unwrap().iter().map(|f| f.as_str().unwrap().to_owned()));
-        let r = ok(&mut a, "doc_split", json!({ "doc": doc, "every": 1, "out_dir": out }));
+        let r = ok(&mut a, "doc_split", json!({ "doc": doc, "every": 1, "folder": out }));
         files.extend(r["files"].as_array().unwrap().iter().map(|f| f["path"].as_str().unwrap().to_owned()));
         assert_eq!(files.len(), 5, "{name:?}: {files:?}");
         for f in &files {
@@ -1601,7 +1601,7 @@ fn exporting_all_images_through_tools() {
     assert_eq!(std::fs::read(files[1]).unwrap(), std::fs::read(dir.join("src/a_page_2.jpg")).unwrap(), "JPEG unchanged");
     assert!(std::fs::read(files[0]).unwrap().starts_with(b"\x89PNG"));
     assert_eq!(ok(&mut a, "doc_export_all_images", json!({ "doc": made, "folder": "imgs2", "pages": [2] }))["count"], 1);
-    assert_eq!(ok(&mut a, "doc_export_all_images", json!({ "doc": made, "folder": "imgs3", "min_size": 10000 }))["count"], 0);
+    assert_eq!(ok(&mut a, "doc_export_all_images", json!({ "doc": made, "folder": "imgs3", "minSize": 10000 }))["count"], 0);
 }
 
 #[test]
@@ -1804,7 +1804,7 @@ fn creating_and_reducing_through_tools() {
     ok(&mut a, "doc_save", json!({ "doc": t, "path": "notes.pdf" }));
     // A new text PDF is already compact: Reduce writes nothing rather than a copy no smaller.
     let r = ok(&mut a, "doc_reduce", json!({ "doc": t, "path": "notes-small.pdf" }));
-    assert!(r["bytes_after"].as_u64().unwrap() >= r["bytes_before"].as_u64().unwrap(), "{r}");
+    assert!(r["sizeAfter"].as_u64().unwrap() >= r["sizeBefore"].as_u64().unwrap(), "{r}");
     assert_eq!(r["written"], false);
     assert!(!dir.join("notes-small.pdf").exists());
     assert!(matches!(a.call("file.new", &json!({ "from": "images", "paths": ["notes.txt"] })), Err(ToolError::Failed(_))));
@@ -1852,7 +1852,7 @@ fn creating_from_multiple_files_through_tools() {
     // existing file is never overwritten.
     std::fs::create_dir_all(dir.join("out")).unwrap();
     std::fs::write(dir.join("out/notes.pdf"), b"mine").unwrap();
-    let args = json!({ "paths": ["notes.txt", "report.docx", "a.pdf", "scan.png", "missing.txt"], "mode": "separate", "out_dir": "out" });
+    let args = json!({ "paths": ["notes.txt", "report.docx", "a.pdf", "scan.png", "missing.txt"], "mode": "separate", "folder": "out" });
     let made = ok(&mut a, "doc_create_multiple", args);
     let files = made["files"].as_array().unwrap();
     assert!(files[0]["output"].as_str().unwrap().ends_with("notes (2).pdf"), "{files:?}");
@@ -1912,7 +1912,7 @@ fn saving_with_flatten_fill_sign_bakes_marks_and_leaves_other_comments() {
     let kept_comments = ok(&mut a, "comment.list", json!({ "doc": kept }))["threads"].as_array().unwrap().clone();
     assert!(kept_comments.iter().any(|c| c["comments"][0]["body"] == "Hello"), "without the flag the typewriter stays: {kept_comments:?}");
 
-    ok(&mut a, "doc_save", json!({ "doc": doc, "path": "flat.pdf", "flatten_fill_sign": true }));
+    ok(&mut a, "doc_save", json!({ "doc": doc, "path": "flat.pdf", "flattenFillSign": true }));
     let flat = ok(&mut a, "doc_open", json!({ "path": "flat.pdf" }))["doc"].as_u64().unwrap();
     let comments = ok(&mut a, "comment.list", json!({ "doc": flat }))["threads"].as_array().unwrap().clone();
     assert!(comments.iter().all(|c| c["comments"][0]["body"] != "Hello"), "the typewriter was baked in: {comments:?}");
@@ -1942,7 +1942,7 @@ fn replacing_pages_through_tools() {
     let dir = workdir("replace");
     let mut a = auto(&dir);
     let doc = ok(&mut a, "doc_open", json!({ "path": "a.pdf" }))["doc"].as_u64().unwrap();
-    ok(&mut a, "page_replace", json!({ "doc": doc, "pages": [2, 3], "path": "b.pdf", "from_pages": [2, 1] }));
+    ok(&mut a, "page_replace", json!({ "doc": doc, "pages": [2, 3], "path": "b.pdf", "fromPages": [2, 1] }));
     assert_eq!(page_text(&mut a, doc), ["Page 1", "Page 2", "Page 1"]);
     assert!(
         matches!(a.call("page_replace", &json!({ "doc": doc, "pages": [1, 2, 3], "path": "b.pdf" })), Err(ToolError::Failed(_))),
@@ -2207,7 +2207,7 @@ fn printing_through_tools() {
         Err(ToolError::InvalidArgs(m)) if m.contains("options.InputSlot")
     ));
     let n = ok(&mut a, "file.properties", json!({ "doc": doc }))["document"]["pages"].as_u64().unwrap();
-    let r = ok(&mut a, "doc_print", json!({ "doc": doc, "layout": "multiple", "per_sheet": 4, "path": "sheets.pdf" }));
+    let r = ok(&mut a, "doc_print", json!({ "doc": doc, "layout": "multiple", "perSheet": 4, "path": "sheets.pdf" }));
     assert_eq!(r["sheets"].as_u64(), Some(n.div_ceil(4)));
     let printed = ok(&mut a, "doc_open", json!({ "path": "sheets.pdf" }))["doc"].as_u64().unwrap();
     assert_eq!(ok(&mut a, "file.properties", json!({ "doc": printed }))["document"]["pages"].as_u64(), Some(n.div_ceil(4)));
@@ -2482,7 +2482,7 @@ fn bookmark_split_with_equal_titles_keeps_every_part() {
     ok(&mut a, "bookmark.add", json!({ "doc": doc, "title": "Same", "page": 1 }));
     ok(&mut a, "bookmark.add", json!({ "doc": doc, "title": "Same", "page": 2 }));
     ok(&mut a, "bookmark.add", json!({ "doc": doc, "title": "same", "page": 3 }));
-    let s = ok(&mut a, "doc_split", json!({ "doc": doc, "bookmarks": true, "out_dir": "parts" }));
+    let s = ok(&mut a, "doc_split", json!({ "doc": doc, "bookmarks": true, "folder": "parts" }));
     let files: Vec<String> = s["files"]
         .as_array()
         .unwrap()
@@ -2509,7 +2509,7 @@ fn organizing_with_filters_bookmark_splits_and_extract_options() {
     // Split at top-level bookmarks: parts named after them.
     ok(&mut a, "bookmark.add", json!({ "doc": doc, "title": "Start", "page": 1 }));
     ok(&mut a, "bookmark.add", json!({ "doc": doc, "title": "End/Part", "page": 3 }));
-    let s = ok(&mut a, "doc_split", json!({ "doc": doc, "bookmarks": true, "out_dir": "parts" }));
+    let s = ok(&mut a, "doc_split", json!({ "doc": doc, "bookmarks": true, "folder": "parts" }));
     let files: Vec<String> = s["files"]
         .as_array()
         .unwrap()
@@ -2517,10 +2517,10 @@ fn organizing_with_filters_bookmark_splits_and_extract_options() {
         .map(|f| std::path::Path::new(f["path"].as_str().unwrap()).file_name().unwrap().to_string_lossy().into_owned())
         .collect();
     assert_eq!(files, ["a-Start.pdf", "a-End_Part.pdf"]);
-    let s = ok(&mut a, "doc_split", json!({ "doc": doc, "max_mb": 0.0001, "out_dir": "sized" }));
+    let s = ok(&mut a, "doc_split", json!({ "doc": doc, "maxSize": 0.0001, "folder": "sized" }));
     assert_eq!(s["files"].as_array().unwrap().len(), 3, "tiny limit: a page per file");
     // Extract as separate files and delete them from the original.
-    let e = ok(&mut a, "page_extract", json!({ "doc": doc, "pages": [1, 2], "separate": true, "out_dir": "pages", "delete": true }));
+    let e = ok(&mut a, "page_extract", json!({ "doc": doc, "pages": [1, 2], "separate": true, "folder": "pages", "delete": true }));
     assert_eq!(e["files"].as_array().unwrap().len(), 2);
     assert_eq!(e["original"]["pages"], 1);
     assert!(matches!(a.call("page_extract", &json!({ "doc": doc, "pages": [1], "separate": true })), Err(ToolError::InvalidArgs(_))));
@@ -2967,18 +2967,18 @@ fn optimizing_through_tools() {
     let r = ok(
         &mut a,
         "doc_optimize",
-        json!({ "doc": doc, "path": "small.pdf", "color": { "ppi": 100, "above_ppi": 150, "compression": "jpeg", "quality": 45 }, "discard": ["metadata"] }),
+        json!({ "doc": doc, "path": "small.pdf", "color": { "resolution": 100, "resampleAbove": 150, "compression": "jpeg", "quality": 45 }, "discard": ["metadata"] }),
     );
-    assert_eq!((r["images"].as_u64(), r["images_resampled"].as_u64()), (Some(1), Some(1)), "{r}");
-    assert!(r["bytes_after"].as_u64().unwrap() * 5 < r["bytes_before"].as_u64().unwrap(), "{r}");
+    assert_eq!((r["images"].as_u64(), r["imagesResampled"].as_u64()), (Some(1), Some(1)), "{r}");
+    assert!(r["sizeAfter"].as_u64().unwrap() * 5 < r["sizeBefore"].as_u64().unwrap(), "{r}");
     assert_eq!(r["discarded"][0]["category"], "metadata");
     // The result opens and shows one page of the same size.
     let small = ok(&mut a, "doc_open", json!({ "path": "small.pdf" }));
     assert_eq!(small["pages"], 1);
     let reduced = ok(&mut a, "doc_reduce", json!({ "doc": doc, "path": "reduced.pdf" }));
-    assert!(reduced["bytes_after"].as_u64().unwrap() < reduced["bytes_before"].as_u64().unwrap());
+    assert!(reduced["sizeAfter"].as_u64().unwrap() < reduced["sizeBefore"].as_u64().unwrap());
     assert_eq!(reduced["written"], true);
-    assert_eq!(std::fs::metadata(dir.join("reduced.pdf")).unwrap().len(), reduced["bytes_after"].as_u64().unwrap());
+    assert_eq!(std::fs::metadata(dir.join("reduced.pdf")).unwrap().len(), reduced["sizeAfter"].as_u64().unwrap());
     assert!(matches!(
         a.call("doc_optimize", &json!({ "doc": doc, "path": "x.pdf", "color": { "compression": "gif" } })),
         Err(ToolError::InvalidArgs(_))
@@ -3309,7 +3309,7 @@ fn dynamic_xfa_forms_open_render_fill_and_save_through_tools() {
 
 #[test]
 fn cut_stack_printing_through_tools() {
-    let dir = workdir("cut-stack");
+    let dir = workdir("cutStack");
     std::fs::write(dir.join("numbered.pdf"), fixture(10)).unwrap();
     let mut a = auto(&dir);
     let doc = ok(&mut a, "doc_open", json!({"path": "numbered.pdf"}))["doc"].as_u64().unwrap();
@@ -3319,8 +3319,8 @@ fn cut_stack_printing_through_tools() {
             &mut a,
             "doc_print",
             json!({
-                "doc": doc, "layout": "multiple", "order": "cut-stack", "per_sheet": 4,
-                "orientation": "portrait", "auto_rotate": false, "reverse": reverse, "path": "cut.pdf"
+                "doc": doc, "layout": "multiple", "order": "cutStack", "perSheet": 4,
+                "orientation": "portrait", "autoRotate": false, "reverse": reverse, "path": "cut.pdf"
             }),
         );
         assert_eq!(r["sheets"], 3);
@@ -3338,7 +3338,7 @@ fn cut_stack_printing_through_tools() {
         "doc_print",
         json!({
             "doc": doc, "pages": "2-10", "subset": "odd", "reverse": true,
-            "layout": "multiple", "order": "cut-stack", "per_sheet": 2, "auto_rotate": false,
+            "layout": "multiple", "order": "cutStack", "perSheet": 2, "autoRotate": false,
             "orientation": "landscape", "path": "range.pdf"
         }),
     );
@@ -3347,20 +3347,20 @@ fn cut_stack_printing_through_tools() {
     assert_eq!(page_text(&mut a, printed), ["Page 10\nPage 4", "Page 8\nPage 2", "Page 6"]);
     assert_eq!(page_text(&mut a, doc), before);
     assert_eq!(ok(&mut a, "file.properties", json!({"doc": doc}))["document"]["dirty"], false);
-    for duplex in ["long-edge", "short-edge"] {
+    for duplex in ["longEdge", "shortEdge"] {
         assert!(matches!(
             a.call(
                 "doc_print",
                 &json!({
-                    "doc": doc, "layout": "multiple", "order": "cut-stack", "duplex": duplex, "path": "refused.pdf"
+                    "doc": doc, "layout": "multiple", "order": "cutStack", "duplex": duplex, "path": "refused.pdf"
                 })
             ),
             Err(ToolError::InvalidArgs(_))
         ));
     }
-    assert!(matches!(a.call("doc_print", &json!({"doc": doc, "order": "cut-stack", "path": "refused.pdf"})), Err(ToolError::InvalidArgs(_))));
+    assert!(matches!(a.call("doc_print", &json!({"doc": doc, "order": "cutStack", "path": "refused.pdf"})), Err(ToolError::InvalidArgs(_))));
     assert!(!dir.join("refused.pdf").exists());
-    assert!(a.call("doc_print", &json!({"doc": doc, "layout": "multiple", "order": "cut-stack", "path": "../escaped.pdf"})).is_err());
+    assert!(a.call("doc_print", &json!({"doc": doc, "layout": "multiple", "order": "cutStack", "path": "../escaped.pdf"})).is_err());
     let _ = std::fs::remove_dir_all(dir);
 }
 
@@ -3583,8 +3583,8 @@ mod close_argument_tests {
             let text = ok(&mut a, "text.extract", json!({ "doc": doc }));
             let bytes = a.session().get(kition_pdf_engine::DocId(doc)).unwrap().bytes.clone();
             for invalid in [json!("false"), json!(0), json!([]), json!({})] {
-                let error = a.call("doc_close", &json!({ "doc": doc, "discard_changes": invalid })).unwrap_err();
-                assert!(matches!(error, ToolError::InvalidArgs(ref message) if message == "discard_changes must be true or false"));
+                let error = a.call("doc_close", &json!({ "doc": doc, "discardChanges": invalid })).unwrap_err();
+                assert!(matches!(error, ToolError::InvalidArgs(ref message) if message == "discardChanges must be true or false"));
                 assert_eq!(ok(&mut a, "doc_list", json!({})), list, "all document identities, order, paths and history stay unchanged");
                 assert_eq!(ok(&mut a, "file.properties", json!({ "doc": doc })), info);
                 assert_eq!(ok(&mut a, "text.extract", json!({ "doc": doc })), text);
@@ -3594,7 +3594,7 @@ mod close_argument_tests {
                 assert_eq!(std::fs::read(dir.0.join("a.pdf")).unwrap(), source);
                 assert_eq!(std::fs::read(dir.0.join("b.pdf")).unwrap(), other_source);
             }
-            assert_eq!(ok(&mut a, "doc_close", json!({ "doc": doc, "discard_changes": true }))["closed"], doc);
+            assert_eq!(ok(&mut a, "doc_close", json!({ "doc": doc, "discardChanges": true }))["closed"], doc);
             assert!(a.session().get(kition_pdf_engine::DocId(doc)).is_none());
             assert!(a.session().get(kition_pdf_engine::DocId(other)).is_some());
         }
@@ -3610,7 +3610,7 @@ mod close_argument_tests {
             let doc = ok(&mut a, "doc_open", json!({ "path": "a.pdf" }))["doc"].as_u64().unwrap();
             let mut args = json!({ "doc": doc });
             if let Some(discard) = discard {
-                args["discard_changes"] = discard;
+                args["discardChanges"] = discard;
             }
             assert_eq!(ok(&mut a, "doc_close", args)["closed"], doc);
             assert!(a.session().get(kition_pdf_engine::DocId(doc)).is_none());
@@ -3621,14 +3621,14 @@ mod close_argument_tests {
         let before = ok(&mut a, "doc_list", json!({}));
         let info = ok(&mut a, "file.properties", json!({ "doc": doc }));
         let bytes = a.session().get(kition_pdf_engine::DocId(doc)).unwrap().bytes.clone();
-        for args in [json!({ "doc": doc }), json!({ "doc": doc, "discard_changes": null }), json!({ "doc": doc, "discard_changes": false })] {
+        for args in [json!({ "doc": doc }), json!({ "doc": doc, "discardChanges": null }), json!({ "doc": doc, "discardChanges": false })] {
             let error = a.call("doc_close", &args).unwrap_err();
             assert!(matches!(error, ToolError::Failed(ref message) if message.contains("unsaved changes")));
             assert_eq!(ok(&mut a, "doc_list", json!({})), before);
             assert_eq!(ok(&mut a, "file.properties", json!({ "doc": doc })), info);
             assert_eq!(a.session().get(kition_pdf_engine::DocId(doc)).unwrap().bytes, bytes);
         }
-        assert_eq!(ok(&mut a, "doc_close", json!({ "doc": doc, "discard_changes": true }))["closed"], doc);
+        assert_eq!(ok(&mut a, "doc_close", json!({ "doc": doc, "discardChanges": true }))["closed"], doc);
         assert!(a.session().get(kition_pdf_engine::DocId(doc)).is_none());
         assert!(a.session().get(kition_pdf_engine::DocId(other)).is_some());
         assert_eq!(std::fs::read(dir.0.join("a.pdf")).unwrap(), source);
@@ -3829,10 +3829,10 @@ fn a_deleted_image_is_not_kept_by_reduce_or_optimize() {
     assert_eq!(ok(&mut a, "page.listImages", json!({ "doc": doc, "page": 1 }))["count"], 0);
     // The page is blank, so the copies are tiny: the picture's data is not carried along.
     let r = ok(&mut a, "doc_optimize", json!({ "doc": doc, "path": "optimized.pdf" }));
-    assert_eq!(r["unused_xobjects"], 1, "{r}");
-    assert!(r["bytes_after"].as_u64().unwrap() < 4_000, "{r}");
+    assert_eq!(r["unusedXObjects"], 1, "{r}");
+    assert!(r["sizeAfter"].as_u64().unwrap() < 4_000, "{r}");
     let r = ok(&mut a, "doc_reduce", json!({ "doc": doc, "path": "reduced.pdf" }));
-    assert!(r["bytes_after"].as_u64().unwrap() < 4_000, "{r}");
+    assert!(r["sizeAfter"].as_u64().unwrap() < 4_000, "{r}");
     let reopened = ok(&mut a, "doc_open", json!({ "path": "reduced.pdf" }));
     assert_eq!(reopened["pages"], 1);
 }
@@ -3932,7 +3932,7 @@ fn file_tools_run_on_lent_bytes_and_give_back_what_they_write() {
     assert!(written[0].1.starts_with(b"%PDF-"));
     assert_eq!(ok(&mut a, "doc_list", json!({}))["documents"].as_array().unwrap().len(), 1);
     // Separate files in a folder, each given back under its name there.
-    let (_, written) = a.call_with_files("doc_split", &json!({ "doc": doc, "every": 2, "out_dir": "parts" }), Vec::new()).unwrap();
+    let (_, written) = a.call_with_files("doc_split", &json!({ "doc": doc, "every": 2, "folder": "parts" }), Vec::new()).unwrap();
     let names: Vec<&str> = written.iter().map(|(name, _)| name.as_str()).collect();
     assert_eq!(names.len(), 3, "{names:?}");
     assert!(names.iter().all(|name| name.starts_with("parts/") && name.ends_with(".pdf")), "{names:?}");
