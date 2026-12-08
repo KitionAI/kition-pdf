@@ -8,7 +8,7 @@
  * layer (`geometry.ts`): points from the displayed page's top-left, y down, the space these
  * commands take their `at`, `frame`, `area` and `points` in.
  */
-import { isFrame, type ParamNode } from '../params'
+import { isFrame, type ParamNode } from '../params.ts'
 
 export type PickKind = 'point' | 'rect' | 'points'
 

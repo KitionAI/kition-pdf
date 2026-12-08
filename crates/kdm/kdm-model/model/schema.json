@@ -163,7 +163,7 @@
         },
         "tooltip": { "kind": "string", "optional": true, "label": "tooltip" },
         "appearance": { "kind": "string", "label": "default appearance", "sample": false },
-        "align": { "values": ["left", "center", "right"], "label": "alignment" },
+        "align": { "kind": "enum", "values": ["left", "center", "right"], "label": "alignment" },
         "actions": { "kind": "string", "label": "actions", "sample": false },
         "widgets": { "kind": "json", "label": "widgets", "sample": false, "items": { "type": "Widget" }, "description": "Where the field shows, one widget after another." }
       }
