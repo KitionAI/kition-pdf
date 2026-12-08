@@ -1190,7 +1190,7 @@ export function App({ host, phrase }: { host: HostConnection; phrase: Phrases })
   }, [doc, selectLocalComment])
   /** One `comment.edit` for a resize's end; a refused or failed one puts the frame back. */
   const editComment = useCallback((item: PageComment, change: Record<string, unknown>) => {
-    return leased.run('comment.edit', { ...commentRef(item), ...change, ...(change.color ? { color: rgb(change.color) } : {}) }).then((done) => { if (done == null) setDrag(null) }, () => setDrag(null))
+    return leased.run('comment.edit', { ...commentRef(item), ...change, ...(typeof change.color === 'string' ? { color: rgb(change.color) } : {}) }).then((done) => { if (done == null) setDrag(null) }, () => setDrag(null))
   }, [leased])
   /** One `comment.move` for a move's end (by dx, dy on the page): its rectangle's new top-left; a refused or failed one puts the frame back. */
   const moveComment = useCallback((item: PageComment, dx: number, dy: number) => {

@@ -34,7 +34,7 @@ export type SelectionResult = {
 
 /** `text.select`'s answer, whose pages give their rectangles as `areas` `{x, y, width, height}`, as a `SelectionResult`. */
 export function selectionOf(answer: { text: string; pages: Array<{ page: number; text: string; areas: Frame[] }>; ends?: SelectionResult['ends'] }): SelectionResult {
-  return { ...answer, pages: answer.pages.map(({ areas, ...page }) => ({ ...page, rects: areas.flatMap((area) => cornersOf(area) ?? []) })) }
+  return { ...answer, pages: answer.pages.map(({ areas, ...page }) => ({ ...page, rects: areas.flatMap((area) => { const corners = cornersOf(area); return corners ? [corners] : [] }) })) }
 }
 
 /** The unit `clicks` quick presses select: none for one, then a word, the line, the page. */

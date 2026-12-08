@@ -7,7 +7,7 @@ export type FoundMatch = { page: number; areas: Frame[] }
 
 /** An answered match as the page code uses it, its other members kept. */
 export function matchOf<T extends FoundMatch>({ areas, ...found }: T): Omit<T, 'areas'> & Match {
-  return { ...found, rects: areas.flatMap((area) => cornersOf(area) ?? []) }
+  return { ...found, rects: areas.flatMap((area) => { const corners = cornersOf(area); return corners ? [corners] : [] }) }
 }
 export const SEARCH_DELAY_MS = 200
 export const SEARCH_CACHE_ENTRIES = 32

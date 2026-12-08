@@ -52,7 +52,7 @@ export function commentItem(thread: Thread): CommentItem {
     contents: first?.body ?? null,
     modified: first?.created ?? null,
     rect: cornersOf(thread.frame),
-    rects: thread.areas?.flatMap((area) => cornersOf(area) ?? []),
+    rects: thread.areas?.flatMap((area) => { const corners = cornersOf(area); return corners ? [corners] : [] }),
     // The editor draws and picks RGB colours only.
     color: thread.color && 'rgb' in thread.color ? thread.color.rgb : null,
     status: thread.reviewState ?? null,
