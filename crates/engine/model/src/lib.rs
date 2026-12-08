@@ -8,9 +8,10 @@ use kition_pdf_cos::{Dict, Document, ObjRef, Object};
 /// `comment.add` takes for the kinds it makes (`note`, `highlight`, `rectangle`, `oval`, `arrow`,
 /// `textbox`, `callout`, `cloud`, `replace`, ...), and a lower camel case word for the other
 /// subtypes (`redaction`, `link`, `widget`, `popup`, ...). The PDF's own names (`/Subtype /Square`,
-/// `/IT /PolygonCloud`) stay in the code that reads and writes the file. `arrow` says a line's
-/// `/LE` is `[/None /OpenArrow]`; `callout` says a free-text annotation has a callout line (`/CL`).
-pub fn annotation_kind(subtype: &str, intent: Option<&str>, arrow: bool, callout: bool) -> String {
+/// `/IT /PolygonCloud`) stay in the code that reads and writes the file. A line is an `arrow` by
+/// its intent `/LineArrow` (which the kit writes for every arrow), whatever its endings; `callout`
+/// says a free-text annotation has a callout line (`/CL`).
+pub fn annotation_kind(subtype: &str, intent: Option<&str>, callout: bool) -> String {
     let word = match subtype {
         "Text" => "note",
         "Highlight" => "highlight",
@@ -20,7 +21,7 @@ pub fn annotation_kind(subtype: &str, intent: Option<&str>, arrow: bool, callout
         "StrikeOut" => "strikeout",
         "Square" => "rectangle",
         "Circle" => "oval",
-        "Line" if arrow => "arrow",
+        "Line" if intent == Some("LineArrow") => "arrow",
         "Line" => "line",
         "Ink" => "ink",
         "FreeText" if callout || intent == Some("FreeTextCallout") => "callout",

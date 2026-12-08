@@ -84,7 +84,7 @@ fn every_tool_creates_a_drawable_comment() {
         Shape::TextMarkup { kind: Markup::Squiggly, quads: vec![[72.0, 412.0, 200.0, 412.0, 72.0, 400.0, 200.0, 400.0]] },
         Shape::Rectangle { rect: [300.0, 300.0, 200.0, 200.0] },
         Shape::Oval { rect: [300.0, 300.0, 400.0, 350.0] },
-        Shape::Line { from: [50.0, 50.0], to: [150.0, 100.0], start: LineEnding::None, end: LineEnding::OpenArrow },
+        Shape::Line { from: [50.0, 50.0], to: [150.0, 100.0], start: LineEnding::None, end: LineEnding::OpenArrow, arrow: false },
         Shape::Ink { strokes: vec![vec![[10.0, 10.0], [20.0, 30.0], [30.0, 10.0]], vec![[40.0, 40.0]]] },
         Shape::TextBox { rect: [300.0, 600.0, 500.0, 650.0], font_size: 14.0 },
     ];
@@ -179,7 +179,7 @@ fn invalid_geometry_is_rejected() {
     let bad = [
         Shape::TextMarkup { kind: Markup::Highlight, quads: vec![] },
         Shape::Rectangle { rect: [0.0, 0.0, 0.5, 10.0] },
-        Shape::Line { from: [1.0, 1.0], to: [1.0, 1.0], start: LineEnding::None, end: LineEnding::None },
+        Shape::Line { from: [1.0, 1.0], to: [1.0, 1.0], start: LineEnding::None, end: LineEnding::None, arrow: false },
         Shape::Ink { strokes: vec![vec![]] },
         Shape::Note { at: [f64::NAN, 0.0], icon: NoteIcon::Note },
     ];
@@ -276,7 +276,7 @@ fn restyle_and_resize_redraw_the_appearance() {
     // Lines can't be resized as rectangles.
     let l = add_annotation(
         &mut doc,
-        &new(0, Shape::Line { from: [0.0, 0.0], to: [10.0, 10.0], start: LineEnding::None, end: LineEnding::None }),
+        &new(0, Shape::Line { from: [0.0, 0.0], to: [10.0, 10.0], start: LineEnding::None, end: LineEnding::None, arrow: false }),
         &meta("l"),
     )
     .unwrap();
@@ -315,7 +315,7 @@ fn shapes_can_be_filled_and_unfilled() {
     // Lines have no interior, and bad colours change nothing.
     let l = add_annotation(
         &mut doc,
-        &new(0, Shape::Line { from: [0.0, 0.0], to: [10.0, 10.0], start: LineEnding::None, end: LineEnding::None }),
+        &new(0, Shape::Line { from: [0.0, 0.0], to: [10.0, 10.0], start: LineEnding::None, end: LineEnding::None, arrow: false }),
         &meta("l"),
     )
     .unwrap();
@@ -909,7 +909,7 @@ fn every_line_ending_is_drawn() {
         let mut doc = fixture();
         add_annotation(
             &mut doc,
-            &new(0, Shape::Line { from: [80.0, 100.0], to: [200.0, 160.0], start: LineEnding::None, end: ending }),
+            &new(0, Shape::Line { from: [80.0, 100.0], to: [200.0, 160.0], start: LineEnding::None, end: ending, arrow: false }),
             &meta("ending"),
         )
         .unwrap();
@@ -935,7 +935,7 @@ fn every_line_ending_is_drawn() {
     let mut doc = fixture();
     let index = add_annotation(
         &mut doc,
-        &new(0, Shape::Line { from: [40.0, 40.0], to: [140.0, 40.0], start: LineEnding::None, end: LineEnding::None }),
+        &new(0, Shape::Line { from: [40.0, 40.0], to: [140.0, 40.0], start: LineEnding::None, end: LineEnding::None, arrow: false }),
         &meta("plain"),
     )
     .unwrap();

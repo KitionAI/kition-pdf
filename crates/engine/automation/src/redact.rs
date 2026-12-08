@@ -7,7 +7,7 @@ use kition_pdf_engine::{
 };
 use serde_json::{Value, json};
 
-use crate::comments::{author_of, parse_color};
+use crate::comments::author_of;
 use crate::{Args, Automation, Result, ToolError, failed};
 
 /// The most quads one `redaction.mark` with `quads` takes (a selection of that many lines).
@@ -42,8 +42,8 @@ impl Automation {
         };
         let author = author_of(a)?;
         let mut style = Style::default_for(&Shape::Redact { quads: Vec::new(), overlay: String::new(), look: Default::default() });
-        if let Some(c) = a.opt_str("fill")? {
-            style.fill = Some(parse_color(c)?);
+        if let Some(c) = a.color("fill")? {
+            style.fill = Some(c);
         }
         // (page, quads) per mark.
         let mut marks: Vec<(usize, Vec<[f64; 8]>)> = Vec::new();

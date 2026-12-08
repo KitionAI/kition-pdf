@@ -43,7 +43,7 @@ fn format_arg(v: &Value) -> Result<Format> {
     })
 }
 
-/// `{"border": "#FF0000" | "none", "fill": …, "width": 1-3, "style": "solid"|…, "textColor": …,
+/// `{"border": {"rgb": "#FF0000"} | "none", "fill": …, "width": 1-3, "style": "solid"|…, "textColor": …,
 /// "font": "helvetica"|"times"|"courier"}`, changing only what is given.
 fn look_arg(v: &Value) -> Result<kition_pdf_engine::FieldLookPatch> {
     use kition_pdf_engine::{BorderStyle, FieldFont, FieldLookPatch};
@@ -57,8 +57,7 @@ fn look_arg(v: &Value) -> Result<kition_pdf_engine::FieldLookPatch> {
         match o.get(k) {
             None => Ok(None),
             Some(Value::String(s)) if s == "none" => Ok(Some(None)),
-            Some(Value::String(s)) => Ok(Some(Some(crate::comments::parse_color(s)?))),
-            Some(_) => Err(bad(format!("{k} must be a colour or \"none\""))),
+            Some(v) => Ok(Some(Some(crate::comments::colour_value(&format!("appearance.{k}"), v)?))),
         }
     };
     let string =

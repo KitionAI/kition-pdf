@@ -75,7 +75,8 @@ fn bulk_properties_are_one_undo_step_preserve_other_looks_and_survive_save() {
     let before = bytes(&a, id);
     let original =
         [a.session().get(DocId(id)).unwrap().field_look("alpha").unwrap(), a.session().get(DocId(id)).unwrap().field_look("beta").unwrap()];
-    let out = call(&mut a, json!({"doc": id, "fields": ["alpha", "beta"], "required": true, "appearance": {"width": 4, "border": "#FF0000"}}));
+    let out =
+        call(&mut a, json!({"doc": id, "fields": ["alpha", "beta"], "required": true, "appearance": {"width": 4, "border": { "rgb": "#FF0000" }}}));
     assert_eq!(out["fields"], json!(["alpha", "beta"]));
     let doc = a.session().get(DocId(id)).unwrap();
     assert_eq!(doc.can_undo(), Some("Change field properties"));

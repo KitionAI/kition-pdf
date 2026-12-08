@@ -210,7 +210,7 @@ fn with_ids(params: &Value, objects: &kition_pdf_engine::projection::Projection)
 fn writes() -> Vec<(&'static str, Value)> {
     vec![
         ("comment.edit", json!({ "id": "comment:2/1", "body": "x" })),
-        ("comment.edit", json!({ "id": "comment:2/1", "color": "blue" })),
+        ("comment.edit", json!({ "id": "comment:2/1", "color": { "rgb": "#0078D6" } })),
         ("comment.move", json!({ "id": "comment:2/1", "anchor": { "point": { "x": 110, "y": 110 } } })),
         ("comment.setReviewState", json!({ "id": "comment:1/1", "state": "accepted" })),
         ("comment.mark", json!({ "id": "comment:1/1", "marked": true })),

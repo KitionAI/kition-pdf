@@ -57,11 +57,14 @@ const isPoints = (node: ParamNode) => node.type === 'array' && isNumbers(node.it
 /** A rectangle parameter (a `frame` or an `area`): an object `{x, y, width, height}`, as its description says. */
 export const isFrame = (node: ParamNode | undefined) => node?.type === 'object' && (node.description ?? '').includes('{x, y, width, height}')
 const FRAME_KEYS = ['x', 'y', 'width', 'height'] as const
+/** A colour parameter: the shared colour type `{"rgb": "#RRGGBB"}`, as its description says; it is typed as `#RRGGBB`. */
+export const isColor = (node: ParamNode | undefined) => (node?.description ?? '').includes('{"rgb": "#RRGGBB"}')
 
 /** How a value shows in its field: lists without brackets, points with semicolons between them. */
 export function shownValue(node: ParamNode, value: unknown): string {
   if (value === undefined || value === null) return ''
   if (typeof value === 'string') return value
+  if (isColor(node) && typeof value === 'object' && typeof (value as Record<string, unknown>).rgb === 'string') return (value as { rgb: string }).rgb
   if (isFrame(node) && typeof value === 'object' && FRAME_KEYS.every((key) => typeof (value as Record<string, unknown>)[key] === 'number')) {
     return FRAME_KEYS.map((key) => (value as Record<string, number>)[key]).join(', ')
   }
@@ -176,6 +179,9 @@ export function parseValue(node: ParamNode, text: string): Parsed {
     }
     default:
       if (trimmed === '') return { value: undefined }
+      // A colour: `#RRGGBB` (or `none` where the parameter takes it).
+      if (isColor(node) && /^#?[0-9a-f]{6}$/i.test(trimmed)) return { value: { rgb: `#${trimmed.replace(/^#/, '').toUpperCase()}` } }
+      if (isColor(node) && trimmed === 'none') return { value: 'none' }
       // A rectangle: `x, y, width, height`.
       if (isFrame(node) && !trimmed.startsWith('{')) {
         const numbers = numbersOf(trimmed, false)

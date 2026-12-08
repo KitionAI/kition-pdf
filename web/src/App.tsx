@@ -89,7 +89,7 @@ import { LinkDialog } from './page/LinkDialog'
 import { FormBar, FormFields, fillableCount, type FormFieldsHandle } from './page/FormFields'
 import { useDrawTool } from './page/useDrawTool'
 import { ToolOptions, optionsOffered, railTools } from './page/ToolOptions'
-import { DEFAULT_STYLES, fitTextBox, isToolId, styleParams, toolDef, type ToolId, type ToolStyle } from './page/tools'
+import { DEFAULT_STYLES, fitTextBox, isToolId, rgb, styleParams, toolDef, type ToolId, type ToolStyle } from './page/tools'
 
 /**
  * The person's history as the engine tells it (`history`): the names of the steps an undo and a
@@ -1190,7 +1190,7 @@ export function App({ host, phrase }: { host: HostConnection; phrase: Phrases })
   }, [doc, selectLocalComment])
   /** One `comment.edit` for a resize's end; a refused or failed one puts the frame back. */
   const editComment = useCallback((item: PageComment, change: Record<string, unknown>) => {
-    return leased.run('comment.edit', { ...commentRef(item), ...change }).then((done) => { if (done == null) setDrag(null) }, () => setDrag(null))
+    return leased.run('comment.edit', { ...commentRef(item), ...change, ...(change.color ? { color: rgb(change.color) } : {}) }).then((done) => { if (done == null) setDrag(null) }, () => setDrag(null))
   }, [leased])
   /** One `comment.move` for a move's end (by dx, dy on the page): its rectangle's new top-left; a refused or failed one puts the frame back. */
   const moveComment = useCallback((item: PageComment, dx: number, dy: number) => {
@@ -1451,12 +1451,12 @@ export function App({ host, phrase }: { host: HostConnection; phrase: Phrases })
     if (def.kind !== 'view') {
       setStyles((now) => ({ ...now, [toolId]: { ...now[toolId], ...change } }))
       // A colour also goes to the selected comment of the kind this tool makes.
-      if (change.color && item && !item.locked && item.kind === def.type && editor.enabled('comment.edit')) void leased.run('comment.edit', { ...commentRef(item), color: change.color })
+      if (change.color && item && !item.locked && item.kind === def.type && editor.enabled('comment.edit')) void leased.run('comment.edit', { ...commentRef(item), color: rgb(change.color) })
     } else if (item && !item.locked) {
       const key = styleKey(item)
       // The keyboard goes back to the pages after a choice in the bar, as for a tool's look.
       focusPages()
-      return leased.run('comment.edit', { ...commentRef(item), ...change }).then((done) => {
+      return leased.run('comment.edit', { ...commentRef(item), ...change, ...(change.color ? { color: rgb(change.color) } : {}) }).then((done) => {
         if (done != null && (change.opacity != null || change.width != null)) knownStyles.current.set(key, { ...knownStyles.current.get(key), ...(change.opacity != null ? { opacity: change.opacity } : {}), ...(change.width != null ? { width: change.width } : {}) })
       })
     }
@@ -1629,7 +1629,7 @@ export function App({ host, phrase }: { host: HostConnection; phrase: Phrases })
       choosePageComment(item)
       leased.ask('comment.setReviewState')
     },
-    color: (item, color) => void leased.run('comment.edit', { ...commentRef(item), color }),
+    color: (item, color) => void leased.run('comment.edit', { ...commentRef(item), color: rgb(color) }),
     copyText: (item) => {
       try {
         void navigator.clipboard.writeText(item.contents ?? '').then(() => toast('success', t('copied')), () => toast('error', t('commandFailed')))
@@ -2194,7 +2194,7 @@ export function App({ host, phrase }: { host: HostConnection; phrase: Phrases })
                     void leased.run('comment.delete', commentRef(item))
                     focusPages()
                   }}
-                  onColor={(color) => void leased.run('comment.edit', { ...commentRef(chosen), color })}
+                  onColor={(color) => void leased.run('comment.edit', { ...commentRef(chosen), color: rgb(color) })}
                   onClose={() => {
                     choosePageComment(null)
                     focusPages()

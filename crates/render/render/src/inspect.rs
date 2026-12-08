@@ -949,12 +949,7 @@ impl<'a> Inspector<'a> {
                 let in_reply_to = d.get(b"IRT").ok().and_then(|o| self.dict(o)).and_then(|p| self.text(p, b"NM"));
                 let fill_sign = self.is_fill_sign(d, &subtype);
                 let flags = d.get(b"F").ok().and_then(|f| self.resolve(f).as_i64().ok()).unwrap_or(0);
-                let arrow = subtype == "Line"
-                    && d.get(b"LE").ok().map(|o| self.resolve(o)).and_then(|o| o.as_array().ok()).is_some_and(|ends| {
-                        let ends: Vec<_> = ends.iter().map(|e| self.resolve(e).as_name().ok()).collect();
-                        ends == [Some(&b"None"[..]), Some(&b"OpenArrow"[..])]
-                    });
-                let kind = kition_pdf_model::annotation_kind(&subtype, self.name(d, b"IT").as_deref(), arrow, d.has(b"CL"));
+                let kind = kition_pdf_model::annotation_kind(&subtype, self.name(d, b"IT").as_deref(), d.has(b"CL"));
                 info.annotations.push(Annotation {
                     page,
                     subtype,

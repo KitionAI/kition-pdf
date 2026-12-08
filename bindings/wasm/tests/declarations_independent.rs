@@ -142,7 +142,7 @@ fn readings(doc: &mut PdfDocument) -> Vec<Row> {
         row("page.addText", json!({ "page": 3, "at": [72, 200], "text": "t" }), &[("page:3", G)], &[("pdf", "pages")], &[]),
         // ---- Page marks (engine marks; edit stamp): each page's display size and view matrix.
         row("file.setWatermark", json!({ "text": "W", "pages": [1] }), &[("page:1", G)], &[("pdf", "pages")], &[]),
-        row("file.setBackground", json!({ "color": "yellow", "pages": [2] }), &[("page:2", G)], &[("pdf", "pages")], &[]),
+        row("file.setBackground", json!({ "color": { "rgb": "#FFEF00" }, "pages": [2] }), &[("page:2", G)], &[("pdf", "pages")], &[]),
         row("file.setHeaderFooter", json!({ "headerLeft": "H" }), &pages(G), &[("pdf", "pages")], &[]),
         // `<<n>>` is the number of pages of the document (edit header_footer `all.len()`).
         // was: only the pages marked.
@@ -362,7 +362,7 @@ fn readings(doc: &mut PdfDocument) -> Vec<Row> {
         // A style edit starts from the style it reads.
         row(
             "link.edit",
-            json!({ "page": 2, "index": l2, "color": "red" }),
+            json!({ "page": 2, "index": l2, "color": { "rgb": "#E32222" } }),
             &[("page:2", STAR), (&format!("link:2/{l2}"), &["visible", "color", "width", "highlight"]), ("comment:2/1", STAR)],
             &[("pdf", "pages"), ("page:2", "links")],
             &[],

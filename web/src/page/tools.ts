@@ -102,7 +102,7 @@ export function styleParams(tool: ToolId, style: ToolStyle): Record<string, unkn
   const def = toolDef(tool)
   const base = DEFAULT_STYLES[tool]
   const out: Record<string, unknown> = {}
-  if (style.color.toUpperCase() !== base.color.toUpperCase()) out.color = style.color.toUpperCase()
+  if (style.color.toUpperCase() !== base.color.toUpperCase()) out.color = rgb(style.color)
   if (def.opacity && Math.abs(style.opacity - base.opacity) > 1e-6) out.opacity = round2(style.opacity)
   if (def.width && Math.abs(style.width - base.width) > 1e-6) out.width = round2(style.width)
   return out
@@ -118,6 +118,9 @@ export const AREA_MIN_PX = 3
 export const MAX_STROKE_POINTS = 2000
 
 export const round2 = (value: number) => Math.round(value * 100) / 100
+
+/** A `#RRGGBB` colour as the engine takes it: the shared colour type's `{ rgb: '#RRGGBB' }`. */
+export const rgb = (color: string) => ({ rgb: color.toUpperCase() })
 
 /** The rectangle a drag from `a` to `b` makes; with `square`, a square of the larger side, from `a`. */
 export function shapeRect(a: readonly [number, number], b: readonly [number, number], square = false): Rect {

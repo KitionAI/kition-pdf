@@ -11,7 +11,7 @@ fn document() -> PdfDocument {
     doc.execute("page.insertBlank", json!({ "at": 2 })).unwrap();
     doc.execute("page.insertBlank", json!({ "at": 3 })).unwrap();
     for (index, color) in ["#d02040", "#2040d0", "#e0b030"].iter().enumerate() {
-        doc.execute("file.setBackground", json!({ "pages": [index + 1], "color": color })).unwrap();
+        doc.execute("file.setBackground", json!({ "pages": [index + 1], "color": { "rgb": color } })).unwrap();
     }
     PdfDocument::open("Cache.pdf", &doc.save(None).unwrap()).unwrap()
 }
@@ -87,7 +87,7 @@ fn edits_undo_and_redo_replace_the_changed_pages_only_and_never_reuse_old_pixels
     let before = page(&doc, 0);
     let second = page(&doc, 1);
     let previous_display = doc.with_renderer(|renderer| renderer.display.clone()).unwrap();
-    doc.execute("file.setBackground", json!({ "pages": [1], "color": "#20c040", "replace": true })).unwrap();
+    doc.execute("file.setBackground", json!({ "pages": [1], "color": { "rgb": "#20c040" }, "replace": true })).unwrap();
     let changed = page(&doc, 0);
     assert_ne!(changed, before, "the edit must change visible page pixels");
     doc.with_renderer(|renderer| {
@@ -113,7 +113,7 @@ fn real_oversized_page_views_use_colored_tiles_without_retaining_a_full_raster()
     // Use a real, valid PDF through the ordinary SDK/session path. No renderer replacement.
     let mut fixture = PdfDocument::create("RendererLimit.pdf", 9000, 300).unwrap();
     fixture.execute("page.insertBlank", json!({ "at": 2, "width": 300, "height": 300 })).unwrap();
-    fixture.execute("file.setBackground", json!({ "color": "#20c040" })).unwrap();
+    fixture.execute("file.setBackground", json!({ "color": { "rgb": "#20c040" } })).unwrap();
     let mut doc = PdfDocument::open("RendererLimit.pdf", &fixture.save(None).unwrap()).unwrap();
     doc.execute("comment.add", json!({ "page": 2, "kind": "note", "body": "Retained edit", "at": [80, 80] })).unwrap();
     let before = doc.save(None).unwrap();

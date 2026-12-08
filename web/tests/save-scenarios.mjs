@@ -149,7 +149,7 @@ export async function saveScenarios({ page, kit, bytes, manifest, result, snapsh
   })
   await run(10, async () => { await open(held.data); await bookmarks(3) })
   await run(11, async () => { await open(latest.data); await bookmarks(4) })
-  const annotation = { page: 1, frame: { x: 170, y: 150, width: 40, height: 30 }, width: 2, color: '#ff0000', body: 'Original save rectangle' }
+  const annotation = { page: 1, frame: { x: 170, y: 150, width: 40, height: 30 }, width: 2, color: { rgb: '#ff0000' }, body: 'Original save rectangle' }
   const comment = async () => {
     const comments = (await ask('comment.list')).result.threads
     assert.equal(comments.length, 1)

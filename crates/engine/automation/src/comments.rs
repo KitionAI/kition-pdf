@@ -59,42 +59,31 @@ fn post_body(base: &str, current: &str, draft: &str) -> String {
     result
 }
 
-/// A colour parameter: the object model's form `{"rgb": "#RRGGBB"}`, or as text `#RRGGBB` or a
-/// name ([`parse_color`]). The kit writes RGB colours: a grey or CMYK one is refused.
+/// A colour parameter as the shared colour type writes it: `{"rgb": "#RRGGBB"}`, the form every
+/// command reads a colour in. Anything else (a bare `"#RRGGBB"`, a colour name) is refused with how
+/// to write it.
 pub(crate) fn colour_value(key: &str, value: &Value) -> Result<Rgb> {
+    let how = "write a colour as {\"rgb\": \"#RRGGBB\"}";
     match value {
-        Value::String(s) => parse_color(s),
         Value::Object(members) => match (members.get("rgb").and_then(Value::as_str), members.len()) {
-            (Some(rgb), 1) => parse_color(rgb),
+            (Some(rgb), 1) => rgb_hex(rgb).ok_or_else(|| ToolError::InvalidArgs(format!("{key}: got {{\"rgb\": {rgb:?}}}; {how} (six hex digits)"))),
             _ if members.contains_key("gray") || members.contains_key("cmyk") => {
-                Err(ToolError::InvalidArgs(format!("{key}: this kit writes RGB colours; give {{\"rgb\": \"#RRGGBB\"}}")))
+                Err(ToolError::InvalidArgs(format!("{key}: got {value}; this kit writes RGB colours: {how}")))
             }
-            _ => Err(ToolError::InvalidArgs(format!("{key} must be {{\"rgb\": \"#RRGGBB\"}}, #RRGGBB or a colour name"))),
+            _ => Err(ToolError::InvalidArgs(format!("{key}: got {value}; {how}"))),
         },
-        _ => Err(ToolError::InvalidArgs(format!("{key} must be {{\"rgb\": \"#RRGGBB\"}}, #RRGGBB or a colour name"))),
+        _ => Err(ToolError::InvalidArgs(format!("{key}: got {value}; {how}"))),
     }
 }
 
-pub(crate) fn parse_color(s: &str) -> Result<Rgb> {
-    let named = match s.to_ascii_lowercase().as_str() {
-        "yellow" => Some("#FFEF00"),
-        "red" => Some("#E32222"),
-        "orange" => Some("#FF8A00"),
-        "green" => Some("#2E9E5C"),
-        "blue" => Some("#0078D6"),
-        "purple" => Some("#8A3FD1"),
-        "pink" => Some("#FF5FA2"),
-        "black" => Some("#000000"),
-        "gray" | "grey" => Some("#808080"),
-        "white" => Some("#FFFFFF"),
-        _ => None,
-    };
-    let hex = named.unwrap_or(s).trim_start_matches('#');
+/// `#RRGGBB` as fractions.
+fn rgb_hex(s: &str) -> Option<Rgb> {
+    let hex = s.strip_prefix('#')?;
     if hex.len() != 6 || !hex.chars().all(|c| c.is_ascii_hexdigit()) {
-        return Err(ToolError::InvalidArgs(format!("{s:?} is not a colour (use #RRGGBB or a name)")));
+        return None;
     }
     let c = |i: usize| u8::from_str_radix(&hex[i..i + 2], 16).map(|v| v as f64 / 255.0).unwrap_or(0.0);
-    Ok([c(0), c(2), c(4)])
+    Some([c(0), c(2), c(4)])
 }
 
 const ENDING_NAMES: &str = "none, square, circle, diamond, openArrow, closedArrow, butt, reverseOpenArrow, reverseClosedArrow, slash";
@@ -542,7 +531,7 @@ impl Automation {
                 "line" | "arrow" => {
                     let (f, t) = (a.need::<2>("from", "a line")?, a.need::<2>("to", "a line")?);
                     let [start, end] = ending_pair(kind, endings.as_deref())?;
-                    Shape::Line { from: to_user(&info, f[0], f[1]), to: to_user(&info, t[0], t[1]), start, end }
+                    Shape::Line { from: to_user(&info, f[0], f[1]), to: to_user(&info, t[0], t[1]), start, end, arrow: kind == "arrow" }
                 }
                 "ink" => {
                     let wrong = || ToolError::InvalidArgs("strokes must be an array of arrays of [x, y] points".into());
@@ -881,7 +870,7 @@ impl Automation {
             edits.push(Edit::StyleAnnotation { page, index, color, opacity, width, endings: None });
         }
         if let Some(f) = a.get("fill") {
-            let fill = if f.as_str().is_some_and(|f| f.eq_ignore_ascii_case("none")) { None } else { Some(colour_value("fill", f)?) };
+            let fill = if f.as_str() == Some("none") { None } else { Some(colour_value("fill", f)?) };
             edits.push(Edit::FillAnnotation { page, index, fill });
         }
         if let Some(r) = a.frame("frame")? {
@@ -1020,10 +1009,15 @@ mod tests {
     use super::*;
 
     #[test]
-    fn colours_parse_by_hex_and_name() {
-        assert_eq!(parse_color("#FF0000").unwrap(), [1.0, 0.0, 0.0]);
-        assert_eq!(parse_color("black").unwrap(), [0.0, 0.0, 0.0]);
-        assert!(parse_color("#12").is_err() && parse_color("chartreuse").is_err());
+    fn colours_are_the_shared_colour_type() {
+        assert_eq!(colour_value("color", &json!({ "rgb": "#FF0000" })).unwrap(), [1.0, 0.0, 0.0]);
+        assert_eq!(colour_value("color", &json!({ "rgb": "#000000" })).unwrap(), [0.0, 0.0, 0.0]);
+        assert!(colour_value("color", &json!({ "rgb": "#12" })).is_err() && colour_value("color", &json!({ "rgb": "chartreuse" })).is_err());
+        // A bare hex string or a colour name is refused with how to write the colour.
+        for old in [json!("#FF0000"), json!("black")] {
+            let Err(ToolError::InvalidArgs(message)) = colour_value("color", &old) else { panic!("{old} accepted") };
+            assert!(message.contains("{\"rgb\": \"#RRGGBB\"}"), "{message}");
+        }
         assert_eq!(hex([1.0, 0.5, 0.0]), "#FF8000");
     }
 }

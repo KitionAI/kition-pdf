@@ -340,6 +340,7 @@ pub fn add(doc: &mut Document, new: &NewMeasurement, meta: &Meta) -> Result<usiz
             to: new.points.last().copied().ok_or_else(|| invalid("missing end"))?,
             start: kition_pdf_annot::LineEnding::None,
             end: kition_pdf_annot::LineEnding::OpenArrow,
+            arrow: false,
         },
         Kind::Perimeter => {
             Shape::PolyLine { vertices: new.points.clone(), start: kition_pdf_annot::LineEnding::None, end: kition_pdf_annot::LineEnding::None }

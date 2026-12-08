@@ -14,7 +14,7 @@ test('the rail has Select and the hand, then the twelve comment tools and page t
 
 test('a new comment carries only the style values that differ from the engine\'s defaults', () => {
   assert.deepEqual(styleParams('rectangle', DEFAULT_STYLES.rectangle), {})
-  assert.deepEqual(styleParams('rectangle', { color: '#1a73e8', opacity: 0.5, width: 4 }), { color: '#1A73E8', opacity: 0.5, width: 4 })
+  assert.deepEqual(styleParams('rectangle', { color: '#1a73e8', opacity: 0.5, width: 4 }), { color: { rgb: '#1A73E8' }, opacity: 0.5, width: 4 })
   // A highlight has no line width; a note no width either.
   assert.deepEqual(styleParams('highlight', { ...DEFAULT_STYLES.highlight, width: 9 }), {})
   assert.deepEqual(styleParams('note', { ...DEFAULT_STYLES.note, width: 9, opacity: 0.4 }), { opacity: 0.4 })

@@ -5,7 +5,6 @@
 use kition_pdf_engine::{AddedContent, AddedText, Edit, FontFamily, TextAlign};
 use serde_json::{Value, json};
 
-use crate::comments::parse_color;
 use crate::{Args, Automation, Result, ToolError, failed};
 
 fn bad(m: impl Into<String>) -> ToolError {
@@ -58,8 +57,8 @@ fn style(a: &Args, t: &mut AddedText) -> Result<()> {
     if let Some(i) = a.opt_bool("italic")? {
         t.italic = i;
     }
-    if let Some(c) = a.opt_str("color")? {
-        t.color = parse_color(c)?;
+    if let Some(c) = a.color("color")? {
+        t.color = c;
     }
     if let Some(al) = a.opt_str("align")? {
         t.align = match al {

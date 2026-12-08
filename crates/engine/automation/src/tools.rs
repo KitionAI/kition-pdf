@@ -78,15 +78,22 @@ fn name_arg() -> Value {
     json!({ "type": "string", "description": "The author's display name, written as the comment's author (instead of author when both are given). Without name or author the comment has no author." })
 }
 
-/// A colour parameter: the object model's form, `{"rgb": "#RRGGBB"}`, or as text `#RRGGBB` or a
-/// name (`comments::colour_value`).
+/// A colour parameter: the shared colour type's `{"rgb": "#RRGGBB"}` (`comments::colour_value`).
 fn color() -> Value {
     json!({
-        "oneOf": [
-            { "type": "string" },
-            { "type": "object", "properties": { "rgb": { "type": "string" } }, "required": ["rgb"], "additionalProperties": false },
-        ],
-        "description": "{\"rgb\": \"#RRGGBB\"} (as comment.list and the object model give a colour), #RRGGBB, or a name: yellow, red, orange, green, blue, purple, pink, black, gray, white.",
+        "type": "object",
+        "properties": { "rgb": { "type": "string", "pattern": "^#[0-9A-Fa-f]{6}$" } },
+        "required": ["rgb"],
+        "additionalProperties": false,
+        "description": "{\"rgb\": \"#RRGGBB\"}, as comment.list and the object model give a colour.",
+    })
+}
+
+/// A colour parameter that also takes `"none"` (no colour).
+fn color_or_none(what: &str) -> Value {
+    json!({
+        "oneOf": [color(), { "type": "string", "enum": ["none"] }],
+        "description": format!("{what}: {{\"rgb\": \"#RRGGBB\"}}, or \"none\" for none."),
     })
 }
 
@@ -444,7 +451,7 @@ pub fn tools() -> Vec<ToolDef> {
                 "fontSize": { "type": "number", "unit": "pt", "minimum": 0 },
                 "frame": rect_param("Move/resize the field's widget."),
                 "rotation": { "type": "integer", "unit": "deg", "enum": [0, 90, 180, 270], "description": "Widget rotation in degrees, clockwise, as form.listFields reads it. Changing between horizontal and vertical swaps the rectangle around its center." },
-                "appearance": { "type": "object", "description": "Appearance tab: border, fill, textColor (#RRGGBB, a name or \"none\"), width (0–12 points; 1 thin, 2 medium, 3 thick), style (solid, dashed, beveled, inset, underline), font (helvetica, times, courier)." },
+                "appearance": { "type": "object", "description": "Appearance tab: border, fill, textColor ({\"rgb\": \"#RRGGBB\"} or \"none\"), width (0–12 points; 1 thin, 2 medium, 3 thick), style (solid, dashed, beveled, inset, underline), font (helvetica, times, courier)." },
                 "format": { "oneOf": [{ "type": "object" }, { "type": "string", "enum": ["none"] }], "description": "Format tab: {\"kind\": \"number\", \"decimals\": 2, \"currency\": \"$\", \"separator\": 0-4, \"negative\": 0-3}, {\"kind\": \"percent\"}, {\"kind\": \"date\"|\"time\", \"pattern\": \"mm/dd/yyyy\"}, {\"kind\": \"zip\"|\"zip4\"|\"phone\"|\"ssn\"}, {\"kind\": \"mask\", \"mask\": \"AA-9999\"}, or \"none\"." },
                 "validate": { "oneOf": [{ "type": "object" }, { "type": "string", "enum": ["none"] }], "description": "Validate tab: {\"min\": 0, \"max\": 100} (either may be left out) or \"none\"." },
                 "calculate": { "oneOf": [{ "type": "object" }, { "type": "string", "enum": ["none"] }], "description": "Calculate tab: {\"op\": \"sum\"|\"product\"|\"average\"|\"min\"|\"max\", \"fields\": [\"a\", \"b\"]}, {\"notation\": \"Price * Qty\"} (simplified field notation), or \"none\"." },
@@ -486,7 +493,7 @@ pub fn tools() -> Vec<ToolDef> {
                 "overlay": { "type": "string" },
                 "codeSet": { "type": "string", "enum": ["foia", "privacyAct"] },
                 "codes": { "type": "array", "items": { "type": "string" }, "minItems": 1, "description": "Redaction codes from codeSet, e.g. [\"(b)(6)\"]." },
-                "fill": { "type": "string", "description": "#RRGGBB or a colour name." },
+                "fill": color(),
                 "author": { "type": "string" },
                 "name": name_arg(),
             }),
@@ -566,7 +573,7 @@ pub fn tools() -> Vec<ToolDef> {
         t(
             "page.addText",
             "Add text to a page",
-            "Add text as page content (not a comment). Place it with at [x, y] (top-left, points from the top-left of the displayed page) and width (wrap width, default 200), or frame. Newlines start new lines; long lines wrap. Style: fontFamily helvetica/times/courier or a document font's family (kition-fonts, or one the host added, such as Lora), fontSize, bold, italic, color (#RRGGBB or a name), align left/center/right. Characters the standard fonts lack (Chinese, Japanese) are drawn from a document font that has them; the standard families are drawn from Arimo, Tinos and Cousine when the host added them, so the page embeds every font it uses. It stays editable with content.set. Undoable.",
+            "Add text as page content (not a comment). Place it with at [x, y] (top-left, points from the top-left of the displayed page) and width (wrap width, default 200), or frame. Newlines start new lines; long lines wrap. Style: fontFamily helvetica/times/courier or a document font's family (kition-fonts, or one the host added, such as Lora), fontSize, bold, italic, color ({\"rgb\": \"#RRGGBB\"}), align left/center/right. Characters the standard fonts lack (Chinese, Japanese) are drawn from a document font that has them; the standard families are drawn from Arimo, Tinos and Cousine when the host added them, so the page embeds every font it uses. It stays editable with content.set. Undoable.",
         )
         .cmd("edit.text")
         .with(schema(
@@ -576,7 +583,7 @@ pub fn tools() -> Vec<ToolDef> {
                 "width": { "type": "number", "unit": "pt", "exclusiveMinimum": 0 },
                 "frame": rect_param("The text box."),
                 "fontFamily": { "type": "string", "description": "helvetica, times, courier, or a document font's family name." }, "fontSize": { "type": "number", "unit": "pt", "minimum": 1, "maximum": 500 },
-                "bold": { "type": "boolean" }, "italic": { "type": "boolean" }, "color": { "type": "string" },
+                "bold": { "type": "boolean" }, "italic": { "type": "boolean" }, "color": color(),
                 "align": { "type": "string", "enum": ["left", "center", "right", "justify"] },
             }),
             &["doc", "page", "text"],
@@ -597,7 +604,7 @@ pub fn tools() -> Vec<ToolDef> {
                     "doc": doc(), "page": { "type": "integer", "minimum": 1 }, "index": { "type": "integer", "minimum": 1 },
                     "frame": rect_param("Move/resize the item."), "text": { "type": "string" },
                     "fontFamily": { "type": "string", "description": "helvetica, times, courier, or a document font's family name." }, "fontSize": { "type": "number", "unit": "pt", "minimum": 1, "maximum": 500 },
-                    "bold": { "type": "boolean" }, "italic": { "type": "boolean" }, "color": { "type": "string" },
+                    "bold": { "type": "boolean" }, "italic": { "type": "boolean" }, "color": color(),
                     "align": { "type": "string", "enum": ["left", "center", "right", "justify"] },
                     "rotation": { "type": "integer", "unit": "deg", "enum": [0, 90, 180, 270], "description": "How far the image is turned, clockwise, as content.list reads it." }, "flipH": { "type": "boolean", "description": "Mirror the image left to right (toggles)." }, "flipV": { "type": "boolean", "description": "Mirror the image top to bottom (toggles)." },
                     "crop": { "type": "array", "items": { "type": "number", "minimum": 0, "maximum": 0.49 }, "unit": "ratio", "minItems": 4, "maxItems": 4 },
@@ -792,13 +799,7 @@ pub fn tools() -> Vec<ToolDef> {
                 "color": color(),
                 "opacity": { "type": "number", "unit": "ratio", "minimum": 0, "maximum": 1 },
                 "width": { "type": "number", "unit": "pt", "minimum": 0 },
-                "fill": {
-                    "oneOf": [
-                        { "type": "string" },
-                        { "type": "object", "properties": { "rgb": { "type": "string" } }, "required": ["rgb"], "additionalProperties": false },
-                    ],
-                    "description": "Interior colour of a rectangle, oval or polygon: {\"rgb\": \"#RRGGBB\"}, #RRGGBB, a colour name, or \"none\" for no fill.",
-                },
+                "fill": color_or_none("Interior colour of a rectangle, oval or polygon"),
                 "frame": rect_param("Move/resize the comment."),
             })),
             &["doc", "id"],
@@ -878,7 +879,7 @@ pub fn tools() -> Vec<ToolDef> {
                 "headerLeft": { "type": "string" }, "headerCenter": { "type": "string" }, "headerRight": { "type": "string" },
                 "footerLeft": { "type": "string" }, "footerCenter": { "type": "string" }, "footerRight": { "type": "string" },
                 "fontSize": { "type": "number", "unit": "pt", "exclusiveMinimum": 0 },
-                "color": { "type": "string", "description": "#RRGGBB or a colour name." },
+                "color": color(),
                 "margins": { "type": "array", "items": { "type": "number", "minimum": 0 }, "unit": "pt", "minItems": 4, "maxItems": 4, "description": "Top, bottom, left, right in points (default 36, 36, 72, 72)." },
                 "startNumber": { "type": "integer", "minimum": 1 },
                 "replace": { "type": "boolean" },
@@ -896,7 +897,7 @@ pub fn tools() -> Vec<ToolDef> {
                     "filePage": { "type": "integer", "minimum": 1 },
                     "scale": { "type": "number", "unit": "ratio", "exclusiveMinimum": 0, "maximum": 1 },
                     "fontSize": { "type": "number", "unit": "pt", "exclusiveMinimum": 0 },
-                    "color": { "type": "string" },
+                    "color": color(),
                     "opacity": { "type": "number", "unit": "ratio", "minimum": 0, "maximum": 1 },
                     "rotation": { "type": "number", "unit": "deg" },
                     "behind": { "type": "boolean" },
@@ -907,7 +908,7 @@ pub fn tools() -> Vec<ToolDef> {
         t("file.setBackground", "Add background", "Fill page backgrounds with a colour, or a picture from `file` (an image, or page `filePage` of a PDF) fitted at `scale` (default 1), behind the content. Undoable.")
             .cmd("edit.background")
             .with(schema(
-                json!({ "doc": doc(), "pages": pages("to fill (default: all)"), "color": { "type": "string" }, "file": { "type": "string" }, "filePage": { "type": "integer", "minimum": 1 }, "scale": { "type": "number", "exclusiveMinimum": 0, "maximum": 1 }, "opacity": { "type": "number", "unit": "ratio", "minimum": 0, "maximum": 1 }, "replace": { "type": "boolean" } }),
+                json!({ "doc": doc(), "pages": pages("to fill (default: all)"), "color": color(), "file": { "type": "string" }, "filePage": { "type": "integer", "minimum": 1 }, "scale": { "type": "number", "exclusiveMinimum": 0, "maximum": 1 }, "opacity": { "type": "number", "unit": "ratio", "minimum": 0, "maximum": 1 }, "replace": { "type": "boolean" } }),
                 &["doc"],
             )),
         t("file.removeMarks", "Remove header & footer, watermark or background", "Remove every header and footer, watermark or background Kition PDF (or a compatible tool) added. Undoable.")
@@ -1187,7 +1188,7 @@ pub fn tools() -> Vec<ToolDef> {
                     "bold": { "type": "boolean" },
                     "italic": { "type": "boolean" },
                     "fontSize": { "type": "number", "unit": "pt", "exclusiveMinimum": 0 },
-                    "color": { "type": "string", "description": "#rrggbb" },
+                    "color": color(),
                     "align": { "type": "string", "enum": ["left", "center", "right", "justify"] },
                     "underline": { "type": "boolean" },
                     "lineSpacing": { "type": "number", "description": "Multiple of the font size (1.2 is ordinary)." },

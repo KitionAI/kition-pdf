@@ -27,7 +27,7 @@ async fn comments_by_index_hold_the_comment_there_and_the_members_set() {
     // Another comment's change, on another page: applies.
     case(&f, &[("comment.edit", json!({ "id": three, "body": "theirs" }))], mine("a"), Want::Applies).await;
     // The same comment's colour: a member the write does not set.
-    case(&f, &[("comment.edit", json!({ "id": two, "color": "blue" }))], mine("b"), Want::Applies).await;
+    case(&f, &[("comment.edit", json!({ "id": two, "color": { "rgb": "#0078D6" } }))], mine("b"), Want::Applies).await;
     // The same comment's text: refused.
     case(&f, &[("comment.edit", json!({ "id": two, "body": "theirs" }))], mine("c"), CHANGED).await;
     // A page put before: page 2 is another page now. Two pages are listed: the one pushed out of
@@ -280,7 +280,7 @@ async fn a_reply_holds_what_it_copies() {
     let id = comment_id(&f, 1);
     let mine = || step("comment.reply", json!({ "id": id, "body": "mine" }));
     case(&f, &[("comment.edit", json!({ "id": id, "body": "theirs" }))], mine(), Want::Applies).await;
-    case(&f, &[("comment.edit", json!({ "id": id, "color": "blue" }))], mine(), CHANGED).await;
+    case(&f, &[("comment.edit", json!({ "id": id, "color": { "rgb": "#0078D6" } }))], mine(), CHANGED).await;
     f.shutdown().await;
 }
 

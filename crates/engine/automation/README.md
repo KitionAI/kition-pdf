@@ -59,7 +59,7 @@ Tests: `cargo test -p kition-pdf-automation --test text_selection`.
 
 ```json
 {"doc": 1, "fields": ["first_name", "last_name"], "required": true,
- "appearance": {"width": 3, "border": "#1473E6"}}
+ "appearance": {"width": 3, "border": { "rgb": "#1473E6" }}}
 ```
 
 The batch is atomic and creates one undo step. A missing or locked field, invalid option,

@@ -296,7 +296,7 @@ fn kind_steps(kind: usize, id: &Value, other: &Value) -> Vec<(&'static str, Valu
         8 => vec![("comment.delete", json!({ "id": id }))],
         9 => vec![("page.move", json!({ "pages": [2], "to": 4 }))],
         10 => vec![("form.setProps", json!({ "field": "F2", "name": "G2" }))],
-        _ => vec![("comment.edit", json!({ "id": id, "color": "blue" }))],
+        _ => vec![("comment.edit", json!({ "id": id, "color": { "rgb": "#0078D6" } }))],
     }
 }
 

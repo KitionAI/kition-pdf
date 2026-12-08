@@ -137,10 +137,9 @@ value):
   the office kits' shared colour uses, so an RGB colour reads the same in every kit),
   `{ "gray": g }` or `{ "cmyk": [c, m, y, k] }`, with fractions from 0 to 1; an annotation without
   a colour (or with an empty one, transparent) has none. Opacity is a separate fraction.
-  `comment.list` gives a thread's colour in the same form. The commands that take a colour
-  (`comment.add`, `comment.edit`, `link.add`, `link.edit`) take `{ "rgb": "#RRGGBB" }` too, besides
-  the `#RRGGBB` text and colour names they document; the kit writes RGB colours, so a grey or CMYK
-  object is refused.
+  `comment.list` gives a thread's colour in the same form. Every command that takes a colour takes
+  it as `{ "rgb": "#RRGGBB" }` only (a bare `"#RRGGBB"` or a colour name is refused with how to write
+  it); the kit writes RGB colours, so a grey or CMYK object is refused.
 - Bytes the replica does not hold inline are named by an asset reference (KitModel M30):
   `{ "asset": "kition-asset:<sha256>", "mime": "application/pdf", "size": n }`. The `Pdf` object's
   `base` (a `blob` field) is one, and so is a stream's `data` in an `overlay` entry (`mime`

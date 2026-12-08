@@ -10,7 +10,7 @@ fn document() -> PdfDocument {
     doc.execute("page.insertBlank", json!({ "at": 2 })).unwrap();
     doc.execute("page.insertBlank", json!({ "at": 3 })).unwrap();
     for (index, color) in ["#d02040", "#2040d0", "#e0b030"].iter().enumerate() {
-        doc.execute("file.setBackground", json!({ "pages": [index + 1], "color": color })).unwrap();
+        doc.execute("file.setBackground", json!({ "pages": [index + 1], "color": { "rgb": color } })).unwrap();
     }
     PdfDocument::open("Paint.pdf", &doc.save(None).unwrap()).unwrap()
 }

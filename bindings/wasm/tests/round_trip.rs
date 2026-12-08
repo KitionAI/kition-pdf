@@ -114,7 +114,7 @@ fn comments_and_replies_survive_save_and_reopen() {
     let note = run(
         &mut doc,
         "comment.add",
-        json!({ "page": 1, "kind": "note", "at": [30, 30], "body": "Check 中文 ✓", "author": "Ana", "color": "yellow" }),
+        json!({ "page": 1, "kind": "note", "at": [30, 30], "body": "Check 中文 ✓", "author": "Ana", "color": { "rgb": "#FFEF00" } }),
     )["comment"]["id"]
         .clone();
     run(&mut doc, "comment.add", json!({ "page": 1, "kind": "highlight", "find": "this sentence", "author": "Ana" }));
@@ -164,7 +164,7 @@ fn links_and_text_edits_survive_save_and_reopen() {
     let mut doc = new_doc();
     run(&mut doc, "page.insertBlank", json!({ "at": 2 }));
     run(&mut doc, "page.addText", json!({ "page": 1, "text": "Kition PDF text", "at": [20, 40], "fontSize": 16 }));
-    run(&mut doc, "text.edit", json!({ "page": 1, "line": 1, "text": "Kition PDF edited", "bold": true, "color": "#aa2200" }));
+    run(&mut doc, "text.edit", json!({ "page": 1, "line": 1, "text": "Kition PDF edited", "bold": true, "color": { "rgb": "#aa2200" } }));
     run(&mut doc, "link.add", json!({ "page": 1, "frame": { "x": 20, "y": 60, "width": 100, "height": 20 }, "url": "https://kition.ai" }));
     run(&mut doc, "link.add", json!({ "page": 1, "frame": { "x": 20, "y": 90, "width": 100, "height": 20 }, "toPage": 2 }));
     let text = run(&mut doc, "text.extract", json!({ "pages": [1] }));
@@ -178,7 +178,7 @@ fn applied_redactions_survive_a_full_rewrite_and_reopen() {
     let mut doc = new_doc();
     run(&mut doc, "page.addText", json!({ "page": 1, "text": "Public line", "at": [20, 40], "fontSize": 14 }));
     run(&mut doc, "page.addText", json!({ "page": 1, "text": "Secret 4111", "at": [20, 80], "fontSize": 14 }));
-    run(&mut doc, "redaction.mark", json!({ "find": "Secret 4111", "fill": "#000000" }));
+    run(&mut doc, "redaction.mark", json!({ "find": "Secret 4111", "fill": { "rgb": "#000000" } }));
     run(&mut doc, "redaction.apply", json!({}));
     let text = run(&mut doc, "text.extract", json!({}));
     assert!(!text.to_string().contains("Secret"), "the redacted text is gone: {text}");

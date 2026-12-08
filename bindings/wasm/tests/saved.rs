@@ -60,7 +60,7 @@ fn fixtures() -> Vec<(String, Vec<u8>)> {
 fn writes() -> Vec<(&'static str, Value)> {
     vec![
         ("comment.add", json!({ "page": 1, "kind": "note", "at": [123.456, 77.7], "body": "added" })),
-        ("comment.edit", json!({ "id": "comment:1/1", "body": "edited", "color": "blue" })),
+        ("comment.edit", json!({ "id": "comment:1/1", "body": "edited", "color": { "rgb": "#0078D6" } })),
         ("comment.move", json!({ "id": "comment:1/1", "moveBy": [33.333, 44.444] })),
         ("comment.setReviewState", json!({ "id": "comment:1/1", "state": "accepted" })),
         ("form.fill", json!({ "values": { "F1": "filled" } })),

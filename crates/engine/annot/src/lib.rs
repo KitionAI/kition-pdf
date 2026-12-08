@@ -343,12 +343,15 @@ pub enum Shape {
     Oval {
         rect: [f64; 4],
     },
-    /// A line. An open arrow at `to` is `start: None`, `end: OpenArrow` (the Arrow tool).
+    /// A line. `arrow`: an arrow (the Arrow tool, `comment.add`'s `arrow`), written with the
+    /// intent `/IT /LineArrow`, which is what reads it back as an arrow whatever its endings (the
+    /// Arrow tool's are `start: None`, `end: OpenArrow`).
     Line {
         from: [f64; 2],
         to: [f64; 2],
         start: LineEnding,
         end: LineEnding,
+        arrow: bool,
     },
     /// Freehand strokes (Draw tool).
     Ink {
@@ -892,7 +895,7 @@ fn rect_for(shape: &Shape, style: &Style) -> Result<[f64; 4], AnnotError> {
             }
             r
         }
-        Shape::Line { from, to, start, end } => {
+        Shape::Line { from, to, start, end, .. } => {
             if !finite(from) || !finite(to) || (from[0] - to[0]).hypot(from[1] - to[1]) < 1.0 {
                 return Err(bad("line (too short)"));
             }
@@ -977,7 +980,7 @@ fn subject(shape: &Shape) -> &'static str {
         Shape::TextMarkup { kind: Markup::Squiggly, .. } => "Squiggly",
         Shape::Rectangle { .. } => "Rectangle",
         Shape::Oval { .. } => "Oval",
-        Shape::Line { start: LineEnding::None, end: LineEnding::OpenArrow, .. } => "Arrow",
+        Shape::Line { arrow: true, .. } => "Arrow",
         Shape::Line { .. } => "Line",
         Shape::Ink { .. } => "Pencil",
         Shape::TextBox { .. } => "Text Box",
@@ -1119,11 +1122,14 @@ pub fn add_annotation(doc: &mut Document, new: &NewAnnotation, meta: &Meta) -> R
             }
             border(&mut d);
         }
-        Shape::Line { from, to, start, end } => {
+        Shape::Line { from, to, start, end, arrow } => {
             d.set(b"C".to_vec(), rgb(style.color));
             d.set(b"L".to_vec(), num_array(&[from[0], from[1], to[0], to[1]]));
             if ending_draws(*start) || ending_draws(*end) {
                 d.set(b"LE".to_vec(), ending_pair(*start, *end));
+            }
+            if *arrow {
+                d.set(b"IT".to_vec(), Object::name("LineArrow"));
             }
             border(&mut d);
         }
@@ -2117,13 +2123,12 @@ fn fill_of(d: &Dict) -> Option<Rgb> {
 }
 
 /// An annotation's kind as the kit's commands and object model name it
-/// ([`kition_pdf_model::annotation_kind`]): `rectangle` for `/Square`, `arrow` for a line with an
-/// open arrow at its end, `cloud`, `callout`, `replace` from the intent, and so on.
+/// ([`kition_pdf_model::annotation_kind`]): `rectangle` for `/Square`, `arrow` for a line with the
+/// intent `/LineArrow`, `cloud`, `callout`, `replace` from the intent, and so on.
 pub fn annotation_kind(doc: &Document, d: &Dict) -> String {
     let subtype = d.name(b"Subtype").map(|s| String::from_utf8_lossy(s).into_owned()).unwrap_or_default();
     let intent = d.get(b"IT").and_then(|o| doc.resolve(o).as_name().map(|n| String::from_utf8_lossy(n).into_owned()));
-    let arrow = subtype == "Line" && line_endings_of(d).as_deref() == Some(&[LineEnding::None, LineEnding::OpenArrow][..]);
-    kition_pdf_model::annotation_kind(&subtype, intent.as_deref(), arrow, d.contains(b"CL"))
+    kition_pdf_model::annotation_kind(&subtype, intent.as_deref(), d.contains(b"CL"))
 }
 
 /// `/LE` for a line, polyline or callout. Unknown names yield `None` so the control stays hidden.

@@ -10,7 +10,7 @@ fn removing_marks_honors_the_page_list_after_reopen() {
     for (kind, tool, settings) in [
         ("watermark", "file.setWatermark", json!({"text": "Watermark"})),
         ("headerFooter", "file.setHeaderFooter", json!({"headerLeft": "Header"})),
-        ("background", "file.setBackground", json!({"color": "yellow"})),
+        ("background", "file.setBackground", json!({"color": { "rgb": "#FFEF00" }})),
     ] {
         let mut doc = PdfDocument::create("marks.pdf", 612, 792).unwrap();
         doc.execute("page.insertBlank", json!({"at": 2})).unwrap();

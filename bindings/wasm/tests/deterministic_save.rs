@@ -21,7 +21,7 @@ fn build() -> Vec<u8> {
     doc.execute("comment.add", json!({ "page": 1, "kind": "note", "at": [400, 80], "body": "Check the totals" })).unwrap();
     doc.execute(
         "comment.add",
-        json!({ "page": 1, "kind": "rectangle", "frame": { "x": 72, "y": 300, "width": 228, "height": 60 }, "color": "#dd3333" }),
+        json!({ "page": 1, "kind": "rectangle", "frame": { "x": 72, "y": 300, "width": 228, "height": 60 }, "color": { "rgb": "#dd3333" } }),
     )
     .unwrap();
     doc.execute("comment.add", json!({ "page": 1, "kind": "highlight", "find": "Quarterly" })).unwrap();

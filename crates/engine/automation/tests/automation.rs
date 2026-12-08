@@ -933,7 +933,7 @@ fn comments_through_tools() {
     ok(
         &mut a,
         "comment.add",
-        json!({ "doc": doc, "page": 1, "kind": "rectangle", "frame": { "x": 10, "y": 10, "width": 50, "height": 30 }, "color": "blue", "width": 3 }),
+        json!({ "doc": doc, "page": 1, "kind": "rectangle", "frame": { "x": 10, "y": 10, "width": 50, "height": 30 }, "color": { "rgb": "#0078D6" }, "width": 3 }),
     );
     ok(
         &mut a,
@@ -967,7 +967,7 @@ fn comments_through_tools() {
     // Edit by id; several changes are one undo step. A move is its own command (comment.move).
     let rect_id = rect["id"].as_str().unwrap().to_string();
     ok(&mut a, "comment.move", json!({ "doc": doc, "id": rect_id, "anchor": { "point": { "x": 15, "y": 15 } } }));
-    ok(&mut a, "comment.edit", json!({ "doc": doc, "id": rect_id, "color": "#FF0000", "body": "moved" }));
+    ok(&mut a, "comment.edit", json!({ "doc": doc, "id": rect_id, "color": { "rgb": "#FF0000" }, "body": "moved" }));
     let list = ok(&mut a, "comment.list", json!({ "doc": doc, "page": 1 }));
     let rect = list["threads"].as_array().unwrap().iter().find(|c| c["kind"] == "rectangle").unwrap().clone();
     assert_eq!((rect["color"]["rgb"].as_str(), rect["comments"][0]["body"].as_str()), (Some("#FF0000"), Some("moved")));
@@ -976,11 +976,11 @@ fn comments_through_tools() {
     assert_eq!(undo["undone"], "Edit comment");
     ok(&mut a, "edit_redo", json!({ "doc": doc }));
     // Rectangles, ovals and polygons take a fill; "none" removes it. Lines have none.
-    ok(&mut a, "comment.edit", json!({ "doc": doc, "id": rect_id, "fill": "yellow" }));
+    ok(&mut a, "comment.edit", json!({ "doc": doc, "id": rect_id, "fill": { "rgb": "#FFEF00" } }));
     ok(&mut a, "comment.edit", json!({ "doc": doc, "id": rect_id, "fill": "none" }));
-    assert!(matches!(a.call("comment.edit", &json!({ "doc": doc, "id": rect_id, "fill": "mauve" })), Err(ToolError::InvalidArgs(_))));
+    assert!(matches!(a.call("comment.edit", &json!({ "doc": doc, "id": rect_id, "fill": { "rgb": "mauve" } })), Err(ToolError::InvalidArgs(_))));
     let arrow = ok(&mut a, "comment.list", json!({ "doc": doc, "page": 3 }))["threads"][0].clone();
-    assert!(matches!(a.call("comment.edit", &json!({ "doc": doc, "id": arrow["id"], "fill": "red" })), Err(ToolError::Failed(_))));
+    assert!(matches!(a.call("comment.edit", &json!({ "doc": doc, "id": arrow["id"], "fill": { "rgb": "#E32222" } })), Err(ToolError::Failed(_))));
 
     // Editing a text box re-fits its rectangle to the new text: the wrap width and top edge
     // stay, the height follows the wrapped lines.
@@ -1003,7 +1003,7 @@ fn comments_through_tools() {
     assert!(matches!(a.call("comment.add", &json!({ "doc": doc, "page": 1, "kind": "highlight", "find": "nowhere" })), Err(ToolError::Failed(_))));
     assert!(matches!(a.call("comment.add", &json!({ "doc": doc, "page": 1, "kind": "rectangle" })), Err(ToolError::InvalidArgs(_))));
     assert!(matches!(
-        a.call("comment.add", &json!({ "doc": doc, "page": 1, "kind": "note", "at": [1, 1], "color": "mauve" })),
+        a.call("comment.add", &json!({ "doc": doc, "page": 1, "kind": "note", "at": [1, 1], "color": { "rgb": "mauve" } })),
         Err(ToolError::InvalidArgs(_))
     ));
     assert!(matches!(a.call("comment.edit", &json!({ "doc": doc, "id": rect_id })), Err(ToolError::InvalidArgs(_))));
@@ -1305,7 +1305,7 @@ fn headers_watermarks_and_backgrounds_through_tools() {
     assert!(texts[2].contains("Page 3 of 3") && texts[0].contains("ACME"), "{texts:?}");
     ok(&mut a, "file.setWatermark", json!({ "doc": doc, "pages": [1], "text": "DRAFT", "opacity": 0.2 }));
     assert!(page_text(&mut a, doc)[0].contains("DRAFT"));
-    ok(&mut a, "file.setBackground", json!({ "doc": doc, "color": "yellow" }));
+    ok(&mut a, "file.setBackground", json!({ "doc": doc, "color": { "rgb": "#FFEF00" } }));
     ok(&mut a, "file.removeMarks", json!({ "doc": doc, "kind": "watermark" }));
     assert!(!page_text(&mut a, doc)[0].contains("DRAFT"));
     assert!(matches!(a.call("file.removeMarks", &json!({ "doc": doc, "kind": "watermark" })), Err(ToolError::Failed(_))));
@@ -1417,7 +1417,7 @@ fn editing_existing_text_through_tools() {
     ok(
         &mut a,
         "text.edit",
-        json!({ "doc": doc, "page": 3, "paragraph": 1, "fontFamily": "times", "bold": true, "fontSize": 20, "color": "#cc0000", "align": "center" }),
+        json!({ "doc": doc, "page": 3, "paragraph": 1, "fontFamily": "times", "bold": true, "fontSize": 20, "color": { "rgb": "#cc0000" }, "align": "center" }),
     );
     let p = &ok(&mut a, "text.listParagraphs", json!({ "doc": doc, "page": 3 }))["paragraphs"][0];
     assert_eq!((p["text"].as_str(), p["font"].as_str(), p["fontSize"].as_f64()), (Some("Part three"), Some("Times-Bold"), Some(20.0)));
@@ -2233,7 +2233,7 @@ fn adding_content_through_tools() {
     ok(
         &mut a,
         "page.addText",
-        json!({ "doc": doc, "page": 1, "text": "CONFIDENTIAL", "at": [20, 20], "fontSize": 18, "bold": true, "color": "red" }),
+        json!({ "doc": doc, "page": 1, "text": "CONFIDENTIAL", "at": [20, 20], "fontSize": 18, "bold": true, "color": { "rgb": "#E32222" } }),
     );
     let r = ok(
         &mut a,
@@ -2319,7 +2319,7 @@ fn tab_order_and_field_appearance_through_tools() {
     ok(
         &mut a,
         "form.setProps",
-        json!({ "doc": doc, "field": "A", "appearance": { "border": "red", "fill": "none", "style": "underline", "font": "courier" } }),
+        json!({ "doc": doc, "field": "A", "appearance": { "border": { "rgb": "#E32222" }, "fill": "none", "style": "underline", "font": "courier" } }),
     );
     ok(&mut a, "form.fill", json!({ "doc": doc, "values": { "A": "typed" } }));
     assert!(page_text(&mut a, doc)[0].contains("typed"));
@@ -2537,7 +2537,7 @@ fn links_through_tools() {
     ok(
         &mut a,
         "link.add",
-        json!({ "doc": doc, "page": 1, "frame": { "x": 72, "y": 300, "width": 128, "height": 20 }, "toPage": 1, "visible": true, "color": "red" }),
+        json!({ "doc": doc, "page": 1, "frame": { "x": 72, "y": 300, "width": 128, "height": 20 }, "toPage": 1, "visible": true, "color": { "rgb": "#E32222" } }),
     );
     let list = ok(&mut a, "link.list", json!({ "doc": doc }));
     assert_eq!(list["count"], 3);
@@ -2843,7 +2843,7 @@ fn drawing_comments_through_tools() {
     let doc = ok(&mut a, "doc_open", json!({ "path": "a.pdf" }))["doc"].as_u64().unwrap();
     for (ty, extra) in [
         ("polygon", json!({ "points": [[20, 20], [80, 20], [50, 70]] })),
-        ("cloud", json!({ "points": [[100, 20], [180, 20], [180, 80], [100, 80]], "color": "red" })),
+        ("cloud", json!({ "points": [[100, 20], [180, 20], [180, 80], [100, 80]], "color": { "rgb": "#E32222" } })),
         ("polyline", json!({ "points": [[20, 120], [60, 100], [100, 120]] })),
         ("callout", json!({ "frame": { "x": 110, "y": 200, "width": 80, "height": 40 }, "to": [40, 160], "body": "Look" })),
         ("caret", json!({ "at": [60, 150], "body": "insert this" })),
@@ -4040,4 +4040,32 @@ fn frames_read_back_go_back_unchanged() {
     // The old corner array is refused with how to write the frame.
     let e = a.call("comment.edit", &json!({ "doc": doc, "id": thread["id"], "frame": [10, 10, 60, 40] })).unwrap_err();
     assert!(matches!(&e, ToolError::InvalidArgs(m) if m.contains("width")), "{e}");
+}
+
+/// What the kit writes as an arrow reads back as an arrow, whatever its line endings, also after a
+/// save; a line with an open arrow at its end stays a line.
+#[test]
+fn arrows_read_back_as_arrows_whatever_their_endings() {
+    let dir = workdir("arrow-kind");
+    let mut a = auto(&dir);
+    let doc = ok(&mut a, "doc_open", json!({ "path": "a.pdf" }))["doc"].as_u64().unwrap();
+    let line = |a: &mut Automation, kind: &str, y: f64, endings: Option<Value>| {
+        let mut args = json!({ "doc": doc, "page": 1, "kind": kind, "from": [20, y], "to": [150, y] });
+        if let Some(endings) = endings {
+            args["endings"] = endings;
+        }
+        ok(a, "comment.add", args);
+    };
+    line(&mut a, "arrow", 20.0, None);
+    line(&mut a, "arrow", 50.0, Some(json!(["circle", "closedArrow"])));
+    line(&mut a, "line", 80.0, Some(json!(["none", "openArrow"])));
+    let kinds = |a: &mut Automation| -> Vec<String> {
+        ok(a, "comment.list", json!({ "doc": doc }))["threads"].as_array().unwrap().iter().map(|t| t["kind"].as_str().unwrap().to_owned()).collect()
+    };
+    assert_eq!(kinds(&mut a), ["arrow", "arrow", "line"]);
+    ok(&mut a, "doc_save", json!({ "doc": doc, "path": "arrows.pdf" }));
+    let re = ok(&mut a, "doc_open", json!({ "path": "arrows.pdf" }))["doc"].as_u64().unwrap();
+    let listed = ok(&mut a, "comment.list", json!({ "doc": re }))["threads"].clone();
+    let kinds: Vec<&str> = listed.as_array().unwrap().iter().map(|t| t["kind"].as_str().unwrap()).collect();
+    assert_eq!(kinds, ["arrow", "arrow", "line"], "{listed}");
 }

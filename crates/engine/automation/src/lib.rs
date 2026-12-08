@@ -541,8 +541,8 @@ impl Automation {
                     };
                     style.family = Some((family, a.opt_bool("bold")?.unwrap_or(false), a.opt_bool("italic")?.unwrap_or(false)));
                 }
-                if let Some(c) = a.opt_str("color")? {
-                    style.color = Some(comments::parse_color(c)?);
+                if let Some(c) = a.color("color")? {
+                    style.color = Some(c);
                 }
                 if let Some(al) = a.opt_str("align")? {
                     style.align = Some(match al {
@@ -1028,8 +1028,7 @@ impl Automation {
             Some(_) => self.pages(a, "pages")?,
             None => (0..n).collect(),
         };
-        let color =
-            |key: &str, default: [f64; 3]| -> Result<[f64; 3]> { Ok(a.opt_str(key)?.map(comments::parse_color).transpose()?.unwrap_or(default)) };
+        let color = |key: &str, default: [f64; 3]| -> Result<[f64; 3]> { Ok(a.color(key)?.unwrap_or(default)) };
         let replace = a.opt_bool("replace")?.unwrap_or(false);
         let edit = match tool {
             "file.setHeaderFooter" => {

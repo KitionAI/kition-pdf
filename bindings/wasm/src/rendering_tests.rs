@@ -98,8 +98,8 @@ fn reduced_large_spans_keep_far_edges_and_match_pinned_integer_bins() {
 fn area_reduction_preserves_alpha_pasteboard_and_cross_page_bins() {
     let mut doc = PdfDocument::create("Alpha.pdf", 64, 48).unwrap();
     doc.execute("page.insertBlank", json!({ "at": 2, "width": 64, "height": 48 })).unwrap();
-    doc.execute("file.setBackground", json!({ "pages": [1], "color": "#20c040" })).unwrap();
-    doc.execute("file.setBackground", json!({ "pages": [2], "color": "#2040c0" })).unwrap();
+    doc.execute("file.setBackground", json!({ "pages": [1], "color": { "rgb": "#20c040" } })).unwrap();
+    doc.execute("file.setBackground", json!({ "pages": [2], "color": { "rgb": "#2040c0" } })).unwrap();
     // The canvas stores premultiplied colors; reduction averages after straight conversion.
     doc.pasteboard = [40, 30, 20, 80];
     let full = doc.full(-10, -10, 170, 210).unwrap();

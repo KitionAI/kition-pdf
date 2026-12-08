@@ -60,7 +60,7 @@ fn added_text_uses_the_hosts_fonts() {
         add(file);
     }
     // A background draws no text, so it brings no font.
-    run(&mut doc, "file.setBackground", json!({ "color": "#fffdf7" }));
+    run(&mut doc, "file.setBackground", json!({ "color": { "rgb": "#fffdf7" } }));
     run(&mut doc, "page.addText", json!({ "page": 1, "at": [72, 72], "width": 460, "text": "图书馆冬季开放时间 Winter hours", "fontSize": 20 }));
     run(
         &mut doc,

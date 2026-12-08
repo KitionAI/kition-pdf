@@ -98,7 +98,7 @@ mod tests {
         doc.execute("page.insertBlank", json!({ "at": 2, "width": 100, "height": 300 })).unwrap();
         doc.execute(
             "comment.add",
-            json!({ "page": 1, "kind": "rectangle", "frame": { "x": 0, "y": 0, "width": 40, "height": 20 }, "color": "#ff0000", "fill": "#ff0000" }),
+            json!({ "page": 1, "kind": "rectangle", "frame": { "x": 0, "y": 0, "width": 40, "height": 20 }, "color": { "rgb": "#ff0000" }, "fill": { "rgb": "#ff0000" } }),
         )
         .unwrap();
         doc
