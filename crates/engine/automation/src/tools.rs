@@ -238,7 +238,7 @@ pub fn tools() -> Vec<ToolDef> {
         t("page.render", "Render a page", "Render one page to a PNG image (default 96 dpi, at most 600).")
             .ro()
             .with(schema(json!({ "doc": doc(), "page": { "type": "integer", "minimum": 1 }, "dpi": { "type": "number", "minimum": 1, "maximum": 600 } }), &["doc", "page"])),
-        t("object.list", "List editable objects", "List existing paragraphs, Image/Form artwork and added content once, with source kind/index references, each one's area ({x, y, width, height} on the displayed page) and document generation. Indexes change when content changes; use generation in object.move to reject stale references.")
+        t("object.list", "List editable objects", "List existing paragraphs, Image/Form artwork and added content once, with source kind/index references, each one's contentKind (text, image or form) and area ({x, y, width, height} on the displayed page) and document generation. Indexes change when content changes; use generation in object.move to reject stale references.")
             .ro().with(schema(json!({"doc":doc(),"page":{"type":"integer","minimum":1}}), &["doc","page"])),
         t("object.move", "Move objects together", "Atomically translate 1–1000 mixed references from object.list by [dx, dy] in displayed points (right/down). Preserves glyph codes, fonts, image data and relative spacing; success is one undo step. Clipping and vertical text are refused. A bad/stale reference refuses the entire move.")
             .with(schema(json!({"doc":doc(),"page":{"type":"integer","minimum":1},

@@ -43,7 +43,7 @@ pub struct ObjectTarget {
 pub struct EditableObject {
     pub target: ObjectTarget,
     pub rect: [f64; 4],
-    pub content_type: &'static str,
+    pub content_kind: &'static str,
     pub text: Option<String>,
 }
 
@@ -61,14 +61,14 @@ pub fn editable_objects(doc: &Document, page: usize) -> Result<Vec<EditableObjec
     let excluded = added.iter().map(|a| a.obj).collect();
     let mut objects = Vec::new();
     for (index, a) in added.into_iter().enumerate() {
-        let (content_type, text) = match &a.content {
+        let (content_kind, text) = match &a.content {
             Content::Text(t) => ("text", Some(t.text.clone())),
             Content::Image(_) => ("image", None),
         };
         objects.push(EditableObject {
             target: ObjectTarget { kind: ObjectKind::Added, index },
             rect: geometry.get(index).ok_or_else(|| EditError::Invalid("an added item has no placement".into()))?.rect,
-            content_type,
+            content_kind,
             text,
         });
     }
@@ -76,7 +76,7 @@ pub fn editable_objects(doc: &Document, page: usize) -> Result<Vec<EditableObjec
         objects.push(EditableObject {
             target: ObjectTarget { kind: ObjectKind::Text, index },
             rect: b.rect,
-            content_type: "text",
+            content_kind: "text",
             text: Some(b.text),
         });
     }
@@ -84,7 +84,7 @@ pub fn editable_objects(doc: &Document, page: usize) -> Result<Vec<EditableObjec
         objects.push(EditableObject {
             target: ObjectTarget { kind: ObjectKind::Image, index },
             rect: image.rect,
-            content_type: if image.is_form { "form" } else { "image" },
+            content_kind: if image.is_form { "form" } else { "image" },
             text: None,
         });
     }

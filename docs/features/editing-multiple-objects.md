@@ -51,7 +51,7 @@ re-list after changes; the automation generation guard detects stale references 
 ## Tool calls
 
 `object.list` returns a document `generation` and items with
-`kind` (`added`, `text`, or `image`), 1-based `index`, `type`, displayed `area` (`{x, y, width, height}`), and optional `text`.
+`kind` (`added`, `text`, or `image`), 1-based `index`, `contentKind` (`text`, `image` or `form`), displayed `area` (`{x, y, width, height}`), and optional `text`.
 Treat those references as belonging to that generation and pass it back when moving:
 
 ```json

@@ -227,7 +227,7 @@ impl Automation {
             .iter()
             .map(|o| {
                 let rect = crate::comments::rect_to_view(info, o.rect.map(|v| v as f32));
-                json!({"kind":o.target.kind.as_str(),"index":o.target.index.saturating_add(1),"type":o.content_type,
+                json!({"kind":o.target.kind.as_str(),"index":o.target.index.saturating_add(1),"contentKind":o.content_kind,
                 "area":crate::xywh_f32(rect),"text":o.text})
             })
             .collect::<Vec<_>>();
