@@ -1168,7 +1168,7 @@ pub fn tools() -> Vec<ToolDef> {
             .ro()
             .cmd("edit.edit_text")
             .with(schema(json!({ "doc": doc(), "page": { "type": "integer", "minimum": 1 } }), &["doc", "page"])),
-        t("page.listImages", "List page images", "The raster images and grouped Form artwork a page draws (Edit a PDF): number, frame ({x, y, width, height}, top-left-origin points; image.edit move takes it), kind (image/form), pixel size ([0,0] for forms) and resource name. Forms include nested graphics and are edited as a whole. Numbers count forms and images together in drawing order, so a page with forms numbers its images differently than before forms were listed: always take numbers from a fresh page.listImages call.")
+        t("page.listImages", "List page images", "The raster images and grouped Form artwork a page draws (Edit a PDF): number, frame ({x, y, width, height}, top-left-origin points; image.edit move takes it), kind (image/form), pixelWidth and pixelHeight (the bitmap's size in px; 0 for forms) and resource name. Forms include nested graphics and are edited as a whole. Numbers count forms and images together in drawing order, so a page with forms numbers its images differently than before forms were listed: always take numbers from a fresh page.listImages call.")
             .ro()
             .cmd("edit.edit_text")
             .with(schema(json!({ "doc": doc(), "page": { "type": "integer", "minimum": 1 } }), &["doc", "page"])),

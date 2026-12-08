@@ -520,7 +520,7 @@ impl Reader {
                 json!({
                     "page": self.page(int(1)),
                     "lines": pick(&lines["lines"], &["text", "area", "font", "fontSize"]),
-                    "images": pick(&images["images"], &["frame", "pixels", "name", "kind", "$content"]),
+                    "images": pick(&images["images"], &["frame", "pixelWidth", "pixelHeight", "name", "kind", "$content"]),
                 })
             }
             // The page's viewports (`/VP`): the scales measurements read.

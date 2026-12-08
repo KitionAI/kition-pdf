@@ -1545,7 +1545,7 @@ fn editing_form_artwork_through_tools() {
     let doc = ok(&mut a, "doc_open", json!({"path": "figure.pdf"}))["doc"].as_u64().unwrap();
     let before = ok(&mut a, "page.listImages", json!({"doc": doc, "page": 1}))["images"][0].clone();
     assert_eq!(before["kind"], "form");
-    assert_eq!(before["pixels"], json!([0, 0]));
+    assert_eq!((&before["pixelWidth"], &before["pixelHeight"]), (&json!(0), &json!(0)));
     assert_eq!(before["frame"], json!({ "x": 20.0, "y": 20.0, "width": 80.0, "height": 40.0 }));
     let rendered_before = a.call("page.render", &json!({"doc": doc, "page": 1, "dpi": 72})).unwrap();
     assert!(a.call("image_save", &json!({"doc": doc, "page": 1, "image": 1, "path": "out/figure"})).is_err());
