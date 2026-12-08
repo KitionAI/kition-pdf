@@ -876,7 +876,7 @@ pub fn tools() -> Vec<ToolDef> {
             json!({
                 "doc": doc(),
                 "pages": pages("to change (default: all)"),
-                "box": { "type": "string", "enum": ["crop", "trim", "bleed", "art", "media"] },
+                "pageBox": { "type": "string", "enum": ["crop", "trim", "bleed", "art", "media"] },
                 "margins": { "type": "array", "items": { "type": "number", "minimum": 0 }, "unit": "pt", "minItems": 4, "maxItems": 4 },
                 "frame": rect_param("The box, on a single page."),
             }),

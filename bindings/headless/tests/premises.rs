@@ -99,7 +99,7 @@ async fn writes_at_a_point_hold_the_page_and_its_geometry() {
     let f = Fixture::new(3);
     let mine = || step("comment.add", json!({ "page": 2, "kind": "note", "at": [200, 200], "body": "mine" }));
     case(&f, &[("comment.add", json!({ "page": 2, "kind": "note", "at": [300, 300], "body": "theirs" }))], mine(), Want::Applies).await;
-    case(&f, &[("page.setBox", json!({ "pages": [2], "box": "crop", "margins": [36, 36, 36, 36] }))], mine(), CHANGED).await;
+    case(&f, &[("page.setBox", json!({ "pages": [2], "pageBox": "crop", "margins": [36, 36, 36, 36] }))], mine(), CHANGED).await;
     case(&f, &[("page.rotate", json!({ "pages": [2], "degrees": 90 }))], mine(), CHANGED).await;
     // Page 2 moved away and page 3 moved into its place: both are listed.
     case(&f, &[("page.move", json!({ "pages": [2], "to": 4 }))], mine(), Want::Refused("relocated+relocated")).await;

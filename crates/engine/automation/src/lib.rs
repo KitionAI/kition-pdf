@@ -1199,9 +1199,10 @@ impl Automation {
             Some(_) => self.pages(a, "pages")?,
             None => (0..n).collect(),
         };
-        let which = match a.opt_str("box")? {
+        let which = match a.opt_str("pageBox")? {
             None => PageBox::Crop,
-            Some(b) => PageBox::from_name(b).ok_or_else(|| ToolError::InvalidArgs(format!("unknown box {b:?}")))?,
+            Some(b) => PageBox::from_name(b)
+                .ok_or_else(|| ToolError::InvalidArgs(format!("pageBox got {b:?}; it takes crop, trim, bleed, art or media")))?,
         };
         let nums = |key: &str| -> Result<Option<[f64; 4]>> {
             a.get(key)

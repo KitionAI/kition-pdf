@@ -128,7 +128,7 @@ fn readings(doc: &mut PdfDocument) -> Vec<Row> {
         // their destination: a consequence of the copy).
         row("page.duplicate", json!({ "pages": [2] }), &[("page:2", STAR)], &[("pdf", "pages")], &[]),
         // page.setBox: margins from each page's media box, `frame` through crop and rotation.
-        row("page.setBox", json!({ "pages": [2], "box": "crop", "margins": [10, 10, 10, 10] }), &[("page:2", G)], &[("pdf", "pages")], &[]),
+        row("page.setBox", json!({ "pages": [2], "pageBox": "crop", "margins": [10, 10, 10, 10] }), &[("page:2", G)], &[("pdf", "pages")], &[]),
         // page.number: the existing label ranges and the number page `to`+1 showed (labels.rs).
         row(
             "page.number",
