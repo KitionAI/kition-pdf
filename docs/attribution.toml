@@ -749,7 +749,7 @@ licence = "Apache-2.0"
 licence_file = "LICENSE"
 kind = "document"
 usage = "The sample the embedded editor's development host opens (web/dev.html, web/tests/flow.mjs)"
-sha256 = "87a2a2f993c6231137c6c37f9a0d4ee04723f7d901807dbb3e6626f2dceb00b6"
+sha256 = "99046feead89bf5742f02aeddaaa213bac1ddbed60f815c613d6bd2fcc1262a3"
 
 [[asset]]
 path = "crates/engine/sign/tests/data/x509-rsa-sha1.pdf"

@@ -134,7 +134,7 @@ try {
     await settle()
     const before = await comments()
     await openCommand('forms', 'fillSign.add')
-    await field('type').selectOption('check')
+    await field('kind').selectOption('check')
     await kit.getByTestId('pdf-param-pick-at').click()
     await until(async () => (await pickBar().count()) === 1, 30)
     await click(2, [300, 400])
