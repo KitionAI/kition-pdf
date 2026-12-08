@@ -63,10 +63,10 @@ fn style(a: &Args, t: &mut AddedText) -> Result<()> {
     if let Some(al) = a.opt_str("align")? {
         t.align = match al {
             "left" => TextAlign::Left,
-            "center" | "centre" => TextAlign::Center,
+            "center" => TextAlign::Center,
             "right" => TextAlign::Right,
             "justify" => TextAlign::Justify,
-            other => return Err(bad(format!("unknown align {other:?}"))),
+            other => return Err(bad(format!("align: got {other:?}; use one of left, center, right, justify"))),
         };
     }
     Ok(())

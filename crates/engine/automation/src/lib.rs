@@ -550,7 +550,7 @@ impl Automation {
                         "center" => kition_pdf_engine::TextAlign::Center,
                         "right" => kition_pdf_engine::TextAlign::Right,
                         "justify" => kition_pdf_engine::TextAlign::Justify,
-                        other => return Err(ToolError::InvalidArgs(format!("unknown align {other:?}"))),
+                        other => return Err(ToolError::InvalidArgs(format!("align: got {other:?}; use one of left, center, right, justify"))),
                     });
                 }
                 let mut out = self.apply(&a, Edit::EditTextBlock { page, block: k as usize - 1, text, style })?;

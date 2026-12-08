@@ -251,6 +251,11 @@ impl Automation {
                     "readOnly": f.read_only(),
                     "required": f.has(field_flags::REQUIRED),
                     "fontSize": da_size(&f.da),
+                    "align": match f.quadding {
+                        1 => "center",
+                        2 => "right",
+                        _ => "left",
+                    },
                     "widgets": widgets,
                 });
                 let mut more = serde_json::Map::new();
@@ -467,9 +472,9 @@ impl Automation {
             quadding: match a.opt_str("align")? {
                 None => None,
                 Some("left") => Some(0),
-                Some("center" | "centre") => Some(1),
+                Some("center") => Some(1),
                 Some("right") => Some(2),
-                Some(o) => return Err(bad(format!("unknown alignment {o:?} (left, center, right)"))),
+                Some(o) => return Err(bad(format!("align: got {o:?}; use one of left, center, right"))),
             },
             default_value: a.opt_str("default")?.map(|d| (!d.is_empty()).then(|| d.to_owned())),
             locked: a.opt_bool("locked")?,

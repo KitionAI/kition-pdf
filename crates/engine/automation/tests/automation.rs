@@ -4136,3 +4136,83 @@ fn grey_and_cmyk_colours_read_back_as_written() {
     let saved = ok(&mut a, "doc_open", json!({ "path": "colours-saved.pdf" }))["doc"].as_u64().unwrap();
     assert_eq!(colours(&mut a, saved), read, "the saved file keeps each colour's colour space");
 }
+
+/// A link's frame and colour read by link.list go back unchanged to link.edit, a form field's
+/// alignment read by form.listFields goes back to form.setProps, a comment's review state read by
+/// comment.list goes back to comment.setReviewState, and an item content.list reads goes back to
+/// content.set: the document reads the same afterwards.
+#[test]
+fn values_read_back_go_back_unchanged() {
+    let dir = workdir("value-round-trip");
+    let mut a = auto(&dir);
+    let doc = ok(&mut a, "doc_open", json!({ "path": "a.pdf" }))["doc"].as_u64().unwrap();
+
+    // A link: frame and colour (a grey one keeps its colour space).
+    ok(
+        &mut a,
+        "link.add",
+        json!({ "doc": doc, "page": 1, "frame": { "x": 20, "y": 40.5, "width": 80, "height": 18.25 }, "url": "https://example.org", "visible": true, "color": { "gray": 0.4 } }),
+    );
+    let link = ok(&mut a, "link.list", json!({ "doc": doc }))["links"][0].clone();
+    assert_eq!(
+        (&link["frame"], &link["color"]),
+        (&json!({ "x": 20.0, "y": 40.5, "width": 80.0, "height": 18.25 }), &json!({ "gray": 0.4 })),
+        "{link}"
+    );
+    ok(&mut a, "link.edit", json!({ "doc": doc, "page": 1, "index": link["index"], "frame": link["frame"], "color": link["color"] }));
+    assert_eq!(ok(&mut a, "link.list", json!({ "doc": doc }))["links"][0], link);
+
+    // A form field's alignment.
+    ok(
+        &mut a,
+        "form.addField",
+        json!({ "doc": doc, "page": 1, "kind": "text", "frame": { "x": 20, "y": 120, "width": 160, "height": 22 }, "name": "City" }),
+    );
+    ok(&mut a, "form.setProps", json!({ "doc": doc, "field": "City", "align": "center" }));
+    let field = ok(&mut a, "form.listFields", json!({ "doc": doc }))["fields"][0].clone();
+    assert_eq!(field["align"], json!("center"), "{field}");
+    ok(&mut a, "form.setProps", json!({ "doc": doc, "field": "City", "align": field["align"] }));
+    assert_eq!(ok(&mut a, "form.listFields", json!({ "doc": doc }))["fields"][0], field);
+
+    // A comment's review state.
+    ok(&mut a, "comment.add", json!({ "doc": doc, "page": 2, "kind": "note", "at": [30, 30], "body": "Check" }));
+    let id = thread_id(&mut a, doc, 2, 1);
+    ok(&mut a, "comment.setReviewState", json!({ "doc": doc, "id": id, "state": "accepted" }));
+    let thread = |a: &mut Automation| {
+        ok(a, "comment.list", json!({ "doc": doc }))["threads"].as_array().unwrap().iter().find(|t| t["page"] == 2).cloned().unwrap()
+    };
+    let before = thread(&mut a);
+    assert_eq!(before["reviewState"], json!("accepted"), "{before}");
+    ok(&mut a, "comment.setReviewState", json!({ "doc": doc, "id": id, "state": before["reviewState"] }));
+    assert_eq!(thread(&mut a)["reviewState"], before["reviewState"]);
+
+    // Added content: an item's frame, and an image's rotation and flips, written back change
+    // nothing.
+    let mut png = Vec::new();
+    {
+        let mut enc = png::Encoder::new(&mut png, 40, 20);
+        enc.set_color(png::ColorType::Rgb);
+        let mut w = enc.write_header().unwrap();
+        w.write_image_data(&[200u8; 2400]).unwrap();
+    }
+    std::fs::write(dir.join("logo.png"), png).unwrap();
+    ok(&mut a, "page.addText", json!({ "doc": doc, "page": 3, "at": [20, 40], "text": "Hello", "fontSize": 14 }));
+    ok(&mut a, "page_add_image", json!({ "doc": doc, "page": 3, "path": "logo.png", "frame": { "x": 60, "y": 120, "width": 80, "height": 40 } }));
+    let items = |a: &mut Automation| -> Vec<Value> {
+        ok(a, "content.list", json!({ "doc": doc }))["items"].as_array().unwrap().iter().filter(|i| i["page"] == 3).cloned().collect()
+    };
+    let image_index = items(&mut a).iter().find(|i| i["kind"] == "image").map(|i| i["index"].clone()).unwrap();
+    ok(&mut a, "content.set", json!({ "doc": doc, "page": 3, "index": image_index, "rotation": 90, "flipH": true }));
+    let listed = items(&mut a);
+    let text = listed.iter().find(|i| i["kind"] == "text").cloned().unwrap_or_else(|| panic!("{listed:?}"));
+    let image = listed.iter().find(|i| i["kind"] == "image").cloned().unwrap_or_else(|| panic!("{listed:?}"));
+    assert_eq!((&image["rotation"], &image["flipH"], &image["flipV"]), (&json!(90), &json!(true), &json!(false)), "{image}");
+    ok(&mut a, "content.set", json!({ "doc": doc, "page": 3, "index": text["index"], "frame": text["frame"] }));
+    assert_eq!(items(&mut a), listed, "a text item's frame written back");
+    ok(
+        &mut a,
+        "content.set",
+        json!({ "doc": doc, "page": 3, "index": image["index"], "frame": image["frame"], "rotation": image["rotation"], "flipH": image["flipH"], "flipV": image["flipV"] }),
+    );
+    assert_eq!(items(&mut a), listed, "an image's frame, rotation and flips written back");
+}
