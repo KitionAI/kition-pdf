@@ -64,8 +64,13 @@ are points. `pdfRect`, a widget's `pdfRect` and a page's `boxes` are in PDF user
 them; the tools and a thread's `anchor.point` use the top-left space above. Dates are ISO 8601 in
 UTC (`2026-11-20T09:00:00Z`). A colour is one object told apart by its one member:
 `{ "rgb": "#RRGGBB" }`, `{ "gray": g }` or `{ "cmyk": [c, m, y, k] }`, with fractions from 0 to 1
-(`comment.list` gives colours the same way, and every colour parameter takes `{ "rgb": "#RRGGBB" }`;
-a bare `"#RRGGBB"` or a colour name is refused); `opacity` is a separate fraction. A comment thread is a top-level comment
+(`comment.list` and `link.list` give colours the same way, in the colour space the file writes
+them in). A comment's `color` and `fill` and a link's `color` (also `redaction.mark`'s `fill`) take
+all three and keep the colour space they are given, so a colour read goes back unchanged; the
+colours of added text, `text.edit`, form appearances, headers and footers, watermarks and
+backgrounds take `{ "rgb": "#RRGGBB" }`. A bare `"#RRGGBB"`, a colour name, an `alpha` or another
+base of the shared colour type (a theme, Lab or spot colour) is refused; `opacity` is a separate
+fraction. A comment thread is a top-level comment
 annotation and its replies (`/IRT`, at any depth); state replies set `resolved` and `status` and
 are not comments of the thread.
 

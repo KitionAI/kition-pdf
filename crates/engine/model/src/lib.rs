@@ -4,6 +4,82 @@
 
 use kition_pdf_cos::{Dict, Document, ObjRef, Object};
 
+/// A colour as a PDF holds it natively: the components of DeviceGray, DeviceRGB or DeviceCMYK,
+/// each 0 to 1. Commands take it, and the object model reads it, as the shared colour type
+/// (`{"gray": g}`, `{"rgb": "#RRGGBB"}`, `{"cmyk": [c, m, y, k]}`), and the file keeps the colour
+/// space it was given: one component in `/C` or a `g` operator, three for `rg`, four for `k`.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum DeviceColor {
+    Gray(f64),
+    Rgb([f64; 3]),
+    Cmyk([f64; 4]),
+}
+
+impl DeviceColor {
+    /// A colour array (`/C`, `/IC`, `/MK /BC`): one, three or four numbers. None for another count
+    /// (an empty array is no colour).
+    pub fn from_components(c: &[f64]) -> Option<DeviceColor> {
+        match *c {
+            [g] => Some(DeviceColor::Gray(g)),
+            [r, g, b] => Some(DeviceColor::Rgb([r, g, b])),
+            [c, m, y, k] => Some(DeviceColor::Cmyk([c, m, y, k])),
+            _ => None,
+        }
+    }
+
+    fn raw(&self) -> &[f64] {
+        match self {
+            DeviceColor::Gray(g) => std::slice::from_ref(g),
+            DeviceColor::Rgb(c) => c,
+            DeviceColor::Cmyk(c) => c,
+        }
+    }
+
+    /// The components, each clamped to 0–1.
+    pub fn components(&self) -> Vec<f64> {
+        self.raw().iter().map(|x| x.clamp(0.0, 1.0)).collect()
+    }
+
+    /// Every component is a finite number.
+    pub fn is_finite(&self) -> bool {
+        self.raw().iter().all(|x| x.is_finite())
+    }
+
+    /// The colour as RGB, for drawing it on screen.
+    pub fn to_rgb(&self) -> [f64; 3] {
+        match self.components().as_slice() {
+            [g] => [*g; 3],
+            [r, g, b] => [*r, *g, *b],
+            [c, m, y, k] => [(1.0 - c) * (1.0 - k), (1.0 - m) * (1.0 - k), (1.0 - y) * (1.0 - k)],
+            _ => [0.0; 3],
+        }
+    }
+
+    /// The colour as an array object (`/C`, `/IC`).
+    pub fn object(&self) -> Object {
+        Object::Array(self.components().into_iter().map(Object::Real).collect())
+    }
+
+    /// The content stream operator that sets it as the fill (text) colour, with its operands
+    /// written by `number`: `0.5 g`, `1 0 0 rg`, `0 0 0 1 k`.
+    pub fn fill_operator(&self, number: impl Fn(f64) -> String) -> String {
+        let op = match self {
+            DeviceColor::Gray(_) => "g",
+            DeviceColor::Rgb(_) => "rg",
+            DeviceColor::Cmyk(_) => "k",
+        };
+        let mut out: Vec<String> = self.components().into_iter().map(number).collect();
+        out.push(op.to_string());
+        out.join(" ")
+    }
+}
+
+impl From<[f64; 3]> for DeviceColor {
+    fn from(rgb: [f64; 3]) -> DeviceColor {
+        DeviceColor::Rgb(rgb)
+    }
+}
+
 /// The kind of an annotation, as the kit's commands and object model name it: the word
 /// `comment.add` takes for the kinds it makes (`note`, `highlight`, `rectangle`, `oval`, `arrow`,
 /// `textbox`, `callout`, `cloud`, `replace`, ...), and a lower camel case word for the other

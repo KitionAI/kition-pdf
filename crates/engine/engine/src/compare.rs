@@ -111,7 +111,7 @@ impl Session {
                 }
             };
             let mut style = crate::Style::default_for(&shape);
-            style.color = color;
+            style.color = color.into();
             edits.push(Edit::AddAnnotation(NewAnnotation { page: ch.new.page, shape, style, contents, author: "Compare".into() }));
         }
         let n = edits.len();

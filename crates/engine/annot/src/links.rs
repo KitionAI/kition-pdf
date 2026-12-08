@@ -3,7 +3,7 @@
 
 use kition_pdf_cos::{Dict, Document, ObjRef, Object, PdfString};
 
-use crate::{AnnotError, annots, page_ref, page_refs, set_annots};
+use crate::{AnnotError, DeviceColor, annots, page_ref, page_refs, set_annots};
 
 /// Where a link goes.
 #[derive(Clone, Debug, PartialEq)]
@@ -20,7 +20,8 @@ pub enum LinkAction {
 pub struct LinkStyle {
     /// A visible rectangle (`/Border` width > 0) or invisible.
     pub visible: bool,
-    pub color: [f64; 3],
+    /// The border colour, in the colour space the file writes it in.
+    pub color: DeviceColor,
     /// 1 thin, 2 medium, 3 thick.
     pub width: f64,
     pub dashed: bool,
@@ -62,7 +63,14 @@ impl Highlight {
 impl Default for LinkStyle {
     fn default() -> Self {
         // The defaults for a new link: invisible rectangle, invert highlight.
-        LinkStyle { visible: false, color: [0.0, 0.0, 1.0], width: 1.0, dashed: false, underline: false, highlight: Highlight::Invert }
+        LinkStyle {
+            visible: false,
+            color: DeviceColor::Rgb([0.0, 0.0, 1.0]),
+            width: 1.0,
+            dashed: false,
+            underline: false,
+            highlight: Highlight::Invert,
+        }
     }
 }
 
@@ -116,7 +124,7 @@ fn style_of(doc: &Document, d: &Dict) -> LinkStyle {
     let c = nums(doc, d.get(b"C"));
     LinkStyle {
         visible: width > 0.0,
-        color: if c.len() == 3 { [c[0], c[1], c[2]] } else { [0.0, 0.0, 1.0] },
+        color: DeviceColor::from_components(&c).unwrap_or(DeviceColor::Rgb([0.0, 0.0, 1.0])),
         width: if width > 0.0 { width } else { 1.0 },
         dashed: s == b"D",
         underline: s == b"U",
@@ -174,7 +182,7 @@ fn write_style(d: &mut Dict, s: &LinkStyle) {
     }
     d.set(b"BS".to_vec(), Object::Dict(bs));
     d.remove(b"Border");
-    d.set(b"C".to_vec(), Object::Array(s.color.iter().map(|v| Object::Real(v.clamp(0.0, 1.0))).collect()));
+    d.set(b"C".to_vec(), s.color.object());
     d.set(b"H".to_vec(), Object::name(s.highlight.code()));
 }
 

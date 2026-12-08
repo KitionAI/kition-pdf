@@ -137,9 +137,15 @@ value):
   the office kits' shared colour uses, so an RGB colour reads the same in every kit),
   `{ "gray": g }` or `{ "cmyk": [c, m, y, k] }`, with fractions from 0 to 1; an annotation without
   a colour (or with an empty one, transparent) has none. Opacity is a separate fraction.
-  `comment.list` gives a thread's colour in the same form. Every command that takes a colour takes
-  it as `{ "rgb": "#RRGGBB" }` only (a bare `"#RRGGBB"` or a colour name is refused with how to write
-  it); the kit writes RGB colours, so a grey or CMYK object is refused.
+  `comment.list` gives a thread's colour and fill, and `link.list` a link's colour, in the same form,
+  in the colour space the file writes them in. The commands that write an annotation's colour
+  (`comment.add`, `comment.edit`, `link.add`, `link.edit`, `redaction.mark`) take all three and write
+  the colour in the colour space it is given (`/C`, `/IC` with one, three or four numbers; a text
+  box's `/DA` with `g`, `rg` or `k`), so a colour read goes back unchanged. The commands that write
+  page content or form appearances (added text, `text.edit`, `form.setProps`' appearance, headers
+  and footers, watermarks, backgrounds) take `{ "rgb": "#RRGGBB" }`. A bare `"#RRGGBB"`, a colour
+  name, an `alpha`, transforms and the shared colour type's other bases are refused with how to
+  write the colour.
 - Bytes the replica does not hold inline are named by an asset reference (KitModel M30):
   `{ "asset": "kition-asset:<sha256>", "mime": "application/pdf", "size": n }`. The `Pdf` object's
   `base` (a `blob` field) is one, and so is a stream's `data` in an `overlay` entry (`mime`

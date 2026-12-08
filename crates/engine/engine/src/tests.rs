@@ -846,7 +846,12 @@ fn rect_comment(page: usize, rect: [f64; 4]) -> Edit {
     Edit::AddAnnotation(NewAnnotation {
         page,
         shape: Shape::Rectangle { rect },
-        style: Style { color: [1.0, 0.0, 0.0], opacity: 1.0, width: 2.0, fill: Some([1.0, 0.0, 0.0]) },
+        style: Style {
+            color: crate::DeviceColor::Rgb([1.0, 0.0, 0.0]),
+            opacity: 1.0,
+            width: 2.0,
+            fill: Some(crate::DeviceColor::Rgb([1.0, 0.0, 0.0])),
+        },
         contents: "Look here".into(),
         author: "Reviewer".into(),
     })
@@ -900,7 +905,7 @@ fn highlight_multiplies_over_text() {
         Edit::AddAnnotation(NewAnnotation {
             page: 0,
             shape: Shape::TextMarkup { kind: Markup::Highlight, quads: vec![quad] },
-            style: Style { color: [1.0, 1.0, 0.0], ..Style::default() },
+            style: Style { color: crate::DeviceColor::Rgb([1.0, 1.0, 0.0]), ..Style::default() },
             contents: String::new(),
             author: String::new(),
         }),

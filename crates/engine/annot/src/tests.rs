@@ -40,7 +40,7 @@ fn new(page: usize, shape: Shape) -> NewAnnotation {
     NewAnnotation {
         page,
         shape,
-        style: Style { color: [0.0, 0.4, 1.0], opacity: 1.0, width: 2.0, fill: None },
+        style: Style { color: crate::DeviceColor::Rgb([0.0, 0.4, 1.0]), opacity: 1.0, width: 2.0, fill: None },
         contents: "hello".into(),
         author: "Ada".into(),
     }
@@ -261,7 +261,7 @@ fn move_shifts_all_geometry_and_the_popup() {
 fn restyle_and_resize_redraw_the_appearance() {
     let mut doc = fixture();
     let r = add_annotation(&mut doc, &new(0, Shape::Rectangle { rect: [10.0, 10.0, 110.0, 60.0] }), &meta("r")).unwrap();
-    set_style(&mut doc, 0, r, Some([1.0, 0.0, 0.0]), Some(0.5), Some(4.0), None, &meta("")).unwrap();
+    set_style(&mut doc, 0, r, Some(crate::DeviceColor::Rgb([1.0, 0.0, 0.0])), Some(0.5), Some(4.0), None, &meta("")).unwrap();
     set_rect(&mut doc, 0, r, [0.0, 0.0, 200.0, 100.0], &meta("")).unwrap();
     let doc2 = reopen(&doc);
     let d = &list(&doc2, 0)[r];
@@ -271,7 +271,10 @@ fn restyle_and_resize_redraw_the_appearance() {
     assert_eq!(d.get(b"CA").and_then(|o| o.as_f64()), Some(0.5));
     // A stamp's appearance can't be regenerated, so restyling it changes nothing.
     let before = list(&doc, 1)[0].clone();
-    assert_eq!(set_style(&mut doc, 1, 0, Some([0.0; 3]), None, None, None, &meta("")), Err(AnnotError::Unsupported("Stamp".into())));
+    assert_eq!(
+        set_style(&mut doc, 1, 0, Some(crate::DeviceColor::Rgb([0.0; 3])), None, None, None, &meta("")),
+        Err(AnnotError::Unsupported("Stamp".into()))
+    );
     assert_eq!(list(&doc, 1)[0], before);
     // Lines can't be resized as rectangles.
     let l = add_annotation(
@@ -290,12 +293,12 @@ fn shapes_can_be_filled_and_unfilled() {
     let p = props(&doc, 0, r).unwrap();
     assert!(p.fillable);
     assert_eq!(p.fill, None);
-    set_fill(&mut doc, 0, r, Some([0.0, 0.5, 1.0]), &meta("")).unwrap();
+    set_fill(&mut doc, 0, r, Some(crate::DeviceColor::Rgb([0.0, 0.5, 1.0])), &meta("")).unwrap();
     let doc2 = reopen(&doc);
     let d = &list(&doc2, 0)[r];
     let ap = ap_content(&doc2, d);
     assert!(ap.contains("0 0.5 1 rg") && ap.contains("\nB\n"), "filled and stroked: {ap}");
-    assert_eq!(props(&doc2, 0, r).unwrap().fill, Some([0.0, 0.5, 1.0]));
+    assert_eq!(props(&doc2, 0, r).unwrap().fill, Some(crate::DeviceColor::Rgb([0.0, 0.5, 1.0])));
     // No fill again: /IC goes and the appearance only strokes.
     set_fill(&mut doc, 0, r, None, &meta("")).unwrap();
     let doc2 = reopen(&doc);
@@ -306,11 +309,11 @@ fn shapes_can_be_filled_and_unfilled() {
     assert_eq!(props(&doc2, 0, r).unwrap().fill, None);
     // Ovals and polygons fill too.
     let o = add_annotation(&mut doc, &new(0, Shape::Oval { rect: [10.0, 10.0, 60.0, 60.0] }), &meta("o")).unwrap();
-    set_fill(&mut doc, 0, o, Some([1.0, 1.0, 0.0]), &meta("")).unwrap();
+    set_fill(&mut doc, 0, o, Some(crate::DeviceColor::Rgb([1.0, 1.0, 0.0])), &meta("")).unwrap();
     assert!(ap_content(&doc, &list(&doc, 0)[o]).contains("1 1 0 rg"));
     let vertices = vec![[0.0, 0.0], [50.0, 0.0], [25.0, 40.0]];
     let g = add_annotation(&mut doc, &new(0, Shape::Polygon { vertices, cloud: false }), &meta("g")).unwrap();
-    set_fill(&mut doc, 0, g, Some([1.0, 0.0, 0.0]), &meta("")).unwrap();
+    set_fill(&mut doc, 0, g, Some(crate::DeviceColor::Rgb([1.0, 0.0, 0.0])), &meta("")).unwrap();
     assert!(ap_content(&doc, &list(&doc, 0)[g]).contains("1 0 0 rg"));
     // Lines have no interior, and bad colours change nothing.
     let l = add_annotation(
@@ -320,9 +323,9 @@ fn shapes_can_be_filled_and_unfilled() {
     )
     .unwrap();
     assert!(!props(&doc, 0, l).unwrap().fillable);
-    assert!(matches!(set_fill(&mut doc, 0, l, Some([1.0; 3]), &meta("")), Err(AnnotError::Invalid(_))));
+    assert!(matches!(set_fill(&mut doc, 0, l, Some(crate::DeviceColor::Rgb([1.0; 3])), &meta("")), Err(AnnotError::Invalid(_))));
     let before = list(&doc, 0)[r].clone();
-    assert!(matches!(set_fill(&mut doc, 0, r, Some([f64::NAN, 0.0, 0.0]), &meta("")), Err(AnnotError::Invalid(_))));
+    assert!(matches!(set_fill(&mut doc, 0, r, Some(crate::DeviceColor::Rgb([f64::NAN, 0.0, 0.0])), &meta("")), Err(AnnotError::Invalid(_))));
     assert_eq!(list(&doc, 0)[r], before);
     assert!(set_fill(&mut doc, 0, 99, None, &meta("")).is_err());
 }
@@ -332,7 +335,7 @@ fn text_box_text_and_colour_changes_are_drawn() {
     let mut doc = fixture();
     let t = add_annotation(&mut doc, &new(0, Shape::TextBox { rect: [0.0, 0.0, 300.0, 100.0], font_size: 12.0 }), &meta("t")).unwrap();
     set_contents(&mut doc, 0, t, "Caf\u{e9} (draft) \u{2014} 100%", &meta("")).unwrap();
-    set_style(&mut doc, 0, t, Some([1.0, 0.0, 0.0]), None, None, None, &meta("")).unwrap();
+    set_style(&mut doc, 0, t, Some(crate::DeviceColor::Rgb([1.0, 0.0, 0.0])), None, None, None, &meta("")).unwrap();
     let doc = reopen(&doc);
     let d = &list(&doc, 0)[t];
     assert_eq!(text(d, b"Contents"), "Caf\u{e9} (draft) \u{2014} 100%");
@@ -501,8 +504,8 @@ fn fill_and_sign_items_are_drawn() {
     assert_eq!(text(&all[s], b"Subj"), "Signature");
     // Other stamps still can't be restyled; ours can.
     let mut doc = doc;
-    set_style(&mut doc, 1, marks[0], Some([0.0, 0.0, 1.0]), None, None, None, &meta("")).unwrap();
-    assert!(set_style(&mut doc, 1, 0, Some([0.0; 3]), None, None, None, &meta("")).is_err());
+    set_style(&mut doc, 1, marks[0], Some(crate::DeviceColor::Rgb([0.0, 0.0, 1.0])), None, None, None, &meta("")).unwrap();
+    assert!(set_style(&mut doc, 1, 0, Some(crate::DeviceColor::Rgb([0.0; 3])), None, None, None, &meta("")).is_err());
 }
 
 #[test]
@@ -551,7 +554,14 @@ fn links_are_added_edited_listed_and_removed() {
     let mut doc = fixture();
     let before = links::list(&doc).len();
     let i = links::add(&mut doc, 0, [10.0, 10.0, 110.0, 30.0], &LinkAction::Uri("https://example.org".into()), &LinkStyle::default()).unwrap();
-    let style = LinkStyle { visible: true, color: [1.0, 0.0, 0.0], width: 2.0, dashed: true, underline: false, highlight: Highlight::Outline };
+    let style = LinkStyle {
+        visible: true,
+        color: crate::DeviceColor::Rgb([1.0, 0.0, 0.0]),
+        width: 2.0,
+        dashed: true,
+        underline: false,
+        highlight: Highlight::Outline,
+    };
     links::add(&mut doc, 1, [10.0, 10.0, 60.0, 30.0], &LinkAction::Page(0), &style).unwrap();
     let doc = reopen(&doc);
     let all = links::list(&doc);
@@ -719,8 +729,8 @@ fn cloud_ys(path: &str) -> Vec<f64> {
 fn replace_text_groups_a_strikeout_and_a_caret() {
     let mut doc = fixture();
     let quads = [[100.0, 720.0, 200.0, 720.0, 100.0, 706.0, 200.0, 706.0]];
-    let red = Style { color: [0.89, 0.13, 0.13], opacity: 1.0, width: 1.0, fill: None };
-    let blue = Style { color: [0.0, 0.47, 0.84], opacity: 1.0, width: 1.0, fill: None };
+    let red = Style { color: crate::DeviceColor::Rgb([0.89, 0.13, 0.13]), opacity: 1.0, width: 1.0, fill: None };
+    let blue = Style { color: crate::DeviceColor::Rgb([0.0, 0.47, 0.84]), opacity: 1.0, width: 1.0, fill: None };
     let i = add_text_replacement(&mut doc, 0, &quads, "new words", "Ada", &red, &blue, &meta("r")).unwrap();
     let doc = reopen(&doc);
     let a = list(&doc, 0);
@@ -1008,7 +1018,7 @@ fn redraw_keeps_shared_annotation_appearances_and_drops_stale_alternates() {
         let other_dict = list(&doc, 0)[other].clone();
         let source = other_dict.get(b"AP").unwrap();
         let before = doc.resolve(source);
-        set_style(&mut doc, 0, first, Some([1.0, 0.0, 0.0]), None, None, None, &meta("")).unwrap();
+        set_style(&mut doc, 0, first, Some(crate::DeviceColor::Rgb([1.0, 0.0, 0.0])), None, None, None, &meta("")).unwrap();
         assert_eq!(doc.resolve(source), before, "a shared AP must not change");
         for full in [false, true] {
             let bytes = if full {

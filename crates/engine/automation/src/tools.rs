@@ -78,14 +78,30 @@ fn name_arg() -> Value {
     json!({ "type": "string", "description": "The author's display name, written as the comment's author (instead of author when both are given). Without name or author the comment has no author." })
 }
 
-/// A colour parameter: the shared colour type's `{"rgb": "#RRGGBB"}` (`comments::colour_value`).
+/// A colour parameter: the shared colour type in the colour spaces a PDF holds,
+/// `{"rgb": "#RRGGBB"}`, `{"gray": g}` or `{"cmyk": [c, m, y, k]}`, written in the one it is given
+/// (`comments::colour_value`).
 fn color() -> Value {
+    let fraction = json!({ "type": "number", "unit": "ratio", "minimum": 0, "maximum": 1 });
+    json!({
+        "oneOf": [
+            { "type": "object", "properties": { "rgb": { "type": "string", "pattern": "^#[0-9A-Fa-f]{6}$" } }, "required": ["rgb"], "additionalProperties": false },
+            { "type": "object", "properties": { "gray": fraction }, "required": ["gray"], "additionalProperties": false },
+            { "type": "object", "properties": { "cmyk": { "type": "array", "items": fraction, "minItems": 4, "maxItems": 4 } }, "required": ["cmyk"], "additionalProperties": false },
+        ],
+        "description": "{\"rgb\": \"#RRGGBB\"}, {\"gray\": g} or {\"cmyk\": [c, m, y, k]} (fractions from 0 to 1), as comment.list, link.list and the object model read a colour; it is written in the colour space it is given.",
+    })
+}
+
+/// A colour parameter whose content the kit writes in RGB: the shared colour type's
+/// `{"rgb": "#RRGGBB"}` (`comments::rgb_value`).
+fn rgb_color() -> Value {
     json!({
         "type": "object",
         "properties": { "rgb": { "type": "string", "pattern": "^#[0-9A-Fa-f]{6}$" } },
         "required": ["rgb"],
         "additionalProperties": false,
-        "description": "{\"rgb\": \"#RRGGBB\"}, as comment.list and the object model give a colour.",
+        "description": "{\"rgb\": \"#RRGGBB\"}.",
     })
 }
 
@@ -93,7 +109,7 @@ fn color() -> Value {
 fn color_or_none(what: &str) -> Value {
     json!({
         "oneOf": [color(), { "type": "string", "enum": ["none"] }],
-        "description": format!("{what}: {{\"rgb\": \"#RRGGBB\"}}, or \"none\" for none."),
+        "description": format!("{what}: {{\"rgb\": \"#RRGGBB\"}}, {{\"gray\": g}} or {{\"cmyk\": [c, m, y, k]}}, or \"none\" for none."),
     })
 }
 
@@ -583,7 +599,7 @@ pub fn tools() -> Vec<ToolDef> {
                 "width": { "type": "number", "unit": "pt", "exclusiveMinimum": 0 },
                 "frame": rect_param("The text box."),
                 "fontFamily": { "type": "string", "description": "helvetica, times, courier, or a document font's family name." }, "fontSize": { "type": "number", "unit": "pt", "minimum": 1, "maximum": 500 },
-                "bold": { "type": "boolean" }, "italic": { "type": "boolean" }, "color": color(),
+                "bold": { "type": "boolean" }, "italic": { "type": "boolean" }, "color": rgb_color(),
                 "align": { "type": "string", "enum": ["left", "center", "right", "justify"] },
             }),
             &["doc", "page", "text"],
@@ -604,7 +620,7 @@ pub fn tools() -> Vec<ToolDef> {
                     "doc": doc(), "page": { "type": "integer", "minimum": 1 }, "index": { "type": "integer", "minimum": 1 },
                     "frame": rect_param("Move/resize the item."), "text": { "type": "string" },
                     "fontFamily": { "type": "string", "description": "helvetica, times, courier, or a document font's family name." }, "fontSize": { "type": "number", "unit": "pt", "minimum": 1, "maximum": 500 },
-                    "bold": { "type": "boolean" }, "italic": { "type": "boolean" }, "color": color(),
+                    "bold": { "type": "boolean" }, "italic": { "type": "boolean" }, "color": rgb_color(),
                     "align": { "type": "string", "enum": ["left", "center", "right", "justify"] },
                     "rotation": { "type": "integer", "unit": "deg", "enum": [0, 90, 180, 270], "description": "How far the image is turned, clockwise, as content.list reads it." }, "flipH": { "type": "boolean", "description": "Whether the image is mirrored left to right, as content.list reads it." }, "flipV": { "type": "boolean", "description": "Whether the image is mirrored top to bottom, as content.list reads it." },
                     "crop": { "type": "array", "items": { "type": "number", "minimum": 0, "maximum": 0.49 }, "unit": "ratio", "minItems": 4, "maxItems": 4 },
@@ -615,7 +631,7 @@ pub fn tools() -> Vec<ToolDef> {
         t("content.delete", "Delete added content", "Delete an added item (page, index from content.list). Undoable.")
             .destructive()
             .with(schema(json!({ "doc": doc(), "page": { "type": "integer", "minimum": 1 }, "index": { "type": "integer", "minimum": 1 } }), &["doc", "page", "index"])),
-        t("link.list", "List links", "Every link: page, 1-based index (for link.edit/link.delete), frame ({x, y, width, height}, points from the top-left of the page), and where it goes (url or toPage).")
+        t("link.list", "List links", "Every link: page, 1-based index (for link.edit/link.delete), frame ({x, y, width, height}, points from the top-left of the page), visible, color (the border colour in the colour space the file writes it in, as link.edit takes it) and where it goes (url or toPage).")
             .ro()
             .with(schema(json!({ "doc": doc() }), &["doc"])),
         t("link.add", "Add a link", "Add a link over frame on page that opens url or goes to toPage. Appearance: visible (rectangle), color, width 1-3, highlight none/invert/outline/inset. Undoable.")
@@ -664,7 +680,7 @@ pub fn tools() -> Vec<ToolDef> {
             .ro().cmd("measure.snap").with(schema(json!({"doc":doc(),"page":{"type":"integer","minimum":1},"at":point(),"tolerance":{"type":"number","minimum":0,"maximum":10000},"endpoints":{"type":"boolean"},"midpoints":{"type":"boolean"},"intersections":{"type":"boolean"},"paths":{"type":"boolean"}}), &["doc","page","at"])),
         t("measure_export", "Export measurements as CSV", "Atomically write saved measurement values, labels, authors and scale ratios as spreadsheet-safe CSV. Returns how many unsupported measurements were left out.")
             .cmd("measure.export").with(schema(json!({"doc":doc(),"out":path_arg()}), &["doc","out"])),
-        t("comment.list", "List comments", "Every comment thread (an annotation other than links, form widgets, pop-ups and replies) in document order: its id, anchor { page, point, label } (page as a string, point the top-left of its rectangle), resolved (its review state is accepted, rejected, cancelled or completed), comments (the thread's first comment, then its replies, each with id, author, name, body and created: ISO 8601 UTC, empty when the file gives no date), and this kit's own page, index, kind (the word comment.add takes: note, highlight, rectangle, oval, arrow, textbox, callout, cloud, replace…; redaction for a redaction mark), frame ({x, y, width, height}), areas (one page-local rectangle per visible text markup quad), colour (one object told apart by its member: {\"rgb\": \"#RRGGBB\"}, {\"gray\": g} or {\"cmyk\": [c, m, y, k]} with fractions from 0 to 1), reviewState (none, accepted, rejected, cancelled or completed; left out when no reply set one), marked and locked. A member the thread does not have is left out.")
+        t("comment.list", "List comments", "Every comment thread (an annotation other than links, form widgets, pop-ups and replies) in document order: its id, anchor { page, point, label } (page as a string, point the top-left of its rectangle), resolved (its review state is accepted, rejected, cancelled or completed), comments (the thread's first comment, then its replies, each with id, author, name, body and created: ISO 8601 UTC, empty when the file gives no date), and this kit's own page, index, kind (the word comment.add takes: note, highlight, rectangle, oval, arrow, textbox, callout, cloud, replace…; redaction for a redaction mark), frame ({x, y, width, height}), areas (one page-local rectangle per visible text markup quad), color (a text box's text colour, else the annotation's) and fill (a rectangle's, oval's or polygon's interior), each one object told apart by its member in the colour space the file writes it in: {\"rgb\": \"#RRGGBB\"}, {\"gray\": g} or {\"cmyk\": [c, m, y, k]} with fractions from 0 to 1, as comment.edit takes them, reviewState (none, accepted, rejected, cancelled or completed; left out when no reply set one), marked and locked. A member the thread does not have is left out.")
             .ro()
             .with(schema(
                 json!({
@@ -879,7 +895,7 @@ pub fn tools() -> Vec<ToolDef> {
                 "headerLeft": { "type": "string" }, "headerCenter": { "type": "string" }, "headerRight": { "type": "string" },
                 "footerLeft": { "type": "string" }, "footerCenter": { "type": "string" }, "footerRight": { "type": "string" },
                 "fontSize": { "type": "number", "unit": "pt", "exclusiveMinimum": 0 },
-                "color": color(),
+                "color": rgb_color(),
                 "margins": { "type": "array", "items": { "type": "number", "minimum": 0 }, "unit": "pt", "minItems": 4, "maxItems": 4, "description": "Top, bottom, left, right in points (default 36, 36, 72, 72)." },
                 "startNumber": { "type": "integer", "minimum": 1 },
                 "replace": { "type": "boolean" },
@@ -897,7 +913,7 @@ pub fn tools() -> Vec<ToolDef> {
                     "filePage": { "type": "integer", "minimum": 1 },
                     "scale": { "type": "number", "unit": "ratio", "exclusiveMinimum": 0, "maximum": 1 },
                     "fontSize": { "type": "number", "unit": "pt", "exclusiveMinimum": 0 },
-                    "color": color(),
+                    "color": rgb_color(),
                     "opacity": { "type": "number", "unit": "ratio", "minimum": 0, "maximum": 1 },
                     "rotation": { "type": "number", "unit": "deg" },
                     "behind": { "type": "boolean" },
@@ -908,7 +924,7 @@ pub fn tools() -> Vec<ToolDef> {
         t("file.setBackground", "Add background", "Fill page backgrounds with a colour, or a picture from `file` (an image, or page `filePage` of a PDF) fitted at `scale` (default 1), behind the content. Undoable.")
             .cmd("edit.background")
             .with(schema(
-                json!({ "doc": doc(), "pages": pages("to fill (default: all)"), "color": color(), "file": { "type": "string" }, "filePage": { "type": "integer", "minimum": 1 }, "scale": { "type": "number", "exclusiveMinimum": 0, "maximum": 1 }, "opacity": { "type": "number", "unit": "ratio", "minimum": 0, "maximum": 1 }, "replace": { "type": "boolean" } }),
+                json!({ "doc": doc(), "pages": pages("to fill (default: all)"), "color": rgb_color(), "file": { "type": "string" }, "filePage": { "type": "integer", "minimum": 1 }, "scale": { "type": "number", "exclusiveMinimum": 0, "maximum": 1 }, "opacity": { "type": "number", "unit": "ratio", "minimum": 0, "maximum": 1 }, "replace": { "type": "boolean" } }),
                 &["doc"],
             )),
         t("file.removeMarks", "Remove header & footer, watermark or background", "Remove every header and footer, watermark or background Kition PDF (or a compatible tool) added. Undoable.")
@@ -1188,7 +1204,7 @@ pub fn tools() -> Vec<ToolDef> {
                     "bold": { "type": "boolean" },
                     "italic": { "type": "boolean" },
                     "fontSize": { "type": "number", "unit": "pt", "exclusiveMinimum": 0 },
-                    "color": color(),
+                    "color": rgb_color(),
                     "align": { "type": "string", "enum": ["left", "center", "right", "justify"] },
                     "underline": { "type": "boolean" },
                     "lineSpacing": { "type": "number", "description": "Multiple of the font size (1.2 is ordinary)." },

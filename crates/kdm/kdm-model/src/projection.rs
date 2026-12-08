@@ -676,11 +676,9 @@ pub fn project_keyed(doc: &Document, key: &dyn Fn(u32) -> String) -> Projection 
             kition_pdf_annot::links::LinkAction::Other(other) => f.insert("other".into(), json!(other)),
         };
         f.insert("visible".into(), json!(link.style.visible));
-        // The border colour as the file writes it; a link without one (or with an RGB one) reads
-        // as the colour its style draws with.
-        let stored_colour = dict.as_ref().map(|dict| numbers(doc, dict.get(b"C"))).unwrap_or_default();
-        let link_colour = if matches!(stored_colour.len(), 1 | 4) { colour(&stored_colour) } else { colour(&link.style.color) };
-        if let Some(link_colour) = link_colour {
+        // The border colour in the colour space the file writes it in (a link without one reads as
+        // the colour its style draws with).
+        if let Some(link_colour) = colour(&link.style.color.components()) {
             f.insert("color".into(), link_colour);
         }
         f.insert("width".into(), quantised(link.style.width));

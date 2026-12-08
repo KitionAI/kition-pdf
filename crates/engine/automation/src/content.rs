@@ -57,7 +57,7 @@ fn style(a: &Args, t: &mut AddedText) -> Result<()> {
     if let Some(i) = a.opt_bool("italic")? {
         t.italic = i;
     }
-    if let Some(c) = a.color("color")? {
+    if let Some(c) = a.rgb_color("color")? {
         t.color = c;
     }
     if let Some(al) = a.opt_str("align")? {

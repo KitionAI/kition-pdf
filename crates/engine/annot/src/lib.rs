@@ -40,6 +40,8 @@ pub enum AnnotError {
 
 pub type Rgb = [f64; 3];
 
+pub use kition_pdf_model::DeviceColor;
+
 /// Text markup kinds (§12.5.6.10).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Markup {
@@ -552,18 +554,18 @@ impl Default for OverlayLook {
 #[derive(Clone, Debug, PartialEq)]
 pub struct Style {
     /// Stroke colour (text colour for text boxes, icon colour for notes).
-    pub color: Rgb,
+    pub color: DeviceColor,
     /// 0–1 (`/CA`).
     pub opacity: f64,
     /// Border / stroke width in points (0 = none).
     pub width: f64,
     /// Interior fill for rectangles and ovals (`/IC`), background for text boxes.
-    pub fill: Option<Rgb>,
+    pub fill: Option<DeviceColor>,
 }
 
 impl Default for Style {
     fn default() -> Self {
-        Self { color: [1.0, 0.82, 0.0], opacity: 1.0, width: 1.0, fill: None }
+        Self { color: DeviceColor::Rgb([1.0, 0.82, 0.0]), opacity: 1.0, width: 1.0, fill: None }
     }
 }
 
@@ -589,9 +591,11 @@ impl Style {
             Shape::CustomStamp { .. } => ([0.0, 0.0, 0.0], 0.0),
             Shape::TypedSignature { .. } => ([0.0, 0.0, 0.0], 0.0),
             // Red outline while marked; a black box once applied.
-            Shape::Redact { .. } => return Self { color: [0.89, 0.13, 0.13], opacity: 1.0, width: 1.0, fill: Some([0.0, 0.0, 0.0]) },
+            Shape::Redact { .. } => {
+                return Self { color: DeviceColor::Rgb([0.89, 0.13, 0.13]), opacity: 1.0, width: 1.0, fill: Some(DeviceColor::Rgb([0.0, 0.0, 0.0])) };
+            }
         };
-        Self { color, opacity: 1.0, width, fill: None }
+        Self { color: DeviceColor::Rgb(color), opacity: 1.0, width, fill: None }
     }
 }
 
@@ -825,8 +829,8 @@ fn num_array(v: &[f64]) -> Object {
     Object::Array(v.iter().map(|x| Object::Real(*x)).collect())
 }
 
-fn rgb(c: Rgb) -> Object {
-    num_array(&c.map(|x| x.clamp(0.0, 1.0)))
+fn colour_array(c: DeviceColor) -> Object {
+    c.object()
 }
 
 fn finite(v: &[f64]) -> bool {
@@ -1068,7 +1072,7 @@ pub fn measure_caption(label: &str, reading: &str) -> String {
 pub fn add_annotation(doc: &mut Document, new: &NewAnnotation, meta: &Meta) -> Result<usize, AnnotError> {
     let page = page_ref(doc, new.page)?;
     let style = &new.style;
-    if !finite(&style.color) || !style.opacity.is_finite() || !style.width.is_finite() {
+    if !style.color.is_finite() || !style.opacity.is_finite() || !style.width.is_finite() {
         return Err(AnnotError::Invalid("invalid style".into()));
     }
     let rect = rect_for(&new.shape, style)?;
@@ -1087,19 +1091,19 @@ pub fn add_annotation(doc: &mut Document, new: &NewAnnotation, meta: &Meta) -> R
     let mut popup = None;
     match &new.shape {
         Shape::Note { icon, .. } => {
-            d.set(b"C".to_vec(), rgb(style.color));
+            d.set(b"C".to_vec(), colour_array(style.color));
             d.set(b"Name".to_vec(), Object::name(icon.name()));
             d.set(b"F".to_vec(), Object::Int(FLAG_PRINT | FLAG_NO_ZOOM | FLAG_NO_ROTATE));
             d.set(b"Open".to_vec(), Object::Bool(false));
             popup = Some([rect[2] + 10.0, rect[3] - 120.0, rect[2] + 210.0, rect[3]]);
         }
         Shape::TextMarkup { quads, .. } => {
-            d.set(b"C".to_vec(), rgb(style.color));
+            d.set(b"C".to_vec(), colour_array(style.color));
             d.set(b"QuadPoints".to_vec(), num_array(&quads.concat()));
         }
         Shape::Redact { quads, overlay, look } => {
-            d.set(b"C".to_vec(), rgb(style.color));
-            d.set(b"IC".to_vec(), rgb(style.fill.unwrap_or([0.0, 0.0, 0.0])));
+            d.set(b"C".to_vec(), colour_array(style.color));
+            d.set(b"IC".to_vec(), colour_array(style.fill.unwrap_or(DeviceColor::Rgb([0.0; 3]))));
             d.set(b"QuadPoints".to_vec(), num_array(&quads.concat()));
             if !overlay.is_empty() {
                 d.set(b"OverlayText".to_vec(), PdfString::text(overlay));
@@ -1116,14 +1120,14 @@ pub fn add_annotation(doc: &mut Document, new: &NewAnnotation, meta: &Meta) -> R
             }
         }
         Shape::Rectangle { .. } | Shape::Oval { .. } => {
-            d.set(b"C".to_vec(), rgb(style.color));
+            d.set(b"C".to_vec(), colour_array(style.color));
             if let Some(f) = style.fill {
-                d.set(b"IC".to_vec(), rgb(f));
+                d.set(b"IC".to_vec(), colour_array(f));
             }
             border(&mut d);
         }
         Shape::Line { from, to, start, end, arrow } => {
-            d.set(b"C".to_vec(), rgb(style.color));
+            d.set(b"C".to_vec(), colour_array(style.color));
             d.set(b"L".to_vec(), num_array(&[from[0], from[1], to[0], to[1]]));
             if ending_draws(*start) || ending_draws(*end) {
                 d.set(b"LE".to_vec(), ending_pair(*start, *end));
@@ -1134,12 +1138,12 @@ pub fn add_annotation(doc: &mut Document, new: &NewAnnotation, meta: &Meta) -> R
             border(&mut d);
         }
         Shape::Mark { mark, .. } => {
-            d.set(b"C".to_vec(), rgb(style.color));
+            d.set(b"C".to_vec(), colour_array(style.color));
             d.set(b"Name".to_vec(), Object::name(mark.name()));
             border(&mut d);
         }
         Shape::Stamp { stamp, by, .. } => {
-            d.set(b"C".to_vec(), rgb(style.color));
+            d.set(b"C".to_vec(), colour_array(style.color));
             d.set(b"Name".to_vec(), Object::name(stamp.name()));
             // Marks the stamp as drawn by Kition PDF: other stamps with standard names keep
             // their own artwork.
@@ -1149,7 +1153,7 @@ pub fn add_annotation(doc: &mut Document, new: &NewAnnotation, meta: &Meta) -> R
             }
         }
         Shape::TypedSignature { contours, .. } => {
-            d.set(b"C".to_vec(), rgb(style.color));
+            d.set(b"C".to_vec(), colour_array(style.color));
             d.set(b"Name".to_vec(), Object::name("PCTypedSignature"));
             let list = contours.iter().filter(|c| c.len() > 2).map(|c| num_array(&c.iter().flat_map(|p| [p[0], p[1]]).collect::<Vec<_>>())).collect();
             d.set(b"PCOutline".to_vec(), Object::Array(list));
@@ -1170,15 +1174,15 @@ pub fn add_annotation(doc: &mut Document, new: &NewAnnotation, meta: &Meta) -> R
             }
         }
         Shape::Ink { strokes } | Shape::Signature { strokes } => {
-            d.set(b"C".to_vec(), rgb(style.color));
+            d.set(b"C".to_vec(), colour_array(style.color));
             let list = strokes.iter().filter(|s| !s.is_empty()).map(|s| num_array(&s.concat())).collect();
             d.set(b"InkList".to_vec(), Object::Array(list));
             border(&mut d);
         }
         Shape::Polygon { vertices, cloud } => {
-            d.set(b"C".to_vec(), rgb(style.color));
+            d.set(b"C".to_vec(), colour_array(style.color));
             if let Some(f) = style.fill {
-                d.set(b"IC".to_vec(), rgb(f));
+                d.set(b"IC".to_vec(), colour_array(f));
             }
             d.set(b"Vertices".to_vec(), num_array(&vertices.concat()));
             if *cloud {
@@ -1191,7 +1195,7 @@ pub fn add_annotation(doc: &mut Document, new: &NewAnnotation, meta: &Meta) -> R
             border(&mut d);
         }
         Shape::PolyLine { vertices, start, end } => {
-            d.set(b"C".to_vec(), rgb(style.color));
+            d.set(b"C".to_vec(), colour_array(style.color));
             d.set(b"Vertices".to_vec(), num_array(&vertices.concat()));
             if ending_draws(*start) || ending_draws(*end) {
                 d.set(b"LE".to_vec(), ending_pair(*start, *end));
@@ -1199,14 +1203,14 @@ pub fn add_annotation(doc: &mut Document, new: &NewAnnotation, meta: &Meta) -> R
             border(&mut d);
         }
         Shape::Caret { .. } => {
-            d.set(b"C".to_vec(), rgb(style.color));
+            d.set(b"C".to_vec(), colour_array(style.color));
             d.set(b"Sy".to_vec(), Object::name("None"));
         }
         Shape::Attachment { icon, file, data, .. } => {
             if file.trim().is_empty() {
                 return Err(AnnotError::Invalid("the attached file needs a name".into()));
             }
-            d.set(b"C".to_vec(), rgb(style.color));
+            d.set(b"C".to_vec(), colour_array(style.color));
             d.set(b"Name".to_vec(), Object::name(icon.name()));
             d.set(b"F".to_vec(), Object::Int(FLAG_PRINT | FLAG_NO_ZOOM | FLAG_NO_ROTATE));
             // The file: an embedded file stream inside a file specification (§7.11.4).
@@ -1249,11 +1253,10 @@ pub fn add_annotation(doc: &mut Document, new: &NewAnnotation, meta: &Meta) -> R
                 d.set(b"IT".to_vec(), Object::name("FreeTextTypeWriter"));
             }
             let size = if font_size.is_finite() && *font_size > 0.0 { font_size.clamp(1.0, 400.0) } else { 12.0 };
-            let [r, g, b] = style.color.map(|x| x.clamp(0.0, 1.0));
-            d.set(b"DA".to_vec(), PdfString::literal(format!("{} {} {} rg /Helv {} Tf", n(r), n(g), n(b), n(size)).into_bytes()));
+            d.set(b"DA".to_vec(), PdfString::literal(format!("{} /Helv {} Tf", style.color.fill_operator(n), n(size)).into_bytes()));
             d.set(b"Q".to_vec(), Object::Int(0));
             if let Some(f) = style.fill {
-                d.set(b"C".to_vec(), rgb(f));
+                d.set(b"C".to_vec(), colour_array(f));
             }
             border(&mut d);
             rich_text(&mut d);
@@ -1775,7 +1778,7 @@ pub fn set_style(
     doc: &mut Document,
     page: usize,
     index: usize,
-    color: Option<Rgb>,
+    color: Option<DeviceColor>,
     opacity: Option<f64>,
     width: Option<f64>,
     endings: Option<&[LineEnding]>,
@@ -1789,7 +1792,7 @@ pub fn set_style(
     if appearance::build(&d).is_none() {
         return Err(AnnotError::Unsupported(subtype.clone()));
     }
-    if color.is_some_and(|c| !finite(&c)) || opacity.is_some_and(|o| !o.is_finite()) || width.is_some_and(|w| !w.is_finite()) {
+    if color.is_some_and(|c| !c.is_finite()) || opacity.is_some_and(|o| !o.is_finite()) || width.is_some_and(|w| !w.is_finite()) {
         return Err(AnnotError::Invalid("invalid style".into()));
     }
     if let Some(ends) = endings {
@@ -1804,11 +1807,10 @@ pub fn set_style(
         if let Some(c) = color {
             if free_text {
                 let (_, size) = appearance::parse_da(d);
-                let [r, g, b] = c.map(|x| x.clamp(0.0, 1.0));
-                d.set(b"DA".to_vec(), PdfString::literal(format!("{} {} {} rg /Helv {} Tf", n(r), n(g), n(b), n(size)).into_bytes()));
+                d.set(b"DA".to_vec(), PdfString::literal(format!("{} /Helv {} Tf", c.fill_operator(n), n(size)).into_bytes()));
                 rich_text(d);
             } else {
-                d.set(b"C".to_vec(), rgb(c));
+                d.set(b"C".to_vec(), colour_array(c));
             }
         }
         if let Some(o) = opacity {
@@ -1848,7 +1850,7 @@ pub fn fillable(subtype: &str) -> bool {
 
 /// Fill a rectangle, oval or polygon comment with `fill`, or remove its fill (`None`), and
 /// redraw its appearance (Properties ▸ Fill Color).
-pub fn set_fill(doc: &mut Document, page: usize, index: usize, fill: Option<Rgb>, meta: &Meta) -> Result<(), AnnotError> {
+pub fn set_fill(doc: &mut Document, page: usize, index: usize, fill: Option<DeviceColor>, meta: &Meta) -> Result<(), AnnotError> {
     let (_, r) = annot_ref(doc, page, index)?;
     unlocked(doc, r)?;
     let d = annot_dict(doc, r);
@@ -1860,12 +1862,12 @@ pub fn set_fill(doc: &mut Document, page: usize, index: usize, fill: Option<Rgb>
     if appearance::build(&d).is_none() {
         return Err(AnnotError::Unsupported(subtype));
     }
-    if fill.is_some_and(|c| !finite(&c)) {
+    if fill.is_some_and(|c| !c.is_finite()) {
         return Err(AnnotError::Invalid("invalid fill colour".into()));
     }
     doc.update_dict(r, |d| {
         match fill {
-            Some(c) => d.set(b"IC".to_vec(), rgb(c)),
+            Some(c) => d.set(b"IC".to_vec(), colour_array(c)),
             None => {
                 d.remove(b"IC");
             }
@@ -2062,7 +2064,9 @@ pub struct Props {
     pub subtype: String,
     pub author: String,
     pub subject: String,
-    pub color: Option<Rgb>,
+    /// The colour in the colour space the file writes it in: a text box's text colour (`/DA`),
+    /// else `/C`.
+    pub color: Option<DeviceColor>,
     pub opacity: f64,
     /// Border / line width, for shapes, lines and drawings.
     pub width: Option<f64>,
@@ -2079,7 +2083,7 @@ pub struct Props {
     /// Rectangles, ovals and polygons: their interior can be filled (see [`fillable`]).
     pub fillable: bool,
     /// `/IC`, the interior colour (`None`: no fill).
-    pub fill: Option<Rgb>,
+    pub fill: Option<DeviceColor>,
 }
 
 /// The current properties of the comment at `(page, index)`.
@@ -2090,7 +2094,7 @@ pub fn props(doc: &Document, page: usize, index: usize) -> Option<Props> {
     let d = obj.as_dict()?;
     let subtype = String::from_utf8_lossy(d.name(b"Subtype")?).into_owned();
     let c: Vec<f64> = d.get(b"C").and_then(|o| o.as_array().map(|a| a.iter().filter_map(|x| x.as_f64()).collect())).unwrap_or_default();
-    let color = if subtype == "FreeText" { Some(appearance::parse_da(d).0) } else { (c.len() == 3).then(|| [c[0], c[1], c[2]]) };
+    let color = if subtype == "FreeText" { appearance::parse_da_colour(d).0 } else { DeviceColor::from_components(&c) };
     let width = matches!(subtype.as_str(), "Square" | "Circle" | "Line" | "Ink" | "Polygon" | "PolyLine")
         .then(|| d.get(b"BS").and_then(|b| b.as_dict()).and_then(|b| b.get(b"W")).and_then(|w| w.as_f64()).unwrap_or(1.0));
     Some(Props {
@@ -2110,16 +2114,10 @@ pub fn props(doc: &Document, page: usize, index: usize) -> Option<Props> {
     })
 }
 
-/// `/IC` as an RGB colour. An empty array means no fill; grey and CMYK fills are converted.
-fn fill_of(d: &Dict) -> Option<Rgb> {
+/// `/IC` in the colour space the file writes it in. An empty array means no fill.
+fn fill_of(d: &Dict) -> Option<DeviceColor> {
     let c: Vec<f64> = d.get(b"IC")?.as_array()?.iter().filter_map(|x| x.as_f64()).collect();
-    let rgb = match c.as_slice() {
-        [g] => [*g; 3],
-        [r, g, b] => [*r, *g, *b],
-        [c, m, y, k] => [(1.0 - c) * (1.0 - k), (1.0 - m) * (1.0 - k), (1.0 - y) * (1.0 - k)],
-        _ => return None,
-    };
-    finite(&rgb).then(|| rgb.map(|x| x.clamp(0.0, 1.0)))
+    DeviceColor::from_components(&c).filter(DeviceColor::is_finite)
 }
 
 /// An annotation's kind as the kit's commands and object model name it

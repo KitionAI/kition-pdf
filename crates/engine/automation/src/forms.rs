@@ -57,7 +57,7 @@ fn look_arg(v: &Value) -> Result<kition_pdf_engine::FieldLookPatch> {
         match o.get(k) {
             None => Ok(None),
             Some(Value::String(s)) if s == "none" => Ok(Some(None)),
-            Some(v) => Ok(Some(Some(crate::comments::colour_value(&format!("appearance.{k}"), v)?))),
+            Some(v) => Ok(Some(Some(crate::comments::rgb_value(&format!("appearance.{k}"), v)?))),
         }
     };
     let string =

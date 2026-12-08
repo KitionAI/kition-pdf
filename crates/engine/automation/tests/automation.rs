@@ -4069,3 +4069,70 @@ fn arrows_read_back_as_arrows_whatever_their_endings() {
     let kinds: Vec<&str> = listed.as_array().unwrap().iter().map(|t| t["kind"].as_str().unwrap()).collect();
     assert_eq!(kinds, ["arrow", "arrow", "line"], "{listed}");
 }
+
+/// A one-page 200×300 pt PDF whose annotations are `annots` (each an annotation dictionary).
+fn fixture_with_annotations(annots: &[&str]) -> Vec<u8> {
+    let first = 6;
+    let refs: Vec<String> = (0..annots.len()).map(|i| format!("{} 0 R", first + i)).collect();
+    let mut objs: Vec<String> = vec![
+        "<< /Type /Catalog /Pages 2 0 R >>".into(),
+        "<< /Type /Pages /Kids [4 0 R] /Count 1 /MediaBox [0 0 200 300] >>".into(),
+        "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>".into(),
+        format!("<< /Type /Page /Parent 2 0 R /Contents 5 0 R /Resources << /Font << /F1 3 0 R >> >> /Annots [{}] >>", refs.join(" ")),
+        "<< /Length 0 >>\nstream\n\nendstream".into(),
+    ];
+    objs.extend(annots.iter().map(|a| a.to_string()));
+    let mut out = b"%PDF-1.7\n".to_vec();
+    let mut offsets = Vec::new();
+    for (i, o) in objs.iter().enumerate() {
+        offsets.push(out.len());
+        out.extend_from_slice(format!("{} 0 obj\n{o}\nendobj\n", i + 1).as_bytes());
+    }
+    let xref = out.len();
+    out.extend_from_slice(format!("xref\n0 {}\n0000000000 65535 f \n", objs.len() + 1).as_bytes());
+    for o in offsets {
+        out.extend_from_slice(format!("{o:010} 00000 n \n").as_bytes());
+    }
+    out.extend_from_slice(format!("trailer\n<< /Size {} /Root 1 0 R >>\nstartxref\n{xref}\n%%EOF\n", objs.len() + 1).as_bytes());
+    out
+}
+
+/// A grey and a CMYK annotation colour read back as they are written: comment.list reads them in
+/// the shared colour type, comment.edit takes them back unchanged, and the saved file keeps their
+/// colour space.
+#[test]
+fn grey_and_cmyk_colours_read_back_as_written() {
+    let dir = workdir("colour-round-trip");
+    std::fs::write(
+        dir.join("colours.pdf"),
+        fixture_with_annotations(&[
+            "<< /Type /Annot /Subtype /Square /Rect [20 200 120 260] /P 4 0 R /C [0.5] /IC [0 0.25 0.5 0.1] /BS << /W 2 >> >>",
+            "<< /Type /Annot /Subtype /Line /Rect [10 90 190 110] /P 4 0 R /L [20 100 180 100] /C [0 0.5 1 0] /BS << /W 2 >> >>",
+        ]),
+    )
+    .unwrap();
+    let mut a = auto(&dir);
+    let doc = ok(&mut a, "doc_open", json!({ "path": "colours.pdf" }))["doc"].as_u64().unwrap();
+    let colours = |a: &mut Automation, doc: u64| -> Vec<(Value, Value)> {
+        ok(a, "comment.list", json!({ "doc": doc }))["threads"].as_array().unwrap().iter().map(|t| (t["color"].clone(), t["fill"].clone())).collect()
+    };
+    let read = colours(&mut a, doc);
+    assert_eq!(
+        read,
+        [(json!({ "gray": 0.5 }), json!({ "cmyk": [0, 0.25, 0.5, 0.1] })), (json!({ "cmyk": [0, 0.5, 1, 0] }), Value::Null)],
+        "the colours in the colour space the file writes them in"
+    );
+    let threads = ok(&mut a, "comment.list", json!({ "doc": doc }))["threads"].clone();
+    ok(&mut a, "comment.edit", json!({ "doc": doc, "id": threads[0]["id"], "color": threads[0]["color"], "fill": threads[0]["fill"] }));
+    ok(&mut a, "comment.edit", json!({ "doc": doc, "id": threads[1]["id"], "color": threads[1]["color"] }));
+    assert_eq!(colours(&mut a, doc), read, "written back unchanged");
+
+    // A colour written in another colour space reads back in that one.
+    ok(&mut a, "comment.edit", json!({ "doc": doc, "id": threads[1]["id"], "color": { "gray": 0.25 } }));
+    assert_eq!(colours(&mut a, doc)[1].0, json!({ "gray": 0.25 }));
+    ok(&mut a, "comment.edit", json!({ "doc": doc, "id": threads[1]["id"], "color": threads[1]["color"] }));
+
+    ok(&mut a, "doc_save", json!({ "doc": doc, "path": "colours-saved.pdf" }));
+    let saved = ok(&mut a, "doc_open", json!({ "path": "colours-saved.pdf" }))["doc"].as_u64().unwrap();
+    assert_eq!(colours(&mut a, saved), read, "the saved file keeps each colour's colour space");
+}

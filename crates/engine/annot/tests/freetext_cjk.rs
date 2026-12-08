@@ -102,7 +102,7 @@ fn chinese_in_a_text_box_is_drawn_from_a_document_face() {
     let new = NewAnnotation {
         page: 0,
         shape: Shape::TextBox { rect: [100.0, 600.0, 400.0, 640.0], font_size: 12.0 },
-        style: Style { color: [0.0, 0.0, 0.0], opacity: 1.0, width: 1.0, fill: None },
+        style: Style { color: kition_pdf_annot::DeviceColor::Rgb([0.0, 0.0, 0.0]), opacity: 1.0, width: 1.0, fill: None },
         contents: "文本框 Text box 测试".into(),
         author: "Ada".into(),
     };

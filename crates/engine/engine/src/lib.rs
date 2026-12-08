@@ -106,8 +106,8 @@ pub use kdm_model::projection;
 pub use kition_pdf_annot::appearance as annot_text;
 pub use kition_pdf_annot::links::{Highlight as LinkHighlight, LinkAction, LinkItem, LinkStyle};
 pub use kition_pdf_annot::{
-    AttachIcon, FillMark, LineEnding, Markup, NOTE_SIZE, NewAnnotation, NoteIcon, OverlayFont, OverlayLook, Props as CommentProps, ReviewState, Rgb,
-    Shape, StampGroup, StampKind, Style, callout_knee, callout_knee_inside, rect_quad,
+    AttachIcon, DeviceColor, FillMark, LineEnding, Markup, NOTE_SIZE, NewAnnotation, NoteIcon, OverlayFont, OverlayLook, Props as CommentProps,
+    ReviewState, Rgb, Shape, StampGroup, StampKind, Style, callout_knee, callout_knee_inside, rect_quad,
 };
 pub use kition_pdf_edit::appearance_placement;
 pub use kition_pdf_forms::detect;
@@ -1057,7 +1057,7 @@ pub enum Edit {
     StyleAnnotation {
         page: usize,
         index: usize,
-        color: Option<Rgb>,
+        color: Option<DeviceColor>,
         opacity: Option<f64>,
         width: Option<f64>,
         /// Line or polyline: two endings. Callout: one. `None` leaves `/LE` unchanged.
@@ -1067,7 +1067,7 @@ pub enum Edit {
     FillAnnotation {
         page: usize,
         index: usize,
-        fill: Option<Rgb>,
+        fill: Option<DeviceColor>,
     },
     /// Comment properties ▸ General / note icon.
     SetAnnotationInfo {

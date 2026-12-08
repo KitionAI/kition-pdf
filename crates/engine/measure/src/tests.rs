@@ -35,7 +35,7 @@ fn new(kind: Kind, points: Vec<Point>) -> NewMeasurement {
         kind,
         points,
         scale: Scale::new(2.0, "m", 3).unwrap(),
-        style: Style { color: [0.0, 0.47, 0.84], ..Style::default() },
+        style: Style { color: kition_pdf_annot::DeviceColor::Rgb([0.0, 0.47, 0.84]), ..Style::default() },
         label: "Room 1".into(),
         author: "A".into(),
     }
@@ -92,7 +92,7 @@ fn standard_annotations_captions_restyle_move_and_unknown_keys() {
     let (r, dict) = annot(&d, 0, 0).unwrap();
     assert_eq!(dict.name(b"IT"), Some(&b"LineDimension"[..]));
     d.update_dict(r, |d| d.set(b"VendorKey".to_vec(), Object::Int(42))).unwrap();
-    kition_pdf_annot::set_style(&mut d, 0, 0, Some([1.0, 0.0, 0.0]), None, Some(2.0), None, &meta).unwrap();
+    kition_pdf_annot::set_style(&mut d, 0, 0, Some(kition_pdf_annot::DeviceColor::Rgb([1.0, 0.0, 0.0])), None, Some(2.0), None, &meta).unwrap();
     let (_, dict) = annot(&d, 0, 0).unwrap();
     assert_eq!(dict.int(b"VendorKey"), Some(42));
     let ap = d.resolve(dict.get(b"AP").unwrap());

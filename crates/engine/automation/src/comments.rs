@@ -8,7 +8,7 @@
 //! y down. It is converted to PDF user space (crop box, `/Rotate`) here.
 
 use kition_pdf_engine::{
-    Edit, LineEnding, Markup, NOTE_SIZE, NewAnnotation, NoteIcon, ReviewState, Rgb, Shape, StampGroup, StampKind, Style, SummarySort,
+    DeviceColor, Edit, LineEnding, Markup, NOTE_SIZE, NewAnnotation, NoteIcon, ReviewState, Rgb, Shape, StampGroup, StampKind, Style, SummarySort,
 };
 use kition_pdf_render::{Annotation, PageInfo};
 use serde_json::{Value, json};
@@ -59,31 +59,49 @@ fn post_body(base: &str, current: &str, draft: &str) -> String {
     result
 }
 
-/// A colour parameter as the shared colour type writes it: `{"rgb": "#RRGGBB"}`, the form every
-/// command reads a colour in. Anything else (a bare `"#RRGGBB"`, a colour name) is refused with how
-/// to write it.
-pub(crate) fn colour_value(key: &str, value: &Value) -> Result<Rgb> {
-    let how = "write a colour as {\"rgb\": \"#RRGGBB\"}";
-    match value {
-        Value::Object(members) => match (members.get("rgb").and_then(Value::as_str), members.len()) {
-            (Some(rgb), 1) => rgb_hex(rgb).ok_or_else(|| ToolError::InvalidArgs(format!("{key}: got {{\"rgb\": {rgb:?}}}; {how} (six hex digits)"))),
-            _ if members.contains_key("gray") || members.contains_key("cmyk") => {
-                Err(ToolError::InvalidArgs(format!("{key}: got {value}; this kit writes RGB colours: {how}")))
-            }
-            _ => Err(ToolError::InvalidArgs(format!("{key}: got {value}; {how}"))),
-        },
-        _ => Err(ToolError::InvalidArgs(format!("{key}: got {value}; {how}"))),
+/// How a colour parameter is written, for the refusals.
+const HOW_COLOUR: &str = "write a colour as {\"rgb\": \"#RRGGBB\"}, {\"gray\": g} or {\"cmyk\": [c, m, y, k]} (each from 0 to 1)";
+
+/// A colour parameter: the shared colour type, as comment.list, link.list and the object model read
+/// a colour. A PDF holds DeviceGray, DeviceRGB and DeviceCMYK colours, so `{"gray": g}`,
+/// `{"rgb": "#RRGGBB"}` and `{"cmyk": [c, m, y, k]}` are written in the colour space they are given
+/// and read back unchanged. The other bases of the shared type (a theme, preset, Lab or spot
+/// colour, an index, `rgbFloat`, `auto`, `byLayer`, `byBlock`), an `alpha` (the opacity is its own
+/// parameter) and transforms have no place in a PDF colour and are refused, as is anything that is
+/// not a colour (a bare `"#RRGGBB"`, a colour name), each with how to write the colour.
+pub(crate) fn colour_value(key: &str, value: &Value) -> Result<DeviceColor> {
+    use kition_pdf_engine::kdm_model::kition_kit::kdm::color::{Color, ColorBase};
+    let colour: Color =
+        serde_json::from_value(value.clone()).map_err(|e| ToolError::InvalidArgs(format!("{key}: got {value}; {HOW_COLOUR} ({e})")))?;
+    if colour.alpha.is_some() || !colour.mods.is_empty() {
+        return Err(ToolError::InvalidArgs(format!(
+            "{key}: got {value}; a PDF colour has no alpha or transforms (give the opacity as its own parameter where there is one); {HOW_COLOUR}"
+        )));
+    }
+    let in_range = |v: &[f64]| v.iter().all(|x| (0.0..=1.0).contains(x));
+    match colour.base {
+        ColorBase::Rgb(rgb) => Ok(DeviceColor::Rgb([rgb.0, rgb.1, rgb.2].map(|v| f64::from(v) / 255.0))),
+        ColorBase::Gray(g) if in_range(&[g]) => Ok(DeviceColor::Gray(g)),
+        ColorBase::Cmyk(c) if in_range(&c) => Ok(DeviceColor::Cmyk(c)),
+        ColorBase::Gray(_) | ColorBase::Cmyk(_) => Err(ToolError::InvalidArgs(format!("{key}: got {value}; {HOW_COLOUR}"))),
+        _ => Err(ToolError::InvalidArgs(format!("{key}: got {value}; a PDF writes a colour as DeviceGray, DeviceRGB or DeviceCMYK: {HOW_COLOUR}"))),
     }
 }
 
-/// `#RRGGBB` as fractions.
-fn rgb_hex(s: &str) -> Option<Rgb> {
-    let hex = s.strip_prefix('#')?;
-    if hex.len() != 6 || !hex.chars().all(|c| c.is_ascii_hexdigit()) {
-        return None;
+/// A colour as the commands read it: the shared colour type, in the colour space the file writes
+/// it in (the object model's form).
+pub(crate) fn colour_json(colour: DeviceColor) -> Option<Value> {
+    kition_pdf_engine::kdm_model::projection::colour(&colour.components())
+}
+
+/// A colour parameter whose content this kit writes in RGB only (`content`/`text` styles, form
+/// appearances, headers, footers, watermarks and backgrounds): `{"rgb": "#RRGGBB"}`; a grey or
+/// CMYK colour is refused with how to write it.
+pub(crate) fn rgb_value(key: &str, value: &Value) -> Result<Rgb> {
+    match colour_value(key, value)? {
+        DeviceColor::Rgb(rgb) => Ok(rgb),
+        _ => Err(ToolError::InvalidArgs(format!("{key}: got {value}; this parameter writes an RGB colour: write it as {{\"rgb\": \"#RRGGBB\"}}"))),
     }
-    let c = |i: usize| u8::from_str_radix(&hex[i..i + 2], 16).map(|v| v as f64 / 255.0).unwrap_or(0.0);
-    Some([c(0), c(2), c(4)])
 }
 
 const ENDING_NAMES: &str = "none, square, circle, diamond, openArrow, closedArrow, butt, reverseOpenArrow, reverseClosedArrow, slash";
@@ -159,11 +177,6 @@ fn ending_pair(kind: &str, endings: Option<&[LineEnding]>) -> Result<[LineEnding
     }
 }
 
-fn hex(c: [f32; 3]) -> String {
-    let b = |v: f32| (v.clamp(0.0, 1.0) * 255.0).round() as u8;
-    format!("#{:02X}{:02X}{:02X}", b(c[0]), b(c[1]), b(c[2]))
-}
-
 fn to_user(p: &PageInfo, x: f64, y: f64) -> [f64; 2] {
     let [ux, uy] = p.view_to_user(x as f32, y as f32);
     [ux as f64, uy as f64]
@@ -228,8 +241,13 @@ impl Args<'_> {
     }
 
     /// A colour parameter ([`colour_value`]).
-    pub(crate) fn color(&self, key: &str) -> Result<Option<Rgb>> {
+    pub(crate) fn color(&self, key: &str) -> Result<Option<DeviceColor>> {
         self.get(key).map(|value| colour_value(key, value)).transpose()
+    }
+
+    /// A colour parameter written in RGB only ([`rgb_value`]).
+    pub(crate) fn rgb_color(&self, key: &str) -> Result<Option<Rgb>> {
+        self.get(key).map(|value| rgb_value(key, value)).transpose()
     }
 }
 
@@ -309,7 +327,7 @@ impl Automation {
     /// Every thread of the document in document order, as `comment.list` answers them: the
     /// object model's `CommentThread` and `Comment` objects (`kition_pdf_engine::projection`,
     /// `ThreadView`), and this kit's own members of the thread's annotation (`page`, `index`,
-    /// `kind`, `frame` and the text marks' `areas` in view space, `color`, `reviewState`, `marked`, `locked`).
+    /// `kind`, `frame` and the text marks' `areas` in view space, `color`, `fill`, `reviewState`, `marked`, `locked`).
     fn threads(&self, a: &Args) -> Result<Vec<Value>> {
         let doc = self.doc(a)?;
         let all = self.comments(a)?;
@@ -330,11 +348,16 @@ impl Automation {
                     entry["kind"] = kind;
                 }
                 entry["frame"] = crate::xywh_f32(thread.rect);
-                // The colour as the object model writes one (`{"rgb": "#RRGGBB"}`, `{"gray": g}`,
-                // `{"cmyk": [c, m, y, k]}`): the one it draws with when that is RGB (a text box's
-                // text colour), else its own.
-                if let Some(colour) = drawn.and_then(|c| c.color).map(|c| json!({ "rgb": hex(c) })).or_else(|| field("color")) {
+                // The colours comment.edit's `color` and `fill` set, in the colour space the file
+                // writes them in (`{"rgb": "#RRGGBB"}`, `{"gray": g}`, `{"cmyk": [c, m, y, k]}`): a
+                // text box's text colour, else the annotation's own; the interior of a rectangle,
+                // oval or polygon.
+                let props = doc.comment_props(thread.page, thread.index.saturating_sub(1));
+                if let Some(colour) = props.as_ref().and_then(|p| p.color).and_then(colour_json) {
                     entry["color"] = colour;
+                }
+                if let Some(fill) = props.as_ref().filter(|p| p.fillable).and_then(|p| p.fill).and_then(colour_json) {
+                    entry["fill"] = fill;
                 }
                 if let Some(state) = thread.status.as_deref().and_then(ReviewState::from_name) {
                     entry["reviewState"] = json!(state.name().to_ascii_lowercase());
@@ -1010,14 +1033,28 @@ mod tests {
 
     #[test]
     fn colours_are_the_shared_colour_type() {
-        assert_eq!(colour_value("color", &json!({ "rgb": "#FF0000" })).unwrap(), [1.0, 0.0, 0.0]);
-        assert_eq!(colour_value("color", &json!({ "rgb": "#000000" })).unwrap(), [0.0, 0.0, 0.0]);
+        assert_eq!(colour_value("color", &json!({ "rgb": "#FF0000" })).unwrap(), DeviceColor::Rgb([1.0, 0.0, 0.0]));
+        assert_eq!(colour_value("color", &json!({ "rgb": "#000000" })).unwrap(), DeviceColor::Rgb([0.0, 0.0, 0.0]));
+        // Grey and CMYK colours keep their colour space; they read back as they are written.
+        assert_eq!(colour_value("color", &json!({ "gray": 0.25 })).unwrap(), DeviceColor::Gray(0.25));
+        assert_eq!(colour_value("color", &json!({ "cmyk": [0, 0.5, 1, 0.1] })).unwrap(), DeviceColor::Cmyk([0.0, 0.5, 1.0, 0.1]));
+        assert_eq!(colour_json(DeviceColor::Gray(0.25)), Some(json!({ "gray": 0.25 })));
+        assert_eq!(colour_json(DeviceColor::Cmyk([0.0, 0.5, 1.0, 0.1])), Some(json!({ "cmyk": [0, 0.5, 1, 0.1] })));
+        // The shared colour type's other bases, an alpha and a grey level out of range are refused,
+        // naming the parameter and how to write the colour.
+        for other in [json!({ "theme": "accent1" }), json!({ "lab": [50, 0, 0] }), json!({ "rgb": "#FF0000", "alpha": 0.5 }), json!({ "gray": 2 })] {
+            let Err(ToolError::InvalidArgs(message)) = colour_value("color", &other) else { panic!("{other} accepted") };
+            assert!(message.starts_with("color: got ") && message.contains("{\"gray\": g}"), "{message}");
+        }
+        // A parameter written in RGB only names the form it takes.
+        let Err(ToolError::InvalidArgs(message)) = rgb_value("color", &json!({ "gray": 0.5 })) else { panic!("grey accepted") };
+        assert!(message.contains("{\"rgb\": \"#RRGGBB\"}"), "{message}");
         assert!(colour_value("color", &json!({ "rgb": "#12" })).is_err() && colour_value("color", &json!({ "rgb": "chartreuse" })).is_err());
         // A bare hex string or a colour name is refused with how to write the colour.
         for old in [json!("#FF0000"), json!("black")] {
             let Err(ToolError::InvalidArgs(message)) = colour_value("color", &old) else { panic!("{old} accepted") };
             assert!(message.contains("{\"rgb\": \"#RRGGBB\"}"), "{message}");
         }
-        assert_eq!(hex([1.0, 0.5, 0.0]), "#FF8000");
+        assert_eq!(colour_json(DeviceColor::Rgb([1.0, 0.5, 0.0])), Some(json!({ "rgb": "#FF8000" })));
     }
 }
