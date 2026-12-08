@@ -83,7 +83,7 @@ try {
     await page.mouse.up()
     await until(async () => (await added(third)).length === 1, 60)
     const box = (await added(third))[0]
-    await step('area highlight: a drag on the blank page highlights the box', box?.type === 'Highlight' && box.rect[1] >= 715 && box.rect[3] <= 775 && box.rect[0] >= 95 && box.rect[2] <= 305, JSON.stringify(box?.rect))
+    await step('area highlight: a drag on the blank page highlights the box', box?.kind === 'highlight' && box.rect[1] >= 715 && box.rect[3] <= 775 && box.rect[0] >= 95 && box.rect[2] <= 305, JSON.stringify(box?.rect))
     await press('Escape')
     await step('Escape goes back to Select', await pressed('select'))
     // A click on the highlight with Select: the bar under it (Copy, Delete, five colours).

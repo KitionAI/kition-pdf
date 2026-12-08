@@ -495,7 +495,7 @@ try {
     await act(() => kit.getByTestId('pdf-bar-highlight').click())
     await until(async () => (await added(before)).length === 1, 60)
     const made = await added(before)
-    await check('a yellow highlight over the line', made.length === 1 && made[0].type === 'Highlight' && made[0].rect[1] < lineMiddle(9) && made[0].rect[3] > lineMiddle(9), JSON.stringify(made.map((item) => [item.type, item.color, item.rect])))
+    await check('a yellow highlight over the line', made.length === 1 && made[0].kind === 'highlight' && made[0].rect[1] < lineMiddle(9) && made[0].rect[3] > lineMiddle(9), JSON.stringify(made.map((item) => [item.kind, item.color, item.rect])))
     await check('the selection is cleared, Select is still the tool', (await highlights()) === 0 && (await pressed('select')))
     await press(`${mod}+z`)
     await until(async () => (await added(before)).length === 0, 60)
@@ -535,7 +535,7 @@ try {
     await act(() => kit.getByTestId('pdf-note-post').click())
     await until(async () => (await added(before)).length === 1, 60)
     const note = (await added(before))[0]
-    await check('Post makes the note where the page was clicked, with its text', !!note && note.type === 'Text' && near(note.rect[0], 470, 2) && near(note.rect[1], 300, 2) && note.comments[0].body === '第一次的便签', JSON.stringify(note && [note.type, note.rect, note.comments[0].body]))
+    await check('Post makes the note where the page was clicked, with its text', !!note && note.kind === 'note' && near(note.rect[0], 470, 2) && near(note.rect[1], 300, 2) && note.comments[0].body === '第一次的便签', JSON.stringify(note && [note.kind, note.rect, note.comments[0].body]))
     await check('the tool goes back to Select', await pressed('select'))
     await press('Escape')
     await kit.getByTestId('pdf-tool-note').click()
@@ -568,7 +568,7 @@ try {
     await act(() => dragOn(0, [100, 440], [220, 520]))
     await until(async () => (await added(before)).length === 1, 60)
     square = (await added(before))[0]
-    await check('a drag makes the rectangle', square?.type === 'Square' && near(square.rect[0], 100, 3) && near(square.rect[3], 520, 3), JSON.stringify(square?.rect))
+    await check('a drag makes the rectangle', square?.kind === 'rectangle' && near(square.rect[0], 100, 3) && near(square.rect[3], 520, 3), JSON.stringify(square?.rect))
     await until(async () => (await kit.getByTestId('pdf-comment-handle').count()) === 8, 30)
     await check('the new rectangle is selected with its handles; the tool stays', (await kit.getByTestId('pdf-comment-handle').count()) === 8 && (await pressed('rectangle')))
     before = await comments()
@@ -577,7 +577,7 @@ try {
     await until(async () => (await added(before)).length === 1, 60)
     const arrow = (await added(before))[0]
     // The arrow's rectangle takes its head in: level, it is centred on the line pressed on (y 460).
-    await check('Shift keeps the arrow level', arrow?.type === 'Line' && near((arrow.rect[1] + arrow.rect[3]) / 2, 460, 1) && arrow.rect[2] - arrow.rect[0] > 120, JSON.stringify(arrow?.rect))
+    await check('Shift keeps the arrow level', arrow?.kind === 'arrow' && near((arrow.rect[1] + arrow.rect[3]) / 2, 460, 1) && arrow.rect[2] - arrow.rect[0] > 120, JSON.stringify(arrow?.rect))
     await press('Escape')
     await press('Escape')
   })
@@ -590,7 +590,7 @@ try {
     await act(() => dragOn(0, [180, 560], [240, 600], { steps: 8 }))
     await act(() => dragOn(0, [260, 560], [320, 600], { steps: 8 }))
     await until(async () => (await added(before)).length === 3, 80)
-    await check('each stroke is one drawing', (await added(before)).length === 3 && (await added(before)).every((item) => item.type === 'Ink'))
+    await check('each stroke is one drawing', (await added(before)).length === 3 && (await added(before)).every((item) => item.kind === 'ink'))
     await check('the pen stays on', await pressed('ink'))
     await press(`${mod}+z`)
     await until(async () => (await added(before)).length === 2, 60)

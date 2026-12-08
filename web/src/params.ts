@@ -272,7 +272,6 @@ export const PARAM_LABELS: Record<string, string> = {
   height: 'Height',
   toPage: 'To page',
   level: 'Level',
-  kind: 'Kind',
   dpi: 'Resolution (dpi)',
   distance: 'Distance',
   image: 'Image',

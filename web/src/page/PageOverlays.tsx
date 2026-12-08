@@ -63,14 +63,14 @@ export function SelectionFrame({ comment, area, view, drag }: { comment: PageCom
   )
 }
 
-/** The tip of the comment under a resting pointer: its author, then its text (its type when it has no author). */
+/** The tip of the comment under a resting pointer: its author, then its text (its kind when it has no author). */
 export function CommentTip({ hover, box }: { hover: Hovering; box: DOMRect | null }) {
   const { phrase: p } = useKitEditor()
   const { comment } = hover
   if (!box || (!comment.author && !comment.contents)) return null
   return (
     <div className="pdf-comment-tip" role="tooltip" style={{ left: hover.clientX - box.left + 12, top: hover.clientY - box.top + 18 }} data-testid="pdf-comment-tip">
-      <strong>{comment.author || p(comment.type)}</strong>
+      <strong>{comment.author || p(comment.kind.charAt(0).toUpperCase() + comment.kind.slice(1))}</strong>
       {comment.contents ? <span>{comment.contents}</span> : null}
     </div>
   )

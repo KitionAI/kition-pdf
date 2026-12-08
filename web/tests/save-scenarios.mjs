@@ -156,7 +156,7 @@ export async function saveScenarios({ page, kit, bytes, manifest, result, snapsh
     const item = comments[0]
     assert.equal(item.page, annotation.page); assert.equal(item.comments[0].body, annotation.body)
     assert.deepEqual(item.rect, annotation.rect)
-    return { page: item.page, rect: item.rect, type: item.type, body: item.comments[0].body }
+    return { page: item.page, rect: item.rect, kind: item.kind, body: item.comments[0].body }
   }
   await run(12, async () => {
     assert.equal((await ask('comment.add', { ...annotation, kind: 'rectangle' })).changed, true)

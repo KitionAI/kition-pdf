@@ -5,12 +5,12 @@ import { clientToDocument, cursorFor, hitTest, keptOnPage, moveSlipped, pageAt, 
 const pages = [{ area: { x0: 40, y0: 40, x1: 652, y1: 832 } }, { area: { x0: 40, y0: 856, x1: 832, y1: 1468 } }]
 const objects = {
   comments: [
-    { id: 'square', page: 1, index: 1, type: 'Square', rect: [100, 100, 200, 200] },
-    { id: 'note', page: 1, index: 2, type: 'Text', rect: [150, 150, 170, 170] },
-    { id: 'mark', page: 1, index: 3, type: 'Highlight', rect: [300, 300, 400, 312] },
-    { id: 'locked', page: 2, index: 1, type: 'Square', rect: [10, 10, 50, 50], locked: true },
+    { id: 'square', page: 1, index: 1, kind: 'rectangle', rect: [100, 100, 200, 200] },
+    { id: 'note', page: 1, index: 2, kind: 'note', rect: [150, 150, 170, 170] },
+    { id: 'mark', page: 1, index: 3, kind: 'highlight', rect: [300, 300, 400, 312] },
+    { id: 'locked', page: 2, index: 1, kind: 'rectangle', rect: [10, 10, 50, 50], locked: true },
   ],
-  fields: [{ name: 'city', page: 1, type: 'text', rect: [400, 50, 500, 70] }],
+  fields: [{ name: 'city', page: 1, kind: 'text', rect: [400, 50, 500, 70] }],
   links: [{ page: 1, index: 1, rect: [300, 300, 400, 312], toPage: 2 }, { page: 1, index: 2, rect: [300, 400, 400, 412], url: 'https://example.org' }],
 }
 
@@ -79,7 +79,7 @@ test('screen boxes and client points follow the view', () => {
 })
 
 test('a press on any widget of a field finds the field, not only on its first (issue-hand-radio-widgets)', () => {
-  const size = { name: 'size', page: 1, type: 'radio', rect: [10, 10, 22, 22], widgets: [
+  const size = { name: 'size', page: 1, kind: 'radio', rect: [10, 10, 22, 22], widgets: [
     { page: 1, rect: [10, 10, 22, 22], export: 'S' },
     { page: 1, rect: [40, 10, 52, 22], export: 'M' },
     { page: 2, rect: [70, 10, 82, 22], export: 'L' },

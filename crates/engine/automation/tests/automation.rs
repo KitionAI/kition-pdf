@@ -834,7 +834,7 @@ fn comment_threads_follow_kit_common() {
     let list = ok(&mut a, "comment.list", json!({ "doc": doc }));
     assert_eq!(list["count"], 2, "{list}");
     let thread = list["threads"].as_array().unwrap().iter().find(|t| t["id"] == first.as_str()).unwrap().clone();
-    assert_eq!((thread["type"].as_str(), thread["page"].as_u64()), (Some("Text"), Some(2)));
+    assert_eq!((thread["kind"].as_str(), thread["page"].as_u64()), (Some("note"), Some(2)));
     assert_eq!((thread["anchor"]["page"].as_str(), thread["anchor"]["label"].as_str()), (Some("2"), Some("Page 2")));
     assert_eq!((thread["anchor"]["point"]["x"].as_f64(), thread["anchor"]["point"]["y"].as_f64()), (Some(40.0), Some(30.0)), "{thread}");
     assert_eq!((thread["resolved"].as_bool(), thread["reviewState"].as_str()), (Some(false), None));
@@ -935,8 +935,8 @@ fn comments_through_tools() {
     assert_eq!(list["count"], 6, "{list}");
     let c = list["threads"].as_array().unwrap().iter().find(|c| c["id"] == id.as_str()).unwrap().clone();
     assert_eq!(
-        (c["type"].as_str(), c["comments"][0]["author"].as_str(), c["comments"][0]["body"].as_str()),
-        (Some("Highlight"), Some("Ada"), Some("check"))
+        (c["kind"].as_str(), c["comments"][0]["author"].as_str(), c["comments"][0]["body"].as_str()),
+        (Some("highlight"), Some("Ada"), Some("check"))
     );
     assert_eq!(c["reviewState"], "accepted");
     assert_eq!(c["comments"].as_array().unwrap()[1..].len(), 1);
@@ -944,10 +944,10 @@ fn comments_through_tools() {
     // The highlight covers the found text, reported in top-left-origin points.
     let r: Vec<f64> = c["rect"].as_array().unwrap().iter().map(|v| v.as_f64().unwrap()).collect();
     assert!(r[0] >= 15.0 && r[0] <= 25.0 && r[1] > 120.0 && r[3] < 160.0, "{r:?}");
-    let rect = list["threads"].as_array().unwrap().iter().find(|c| c["type"] == "Square").unwrap().clone();
+    let rect = list["threads"].as_array().unwrap().iter().find(|c| c["kind"] == "rectangle").unwrap().clone();
     assert_eq!(rect["color"], json!({ "rgb": "#0078D6" }));
     assert_eq!(rect["rect"], json!([10.0, 10.0, 60.0, 40.0]));
-    let note = list["threads"].as_array().unwrap().iter().find(|c| c["type"] == "Text").unwrap().clone();
+    let note = list["threads"].as_array().unwrap().iter().find(|c| c["kind"] == "note").unwrap().clone();
     assert_eq!(note["rect"], json!([150.0, 20.0, 170.0, 40.0]), "note icon hangs from its top-left point");
 
     // Edit by id; several changes are one undo step. A move is its own command (comment.move).
@@ -955,7 +955,7 @@ fn comments_through_tools() {
     ok(&mut a, "comment.move", json!({ "doc": doc, "id": rect_id, "anchor": { "point": { "x": 15, "y": 15 } } }));
     ok(&mut a, "comment.edit", json!({ "doc": doc, "id": rect_id, "color": "#FF0000", "body": "moved" }));
     let list = ok(&mut a, "comment.list", json!({ "doc": doc, "page": 1 }));
-    let rect = list["threads"].as_array().unwrap().iter().find(|c| c["type"] == "Square").unwrap().clone();
+    let rect = list["threads"].as_array().unwrap().iter().find(|c| c["kind"] == "rectangle").unwrap().clone();
     assert_eq!((rect["color"]["rgb"].as_str(), rect["comments"][0]["body"].as_str()), (Some("#FF0000"), Some("moved")));
     assert_eq!(rect["rect"], json!([15.0, 15.0, 65.0, 45.0]));
     let undo = ok(&mut a, "edit_undo", json!({ "doc": doc }));
@@ -970,11 +970,11 @@ fn comments_through_tools() {
 
     // Editing a text box re-fits its rectangle to the new text: the wrap width and top edge
     // stay, the height follows the wrapped lines.
-    let tb = list["threads"].as_array().unwrap().iter().find(|c| c["type"] == "FreeText").unwrap().clone();
+    let tb = list["threads"].as_array().unwrap().iter().find(|c| c["kind"] == "textbox").unwrap().clone();
     let long = "the quick brown fox jumps over the lazy dog ".repeat(3);
     ok(&mut a, "comment.edit", json!({ "doc": doc, "id": tb["id"], "body": long.trim_end() }));
     let list = ok(&mut a, "comment.list", json!({ "doc": doc, "page": 1 }));
-    let tb = list["threads"].as_array().unwrap().iter().find(|c| c["type"] == "FreeText").unwrap().clone();
+    let tb = list["threads"].as_array().unwrap().iter().find(|c| c["kind"] == "textbox").unwrap().clone();
     let r: Vec<f64> = tb["rect"].as_array().unwrap().iter().map(|v| v.as_f64().unwrap()).collect();
     assert_eq!((r[0], r[1], r[2] - r[0]), (10.0, 200.0, 180.0), "width and top edge stay: {r:?}");
     assert!(r[3] - r[1] > 40.0, "the box grew to fit the wrapped lines: {r:?}");
@@ -1176,7 +1176,7 @@ fn forms_through_tools() {
     let list = ok(&mut a, "form.listFields", json!({ "doc": doc }));
     let fields = list["fields"].as_array().unwrap().clone();
     assert!(fields.len() >= 5, "{list}");
-    let pick = |t: &str| fields.iter().find(|f| f["type"] == t && f["readOnly"] == false).cloned();
+    let pick = |t: &str| fields.iter().find(|f| f["kind"] == t && f["readOnly"] == false).cloned();
     let text = pick("text").expect("a text field");
     let mut values = serde_json::Map::new();
     values.insert(text["name"].as_str().unwrap().into(), json!("Filled by an agent"));
@@ -2039,8 +2039,13 @@ fn redacting_selected_text_through_quads() {
     let r = ok(&mut a, "redaction.mark", json!({ "doc": doc, "page": 1, "quads": [quad] }));
     assert_eq!((r["marked"].as_u64(), r["marksPending"].as_u64()), (Some(1), Some(1)), "{r}");
     // The mark is listed where the text was (comment.list answers the same page-local space).
-    let marks: Vec<Value> =
-        ok(&mut a, "comment.list", json!({ "doc": doc }))["threads"].as_array().unwrap().iter().filter(|c| c["type"] == "Redact").cloned().collect();
+    let marks: Vec<Value> = ok(&mut a, "comment.list", json!({ "doc": doc }))["threads"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|c| c["kind"] == "redaction")
+        .cloned()
+        .collect();
     assert_eq!(marks.len(), 1);
     let at: Vec<f64> = marks[0]["rect"].as_array().unwrap().iter().map(|n| n.as_f64().unwrap()).collect();
     assert!(at.iter().zip(&rect).all(|(x, y)| (x - y).abs() < 1.5), "{at:?} vs {rect:?}");
@@ -2531,9 +2536,9 @@ fn note_icons_anchor_at_the_requested_corner_on_rotated_pages() {
     let comments = comments["threads"].as_array().unwrap();
     assert_eq!(comments.len(), 8);
     for c in comments {
-        let want = if c["type"] == "Text" { [72.0, 72.0, 92.0, 92.0] } else { [200.0, 300.0, 220.0, 320.0] };
+        let want = if c["kind"] == "note" { [72.0, 72.0, 92.0, 92.0] } else { [200.0, 300.0, 220.0, 320.0] };
         let rect: Vec<f64> = c["rect"].as_array().unwrap().iter().map(|v| v.as_f64().unwrap()).collect();
-        assert!(rect.iter().zip(want).all(|(x, y)| (x - y).abs() < 0.01), "page {} {}: rect {rect:?}, want {want:?}", c["page"], c["type"]);
+        assert!(rect.iter().zip(want).all(|(x, y)| (x - y).abs() < 0.01), "page {} {}: rect {rect:?}, want {want:?}", c["page"], c["kind"]);
     }
 }
 
@@ -2752,17 +2757,17 @@ fn drawing_comments_through_tools() {
         ("callout", json!({ "rect": [110, 200, 190, 240], "to": [40, 160], "body": "Look" })),
         ("caret", json!({ "at": [60, 150], "body": "insert this" })),
     ] {
-        let mut args = json!({ "doc": doc, "page": 1, "type": ty });
+        let mut args = json!({ "doc": doc, "page": 1, "kind": ty });
         args.as_object_mut().unwrap().extend(extra.as_object().unwrap().clone());
         ok(&mut a, "comment.add", args);
     }
     let list = ok(&mut a, "comment.list", json!({ "doc": doc }));
-    let types: Vec<&str> = list["threads"].as_array().unwrap().iter().map(|c| c["type"].as_str().unwrap()).collect();
-    for t in ["Polygon", "PolyLine", "FreeText", "Caret"] {
-        assert!(types.contains(&t), "{types:?}");
+    let kinds: Vec<&str> = list["threads"].as_array().unwrap().iter().map(|c| c["kind"].as_str().unwrap()).collect();
+    for t in ["polygon", "cloud", "polyline", "callout", "caret"] {
+        assert!(kinds.contains(&t), "{kinds:?}");
     }
-    assert_eq!(types.iter().filter(|t| **t == "Polygon").count(), 2);
-    let callout = list["threads"].as_array().unwrap().iter().find(|c| c["type"] == "FreeText").unwrap();
+    assert_eq!(kinds.iter().filter(|t| matches!(**t, "polygon" | "cloud")).count(), 2);
+    let callout = list["threads"].as_array().unwrap().iter().find(|c| c["kind"] == "callout").unwrap();
     let r: Vec<f64> = callout["rect"].as_array().unwrap().iter().map(|v| v.as_f64().unwrap()).collect();
     assert!(r[0] < 40.0 && r[3] > 159.0, "the rect holds the leader line: {r:?}");
     assert!(matches!(
@@ -2772,7 +2777,7 @@ fn drawing_comments_through_tools() {
     // Replace Text: a strikeout over the found text and a grouped caret.
     ok(&mut a, "comment.add", json!({ "doc": doc, "page": 2, "kind": "replace", "find": "page 2", "body": "second page" }));
     let list = ok(&mut a, "comment.list", json!({ "doc": doc, "page": 2 }));
-    let strike = list["threads"].as_array().unwrap().iter().find(|c| c["type"] == "StrikeOut").unwrap().clone();
+    let strike = list["threads"].as_array().unwrap().iter().find(|c| c["kind"] == "replace").unwrap().clone();
     assert_eq!(strike["comments"][1]["body"], "second page", "the caret threads under the strikeout");
     assert!(matches!(a.call("comment.add", &json!({ "doc": doc, "page": 2, "kind": "replace", "find": "page 2" })), Err(ToolError::InvalidArgs(_))));
     // A file attached as a comment.
@@ -3176,7 +3181,7 @@ fn dynamic_xfa_forms_open_render_fill_and_save_through_tools() {
     assert_eq!(info["xfaLayout"]["fields"], 11);
     let fields = ok(&mut a, "form.listFields", json!({ "doc": doc }));
     let family = fields["fields"].as_array().unwrap().iter().find(|f| f["name"] == "familyName").expect("familyName");
-    assert_eq!((family["type"].as_str(), family["tooltip"].as_str(), family["page"].as_u64()), (Some("text"), Some("Your family name"), Some(1)));
+    assert_eq!((family["kind"].as_str(), family["tooltip"].as_str(), family["page"].as_u64()), (Some("text"), Some("Your family name"), Some(1)));
     let answer = fields["fields"].as_array().unwrap().iter().find(|f| f["name"] == "answer").expect("radio group");
     assert_eq!(answer["options"], json!(["Y", "N"]));
     // The page renders with the widgets' own appearances: the check box's border is drawn.

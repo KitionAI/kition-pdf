@@ -55,9 +55,9 @@ export function railTools(t: (key: string) => string): RailTool[] {
 }
 
 /** The comment kinds whose line width can be changed (`comment.edit` `width`). */
-const WIDE = new Set(['Square', 'Circle', 'Line', 'Ink', 'Polygon', 'PolyLine', 'FreeText'])
+const WIDE = new Set(['rectangle', 'oval', 'line', 'arrow', 'ink', 'polygon', 'cloud', 'polyline', 'textbox', 'callout'])
 /** The comment kinds that take no opacity from the bar (a stamp keeps its own look). */
-const OPAQUE = new Set(['Stamp'])
+const OPAQUE = new Set(['stamp'])
 
 /**
  * Whether the bar has anything to offer: a comment tool's look, or the selected comment's when it
@@ -88,11 +88,11 @@ export function ToolOptions({ tool, style, comment, known, keep, onColor, onOpac
   const target = def.kind !== 'view' ? 'tool' : 'comment'
   const canEdit = optionsOffered(tool, comment, enabled('comment.edit'))
   const color = target === 'tool' ? style.color : comment?.color ?? ''
-  const hasWidth = target === 'tool' ? !!def.width : !!comment && WIDE.has(comment.type)
-  const hasOpacity = target === 'tool' ? def.opacity : !!comment && !OPAQUE.has(comment.type)
+  const hasWidth = target === 'tool' ? !!def.width : !!comment && WIDE.has(comment.kind)
+  const hasOpacity = target === 'tool' ? def.opacity : !!comment && !OPAQUE.has(comment.kind)
   const opacity = target === 'tool' ? style.opacity : known?.opacity
   const width = target === 'tool' ? style.width : known?.width
-  const minWidth = target === 'tool' ? def.width?.min ?? 0.5 : comment?.type === 'FreeText' ? 0 : 0.5
+  const minWidth = target === 'tool' ? def.width?.min ?? 0.5 : comment?.kind === 'textbox' || comment?.kind === 'callout' ? 0 : 0.5
   const unknown: [string, string] = ['', '—']
   // The value now, and the list it is chosen from (the value itself added when it is not a step).
   const opacityValue = opacity == null ? '' : String(Math.round(opacity * 100))

@@ -86,7 +86,7 @@
       "text": "contents",
       "fields": {
         "id": { "kind": "string", "readOnly": true },
-        "type": { "kind": "string", "optional": true, "label": "annotation type", "sample": false },
+        "kind": { "kind": "string", "optional": true, "label": "annotation kind: the word comment.add takes (note, highlight, underline, strikeout, squiggly, replace, rectangle, oval, line, arrow, ink, textbox, callout, stamp, polygon, cloud, polyline, caret, attachment), else redaction, sound or another lower camel case word", "sample": false },
         "index": { "kind": "integer", "position": true, "label": "place among the page's annotations", "minimum": 1, "sample": false },
         "body": { "kind": "text", "sample": false },
         "bodySet": { "kind": "boolean", "optional": true, "sample": false },
@@ -140,7 +140,7 @@
       "fields": {
         "id": { "kind": "string", "readOnly": true },
         "name": { "kind": "string", "readOnly": true },
-        "type": { "kind": "string", "label": "field type", "sample": false },
+        "kind": { "kind": "string", "label": "field kind: text, checkbox, radio, combo, list, button or signature", "sample": false },
         "value": {
           "kind": "json",
           "label": "value",

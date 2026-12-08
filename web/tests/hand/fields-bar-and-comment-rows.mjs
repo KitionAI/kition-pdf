@@ -130,7 +130,7 @@ try {
       await page.keyboard.press(`${mod}+Enter`)
       await until(async () => (await comments()).length > before.length, 60)
       const made = (await comments()).find((comment) => !before.some((old) => old.id === comment.id))
-      await step(`the text box holds "${item.text}"`, made?.type === 'FreeText' && made.comments[0].body === item.text, JSON.stringify(made && [made.type, made.comments[0].body]))
+      await step(`the text box holds "${item.text}"`, made?.kind === 'textbox' && made.comments[0].body === item.text, JSON.stringify(made && [made.kind, made.comments[0].body]))
       await press('Escape')
     }
     await page.mouse.move(2, 2)

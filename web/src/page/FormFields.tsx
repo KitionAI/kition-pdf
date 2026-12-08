@@ -32,7 +32,7 @@ const FILLABLE = new Set(['text', 'checkbox', 'radio', 'combo', 'list'])
 export function fieldSlots(fields: readonly PageField[]): FieldSlot[] {
   const out: FieldSlot[] = []
   for (const field of fields) {
-    if (!FILLABLE.has(field.type)) continue
+    if (!FILLABLE.has(field.kind)) continue
     widgetsOf(field).forEach((widget, index) => {
       const rect = asRect(widget.rect)
       if (widget.hidden || typeof widget.page !== 'number' || !rect) return
@@ -44,7 +44,7 @@ export function fieldSlots(fields: readonly PageField[]): FieldSlot[] {
 
 /** How many fields the document asks to be filled: every field but buttons (the info bar's count). */
 export function fillableCount(fields: readonly PageField[]) {
-  return fields.filter((field) => field.type !== 'button').length
+  return fields.filter((field) => field.kind !== 'button').length
 }
 
 const optionValue = (option: FieldOption) => (typeof option === 'string' ? option : option.value)
@@ -102,7 +102,7 @@ export function FormFields({ fields, pages, view, active, highlight, canFill, fi
   const goTo = (slot: FieldSlot) => {
     const rect = docRect(slot)
     if (rect) reveal(rect)
-    pending.current = { key: slot.key, select: slot.field.type === 'text' || (slot.field.type === 'combo' && !!slot.field.editable) }
+    pending.current = { key: slot.key, select: slot.field.kind === 'text' || (slot.field.kind === 'combo' && !!slot.field.editable) }
     redraw((n) => n + 1)
   }
   const tabbable = () => slots.filter(takes)
@@ -271,7 +271,7 @@ function FieldControl({ slot, box, turn, zoom, takes, focused, label, noChoice, 
     'aria-required': field.required || undefined,
     'data-slot': slot.key,
     'data-field': name,
-    'data-kind': field.type,
+    'data-kind': field.kind,
     'data-required': field.required || undefined,
     'data-drawn': widget.appearance || undefined,
     'data-focused': focused || undefined,
@@ -320,15 +320,15 @@ function FieldControl({ slot, box, turn, zoom, takes, focused, label, noChoice, 
     // A read-only field (or a session that only reads): what it holds, and a press says why it takes nothing.
     return (
       <div {...common} role="note" data-readonly="true" onPointerDown={(event) => { event.preventDefault(); onReadOnly() }}>
-        {!widget.appearance && field.type !== 'checkbox' && field.type !== 'radio' ? <span className="pdf-form-ink">{text}</span> : null}
-        {!widget.appearance && widget.on ? <span className="pdf-form-mark" style={{ inset: 0, fontSize: box.height * 0.75 }} aria-hidden="true">{field.type === 'radio' ? '●' : '✓'}</span> : null}
+        {!widget.appearance && field.kind !== 'checkbox' && field.kind !== 'radio' ? <span className="pdf-form-ink">{text}</span> : null}
+        {!widget.appearance && widget.on ? <span className="pdf-form-mark" style={{ inset: 0, fontSize: box.height * 0.75 }} aria-hidden="true">{field.kind === 'radio' ? '●' : '✓'}</span> : null}
       </div>
     )
   }
 
-  if (field.type === 'checkbox' || field.type === 'radio') {
+  if (field.kind === 'checkbox' || field.kind === 'radio') {
     const on = !!widget.on
-    const radio = field.type === 'radio'
+    const radio = field.kind === 'radio'
     const choose = () => {
       if (radio) {
         if (!on && widget.export != null) void fill(name, widget.export)
@@ -362,22 +362,22 @@ function FieldControl({ slot, box, turn, zoom, takes, focused, label, noChoice, 
     )
   }
 
-  if (field.type === 'combo' && !field.editable || field.type === 'list') {
-    const many = field.type === 'list' && !!field.multiSelect
+  if (field.kind === 'combo' && !field.editable || field.kind === 'list') {
+    const many = field.kind === 'list' && !!field.multiSelect
     const chosen = Array.isArray(field.value) ? field.value.map(String) : text ? [text] : []
     const options = field.options ?? []
     return (
       <select
         {...common}
         multiple={many}
-        size={field.type === 'list' ? Math.max(2, Math.min(options.length, Math.floor(box.height / Math.max(1, style.fontSize * 1.15)))) : undefined}
+        size={field.kind === 'list' ? Math.max(2, Math.min(options.length, Math.floor(box.height / Math.max(1, style.fontSize * 1.15)))) : undefined}
         value={many ? chosen : chosen[0] ?? ''}
         onChange={(event) => {
           void fill(name, many ? [...event.target.selectedOptions].map((option) => option.value) : event.target.value)
           // A choice in a drop-down's list (not the arrow keys on the closed drop-down) gives the
           // keyboard back to the pages: Linux Chromium otherwise keeps its list over the page,
           // taking the keys, and Cmd+Z right after undoes the choice either way.
-          if (field.type === 'combo' && !keyed.current) focusPages()
+          if (field.kind === 'combo' && !keyed.current) focusPages()
         }}
         onBlur={() => {
           keyed.current = false
@@ -389,14 +389,14 @@ function FieldControl({ slot, box, turn, zoom, takes, focused, label, noChoice, 
         }}
         onKeyUp={() => { keyed.current = false }}
       >
-        {many || field.type === 'list' ? null : <option value="">{noChoice}</option>}
+        {many || field.kind === 'list' ? null : <option value="">{noChoice}</option>}
         {options.map((option) => <option key={optionValue(option)} value={optionValue(option)}>{optionLabel(option)}</option>)}
       </select>
     )
   }
 
   // A text field, or a drop-down that takes typed text: filled as it lets go, or on Enter.
-  const listId = field.type === 'combo' ? `pdf-page-field-${slot.key.replace(/\W/g, '_')}-options` : undefined
+  const listId = field.kind === 'combo' ? `pdf-page-field-${slot.key.replace(/\W/g, '_')}-options` : undefined
   // Enter fills and then gives the keyboard to the pages, whose blur would fill it again: a value
   // already sent is not sent twice (and one the field holds is not sent at all).
   const commit = (element: HTMLInputElement | HTMLTextAreaElement) => {

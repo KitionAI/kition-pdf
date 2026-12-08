@@ -82,7 +82,7 @@ try {
     if (i < 3) await act('Cmd+G (the next match)', () => press(`${mod}+g`))
   }
   await act('Escape (close the find bar)', () => press('Escape'))
-  const marks = (await comments()).filter((item) => item.type === 'Highlight' && !before.some((old) => old.id === item.id))
+  const marks = (await comments()).filter((item) => item.kind === 'highlight' && !before.some((old) => old.id === item.id))
   if (marks.length !== 3) stick(`the highlighter made ${marks.length} highlights, not 3`)
 
   // 4. A sticky note with a Chinese sentence beside line 5 of page 6.
@@ -185,10 +185,10 @@ try {
 
   // What the work left.
   const made = (await comments()).filter((item) => !before.some((old) => old.id === item.id))
-  const highlights = made.filter((item) => item.type === 'Highlight')
+  const highlights = made.filter((item) => item.kind === 'highlight')
   const onMatch = (item) => matches.some((match) => match.rects?.some((rect) => near(rect[0], item.rect[0], 1.5) && near(rect[2], item.rect[2], 1.5) && near(rect[1], item.rect[1], 3)))
   await step('the three highlights lie on matches of "aurora"', highlights.length === 3 && highlights.every(onMatch), JSON.stringify(highlights.map((item) => [item.page, item.rect.map(Math.round)])))
-  const note = made.find((item) => item.type === 'Text')
+  const note = made.find((item) => item.kind === 'note')
   // Page 6 stays page 6 when page 3 moves to the front (pages 1 to 3 change places only).
   await step('the note is on page 6 where it was clicked, with its sentence', !!note && note.page === 6 && near(note.rect[0], 540, 2) && near(note.rect[1], lineMiddle(5), 2) && note.comments[0].body === '这一段需要补充观测地点。', JSON.stringify(note && [note.page, note.rect, note.comments[0].body]))
   await step('page 3 is first, the others in order', JSON.stringify(await order()) === JSON.stringify([3, 1, 2, 4, 5, 6, 7, 8]) && JSON.stringify(moved) === JSON.stringify(await order()), `${start.join(',')} -> ${(await order()).join(',')}`)

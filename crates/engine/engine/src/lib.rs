@@ -1977,6 +1977,7 @@ fn comment_list(doc: &kition_pdf_cos::Document) -> Vec<kition_pdf_render::Annota
         .map(|s| kition_pdf_render::Annotation {
             page: s.page,
             subtype: s.subtype,
+            kind: s.kind,
             author: s.author,
             author_id: s.author_id,
             contents: s.contents,

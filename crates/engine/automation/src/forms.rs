@@ -233,7 +233,7 @@ impl Automation {
                     .collect();
                 let mut v = json!({
                     "name": f.name,
-                    "type": kind_name(f.kind),
+                    "kind": kind_name(f.kind),
                     "value": match f.kind {
                         FormFieldKind::CheckBox => json!(!f.value.is_empty()),
                         FormFieldKind::List if f.has(field_flags::MULTI_SELECT) => json!(f.value),

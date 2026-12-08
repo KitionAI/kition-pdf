@@ -982,7 +982,7 @@ fn comment_edit_fields(params: &Value, free_text: bool) -> Vec<&'static str> {
     let mut fields = Vec::new();
     for (param, field) in [
         ("body", "contents"),
-        ("body", "type"),
+        ("body", "kind"),
         ("color", "color"),
         ("opacity", "opacity"),
         ("width", "width"),
@@ -1242,8 +1242,9 @@ pub fn under(command: &str, params: &Value, objects: &Projection) -> Under {
         // ---- Comment threads, by id (and one comment of a thread by `comment`).
         "comment.edit" => {
             let target = params.get("comment").or_else(|| params.get("id")).and_then(Value::as_str);
-            let free_text = target
-                .is_some_and(|id| objects.comment(id).is_some_and(|(_, _, c)| c.fields.get("type").and_then(Value::as_str) == Some("FreeText")));
+            let free_text = target.is_some_and(|id| {
+                objects.comment(id).is_some_and(|(_, _, c)| matches!(c.fields.get("kind").and_then(Value::as_str), Some("textbox" | "callout")))
+            });
             let fields = comment_edit_fields(params, free_text);
             h.comment(params, &fields, params.get("rect").is_some());
         }
@@ -1263,8 +1264,8 @@ pub fn under(command: &str, params: &Value, objects: &Projection) -> Under {
             let names: Vec<String> =
                 params.get("values").and_then(Value::as_object).map(|values| values.keys().cloned().collect()).unwrap_or_default();
             for name in &names {
-                let mut fields = vec!["value", "type", "maxLength", "actions", "appearance", "align"];
-                if objects.field(name).is_some_and(|f| f.fields.get("type").and_then(Value::as_str) != Some("text")) {
+                let mut fields = vec!["value", "kind", "maxLength", "actions", "appearance", "align"];
+                if objects.field(name).is_some_and(|f| f.fields.get("kind").and_then(Value::as_str) != Some("text")) {
                     fields.push("options");
                 }
                 h.field(name, &fields);
@@ -1334,7 +1335,7 @@ pub fn under(command: &str, params: &Value, objects: &Projection) -> Under {
             if let Some(group) = params.get("group").and_then(Value::as_str)
                 && objects.field(group).is_some()
             {
-                h.field(group, &["type"]);
+                h.field(group, &["kind"]);
             }
         }
         // Scripts read and set any field; they also read the document's scripts, its
@@ -1383,7 +1384,7 @@ pub fn region(command: &str, params: &Value, objects: &Projection) -> Option<Val
         "comment.add" if params.get("find").is_some() => page("page").iter().map(|page| json!(["text", page])).collect(),
         // A mark over the page's text by a rectangle: the content it covers.
         "comment.add"
-            if params.get("type").and_then(Value::as_str).is_some_and(|t| MARKUP.contains(&t))
+            if params.get("kind").and_then(Value::as_str).is_some_and(|t| MARKUP.contains(&t))
                 && (params.get("rect").is_some() || params.get("quads").is_some()) =>
         {
             let area = if params.get("rect").is_some() { rect.clone() } else { params.get("quads").cloned().unwrap_or(Value::Null) };

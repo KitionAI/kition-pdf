@@ -1451,7 +1451,7 @@ export function App({ host, phrase }: { host: HostConnection; phrase: Phrases })
     if (def.kind !== 'view') {
       setStyles((now) => ({ ...now, [toolId]: { ...now[toolId], ...change } }))
       // A colour also goes to the selected comment of the kind this tool makes.
-      if (change.color && item && !item.locked && item.type === def.subtype && editor.enabled('comment.edit')) void leased.run('comment.edit', { ...commentRef(item), color: change.color })
+      if (change.color && item && !item.locked && item.kind === def.type && editor.enabled('comment.edit')) void leased.run('comment.edit', { ...commentRef(item), color: change.color })
     } else if (item && !item.locked) {
       const key = styleKey(item)
       // The keyboard goes back to the pages after a choice in the bar, as for a tool's look.
@@ -1945,7 +1945,7 @@ export function App({ host, phrase }: { host: HostConnection; phrase: Phrases })
   // Applying redactions removes what is under the marks for good once saved: the person confirms
   // first, the button naming the action (KitCommon CM-S6).
   applyRef.current = (params) => {
-    const marks = objects.comments.filter((item) => item.type === 'Redact').length
+    const marks = objects.comments.filter((item) => item.kind === 'redaction').length
     const confirm = confirmRef.current
     if (!confirm) return
     void confirm({
@@ -2181,7 +2181,7 @@ export function App({ host, phrase }: { host: HostConnection; phrase: Phrases })
                   onCancel={() => { setCard(null); focusPages() }}
                 />
               ) : null}
-              {!readOnly && toolId === 'select' && chosen && MARKUPS.has(chosen.type) && !drag && !menu && !card && !picking && !fillMark && !selection.selected?.text ? (
+              {!readOnly && toolId === 'select' && chosen && MARKUPS.has(chosen.kind) && !drag && !menu && !card && !picking && !fillMark && !selection.selected?.text ? (
                 <MarkupBar
                   comment={chosen as PageComment}
                   pages={pages}

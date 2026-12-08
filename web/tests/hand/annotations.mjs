@@ -225,7 +225,7 @@ try {
     await kit.getByTestId('pdf-menu-highlight').click()
     await until(async () => (await comments()).length === before.length + 1, 60)
     const made = (await comments()).filter((item) => !before.some((old) => old.id === item.id))
-    await step('its Highlight highlights the selected line', made.length === 1 && made[0].type === 'Highlight' && made[0].page === 2 && made[0].rect[1] < line && made[0].rect[3] > line, JSON.stringify(made.map((item) => [item.type, item.rect])))
+    await step('its Highlight highlights the selected line', made.length === 1 && made[0].kind === 'highlight' && made[0].page === 2 && made[0].rect[1] < line && made[0].rect[3] > line, JSON.stringify(made.map((item) => [item.kind, item.rect])))
   })
 
   await part('fields and notes', async () => {

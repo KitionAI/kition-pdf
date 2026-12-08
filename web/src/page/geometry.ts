@@ -64,7 +64,7 @@ export type PageComment = {
   id: string | null
   page: number
   index: number
-  type: string
+  kind: string
   rects?: number[][]
   rect?: number[] | null
   contents?: string | null
@@ -80,7 +80,7 @@ export type PageField = {
   name: string
   page: number | null
   rect: number[] | null
-  type: string
+  kind: string
   value?: unknown
   readOnly?: boolean
   required?: boolean
@@ -104,9 +104,9 @@ export type PageObjects = { comments: CommentItem[]; fields: PageField[]; links:
 export const NO_OBJECTS: PageObjects = { comments: [], fields: [], links: [] }
 
 /** Text markup: it follows its text, so it is never moved, and a drag over it selects that text. */
-export const MARKUPS = new Set(['Highlight', 'Underline', 'StrikeOut', 'Squiggly'])
+export const MARKUPS = new Set(['highlight', 'underline', 'strikeout', 'squiggly', 'replace'])
 /** The kinds `comment.edit`'s `rect` resizes (the engine refuses the others). */
-export const RESIZABLE = new Set(['Square', 'Circle', 'FreeText', 'Stamp', 'Ink'])
+export const RESIZABLE = new Set(['rectangle', 'oval', 'textbox', 'callout', 'stamp', 'ink'])
 
 /** How far round a comment a press, a hover or a right-click still reaches it, in CSS pixels. */
 export const SLOP_PX = 3
@@ -125,10 +125,10 @@ export const NUDGE = 1
 export const NUDGE_FAR = 10
 
 export function movable(item: PageComment) {
-  return !item.locked && !MARKUPS.has(item.type) && item.type !== 'Caret'
+  return !item.locked && !MARKUPS.has(item.kind) && item.kind !== 'caret'
 }
 export function resizable(item: PageComment) {
-  return !item.locked && RESIZABLE.has(item.type)
+  return !item.locked && RESIZABLE.has(item.kind)
 }
 
 /** A finite, non-empty rectangle from an answer's four numbers, ordered; null otherwise. */
@@ -211,7 +211,7 @@ export function hitTest(objects: PageObjects, chosen: PageComment | null, page: 
     const comment = objects.comments[i]
     const rect = asRect(comment.rect)
     if (comment.page !== page || !rect || !inRect(rect, x, y, slop)) continue
-    if (MARKUPS.has(comment.type)) {
+    if (MARKUPS.has(comment.kind)) {
       markup ??= comment
       continue
     }

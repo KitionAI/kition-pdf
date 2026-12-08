@@ -213,7 +213,7 @@ Then `pdf_run` with `{ "command": "text.extract", "params": { "pages": [1] } }` 
 `pdf_check` on a form answers
 `{ "code": "pdf.required-field-empty", "message": "The required field \"name\" is empty.", "target": { "page": 1, "path": "field:name" } }`.
 [`form.listFields`](/kits/pdf/commands/form.listFields/) confirms the field is
-`{ "name": "name", "type": "text", "required": true, "value": null }`.
+`{ "name": "name", "kind": "text", "required": true, "value": null }`.
 
 ```json
 pdf_run { "path": "form.pdf", "steps": [{ "command": "form.fill", "params": { "values": { "name": "Ada Lovelace" } } }] }

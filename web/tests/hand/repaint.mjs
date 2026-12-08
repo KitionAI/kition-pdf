@@ -172,7 +172,7 @@ try {
     await press('Escape')
     await press('v')
     const comments = (await ask('comment.list')).threads ?? []
-    await step('the rectangle was made on page 1', comments.length === before + 1 && comments.some((item) => item.type === 'Square' && item.page === 1), JSON.stringify(comments.map((item) => [item.type, item.page])))
+    await step('the rectangle was made on page 1', comments.length === before + 1 && comments.some((item) => item.kind === 'rectangle' && item.page === 1), JSON.stringify(comments.map((item) => [item.kind, item.page])))
     await step('page 1\'s thumbnail was drawn again', result.drawn.includes(0), JSON.stringify(result.drawn))
     await step('no other visible thumbnail was drawn again for the comment', others(result.drawn, 0).length === 0, JSON.stringify(result.drawn))
     await step('no thumbnail went blank for the comment', result.blanks === 0, `${result.blanks} blanks in ${result.frames} frames`)

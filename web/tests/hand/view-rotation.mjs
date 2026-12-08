@@ -135,7 +135,7 @@ try {
     await until(async () => (await comments()).length > before.length, 60)
     const made = (await comments()).find((item) => !before.some((old) => old.id === item.id))
     const middle = made?.rect ? (made.rect[1] + made.rect[3]) / 2 : NaN
-    await step('the highlight lies on that line of the page', made?.type === 'Highlight' && made.page === 1 && Math.abs(middle - lineMiddle(5)) < 6, JSON.stringify(made?.rect))
+    await step('the highlight lies on that line of the page', made?.kind === 'highlight' && made.page === 1 && Math.abs(middle - lineMiddle(5)) < 6, JSON.stringify(made?.rect))
     await press(`${mod}+z`)
     await until(async () => (await comments()).length === before.length, 60)
   })

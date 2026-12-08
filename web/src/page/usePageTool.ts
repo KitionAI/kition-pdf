@@ -197,7 +197,7 @@ export function usePageTool(options: Options): KitTool {
       },
       doubleClick(pointer) {
         const { hit } = where(pointer)
-        if ((hit.kind === 'comment' || hit.kind === 'markup') && hit.comment.type !== 'FreeText') {
+        if ((hit.kind === 'comment' || hit.kind === 'markup') && hit.comment.kind !== 'textbox' && hit.comment.kind !== 'callout') {
           if (live.current.readOnly) live.current.choose(hit.comment)
           else live.current.open(hit.comment)
         }

@@ -6,7 +6,7 @@ export type Thread = {
   id: string | null
   page: number
   index: number
-  type: string
+  kind: string
   rects?: number[][]
   rect?: number[] | null
   /** One object told apart by its member: `{ rgb: '#RRGGBB' }`, `{ gray }` or `{ cmyk }` (fractions from 0 to 1). */
@@ -23,7 +23,7 @@ export type CommentItem = {
   id: string | null
   page: number
   index: number
-  type: string
+  kind: string
   author?: string | null
   contents: string | null
   modified?: string | null
@@ -38,12 +38,12 @@ export type CommentItem = {
 /** A thread as the panel and the page layer show it. */
 export function commentItem(thread: Thread): CommentItem {
   const [first, ...replies] = thread.comments ?? []
-  const reply = (comment: ThreadComment): CommentItem => ({ id: comment.id, page: thread.page, index: thread.index, type: 'Text', author: comment.author ?? null, contents: comment.body ?? null, modified: comment.created ?? null })
+  const reply = (comment: ThreadComment): CommentItem => ({ id: comment.id, page: thread.page, index: thread.index, kind: 'note', author: comment.author ?? null, contents: comment.body ?? null, modified: comment.created ?? null })
   return {
     id: thread.id,
     page: thread.page,
     index: thread.index,
-    type: thread.type,
+    kind: thread.kind,
     author: first?.author ?? null,
     contents: first?.body ?? null,
     modified: first?.created ?? null,

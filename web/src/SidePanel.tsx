@@ -20,7 +20,7 @@ type FieldOption = string | { value: string; label: string }
 type FieldItem = {
   name: string
   page: number
-  type: string
+  kind: string
   value: unknown
   readOnly?: boolean
   required?: boolean
@@ -116,7 +116,7 @@ function Fields({ onPage }: { onPage: (index: number) => void }) {
         const key = `${field.name}:${JSON.stringify(field.value ?? null)}`
         const text = field.value == null ? '' : String(field.value)
         const options = field.options ?? []
-        const kind = ['text', 'checkbox', 'radio', 'combo', 'list', 'button', 'signature'].includes(field.type) ? field.type : 'text'
+        const kind = ['text', 'checkbox', 'radio', 'combo', 'list', 'button', 'signature'].includes(field.kind) ? field.kind : 'text'
         const textBox = () => (
           <TextInput
             key={key}

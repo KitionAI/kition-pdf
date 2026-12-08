@@ -108,7 +108,7 @@ test('a dialog starts from what is in front of the person: the selection, the la
   assert.deepEqual(clicked(add).at, [300, 411])
   assert.deepEqual(commandDefaults({ current: 0, click: { page: 3, point: [300, 400] }, selection: null })(add).at, [72, 72])
   const selected = commandDefaults({ current: 0, click: null, selection: { page: 5, rect: [72.2, 100, 300, 112.6], text: 'quiet  aurora\n' } })
-  assert.deepEqual(selected(add), { page: 5, at: [72, 72], rect: [72, 100, 300, 113], find: 'quiet aurora', type: 'note', body: '' })
+  assert.deepEqual(selected(add), { page: 5, at: [72, 72], rect: [72, 100, 300, 113], find: 'quiet aurora', kind: 'note', body: '' })
 })
 
 test('a comment\'s time reads the forms the engine answers', async () => {
@@ -125,7 +125,7 @@ test('a comment\'s time reads the forms the engine answers', async () => {
   assert.equal(sameComment({ id: null, page: 1, index: 1 }, { id: null, page: 1, index: 1 }), true)
   assert.deepEqual(commentRef({ id: 'a2', page: 2, index: 3 }), { id: 'a2' })
   // A `comment.list` thread: its first comment is the item's text, the rest its replies.
-  const [item] = commentItems({ threads: [{ id: 'n1', page: 2, index: 1, type: 'Text', reviewState: 'accepted', comments: [{ id: 'n1', author: 'Ada', body: 'Root', created: '2026-11-20 10:00' }, { id: 'r1', author: 'Bob', body: 'Reply' }] }] })
+  const [item] = commentItems({ threads: [{ id: 'n1', page: 2, index: 1, kind: 'note', reviewState: 'accepted', comments: [{ id: 'n1', author: 'Ada', body: 'Root', created: '2026-11-20 10:00' }, { id: 'r1', author: 'Bob', body: 'Reply' }] }] })
   assert.deepEqual([item.id, item.author, item.contents, item.modified, statusOf(item)], ['n1', 'Ada', 'Root', '2026-11-20 10:00', 'accepted'])
   assert.deepEqual(item.replies.map((reply) => [reply.id, reply.author, reply.contents]), [['r1', 'Bob', 'Reply']])
   assert.deepEqual(commentItems({ comments: [] }), [])

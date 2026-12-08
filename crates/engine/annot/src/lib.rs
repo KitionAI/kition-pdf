@@ -1913,6 +1913,8 @@ pub struct Summary {
     pub page: usize,
     pub index: usize,
     pub subtype: String,
+    /// Its kind as the kit's commands name it ([`annotation_kind`]).
+    pub kind: String,
     pub author: Option<String>,
     /// [`AUTHOR_ID_KEY`]: the author's identity.
     pub author_id: Option<String>,
@@ -1986,10 +1988,12 @@ pub fn summaries(doc: &Document) -> Vec<Summary> {
             let quads = nums(b"QuadPoints").as_chunks::<8>().0.to_vec();
             let in_reply_to = d.get(b"IRT").map(|o| doc.resolve(o)).and_then(|o| o.as_dict().cloned()).and_then(|p| text_value(doc, &p, b"NM"));
             let flags = annotation_flags(doc, d);
+            let kind = annotation_kind(doc, d);
             out.push(Summary {
                 page,
                 index,
                 subtype,
+                kind,
                 author: text_value(doc, d, b"T"),
                 author_id: text_value(doc, d, AUTHOR_ID_KEY),
                 contents: text_value(doc, d, b"Contents"),
@@ -2110,6 +2114,16 @@ fn fill_of(d: &Dict) -> Option<Rgb> {
         _ => return None,
     };
     finite(&rgb).then(|| rgb.map(|x| x.clamp(0.0, 1.0)))
+}
+
+/// An annotation's kind as the kit's commands and object model name it
+/// ([`kition_pdf_model::annotation_kind`]): `rectangle` for `/Square`, `arrow` for a line with an
+/// open arrow at its end, `cloud`, `callout`, `replace` from the intent, and so on.
+pub fn annotation_kind(doc: &Document, d: &Dict) -> String {
+    let subtype = d.name(b"Subtype").map(|s| String::from_utf8_lossy(s).into_owned()).unwrap_or_default();
+    let intent = d.get(b"IT").and_then(|o| doc.resolve(o).as_name().map(|n| String::from_utf8_lossy(n).into_owned()));
+    let arrow = subtype == "Line" && line_endings_of(d).as_deref() == Some(&[LineEnding::None, LineEnding::OpenArrow][..]);
+    kition_pdf_model::annotation_kind(&subtype, intent.as_deref(), arrow, d.contains(b"CL"))
 }
 
 /// `/LE` for a line, polyline or callout. Unknown names yield `None` so the control stays hidden.

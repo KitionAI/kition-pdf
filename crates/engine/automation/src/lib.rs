@@ -1987,7 +1987,7 @@ fn info(d: &Document) -> Value {
         // A member the annotation does not have is left out; `modified` is ISO 8601 UTC, as the
         // object model's `Annotation` reads it.
         "annotations": i.annotations.iter().map(|a| {
-            let mut entry = json!({ "page": page1(a.page), "type": a.subtype, "rect": view_rect(i, a.page, a.rect) });
+            let mut entry = json!({ "page": page1(a.page), "kind": a.kind, "rect": view_rect(i, a.page, a.rect) });
             let modified = objects
                 .page(a.page as u64 + 1)
                 .and_then(|page| page.comments.iter().find(|c| c.index == a.index + 1))

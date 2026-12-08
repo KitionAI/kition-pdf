@@ -129,10 +129,13 @@ Members the kit keeps for the file and writes back unchanged:
 
 Every other member is regenerated: the `Page`, `Annotation`, `Link`, `Field`, `Bookmark`,
 `CommentThread` and `Comment` objects are derived from the document after each change and never
-written back. A projection's member that names something of the file uses the file's word for it:
-an annotation's `type` (`Highlight`, `Text`), a review `status` and `state` (`Accepted`), a widget's
-appearance `state` and `onState` (`Yes`, `Off`); a field's `flags` are the PDF's field flags and its
-`align` the PDF's quadding (0 left, 1 centred, 2 right). A field's `actions` is a SHA-256 of its
+written back. An annotation's and a field's `kind` is the word the kit's commands use
+(`comment.add`'s `rectangle`, `oval`, `textbox`, `arrow`, `cloud`; `form.addField`'s `checkbox`), not
+the PDF's subtype name (`Square`, `Circle`, `FreeText`), which stays in the code that reads and writes
+the file. Other members that name something of the file use the file's word for it: a review
+`status` and `state` (`Accepted`), a widget's appearance `state` and `onState` (`Yes`, `Off`); a
+field's `flags` are the PDF's field flags and its `align` the PDF's quadding (0 left, 1 centred, 2
+right). A field's `actions` is a SHA-256 of its
 scripts and button action, so a change to them shows, not the scripts.
 
 ## What can be linked to

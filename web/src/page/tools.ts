@@ -34,10 +34,8 @@ export type ToolStyle = { color: string; opacity: number; width: number }
 export type ToolDef = {
   id: ToolId
   kind: ToolKind
-  /** The `comment.add` type it makes (`addText` makes page text with `page.addText`). */
+  /** The `comment.add` kind it makes, which `comment.list` reads back as the thread's `kind` (`addText` makes page text with `page.addText`). */
   type: string | null
-  /** The comment type `comment.list` answers for what it makes (its subtype). */
-  subtype: string | null
   /** A one-shot tool goes back to Select once it has made one (unless kept); the others stay. */
   oneShot: boolean
   /** Whether the line width applies, and its smallest value. */
@@ -52,19 +50,19 @@ export type ToolDef = {
 }
 
 export const TOOLS: readonly ToolDef[] = [
-  { id: 'select', kind: 'view', type: null, subtype: null, oneShot: false, width: null, opacity: false, selects: false, section: 0, shortcut: 'V' },
-  { id: 'hand', kind: 'view', type: null, subtype: null, oneShot: false, width: null, opacity: false, selects: false, section: 0, shortcut: 'H' },
-  { id: 'note', kind: 'place', type: 'note', subtype: 'Text', oneShot: true, width: null, opacity: true, selects: true, section: 1 },
-  { id: 'textbox', kind: 'place', type: 'textbox', subtype: 'FreeText', oneShot: true, width: { min: 0 }, opacity: true, selects: true, section: 1 },
-  { id: 'addText', kind: 'place', type: null, subtype: null, oneShot: true, width: null, opacity: false, selects: false, section: 1 },
-  { id: 'highlight', kind: 'markup', type: 'highlight', subtype: 'Highlight', oneShot: false, width: null, opacity: true, selects: true, section: 2 },
-  { id: 'underline', kind: 'markup', type: 'underline', subtype: 'Underline', oneShot: false, width: null, opacity: true, selects: true, section: 2 },
-  { id: 'strikeout', kind: 'markup', type: 'strikeout', subtype: 'StrikeOut', oneShot: false, width: null, opacity: true, selects: true, section: 2 },
-  { id: 'ink', kind: 'ink', type: 'ink', subtype: 'Ink', oneShot: false, width: { min: 0.5 }, opacity: true, selects: false, section: 3 },
-  { id: 'rectangle', kind: 'shape', type: 'rectangle', subtype: 'Square', oneShot: false, width: { min: 0.5 }, opacity: true, selects: true, section: 3 },
-  { id: 'oval', kind: 'shape', type: 'oval', subtype: 'Circle', oneShot: false, width: { min: 0.5 }, opacity: true, selects: true, section: 3 },
-  { id: 'line', kind: 'shape', type: 'line', subtype: 'Line', oneShot: false, width: { min: 0.5 }, opacity: true, selects: true, section: 3 },
-  { id: 'arrow', kind: 'shape', type: 'arrow', subtype: 'Line', oneShot: false, width: { min: 0.5 }, opacity: true, selects: true, section: 3 },
+  { id: 'select', kind: 'view', type: null, oneShot: false, width: null, opacity: false, selects: false, section: 0, shortcut: 'V' },
+  { id: 'hand', kind: 'view', type: null, oneShot: false, width: null, opacity: false, selects: false, section: 0, shortcut: 'H' },
+  { id: 'note', kind: 'place', type: 'note', oneShot: true, width: null, opacity: true, selects: true, section: 1 },
+  { id: 'textbox', kind: 'place', type: 'textbox', oneShot: true, width: { min: 0 }, opacity: true, selects: true, section: 1 },
+  { id: 'addText', kind: 'place', type: null, oneShot: true, width: null, opacity: false, selects: false, section: 1 },
+  { id: 'highlight', kind: 'markup', type: 'highlight', oneShot: false, width: null, opacity: true, selects: true, section: 2 },
+  { id: 'underline', kind: 'markup', type: 'underline', oneShot: false, width: null, opacity: true, selects: true, section: 2 },
+  { id: 'strikeout', kind: 'markup', type: 'strikeout', oneShot: false, width: null, opacity: true, selects: true, section: 2 },
+  { id: 'ink', kind: 'ink', type: 'ink', oneShot: false, width: { min: 0.5 }, opacity: true, selects: false, section: 3 },
+  { id: 'rectangle', kind: 'shape', type: 'rectangle', oneShot: false, width: { min: 0.5 }, opacity: true, selects: true, section: 3 },
+  { id: 'oval', kind: 'shape', type: 'oval', oneShot: false, width: { min: 0.5 }, opacity: true, selects: true, section: 3 },
+  { id: 'line', kind: 'shape', type: 'line', oneShot: false, width: { min: 0.5 }, opacity: true, selects: true, section: 3 },
+  { id: 'arrow', kind: 'shape', type: 'arrow', oneShot: false, width: { min: 0.5 }, opacity: true, selects: true, section: 3 },
 ]
 
 export function toolDef(id: ToolId): ToolDef {

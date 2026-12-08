@@ -296,7 +296,7 @@ impl Automation {
     /// Every thread of the document in document order, as `comment.list` answers them: the
     /// object model's `CommentThread` and `Comment` objects (`kition_pdf_engine::projection`,
     /// `ThreadView`), and this kit's own members of the thread's annotation (`page`, `index`,
-    /// `type`, `rect` and `rects` in view space, `color`, `reviewState`, `marked`, `locked`).
+    /// `kind`, `rect` and `rects` in view space, `color`, `reviewState`, `marked`, `locked`).
     fn threads(&self, a: &Args) -> Result<Vec<Value>> {
         let doc = self.doc(a)?;
         let all = self.comments(a)?;
@@ -313,8 +313,8 @@ impl Automation {
                 let mut entry = thread.tool_json();
                 entry["page"] = json!(thread.page + 1);
                 entry["index"] = json!(thread.index);
-                if let Some(subtype) = field("type") {
-                    entry["type"] = subtype;
+                if let Some(kind) = field("kind") {
+                    entry["kind"] = kind;
                 }
                 entry["rect"] = json!(thread.rect);
                 // The colour as the object model writes one (`{"rgb": "#RRGGBB"}`, `{"gray": g}`,

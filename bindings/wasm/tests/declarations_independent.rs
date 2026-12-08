@@ -49,7 +49,7 @@ fn link(doc: &mut PdfDocument, page: u64) -> u64 {
 
 /// The place in `/Annots` (from 1) of page 3's text box.
 fn text_box(doc: &PdfDocument) -> u64 {
-    doc.objects().pages[2].comments.iter().find(|c| c.fields["type"] == "FreeText").unwrap().index as u64
+    doc.objects().pages[2].comments.iter().find(|c| c.fields["kind"] == "textbox").unwrap().index as u64
 }
 
 /// One row: the command, its parameters, the objects held with their fields, the windows held
@@ -191,13 +191,13 @@ fn readings(doc: &mut PdfDocument) -> Vec<Row> {
         // annot set_marked: copies /Rect.
         row("comment.mark", json!({ "id": c31, "marked": true }), &[("comment:3/1", &["marked", "pdfRect"])], &[], &[]),
         row("comment.lock", json!({ "id": c31, "locked": true }), &[("comment:3/1", &["locked"])], &[], &[]),
-        row("comment.edit", json!({ "id": c21, "body": "x" }), &[("comment:2/1", &["contents", "type"])], &[], &[]),
+        row("comment.edit", json!({ "id": c21, "body": "x" }), &[("comment:2/1", &["contents", "kind"])], &[], &[]),
         // New text in a text box refits the box (annot set_contents fitted_box: /Rect, /BS).
         // was: the text only.
         row(
             "comment.edit",
             json!({ "id": ctb, "body": "longer text" }),
-            &[(&format!("comment:3/{tb}"), &["contents", "type", "pdfRect", "width"])],
+            &[(&format!("comment:3/{tb}"), &["contents", "kind", "pdfRect", "width"])],
             &[],
             &[],
         ),
@@ -250,7 +250,7 @@ fn readings(doc: &mut PdfDocument) -> Vec<Row> {
         row(
             "form.fill",
             json!({ "values": { "F2": "x" } }),
-            &[("field:F2", &["value", "type", "maxLength", "actions", "appearance", "align", "name"])],
+            &[("field:F2", &["value", "kind", "maxLength", "actions", "appearance", "align", "name"])],
             &[],
             &["calculations", "fill-inputs"],
         ),
@@ -289,7 +289,7 @@ fn readings(doc: &mut PdfDocument) -> Vec<Row> {
         row(
             "form.addField",
             json!({ "page": 2, "kind": "radio", "rect": [72, 400, 90, 418], "group": "R", "export": "Two" }),
-            &[("page:2", G), ("field:R", &["type", "name"])],
+            &[("page:2", G), ("field:R", &["kind", "name"])],
             &[("pdf", "pages")],
             &["field"],
         ),

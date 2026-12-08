@@ -707,8 +707,8 @@ pub fn project_keyed(doc: &Document, key: &dyn Fn(u32) -> String) -> Projection 
             let stored_rect = numbers(doc, annot.get(b"Rect"));
             let f = &mut comment.fields;
             f.insert("id".into(), json!(comment.id));
-            if let Some(subtype) = name(doc, annot, b"Subtype") {
-                f.insert("type".into(), json!(subtype));
+            if name(doc, annot, b"Subtype").is_some() {
+                f.insert("kind".into(), json!(kition_pdf_annot::annotation_kind(doc, annot)));
             }
             f.insert("index".into(), json!(comment.index));
             if let Some(contents) = &contents {
@@ -793,7 +793,7 @@ pub fn project_keyed(doc: &Document, key: &dyn Fn(u32) -> String) -> Projection 
         let mut f = Map::new();
         f.insert("id".into(), json!(id));
         f.insert("name".into(), json!(field.name));
-        f.insert("type".into(), json!(kind_name(field.kind)));
+        f.insert("kind".into(), json!(kind_name(field.kind)));
         f.insert("value".into(), json!(field.value));
         f.insert("default".into(), json!(field.default));
         f.insert("flags".into(), json!(field.flags));
@@ -1050,8 +1050,8 @@ pub fn stamp(doc: &mut Document, before: &Document, all: bool, key: &dyn Fn(u32)
             let Some(obj) = comment.obj else { continue };
             // A copied annotation may carry an original's /NM. The projection detects the
             // duplicate; stamp the new object with its own identity before saving it.
-            let subtype = comment.fields.get("type").and_then(Value::as_str).unwrap_or_default();
-            let new = !existed(obj.num, subtype.as_bytes(), b"Subtype");
+            let subtype = doc.get(obj).as_dict().and_then(|dict| dict.name(b"Subtype")).map(<[u8]>::to_vec).unwrap_or_default();
+            let new = !existed(obj.num, &subtype, b"Subtype");
             if new || all {
                 let id = if new { fresh_id() } else { comment.id.clone() };
                 let _ = doc.update_dict(obj, |dict| dict.set(b"NM".to_vec(), PdfString::text(&id)));

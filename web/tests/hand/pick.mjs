@@ -160,7 +160,7 @@ try {
     await until(async () => (await added()).length === 2, 60)
     const centre = (item) => [(item.rect[0] + item.rect[2]) / 2, (item.rect[1] + item.rect[3]) / 2]
     let made = await added()
-    await step('Check stays on: each click puts a 12 pt check mark centred on it', made.length === 2 && made.every((item) => item.type === 'Stamp' && Math.abs(item.rect[2] - item.rect[0] - 12) < 0.6) && near(centre(made[0]), [100, 500], 2) && near(centre(made[1]), [150, 500], 2), JSON.stringify(made.map((item) => [item.type, item.rect])))
+    await step('Check stays on: each click puts a 12 pt check mark centred on it', made.length === 2 && made.every((item) => item.kind === 'stamp' && Math.abs(item.rect[2] - item.rect[0] - 12) < 0.6) && near(centre(made[0]), [100, 500], 2) && near(centre(made[1]), [150, 500], 2), JSON.stringify(made.map((item) => [item.kind, item.rect])))
     await drag(2, [200, 500], [260, 540])
     await settle(800)
     await step('a drag puts nothing', (await added()).length === 2)
@@ -181,7 +181,7 @@ try {
   })
 
   await part('redact selection', async () => {
-    const marks = async () => (await comments()).filter((item) => item.type === 'Redact')
+    const marks = async () => (await comments()).filter((item) => item.kind === 'redaction')
     const bar = () => kit.getByTestId('pdf-selection-bar')
     const selectLine = async (i) => {
       const from = await toScreen(0, 70, lineMiddle(i))

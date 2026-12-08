@@ -51,7 +51,7 @@ try {
     await until(async () => (await added(before)).length === 1, 60)
     const made = await added(before)
     await step('Highlight with a line selected opens no dialog', (await dialogs()) === 0)
-    await step('Highlight with a line selected highlights it', made.length === 1 && made[0].type === 'Highlight' && made[0].page === 1 && onLine(made[0].rect, 5), JSON.stringify(made.map((item) => [item.type, item.page, item.rect])))
+    await step('Highlight with a line selected highlights it', made.length === 1 && made[0].kind === 'highlight' && made[0].page === 1 && onLine(made[0].rect, 5), JSON.stringify(made.map((item) => [item.kind, item.page, item.rect])))
     await step('the selection is cleared after marking', (await kit.getByTestId('pdf-selection-highlight').count()) === 0)
   })
 
@@ -62,7 +62,7 @@ try {
     await page.mouse.up()
     await until(async () => (await bar().count()) === 1, 40)
     await step('the selection bar shows once the drag is let go', (await bar().count()) === 1)
-    for (const [name, type, line] of [['underline', 'Underline', 9], ['strikeout', 'StrikeOut', 11]]) {
+    for (const [name, kind, line] of [['underline', 'underline', 9], ['strikeout', 'strikeout', 11]]) {
       if (line !== 9) {
         before = await comments()
         await selectLine(0, line)
@@ -70,7 +70,7 @@ try {
       await kit.getByTestId(`pdf-bar-${name}`).click()
       await until(async () => (await added(before)).length === 1, 60)
       const made = await added(before)
-      await step(`the bar's ${name} marks the selected line`, made.length === 1 && made[0].type === type && onLine(made[0].rect, line), JSON.stringify(made.map((item) => [item.type, item.rect])))
+      await step(`the bar's ${name} marks the selected line`, made.length === 1 && made[0].kind === kind && onLine(made[0].rect, line), JSON.stringify(made.map((item) => [item.kind, item.rect])))
     }
     // Add comment: a highlight with a note.
     before = await comments()
@@ -81,7 +81,7 @@ try {
     await kit.getByTestId('pdf-selection-post').click()
     await until(async () => (await added(before)).length === 1, 60)
     const made = await added(before)
-    await step('the bar\'s Add comment makes a highlight with the note', made.length === 1 && made[0].type === 'Highlight' && made[0].comments[0].body === 'Bar note' && onLine(made[0].rect, 13), JSON.stringify(made.map((item) => [item.type, item.comments[0].body])))
+    await step('the bar\'s Add comment makes a highlight with the note', made.length === 1 && made[0].kind === 'highlight' && made[0].comments[0].body === 'Bar note' && onLine(made[0].rect, 13), JSON.stringify(made.map((item) => [item.kind, item.comments[0].body])))
     // Copy puts the bar away and keeps the selection.
     await selectLine(0, 15)
     await kit.getByTestId('pdf-bar-copy').click()
@@ -110,7 +110,7 @@ try {
     await kit.getByTestId('pdf-highlight').click()
     await until(async () => (await added(before)).length === 2, 60)
     const made = await added(before)
-    await step('a selection across two pages highlights each page', made.length === 2 && made.some((item) => item.page === 1) && made.some((item) => item.page === 2) && made.every((item) => item.type === 'Highlight'), JSON.stringify(made.map((item) => [item.page, item.rect])))
+    await step('a selection across two pages highlights each page', made.length === 2 && made.some((item) => item.page === 1) && made.some((item) => item.page === 2) && made.every((item) => item.kind === 'highlight'), JSON.stringify(made.map((item) => [item.page, item.rect])))
     await press(`${mod}+0`)
   })
 
@@ -136,7 +136,7 @@ try {
     await until(async () => (await added(before)).length === 2, 60)
     const made = await added(before)
     // The fifth and the seventeenth lines of page 1 say "aurora", after "1.5 A quiet " (x about 128).
-    const onWord = (item, line) => item.page === 1 && item.type === 'Highlight' && item.rect[1] >= lineMiddle(line) - 10 && item.rect[3] <= lineMiddle(line) + 8 && item.rect[0] > 120 && item.rect[2] - item.rect[0] < 45
+    const onWord = (item, line) => item.page === 1 && item.kind === 'highlight' && item.rect[1] >= lineMiddle(line) - 10 && item.rect[3] <= lineMiddle(line) + 8 && item.rect[0] > 120 && item.rect[2] - item.rect[0] < 45
     await step('Highlight with the find bar open marks the current match, each time', made.length === 2 && onWord(made[0], 5) && onWord(made[1], 17), JSON.stringify(made.map((item) => [item.page, item.rect])))
     await press('Escape')
   })

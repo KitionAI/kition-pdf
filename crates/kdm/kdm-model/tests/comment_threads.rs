@@ -141,7 +141,7 @@ fn annotations_leave_out_what_they_do_not_have() {
     assert_eq!(
         annotation(&objects, "hl"),
         json!({
-            "id": "hl", "type": "Highlight", "index": 1, "bodySet": true, "contents": "Check this", "author": "Ada",
+            "id": "hl", "kind": "highlight", "index": 1, "bodySet": true, "contents": "Check this", "author": "Ada",
             "modified": "2026-11-20T09:00:00Z", "pdfRect": [72, 700, 200, 720], "color": { "rgb": "#FFFF00" }, "opacity": 0.5,
             "locked": false, "status": "Accepted", "marked": false
         })
@@ -149,7 +149,7 @@ fn annotations_leave_out_what_they_do_not_have() {
     assert_eq!(
         annotation(&objects, "s1"),
         json!({
-            "id": "s1", "type": "Text", "index": 3, "bodySet": true, "contents": "Accepted set by Bob", "author": "Bob",
+            "id": "s1", "kind": "note", "index": 3, "bodySet": true, "contents": "Accepted set by Bob", "author": "Bob",
             "modified": "2026-11-20T11:35:00Z", "pdfRect": [72, 700, 92, 720], "locked": false, "replyTo": "hl", "state": "Accepted",
             "marked": false
         })
@@ -157,14 +157,14 @@ fn annotations_leave_out_what_they_do_not_have() {
     assert_eq!(
         annotation(&objects, "n1"),
         json!({
-            "id": "n1", "type": "Text", "index": 5, "bodySet": true, "contents": "A note", "author": "Cy",
+            "id": "n1", "kind": "note", "index": 5, "bodySet": true, "contents": "A note", "author": "Cy",
             "modified": "2026-11-21T13:30:00Z", "pdfRect": [300, 500, 320, 520], "color": { "gray": 0.5 }, "locked": false, "marked": true
         })
     );
     assert_eq!(
         annotation(&objects, "a16"),
         json!({
-            "id": "a16", "type": "Square", "index": 7, "pdfRect": [100, 100, 200, 150], "color": { "cmyk": [0, 0, 0, 1] },
+            "id": "a16", "kind": "rectangle", "index": 7, "pdfRect": [100, 100, 200, 150], "color": { "cmyk": [0, 0, 0, 1] },
             "fill": { "rgb": "#00FF00" }, "width": 2, "locked": true, "marked": false
         })
     );

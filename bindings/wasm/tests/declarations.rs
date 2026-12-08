@@ -378,7 +378,7 @@ fn expected() -> Vec<Expected> {
     vec![
         // comments.rs comment.edit: comment_target (the thread's id; no page is named), then each
         // set member. comment.move converts its point through the page's geometry.
-        ("comment.edit", json!({ "id": "comment:2/1", "body": "x" }), &[("comment:2/1", &["contents", "type"])], &[]),
+        ("comment.edit", json!({ "id": "comment:2/1", "body": "x" }), &[("comment:2/1", &["contents", "kind"])], &[]),
         (
             "comment.move",
             json!({ "id": "comment:2/1", "anchor": { "point": { "x": 105, "y": 105 } } }),
@@ -398,7 +398,7 @@ fn expected() -> Vec<Expected> {
         (
             "form.fill",
             json!({ "values": { "F2": "x" } }),
-            &[("field:F2", &["value", "type", "maxLength", "actions", "appearance", "align", "name"])],
+            &[("field:F2", &["value", "kind", "maxLength", "actions", "appearance", "align", "name"])],
             &["calculations", "fill-inputs"],
         ),
         ("form.reset", json!({ "fields": ["F1"] }), &[("field:F1", &["value", "default", "widgets", "name"])], &["calculations"]),
