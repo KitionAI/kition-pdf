@@ -201,7 +201,7 @@ It answers `"rotated": 1`, and `pdf_inspect` then reports page 1 as 792 × 612. 
 ```json
 pdf_run {
   "path": "report.pdf",
-  "steps": [{ "command": "page.addText", "params": { "page": 1, "at": [72, 60], "text": "Quarterly report", "size": 24, "bold": true } }]
+  "steps": [{ "command": "page.addText", "params": { "page": 1, "at": [72, 60], "text": "Quarterly report", "fontSize": 24, "bold": true } }]
 }
 ```
 

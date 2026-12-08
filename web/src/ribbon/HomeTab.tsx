@@ -185,7 +185,7 @@ export function HomeTab({ info, current, targets, onPage, onZoom, onFullScreen, 
           <NamedButton icon={Strikethrough} label={t('strikethrough')} pressed={tool === 'strikeout'} disabled={!editable || !enabled('comment.add')} onClick={() => (tool === 'strikeout' ? onTool('select') : markup('strikeout'))} data-testid="pdf-strikeout" />
           <RibbonMenu icon={More} label={t('commentMore')} disabled={!editable} testId="pdf-comment-more">
             <MenuItem icon={MessageSquarePlus} label={t('noteDialog')} disabled={!enabled('comment.add')} onSelect={() => ask('comment.add')} testId="pdf-note-dialog" />
-            <MenuItem icon={Highlighter} label={t('highlightDialog')} disabled={!enabled('comment.add')} onSelect={() => ask('comment.add', { type: 'highlight', find: '' })} testId="pdf-highlight-dialog" />
+            <MenuItem icon={Highlighter} label={t('highlightDialog')} disabled={!enabled('comment.add')} onSelect={() => ask('comment.add', { kind: 'highlight', find: '' })} testId="pdf-highlight-dialog" />
             <MenuItem icon={Type} label={t('addTextDialog')} disabled={!enabled('page.addText')} onSelect={() => ask('page.addText')} testId="pdf-add-text-dialog" />
           </RibbonMenu>
         </RibbonStack>

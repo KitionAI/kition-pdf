@@ -56,7 +56,7 @@ fn callout_leaders_stay_outside_the_box_and_land_square() {
         ([300.0, 560.0, 440.0, 604.0], [500.0, 700.0], Some([370.0, 580.0])),
     ];
     for (rect, to, knee) in callouts {
-        let mut params = json!({ "page": 1, "type": "callout", "rect": rect, "to": to, "body": "42% up on Q2: split the recall from routine work.", "fontSize": 9.5 });
+        let mut params = json!({ "page": 1, "kind": "callout", "rect": rect, "to": to, "body": "42% up on Q2: split the recall from routine work.", "fontSize": 9.5 });
         if let Some(knee) = knee {
             params["knee"] = json!(knee);
         }

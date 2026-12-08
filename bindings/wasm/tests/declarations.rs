@@ -88,8 +88,8 @@ pub fn fixture() -> PdfDocument {
     }
     for n in 1..=3 {
         doc.execute("page.addText", json!({ "page": n, "at": [72, 60], "text": format!("Page {n}") })).unwrap();
-        doc.execute("comment.add", json!({ "page": n, "type": "note", "at": [100, 100], "body": format!("note {n}") })).unwrap();
-        doc.execute("form.addField", json!({ "page": n, "type": "text", "rect": [72, 600, 300, 624], "name": format!("F{n}") })).unwrap();
+        doc.execute("comment.add", json!({ "page": n, "kind": "note", "at": [100, 100], "body": format!("note {n}") })).unwrap();
+        doc.execute("form.addField", json!({ "page": n, "kind": "text", "rect": [72, 600, 300, 624], "name": format!("F{n}") })).unwrap();
         doc.execute("bookmark.add", json!({ "page": n, "title": format!("B{n}") })).unwrap();
         doc.execute("link.add", json!({ "page": n, "rect": [100, 300, 200, 320], "url": format!("https://example.com/{n}") })).unwrap();
     }
@@ -224,9 +224,9 @@ fn writes() -> Vec<(&'static str, Value)> {
         ("link.edit", json!({ "page": 1, "index": 3, "url": "https://example.com/z" })),
         ("link.delete", json!({ "page": 2, "index": 3 })),
         ("bookmark.add", json!({ "page": 1, "title": "New", "position": 1 })),
-        ("comment.add", json!({ "page": 2, "type": "note", "at": [300, 300], "body": "n" })),
+        ("comment.add", json!({ "page": 2, "kind": "note", "at": [300, 300], "body": "n" })),
         ("page.addText", json!({ "page": 3, "at": [72, 200], "text": "t" })),
-        ("form.addField", json!({ "page": 1, "type": "text", "rect": [72, 400, 300, 424], "name": "New" })),
+        ("form.addField", json!({ "page": 1, "kind": "text", "rect": [72, 400, 300, 424], "name": "New" })),
         ("file.setInitialView", json!({ "layout": "single" })),
         ("page.number", json!({ "from": 1, "to": 2, "style": "upperRoman" })),
     ]
@@ -392,8 +392,8 @@ fn expected() -> Vec<Expected> {
         ("comment.delete", json!({ "id": "comment:3/1" }), &[("comment:3/1", &["*"])], &[]),
         ("comment.reply", json!({ "id": "comment:2/1", "body": "r" }), &[("comment:2/1", &["pdfRect", "color"])], &[]),
         // comments.rs comment.add: the page, a point converted through its geometry; `find` reads its text.
-        ("comment.add", json!({ "page": 2, "type": "note", "at": [300, 300], "body": "n" }), &[("page:2", G)], &[]),
-        ("comment.add", json!({ "page": 1, "type": "highlight", "find": "Page" }), &[("page:1", G)], &["text"]),
+        ("comment.add", json!({ "page": 2, "kind": "note", "at": [300, 300], "body": "n" }), &[("page:2", G)], &[]),
+        ("comment.add", json!({ "page": 1, "kind": "highlight", "find": "Page" }), &[("page:1", G)], &["text"]),
         // forms.rs form.fill: each named field's value (and the check box states showing it).
         (
             "form.fill",
@@ -416,7 +416,7 @@ fn expected() -> Vec<Expected> {
         ("form.setProps", json!({ "field": "F1", "required": true }), &[("field:F1", &["flags", "name"])], &[]),
         ("form.setProps", json!({ "field": "F2", "maxLength": 5 }), &[("field:F2", &["maxLength", "name"])], &[]),
         ("form.deleteField", json!({ "field": "F1" }), &[("field:F1", &["*"])], &[]),
-        ("form.addField", json!({ "page": 1, "type": "text", "rect": [72, 400, 300, 424], "name": "New" }), &[("page:1", G)], &["field"]),
+        ("form.addField", json!({ "page": 1, "kind": "text", "rect": [72, 400, 300, 424], "name": "New" }), &[("page:1", G)], &["field"]),
         ("form.setScript", json!({ "field": "F1", "event": "calculate", "script": "1" }), &[("field:F1", &["actions", "name"])], &[]),
         // lib.rs page tools: the pages named by number.
         ("page.rotate", json!({ "pages": [2], "degrees": 90 }), &[("page:2", &["rotation"])], &[]),

@@ -410,7 +410,7 @@ impl Automation {
         }
         let page = page as usize - 1;
         let info = self.doc(a)?.info.pages[page].clone();
-        let kind = a.opt_str("type")?.unwrap_or("note");
+        let kind = a.opt_str("kind")?.unwrap_or("note");
         // A note, stamp, caret or attachment is placed at `at`, or at the anchor's point.
         let at = |why: &str| -> Result<[f64; 2]> {
             match (a.nums::<2>("at")?, anchor.point) {
@@ -598,7 +598,11 @@ impl Automation {
                     let [x, y] = at("a caret (the insertion point on the baseline)")?;
                     Shape::Caret { rect: rect_to_user(&info, [x - 4.0, y, x + 4.0, y + 8.0]) }
                 }
-                other => return Err(ToolError::InvalidArgs(format!("unknown comment type {other:?}"))),
+                other => {
+                    return Err(ToolError::InvalidArgs(format!(
+                        "kind: unknown comment kind {other:?}; use one of note, highlight, underline, strikeout, squiggly, replace, rectangle, oval, line, arrow, ink, textbox, stamp, polygon, cloud, polyline, callout, caret, attachment"
+                    )));
+                }
             }
         };
         let mut style = Style::default_for(&shape);
@@ -629,7 +633,7 @@ impl Automation {
             // The thread is the strikeout; the caret holding the text replies to it.
             let added = self.added_since(a, &before, |c| c.page == page && c.in_reply_to.is_none())?;
             out["comment"] =
-                json!({ "id": added.as_ref().map(|c| c.0.clone()), "page": page + 1, "index": added.map(|c| c.1 + 1), "type": "replace" });
+                json!({ "id": added.as_ref().map(|c| c.0.clone()), "page": page + 1, "index": added.map(|c| c.1 + 1), "kind": "replace" });
             return Ok(out);
         }
         let marked = match &shape {
@@ -682,7 +686,7 @@ impl Automation {
         let [x, y] = a.need::<2>("at", "Fill & Sign")?;
         let at = to_user(&info, x, y);
         let author = author_of(a)?;
-        let kind = a.str("type")?;
+        let kind = a.str("kind")?;
         if let Some(path) = a.opt_str("path")? {
             if !matches!(kind, "signature" | "initials") || a.opt_str("text")?.is_some() {
                 return Err(ToolError::InvalidArgs("path is only for an image signature or initials; pass either path or text".into()));
@@ -726,7 +730,11 @@ impl Automation {
                     "cross" => FillMark::Cross,
                     "dot" => FillMark::Dot,
                     "line" => FillMark::Line,
-                    other => return Err(ToolError::InvalidArgs(format!("unknown type {other:?}"))),
+                    other => {
+                        return Err(ToolError::InvalidArgs(format!(
+                            "kind: unknown mark {other:?}; use one of text, check, cross, dot, line, date, signature, initials"
+                        )));
+                    }
                 };
                 let (w, h) = if mark == FillMark::Line { (36.0, 4.0) } else { (12.0, 12.0) };
                 (Shape::Mark { rect: [at[0] - w / 2.0, at[1] - h / 2.0, at[0] + w / 2.0, at[1] + h / 2.0], mark }, String::new())

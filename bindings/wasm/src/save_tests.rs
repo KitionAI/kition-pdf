@@ -13,7 +13,7 @@ fn original() -> Vec<u8> {
 }
 
 fn note(doc: &mut PdfDocument, text: &str) {
-    doc.execute("comment.add", json!({"page":1,"type":"note","at":[24,24],"body":text})).unwrap();
+    doc.execute("comment.add", json!({"page":1,"kind":"note","at":[24,24],"body":text})).unwrap();
 }
 
 fn comment_count(doc: &mut PdfDocument) -> usize {

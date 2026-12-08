@@ -16,12 +16,12 @@ const NAME: &str = "Reread.pdf";
 fn fixture() -> Vec<u8> {
     let mut doc = PdfDocument::create(NAME, 612, 792).unwrap();
     doc.execute("page.insertBlank", json!({ "at": 2 })).unwrap();
-    doc.execute("form.addField", json!({ "page": 1, "type": "text", "rect": [72, 600, 300, 624], "name": "Name" })).unwrap();
+    doc.execute("form.addField", json!({ "page": 1, "kind": "text", "rect": [72, 600, 300, 624], "name": "Name" })).unwrap();
     doc.save(None).unwrap()
 }
 
 fn note(doc: &mut PdfDocument, page: u32, text: &str) {
-    doc.execute("comment.add", json!({ "page": page, "type": "note", "at": [100, 100], "body": text })).unwrap();
+    doc.execute("comment.add", json!({ "page": page, "kind": "note", "at": [100, 100], "body": text })).unwrap();
 }
 
 fn notes(doc: &mut PdfDocument, page: u32) -> Vec<String> {
@@ -74,7 +74,7 @@ fn a_reread_keeps_the_sessions_undo_and_the_files_edit() {
 fn an_agents_undo_after_a_reread_keeps_the_other_programs_fill() {
     let mut live = PdfDocument::open(NAME, &fixture()).unwrap();
     let agent = Origin::agent("agent:test");
-    live.execute_as("comment.add", json!({ "page": 2, "type": "note", "at": [10, 10], "body": "agent" }), &agent).unwrap();
+    live.execute_as("comment.add", json!({ "page": 2, "kind": "note", "at": [10, 10], "body": "agent" }), &agent).unwrap();
     let saved = live.save(None).unwrap();
     live.mark_saved();
     let (_, fresh) = reread(&saved, |other| {

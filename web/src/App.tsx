@@ -211,7 +211,7 @@ export function App({ host, phrase }: { host: HostConnection; phrase: Phrases })
     ...session,
     run: async (command: string, params: Record<string, unknown> = {}, damage?: RasterRect | null, options?: Parameters<typeof session.run>[3]) => {
       let given = params
-      if (command === 'comment.add' && !('type' in params) && params.page === undefined && params.anchor === undefined) {
+      if (command === 'comment.add' && !('kind' in params) && params.page === undefined && params.anchor === undefined) {
         given = { ...(pendingNew.current ?? newCommentAt.current()), ...params }
         pendingNew.current = null
       }
@@ -523,7 +523,7 @@ export function App({ host, phrase }: { host: HostConnection; phrase: Phrases })
   }
   /** One markup comment per run (a page each), in its tool's look, as one undo step; answers the last one's result. */
   const markRuns = async (type: MarkupType, runs: readonly MarkupRun[], body?: string) =>
-    runAsOneStep(runs.map((run) => ({ command: 'comment.add', params: { type, page: run.page, quads: run.quads, ...(body ? { body } : {}), ...styleParams(type, stylesRef.current[type]) } })))
+    runAsOneStep(runs.map((run) => ({ command: 'comment.add', params: { kind: type, page: run.page, quads: run.quads, ...(body ? { body } : {}), ...styleParams(type, stylesRef.current[type]) } })))
   // The selection's bar shows once the drag is let go, until Copy puts it away.
   const [barHidden, setBarHidden] = useState<unknown>(null)
   const showBar = !!selection.selected?.text && !selection.dragging && barHidden !== selection.selected && toolId === 'select' && !picking && !fillMark
@@ -1273,7 +1273,7 @@ export function App({ host, phrase }: { host: HostConnection; phrase: Phrases })
     // A shape is selected once made; an area highlight, like a text one, is not.
     const selects = def.selects && def.kind !== 'markup'
     if (!selects) choosePageComment(null)
-    void leased.run('comment.add', { type: def.type, page, ...geometry, ...styleParams(tool, stylesRef.current[tool]) }).then((answer) => {
+    void leased.run('comment.add', { kind: def.type, page, ...geometry, ...styleParams(tool, stylesRef.current[tool]) }).then((answer) => {
       if (answer != null && selects) void chooseMade(answer, tool)
     })
   }
@@ -1355,7 +1355,7 @@ export function App({ host, phrase }: { host: HostConnection; phrase: Phrases })
     pages,
     place: (mark, page, point) => {
       if (mark === 'text') setCard({ kind: 'new', tool: 'fillText', page, point, rect: null })
-      else void leased.run('fillSign.add', { page, type: mark, at: point })
+      else void leased.run('fillSign.add', { page, kind: mark, at: point })
     },
   })
   // The view's tools: Marquee Zoom and the Loupe, on over the tool in use until V or Escape.
@@ -1671,18 +1671,18 @@ export function App({ host, phrase }: { host: HostConnection; phrase: Phrases })
     const { tool, page, point } = open
     if (tool === 'fillText') {
       // Fill & Sign text: 10 pt at the click; empty text is nothing. The tool stays on.
-      if (text.trim()) void leased.run('fillSign.add', { page, type: 'text', at: point.map(round2), text })
+      if (text.trim()) void leased.run('fillSign.add', { page, kind: 'text', at: point.map(round2), text })
       return
     }
     const style = styleParams(tool, stylesRef.current[tool])
     if (tool === 'note') {
-      void leased.run('comment.add', { type: 'note', page, at: point.map(round2), body: text, ...style }).then((answer) => { if (answer != null) void chooseMade(answer, tool) })
+      void leased.run('comment.add', { kind: 'note', page, at: point.map(round2), body: text, ...style }).then((answer) => { if (answer != null) void chooseMade(answer, tool) })
     } else if (tool === 'textbox') {
       // A text box without text is nothing.
       if (!text.trim()) return
       const area = pages[page - 1]?.area
       const rect = open.rect ?? fitTextBox(text, point, measureLine, ...pageSize(area))
-      void leased.run('comment.add', { type: 'textbox', page, rect, body: text, ...style }).then((answer) => { if (answer != null) void chooseMade(answer, tool) })
+      void leased.run('comment.add', { kind: 'textbox', page, rect, body: text, ...style }).then((answer) => { if (answer != null) void chooseMade(answer, tool) })
     } else {
       if (!text.trim()) return
       void leased.run('page.addText', { page, at: point.map(round2), text, ...(style.color ? { color: style.color } : {}) })
@@ -1967,11 +1967,11 @@ export function App({ host, phrase }: { host: HostConnection; phrase: Phrases })
     const runs = selection.selected?.text ? selectionRuns(selection.selected) : []
     if (runs.length) {
       selection.clear()
-      return { type: 'highlight', page: runs[0].page, quads: runs[0].quads, ...styleParams('highlight', stylesRef.current.highlight) }
+      return { kind: 'highlight', page: runs[0].page, quads: runs[0].quads, ...styleParams('highlight', stylesRef.current.highlight) }
     }
     const click = where.current.click
     const page = click?.page ?? current + 1
-    return { type: 'note', page, at: click && click.page === page ? click.point.map(round2) : [72, 72], ...styleParams('note', stylesRef.current.note) }
+    return { kind: 'note', page, at: click && click.page === page ? click.point.map(round2) : [72, 72], ...styleParams('note', stylesRef.current.note) }
   }
   // The frame's comments (KitCommon CM-C): the selection's place names the new thread's field, and
   // fixes where it goes (the selection may be gone by the time the comment is sent); the times as

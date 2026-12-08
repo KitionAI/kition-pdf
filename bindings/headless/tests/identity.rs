@@ -38,7 +38,7 @@ fn report() -> Vec<u8> {
     doc.execute("page.insertBlank", json!({ "at": 2 })).unwrap();
     let first = doc.save(None).unwrap();
     let mut doc = PdfDocument::open("Report.pdf", &first).unwrap();
-    doc.execute("comment.add", json!({ "page": 1, "type": "note", "at": [100, 100], "body": "Kept" })).unwrap();
+    doc.execute("comment.add", json!({ "page": 1, "kind": "note", "at": [100, 100], "body": "Kept" })).unwrap();
     doc.save(None).unwrap()
 }
 
@@ -116,7 +116,7 @@ async fn a_pdf_another_program_wrote_carries_none_until_the_kit_saves_it() {
     // Opening and saving it unchanged writes nothing; the first save with an edit writes its id.
     let mut doc = PdfDocument::open("Plain.pdf", &bytes).unwrap();
     assert_eq!(doc.save(None).unwrap(), bytes, "an unchanged save leaves the file alone");
-    doc.execute("comment.add", json!({ "page": 1, "type": "note", "at": [50, 50], "body": "First" })).unwrap();
+    doc.execute("comment.add", json!({ "page": 1, "kind": "note", "at": [50, 50], "body": "First" })).unwrap();
     let saved = doc.save(None).unwrap();
     assert!(saved.starts_with(&bytes));
     std::fs::write(dir.join("Plain.pdf"), &saved).unwrap();

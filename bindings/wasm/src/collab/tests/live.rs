@@ -42,7 +42,7 @@ fn pair() -> Vec<PdfDocument> {
     let mut original = PdfDocument::create("test.pdf", 600, 800).unwrap();
     original.execute("page.insertBlank", json!({"at":2})).unwrap();
     for page in [1, 2] {
-        original.execute("comment.add", json!({"page":page,"type":"note","at":[45,60],"body":format!("n{page}")})).unwrap();
+        original.execute("comment.add", json!({"page":page,"kind":"note","at":[45,60],"body":format!("n{page}")})).unwrap();
     }
     let mut doc = PdfDocument::open("test.pdf", &original.save(None).unwrap()).unwrap();
     let peer = reopen(&mut doc, 0);
@@ -105,7 +105,7 @@ fn three_writers_checkpoint_and_mixed_commands() {
                 docs[who].execute("comment.move", json!({"id":id,"anchor":{"page":page.to_string(),"point":{"x":seq,"y":60}}})).unwrap();
             }
             _ => {
-                docs[who].execute("comment.add", json!({"page":page,"at":[40,60],"type":"note","body":format!("new {seq}")})).unwrap();
+                docs[who].execute("comment.add", json!({"page":page,"at":[40,60],"kind":"note","body":format!("new {seq}")})).unwrap();
             }
         }
         submit(&mut docs, who, seq);
@@ -123,7 +123,7 @@ fn three_writers_checkpoint_and_mixed_commands() {
 fn undo_a_multi_page_rotation_keeps_a_peers_comment() {
     let mut docs = pair();
     docs[0].execute("page.rotate", json!({"pages":[1,2],"degrees":90})).unwrap();
-    docs[1].execute("comment.add", json!({"page":2,"at":[40,40],"type":"note","body":"keep me"})).unwrap();
+    docs[1].execute("comment.add", json!({"page":2,"at":[40,40],"kind":"note","body":"keep me"})).unwrap();
     submit(&mut docs, 0, 1);
     submit(&mut docs, 1, 2);
     assert!(docs[0].undo().unwrap().0);
@@ -139,7 +139,7 @@ fn simultaneous_additions_on_one_page_keep_both_and_report_the_touched_ids() {
     let mut docs = pair();
     let mut observer = reopen(&mut docs[0], 0);
     for (index, doc) in docs.iter_mut().enumerate() {
-        doc.execute("comment.add", json!({"page":1,"type":"note","at":[60,70],"body":format!("new {index}")})).unwrap();
+        doc.execute("comment.add", json!({"page":1,"kind":"note","at":[60,70],"body":format!("new {index}")})).unwrap();
     }
     let a = export(&mut docs[0]);
     submit(&mut docs, 0, 1);

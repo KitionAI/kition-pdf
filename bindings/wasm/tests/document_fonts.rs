@@ -61,14 +61,18 @@ fn added_text_uses_the_hosts_fonts() {
     }
     // A background draws no text, so it brings no font.
     run(&mut doc, "file.setBackground", json!({ "color": "#fffdf7" }));
-    run(&mut doc, "page.addText", json!({ "page": 1, "at": [72, 72], "width": 460, "text": "图书馆冬季开放时间 Winter hours", "size": 20 }));
+    run(&mut doc, "page.addText", json!({ "page": 1, "at": [72, 72], "width": 460, "text": "图书馆冬季开放时间 Winter hours", "fontSize": 20 }));
     run(
         &mut doc,
         "page.addText",
-        json!({ "page": 1, "at": [72, 120], "width": 460, "text": "Saltmarsh Branch Library", "font": "Lora", "size": 18 }),
+        json!({ "page": 1, "at": [72, 120], "width": 460, "text": "Saltmarsh Branch Library", "fontFamily": "Lora", "fontSize": 18 }),
     );
-    run(&mut doc, "page.addText", json!({ "page": 1, "at": [72, 160], "width": 460, "text": "Monday to Friday", "font": "times", "bold": true }));
-    run(&mut doc, "page.addText", json!({ "page": 1, "at": [72, 200], "width": 460, "text": "10:00 to 18:00", "font": "courier" }));
+    run(
+        &mut doc,
+        "page.addText",
+        json!({ "page": 1, "at": [72, 160], "width": 460, "text": "Monday to Friday", "fontFamily": "times", "bold": true }),
+    );
+    run(&mut doc, "page.addText", json!({ "page": 1, "at": [72, 200], "width": 460, "text": "10:00 to 18:00", "fontFamily": "courier" }));
     run(&mut doc, "page.addText", json!({ "page": 1, "at": [72, 240], "width": 460, "text": "Book returns stay open." }));
 
     // Every character can be copied and searched.
@@ -79,7 +83,7 @@ fn added_text_uses_the_hosts_fonts() {
     }
     // The items keep their faces through an edit.
     let list = run(&mut doc, "content.list", json!({}));
-    assert_eq!(list["items"][1]["font"], json!("Lora"), "{list}");
+    assert_eq!(list["items"][1]["fontFamily"], json!("Lora"), "{list}");
     run(&mut doc, "content.set", json!({ "page": 1, "index": 2, "text": "Saltmarsh Library" }));
     assert!(page_text(&mut doc).contains("Saltmarsh Library"));
     // The page embeds every font it uses.

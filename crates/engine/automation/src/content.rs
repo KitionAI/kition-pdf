@@ -32,14 +32,14 @@ fn rect_arg(a: &Args, key: &str) -> Result<Option<[f64; 4]>> {
 
 /// Apply the style arguments to `t`.
 fn style(a: &Args, t: &mut AddedText) -> Result<()> {
-    if let Some(s) = a.opt_num("size")? {
+    if let Some(s) = a.opt_num("fontSize")? {
         t.size = s;
     }
-    if let Some(f) = a.opt_str("font")? {
-        let standard = match f.to_ascii_lowercase().as_str() {
-            "helvetica" | "sans" | "arial" => Some(FontFamily::Helvetica),
-            "times" | "serif" => Some(FontFamily::Times),
-            "courier" | "mono" | "monospace" => Some(FontFamily::Courier),
+    if let Some(f) = a.opt_str("fontFamily")? {
+        let standard = match f {
+            "helvetica" => Some(FontFamily::Helvetica),
+            "times" => Some(FontFamily::Times),
+            "courier" => Some(FontFamily::Courier),
             _ => None,
         };
         match standard {
@@ -54,7 +54,7 @@ fn style(a: &Args, t: &mut AddedText) -> Result<()> {
                     let mut known: Vec<&str> = kition_pdf_fonts::document_fonts().iter().map(|face| face.family).collect();
                     known.dedup();
                     return Err(bad(format!(
-                        "unknown font {f:?} (helvetica, times, courier{})",
+                        "fontFamily: unknown font family {f:?}; use one of helvetica, times, courier{}",
                         known.iter().map(|k| format!(", {k}")).collect::<String>()
                     )));
                 }
@@ -97,14 +97,17 @@ impl Automation {
                 *index += 1;
                 match &it.content {
                     AddedContent::Text(t) => {
-                        v["type"] = json!("text");
+                        v["kind"] = json!("text");
                         v["text"] = json!(t.text);
-                        v["font"] = json!(t.face.as_deref().unwrap_or(t.family.label()));
-                        v["size"] = json!(t.size);
+                        v["fontFamily"] = json!(t.face.as_deref().unwrap_or(t.family.label()));
+                        v["fontSize"] = json!(t.size);
                         v["bold"] = json!(t.bold);
                         v["italic"] = json!(t.italic);
                     }
-                    AddedContent::Image(_) => v["type"] = json!("image"),
+                    AddedContent::Image(i) => {
+                        v["kind"] = json!("image");
+                        v["rotation"] = json!((360 - u32::from(i.rotation) * 90) % 360);
+                    }
                 }
                 v
             })
@@ -174,19 +177,21 @@ impl Automation {
                     t.text = s.to_string();
                 }
                 style(a, t)?;
-                if ["rotate", "flipH", "flipV", "crop", "image"].iter().any(|k| a.get(k).is_some()) {
-                    return Err(bad("rotate, flip, crop and image apply to images"));
+                if ["rotation", "flipH", "flipV", "crop", "image"].iter().any(|k| a.get(k).is_some()) {
+                    return Err(bad("rotation, flipH, flipV, crop and image apply to images"));
                 }
             }
             AddedContent::Image(i) => {
                 if a.get("text").is_some() {
                     return Err(bad("images have no text"));
                 }
-                if let Some(deg) = a.opt_int("rotate")? {
-                    if deg.rem_euclid(90) != 0 {
-                        return Err(bad("rotate must be a multiple of 90"));
+                // `rotation` is how far the image is turned, clockwise (as content.list reads it); the
+                // item keeps quarter turns counter-clockwise.
+                if let Some(deg) = a.opt_int("rotation")? {
+                    if !matches!(deg, 0 | 90 | 180 | 270) {
+                        return Err(bad(format!("rotation: got {deg}; use 0, 90, 180 or 270 (degrees, clockwise)")));
                     }
-                    i.rotation = ((i64::from(i.rotation) * 90 + deg).rem_euclid(360) / 90) as u8;
+                    i.rotation = ((360 - deg) % 360 / 90) as u8;
                 }
                 if a.opt_bool("flipH")? == Some(true) {
                     i.flip_h = !i.flip_h;

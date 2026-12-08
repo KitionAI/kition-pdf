@@ -121,7 +121,7 @@ export function commandDefaults({ current, click, selection, pages }: Where) {
     if ('rect' in schema && selection) values.rect = selection.rect.map(round)
     const text = selection?.text.replace(/\s+/g, ' ').trim() ?? ''
     if ('find' in schema && text && text.length <= 200) values.find = text
-    if (command.id === 'comment.add') Object.assign(values, { type: 'note', body: '' })
+    if (command.id === 'comment.add') Object.assign(values, { kind: 'note', body: '' })
     return values
   }
 }

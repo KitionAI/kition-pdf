@@ -53,7 +53,7 @@ fn mine(bytes: &[u8], address: Address) -> Value {
         ImageIndex => step("image.edit", json!({"page":2,"image":1,"action":"rotate"})),
         ParagraphIndex => step("text.edit", json!({"page":2,"paragraph":1,"text":"Mine"})),
         FigureNumber => step("accessibility.setAlt", json!({"figure":figure(&cos,2).num,"alt":"Mine"})),
-        Point => step("comment.add", json!({"page":2,"type":"note","at":[220,180],"body":"mine"})),
+        Point => step("comment.add", json!({"page":2,"kind":"note","at":[220,180],"body":"mine"})),
         Rectangle => step("redaction.mark", json!({"page":2,"rect":[60,40,260,90]})),
         Whole => step("file.protect", json!({"openPassword":"matrix-password"})),
     }

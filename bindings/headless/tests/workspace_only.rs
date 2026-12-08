@@ -330,7 +330,7 @@ fn act(root: &Path) {
     agent.every_way(&id, "content.set", &probe("pipe.bmp"));
     for (command, value) in [
         ("page_add_image", json!({ "page": 1, "path": at(&outside, "pipe.bmp") })),
-        ("comment.add", json!({ "page": 1, "type": "attachment", "at": [10, 10], "path": at(&outside, "secret.txt") })),
+        ("comment.add", json!({ "page": 1, "kind": "attachment", "at": [10, 10], "path": at(&outside, "secret.txt") })),
         ("doc_import_data", json!({ "path": at(&outside, "pipe.fdf") })),
         ("ocr.status", json!({})),
         ("printers", json!({})),

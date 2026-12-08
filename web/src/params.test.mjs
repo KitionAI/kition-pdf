@@ -97,11 +97,11 @@ test('list bounds are read back from the description the editor\'s schema carrie
 
 test('a dialog starts from what is in front of the person: the selection, the last press, the current page', async () => {
   const { commandDefaults } = await import('./pdf.ts')
-  const add = { id: 'comment.add', schema: { page: {}, at: {}, rect: {}, find: {}, type: {}, body: {} } }
+  const add = { id: 'comment.add', schema: { page: {}, at: {}, rect: {}, find: {}, kind: {}, body: {} } }
   const move = { id: 'page.move', schema: { pages: {}, to: {} } }
   const blank = { id: 'page.insertBlank', schema: { at: {} } }
   const plain = commandDefaults({ current: 2, click: null, selection: null })
-  assert.deepEqual(plain(add), { page: 3, at: [72, 72], type: 'note', body: '' })
+  assert.deepEqual(plain(add), { page: 3, at: [72, 72], kind: 'note', body: '' })
   assert.deepEqual(plain(move), { pages: [3] })
   assert.deepEqual(plain(blank), { at: 4 })
   const clicked = commandDefaults({ current: 2, click: { page: 3, point: [300.4, 410.6] }, selection: null })

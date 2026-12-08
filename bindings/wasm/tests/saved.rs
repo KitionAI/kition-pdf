@@ -37,8 +37,8 @@ fn fixtures() -> Vec<(String, Vec<u8>)> {
     }
     for n in 1..=3 {
         doc.execute("page.addText", json!({ "page": n, "at": [72, 60], "text": format!("Page {n}") })).unwrap();
-        doc.execute("comment.add", json!({ "page": n, "type": "note", "at": [100, 100], "body": format!("note {n}") })).unwrap();
-        doc.execute("form.addField", json!({ "page": n, "type": "text", "rect": [72, 600, 300, 624], "name": format!("F{n}") })).unwrap();
+        doc.execute("comment.add", json!({ "page": n, "kind": "note", "at": [100, 100], "body": format!("note {n}") })).unwrap();
+        doc.execute("form.addField", json!({ "page": n, "kind": "text", "rect": [72, 600, 300, 624], "name": format!("F{n}") })).unwrap();
         doc.execute("bookmark.add", json!({ "page": n, "title": format!("B{n}") })).unwrap();
         doc.execute("link.add", json!({ "page": n, "rect": [100, 300, 200, 320], "url": format!("https://example.com/{n}") })).unwrap();
     }
@@ -51,7 +51,7 @@ fn fixtures() -> Vec<(String, Vec<u8>)> {
 /// offset from where it is; [`resolved`] turns them into the thread's id and `comment.move`'s point.
 fn writes() -> Vec<(&'static str, Value)> {
     vec![
-        ("comment.add", json!({ "page": 1, "type": "note", "at": [123.456, 77.7], "body": "added" })),
+        ("comment.add", json!({ "page": 1, "kind": "note", "at": [123.456, 77.7], "body": "added" })),
         ("comment.edit", json!({ "id": "comment:1/1", "body": "edited", "color": "blue" })),
         ("comment.move", json!({ "id": "comment:1/1", "moveBy": [33.333, 44.444] })),
         ("comment.setReviewState", json!({ "id": "comment:1/1", "state": "accepted" })),

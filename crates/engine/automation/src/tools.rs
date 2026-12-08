@@ -47,7 +47,7 @@ fn path_arg() -> Value {
 }
 
 fn point() -> Value {
-    json!({ "type": "array", "items": { "type": "number" }, "minItems": 2, "maxItems": 2, "description": "[x, y] in points from the top-left of the displayed page." })
+    json!({ "type": "array", "items": { "type": "number" }, "unit": "pt", "minItems": 2, "maxItems": 2, "description": "[x, y] in points from the top-left of the displayed page." })
 }
 
 fn measure_points() -> Value {
@@ -208,7 +208,7 @@ pub fn tools() -> Vec<ToolDef> {
             .with(schema(json!({"doc":doc(),"page":{"type":"integer","minimum":1},
                 "objects":{"type":"array","minItems":1,"maxItems":1000,"uniqueItems":true,"items":{
                     "type":"object","properties":{"kind":{"type":"string","enum":["added","text","image"]},"index":{"type":"integer","minimum":1}},"required":["kind","index"],"additionalProperties":false}},
-                "offset":{"type":"array","items":{"type":"number"},"minItems":2,"maxItems":2},
+                "offset":{"type":"array","items":{"type":"number"}, "unit": "pt","minItems":2,"maxItems":2},
                 "generation":{"type":"integer","minimum":0,"description":"Use generation returned by object.list to reject a stale selection."}}), &["doc","page","objects","offset"])),
         t("text.extract", "Extract text", "Extract the text of some or all pages, in reading order. With rect, only the text inside that rectangle on each page, as Column select takes it: one row per visual line, side-by-side pieces (table cells) separated by a tab.")
             .ro()
@@ -216,7 +216,7 @@ pub fn tools() -> Vec<ToolDef> {
             .with(schema(
                 json!({
                     "doc": doc(), "pages": pages("to extract (default: all)"),
-                    "rect": { "type": "array", "items": { "type": "number" }, "minItems": 4, "maxItems": 4, "description": "Column select: [x0, y0, x1, y1] in points from the top-left of the displayed page; a glyph counts when its centre is inside." }
+                    "rect": { "type": "array", "items": { "type": "number" }, "unit": "pt", "minItems": 4, "maxItems": 4, "description": "Column select: [x0, y0, x1, y1] in points from the top-left of the displayed page; a glyph counts when its centre is inside." }
                 }),
                 &["doc"],
             )),
@@ -234,8 +234,8 @@ pub fn tools() -> Vec<ToolDef> {
             .with(schema(json!({
                 "doc": doc(), "page": {"type":"integer","minimum":1},
                 "endPage": {"type":"integer","minimum":1,"description":"Focus page; defaults to page."},
-                "anchor": {"type":"array","items":{"type":"number"},"minItems":2,"maxItems":2,"description":"Anchor point; or give anchorGlyph."},
-                "focus": {"type":"array","items":{"type":"number"},"minItems":2,"maxItems":2,"description":"Focus point; or give focusGlyph."},
+                "anchor": {"type":"array","items":{"type":"number"}, "unit": "pt","minItems":2,"maxItems":2,"description":"Anchor point; or give anchorGlyph."},
+                "focus": {"type":"array","items":{"type":"number"}, "unit": "pt","minItems":2,"maxItems":2,"description":"Focus point; or give focusGlyph."},
                 "anchorGlyph": {"type":"integer","minimum":0,"description":"The anchor's glyph index on page, in place of anchor (range only)."},
                 "focusGlyph": {"type":"integer","minimum":0,"description":"The focus's glyph index on endPage, in place of focus (range only)."},
                 "mode": {"type":"string","enum":["range","column"],"default":"range"},
@@ -248,7 +248,7 @@ pub fn tools() -> Vec<ToolDef> {
             .cmd("page.rotate")
             .with(schema(
                 json!({
-                    "doc": doc(), "pages": pages("to rotate (default: all)"), "degrees": { "type": "integer" },
+                    "doc": doc(), "pages": pages("to rotate (default: all)"), "degrees": { "type": "integer", "unit": "deg" },
                     "subset": { "type": "string", "enum": ["all", "even", "odd"] },
                     "orientation": { "type": "string", "enum": ["all", "landscape", "portrait"] },
                 }),
@@ -265,7 +265,7 @@ pub fn tools() -> Vec<ToolDef> {
         t("page.insertBlank", "Insert a blank page", "Insert a blank page so it becomes page `at`. Size defaults to the neighbouring page. Undoable.")
             .cmd("page.insert_blank")
             .with(schema(
-                json!({ "doc": doc(), "at": { "type": "integer", "minimum": 1 }, "width": { "type": "number", "description": "Points." }, "height": { "type": "number", "description": "Points." } }),
+                json!({ "doc": doc(), "at": { "type": "integer", "minimum": 1 }, "width": { "type": "number", "unit": "pt" }, "height": { "type": "number", "unit": "pt" } }),
                 &["doc", "at"],
             )),
         t("page_insert_file", "Insert pages from a file", "Insert pages of another PDF so the first becomes page `at`. Undoable.")
@@ -355,7 +355,7 @@ pub fn tools() -> Vec<ToolDef> {
             }),
             &["doc", "from", "to"],
         )),
-        t("form.listFields", "List form fields", "Every interactive form field: name, type (text, checkbox, radio, combo, list, button, signature), value, options, page, rect (top-left-origin points) and rotation (0, 90, 180 or 270 degrees counterclockwise) of its first widget, read-only and required flags, fontSize (0: auto), and widgets: every widget's page, rect, rotation, tab (its place in the document's tab order), appearance (whether it has one to show) and, for check boxes and radio buttons, its export value and whether it is on.")
+        t("form.listFields", "List form fields", "Every interactive form field: name, type (text, checkbox, radio, combo, list, button, signature), value, options, page, rect (top-left-origin points) and rotation (0, 90, 180 or 270 degrees, clockwise) of its first widget, read-only and required flags, fontSize (0: auto), and widgets: every widget's page, rect, rotation, tab (its place in the document's tab order), appearance (whether it has one to show) and, for check boxes and radio buttons, its export value and whether it is on.")
             .ro()
             .with(schema(json!({ "doc": doc() }), &["doc"])),
         t(
@@ -370,14 +370,14 @@ pub fn tools() -> Vec<ToolDef> {
         t(
             "form.addField",
             "Prepare form: add a field",
-            "Add a form field on a page. type: text, date, checkbox, radio, combo, list, button, image (a picture placeholder; fill it with form_set_image), signature. rect in points from the top-left of the displayed page [x0, y0, x1, y1]. name defaults to the next free name (Text1, Check Box1, Group1, Dropdown1, List Box1, Button1, Image1, Signature1, Date1). Radio buttons join the radio group named by group (a new group otherwise) with the export value export. Returns the field's name. Undoable.",
+            "Add a form field on a page. kind: text, date, checkbox, radio, combo, list, button, image (a picture placeholder; fill it with form_set_image), signature. rect in points from the top-left of the displayed page [x0, y0, x1, y1]. name defaults to the next free name (Text1, Check Box1, Group1, Dropdown1, List Box1, Button1, Image1, Signature1, Date1). Radio buttons join the radio group named by group (a new group otherwise) with the export value export. Returns the field's name. Undoable.",
         )
         .with(schema(
             json!({
                 "doc": doc(),
                 "page": { "type": "integer", "minimum": 1 },
-                "type": { "type": "string", "enum": ["text", "date", "checkbox", "radio", "combo", "list", "button", "image", "signature"] },
-                "rect": { "type": "array", "items": { "type": "number" }, "minItems": 4, "maxItems": 4 },
+                "kind": { "type": "string", "enum": ["text", "date", "checkbox", "radio", "combo", "list", "button", "image", "signature"] },
+                "rect": { "type": "array", "items": { "type": "number" }, "unit": "pt", "minItems": 4, "maxItems": 4 },
                 "name": { "type": "string" },
                 "multiline": { "type": "boolean" },
                 "group": { "type": "string", "description": "Radio group to join." },
@@ -387,7 +387,7 @@ pub fn tools() -> Vec<ToolDef> {
                 "multiSelect": { "type": "boolean" },
                 "caption": { "type": "string", "description": "Button label." },
             }),
-            &["doc", "page", "type", "rect"],
+            &["doc", "page", "kind", "rect"],
         )),
         t("stamp_custom", "Add a custom stamp", "Stamp a picture: a PDF page (filePage, default 1) or an image file, centred at at [x, y] (points from the top-left of the displayed page) at its natural size, at most 200 pt. name labels it (default: the file name). Undoable.")
             .cmd("comment.stamp")
@@ -396,7 +396,7 @@ pub fn tools() -> Vec<ToolDef> {
                     "doc": doc(),
                     "page": { "type": "integer", "minimum": 1 },
                     "path": { "type": "string" },
-                    "at": { "type": "array", "items": { "type": "number" }, "minItems": 2, "maxItems": 2 },
+                    "at": { "type": "array", "items": { "type": "number" }, "unit": "pt", "minItems": 2, "maxItems": 2 },
                     "filePage": { "type": "integer", "minimum": 1 },
                     "name": { "type": "string" },
                     "author": { "type": "string" },
@@ -408,7 +408,7 @@ pub fn tools() -> Vec<ToolDef> {
         t(
             "form.setProps",
             "Field properties",
-            "Change field properties: give field for one field, or fields for a list of unique field names (1–1000). A bulk change is atomic and one Undo step; an invalid or locked field leaves every field unchanged. Only the given properties change, and partial appearance changes preserve each field's other colours and font. name (rename), rect (position) and rotation require a single field. General and Options: tooltip, readOnly, required, multiline, maxLength (0 = no limit), options (combo/list items), fontSize (0 = auto), format, validate, calculate (the standard AF rules). Options: align (left, center, right), default (Reset form's value; check boxes/radio buttons use their on state, \"\" for off), flags { scroll, richText, password, fileSelect, spellCheck, comb (needs maxLength), sort, editable, multiSelect, commitImmediately }, checkStyle (check boxes/radio buttons: check, circle, cross, diamond, square, star). rotation is 0, 90, 180 or 270 degrees counterclockwise and swaps width/height when the axis changes. Undoable.",
+            "Change field properties: give field for one field, or fields for a list of unique field names (1–1000). A bulk change is atomic and one Undo step; an invalid or locked field leaves every field unchanged. Only the given properties change, and partial appearance changes preserve each field's other colours and font. name (rename), rect (position) and rotation require a single field. General and Options: tooltip, readOnly, required, multiline, maxLength (0 = no limit), options (combo/list items), fontSize (0 = auto), format, validate, calculate (the standard AF rules). Options: align (left, center, right), default (Reset form's value; check boxes/radio buttons use their on state, \"\" for off), flags { scroll, richText, password, fileSelect, spellCheck, comb (needs maxLength), sort, editable, multiSelect, commitImmediately }, checkStyle (check boxes/radio buttons: check, circle, cross, diamond, square, star). rotation is 0, 90, 180 or 270 degrees, clockwise, and swaps width/height when the axis changes. Undoable.",
         )
         .with({
             let mut input = schema(
@@ -428,11 +428,11 @@ pub fn tools() -> Vec<ToolDef> {
                 "default": { "type": "string" },
                 "checkStyle": { "type": "string", "enum": ["check", "circle", "cross", "diamond", "square", "star"], "description": "Check boxes and radio buttons: the mark shown when on." },
                 "flags": { "type": "object", "additionalProperties": { "type": "boolean" } },
-                "fontSize": { "type": "number", "minimum": 0 },
-                "rect": { "type": "array", "items": { "type": "number" }, "minItems": 4, "maxItems": 4, "description": "Move/resize: points from the top-left of the displayed page." },
-                "rotation": { "type": "integer", "enum": [0, 90, 180, 270], "description": "Widget rotation in degrees, counterclockwise. Changing between horizontal and vertical swaps the rectangle around its center." },
+                "fontSize": { "type": "number", "unit": "pt", "minimum": 0 },
+                "rect": { "type": "array", "items": { "type": "number" }, "unit": "pt", "minItems": 4, "maxItems": 4, "description": "Move/resize: points from the top-left of the displayed page." },
+                "rotation": { "type": "integer", "unit": "deg", "enum": [0, 90, 180, 270], "description": "Widget rotation in degrees, clockwise, as form.listFields reads it. Changing between horizontal and vertical swaps the rectangle around its center." },
                 "appearance": { "type": "object", "description": "Appearance tab: border, fill, textColor (#RRGGBB, a name or \"none\"), width (0–12 points; 1 thin, 2 medium, 3 thick), style (solid, dashed, beveled, inset, underline), font (helvetica, times, courier)." },
-                "format": { "oneOf": [{ "type": "object" }, { "type": "string", "enum": ["none"] }], "description": "Format tab: {\"type\": \"number\", \"decimals\": 2, \"currency\": \"$\", \"separator\": 0-4, \"negative\": 0-3}, {\"type\": \"percent\"}, {\"type\": \"date\"|\"time\", \"pattern\": \"mm/dd/yyyy\"}, {\"type\": \"zip\"|\"zip4\"|\"phone\"|\"ssn\"}, {\"type\": \"mask\", \"mask\": \"AA-9999\"}, or \"none\"." },
+                "format": { "oneOf": [{ "type": "object" }, { "type": "string", "enum": ["none"] }], "description": "Format tab: {\"kind\": \"number\", \"decimals\": 2, \"currency\": \"$\", \"separator\": 0-4, \"negative\": 0-3}, {\"kind\": \"percent\"}, {\"kind\": \"date\"|\"time\", \"pattern\": \"mm/dd/yyyy\"}, {\"kind\": \"zip\"|\"zip4\"|\"phone\"|\"ssn\"}, {\"kind\": \"mask\", \"mask\": \"AA-9999\"}, or \"none\"." },
                 "validate": { "oneOf": [{ "type": "object" }, { "type": "string", "enum": ["none"] }], "description": "Validate tab: {\"min\": 0, \"max\": 100} (either may be left out) or \"none\"." },
                 "calculate": { "oneOf": [{ "type": "object" }, { "type": "string", "enum": ["none"] }], "description": "Calculate tab: {\"op\": \"sum\"|\"product\"|\"average\"|\"min\"|\"max\", \"fields\": [\"a\", \"b\"]}, {\"notation\": \"Price * Qty\"} (simplified field notation), or \"none\"." },
             }),
@@ -463,8 +463,8 @@ pub fn tools() -> Vec<ToolDef> {
             json!({
                 "doc": doc(),
                 "page": { "type": "integer", "minimum": 1 },
-                "rect": { "type": "array", "items": { "type": "number" }, "minItems": 4, "maxItems": 4 },
-                "quads": { "type": "array", "items": { "type": "array", "items": { "type": "number" }, "minItems": 8, "maxItems": 8 }, "minItems": 1, "maxItems": 4096 },
+                "rect": { "type": "array", "items": { "type": "number" }, "unit": "pt", "minItems": 4, "maxItems": 4 },
+                "quads": { "type": "array", "items": { "type": "array", "items": { "type": "number" }, "unit": "pt", "minItems": 8, "maxItems": 8 }, "minItems": 1, "maxItems": 4096 },
                 "find": { "type": "string", "minLength": 1 },
                 "words": { "type": "array", "items": { "type": "string", "minLength": 1 }, "minItems": 1, "maxItems": 1000 },
                 "pattern": { "type": "string", "enum": ["phone", "email", "creditCard", "ssn", "date"] },
@@ -547,22 +547,22 @@ pub fn tools() -> Vec<ToolDef> {
             }),
             &["doc"],
         )),
-        t("content.list", "List added content", "Text and images added with page.addText/page_add_image (or Edit a PDF ▸ Add content), per page with a 1-based index, rect (points from the top-left of the page), and text style.")
+        t("content.list", "List added content", "Text and images added with page.addText/page_add_image (or Edit a PDF ▸ Add content), per page with a 1-based index, kind (text or image), rect (points from the top-left of the page), the text's fontFamily, fontSize, bold and italic, and an image's rotation (degrees, clockwise).")
             .ro()
             .with(schema(json!({ "doc": doc() }), &["doc"])),
         t(
             "page.addText",
             "Add text to a page",
-            "Add text as page content (not a comment). Place it with at [x, y] (top-left, points from the top-left of the displayed page) and width (wrap width, default 200), or rect. Newlines start new lines; long lines wrap. Style: font helvetica/times/courier or a document font by family (kition-fonts, or one the host added, such as Lora), size, bold, italic, color (#RRGGBB or a name), align left/center/right. Characters the standard fonts lack (Chinese, Japanese) are drawn from a document font that has them; the standard families are drawn from Arimo, Tinos and Cousine when the host added them, so the page embeds every font it uses. It stays editable with content.set. Undoable.",
+            "Add text as page content (not a comment). Place it with at [x, y] (top-left, points from the top-left of the displayed page) and width (wrap width, default 200), or rect. Newlines start new lines; long lines wrap. Style: fontFamily helvetica/times/courier or a document font's family (kition-fonts, or one the host added, such as Lora), fontSize, bold, italic, color (#RRGGBB or a name), align left/center/right. Characters the standard fonts lack (Chinese, Japanese) are drawn from a document font that has them; the standard families are drawn from Arimo, Tinos and Cousine when the host added them, so the page embeds every font it uses. It stays editable with content.set. Undoable.",
         )
         .cmd("edit.text")
         .with(schema(
             json!({
                 "doc": doc(), "page": { "type": "integer", "minimum": 1 }, "text": { "type": "string", "minLength": 1 },
-                "at": { "type": "array", "items": { "type": "number" }, "minItems": 2, "maxItems": 2 },
-                "width": { "type": "number", "exclusiveMinimum": 0 },
-                "rect": { "type": "array", "items": { "type": "number" }, "minItems": 4, "maxItems": 4 },
-                "font": { "type": "string", "enum": ["helvetica", "times", "courier"] }, "size": { "type": "number", "minimum": 1, "maximum": 500 },
+                "at": { "type": "array", "items": { "type": "number" }, "unit": "pt", "minItems": 2, "maxItems": 2 },
+                "width": { "type": "number", "unit": "pt", "exclusiveMinimum": 0 },
+                "rect": { "type": "array", "items": { "type": "number" }, "unit": "pt", "minItems": 4, "maxItems": 4 },
+                "fontFamily": { "type": "string", "description": "helvetica, times, courier, or a document font's family name." }, "fontSize": { "type": "number", "unit": "pt", "minimum": 1, "maximum": 500 },
                 "bold": { "type": "boolean" }, "italic": { "type": "boolean" }, "color": { "type": "string" },
                 "align": { "type": "string", "enum": ["left", "center", "right", "justify"] },
             }),
@@ -575,19 +575,19 @@ pub fn tools() -> Vec<ToolDef> {
         )
         .cmd("edit.image")
         .with(schema(
-            json!({ "doc": doc(), "page": { "type": "integer", "minimum": 1 }, "path": { "type": "string" }, "rect": { "type": "array", "items": { "type": "number" }, "minItems": 4, "maxItems": 4 } }),
+            json!({ "doc": doc(), "page": { "type": "integer", "minimum": 1 }, "path": { "type": "string" }, "rect": { "type": "array", "items": { "type": "number" }, "unit": "pt", "minItems": 4, "maxItems": 4 } }),
             &["doc", "page", "path"],
         )),
-        t("content.set", "Edit added content", "Move/resize (rect), retype (text) or restyle (font, size, bold, italic, color, align) an added item (page, index from content.list). Images: rotate (degrees, multiple of 90, counter-clockwise), flipH / flipV (toggle), crop [left, bottom, right, top] as fractions trimmed, image (a file that replaces the picture). Undoable.")
+        t("content.set", "Edit added content", "Move/resize (rect), retype (text) or restyle (fontFamily, fontSize, bold, italic, color, align) an added item (page, index from content.list). Images: rotation (0, 90, 180 or 270 degrees, clockwise, as content.list reads it), flipH / flipV (toggle), crop [left, bottom, right, top] as fractions trimmed, image (a file that replaces the picture). Undoable.")
             .with(schema(
                 json!({
                     "doc": doc(), "page": { "type": "integer", "minimum": 1 }, "index": { "type": "integer", "minimum": 1 },
-                    "rect": { "type": "array", "items": { "type": "number" }, "minItems": 4, "maxItems": 4 }, "text": { "type": "string" },
-                    "font": { "type": "string", "enum": ["helvetica", "times", "courier"] }, "size": { "type": "number", "minimum": 1, "maximum": 500 },
+                    "rect": { "type": "array", "items": { "type": "number" }, "unit": "pt", "minItems": 4, "maxItems": 4 }, "text": { "type": "string" },
+                    "fontFamily": { "type": "string", "description": "helvetica, times, courier, or a document font's family name." }, "fontSize": { "type": "number", "unit": "pt", "minimum": 1, "maximum": 500 },
                     "bold": { "type": "boolean" }, "italic": { "type": "boolean" }, "color": { "type": "string" },
                     "align": { "type": "string", "enum": ["left", "center", "right", "justify"] },
-                    "rotate": { "type": "integer" }, "flipH": { "type": "boolean" }, "flipV": { "type": "boolean" },
-                    "crop": { "type": "array", "items": { "type": "number", "minimum": 0, "maximum": 0.49 }, "minItems": 4, "maxItems": 4 },
+                    "rotation": { "type": "integer", "unit": "deg", "enum": [0, 90, 180, 270], "description": "How far the image is turned, clockwise, as content.list reads it." }, "flipH": { "type": "boolean", "description": "Mirror the image left to right (toggles)." }, "flipV": { "type": "boolean", "description": "Mirror the image top to bottom (toggles)." },
+                    "crop": { "type": "array", "items": { "type": "number", "minimum": 0, "maximum": 0.49 }, "unit": "ratio", "minItems": 4, "maxItems": 4 },
                     "image": { "type": "string", "description": "Replace the picture with this file." },
                 }),
                 &["doc", "page", "index"],
@@ -602,9 +602,9 @@ pub fn tools() -> Vec<ToolDef> {
             .cmd("edit.link")
             .with(schema(
                 json!({
-                    "doc": doc(), "page": { "type": "integer", "minimum": 1 }, "rect": { "type": "array", "items": { "type": "number" }, "minItems": 4, "maxItems": 4 },
+                    "doc": doc(), "page": { "type": "integer", "minimum": 1 }, "rect": { "type": "array", "items": { "type": "number" }, "unit": "pt", "minItems": 4, "maxItems": 4 },
                     "url": { "type": "string" }, "toPage": { "type": "integer", "minimum": 1 },
-                    "visible": { "type": "boolean" }, "color": color(), "width": { "type": "number" }, "highlight": { "type": "string", "enum": ["none", "invert", "outline", "inset"] },
+                    "visible": { "type": "boolean" }, "color": color(), "width": { "type": "number", "unit": "pt" }, "highlight": { "type": "string", "enum": ["none", "invert", "outline", "inset"] },
                 }),
                 &["doc", "page", "rect"],
             )),
@@ -612,9 +612,9 @@ pub fn tools() -> Vec<ToolDef> {
             .with(schema(
                 json!({
                     "doc": doc(), "page": { "type": "integer", "minimum": 1 }, "index": { "type": "integer", "minimum": 1 },
-                    "rect": { "type": "array", "items": { "type": "number" }, "minItems": 4, "maxItems": 4 },
+                    "rect": { "type": "array", "items": { "type": "number" }, "unit": "pt", "minItems": 4, "maxItems": 4 },
                     "url": { "type": "string" }, "toPage": { "type": "integer", "minimum": 1 },
-                    "visible": { "type": "boolean" }, "color": color(), "width": { "type": "number" }, "highlight": { "type": "string", "enum": ["none", "invert", "outline", "inset"] },
+                    "visible": { "type": "boolean" }, "color": color(), "width": { "type": "number", "unit": "pt" }, "highlight": { "type": "string", "enum": ["none", "invert", "outline", "inset"] },
                 }),
                 &["doc", "page", "index"],
             )),
@@ -635,11 +635,11 @@ pub fn tools() -> Vec<ToolDef> {
         t("measure.area", "Measure area", "Add an undoable area annotation from a simple polygon. The last edge closes automatically.")
             .cmd("measure.area").with(measure_schema()),
         t("measure.getInfo", "Read a measurement", "Calculate a live distance, perimeter or area, deltas, angle and scale without adding an annotation. Incomplete paths are allowed.")
-            .ro().cmd("measure.info").with(schema(json!({"doc":doc(),"page":{"type":"integer","minimum":1},"points":measure_points(),"type":{"type":"string","enum":["distance","perimeter","area"]}}), &["doc","page","points"])),
+            .ro().cmd("measure.info").with(schema(json!({"doc":doc(),"page":{"type":"integer","minimum":1},"points":measure_points(),"kind":{"type":"string","enum":["distance","perimeter","area"]}}), &["doc","page","points"])),
         t("measure.list", "List measurements", "Saved measurement annotations with calculated values, scale and vertices in display coordinates. Measurements with unsupported imported formats (compound or fractional units, non-rectilinear scales) or invalid geometry are listed under unsupported with a reason.")
             .ro().with(schema(json!({"doc":doc(),"page":{"type":"integer","minimum":1}}), &["doc"])),
         t("measure.setScale", "Set or read a measurement scale", "Read the scale at a point, or add a rectangular viewport using unitsPerPoint or two calibration points and their real-world distance. Existing measurements retain their original scales. Undoable.")
-            .cmd("measure.scale").with(schema(json!({"doc":doc(),"page":{"type":"integer","minimum":1},"at":point(),"rect":{"type":"array","items":{"type":"number"},"minItems":4,"maxItems":4},"name":{"type":"string"},"unit":{"type":"string"},"precision":{"type":"integer","minimum":0,"maximum":6},"unitsPerPoint":{"type":"number","exclusiveMinimum":0},"points":measure_points(),"distance":{"type":"number","exclusiveMinimum":0}}), &["doc","page"])),
+            .cmd("measure.scale").with(schema(json!({"doc":doc(),"page":{"type":"integer","minimum":1},"at":point(),"rect":{"type":"array","items":{"type":"number"},"unit":"pt","minItems":4,"maxItems":4},"name":{"type":"string"},"unit":{"type":"string"},"precision":{"type":"integer","minimum":0,"maximum":6},"unitsPerPoint":{"type":"number","exclusiveMinimum":0},"points":measure_points(),"distance":{"type":"number","exclusiveMinimum":0}}), &["doc","page"])),
         t("measure.setSnap", "Snap a measurement vertex", "Snap a point to vector paths, endpoints, midpoints or intersections. Coordinates and tolerance are in display points. Bounded extraction reports truncated geometry.")
             .ro().cmd("measure.snap").with(schema(json!({"doc":doc(),"page":{"type":"integer","minimum":1},"at":point(),"tolerance":{"type":"number","minimum":0,"maximum":10000},"endpoints":{"type":"boolean"},"midpoints":{"type":"boolean"},"intersections":{"type":"boolean"},"paths":{"type":"boolean"}}), &["doc","page","at"])),
         t("measure_export", "Export measurements as CSV", "Atomically write saved measurement values, labels, authors and scale ratios as spreadsheet-safe CSV. Returns how many unsupported measurements were left out.")
@@ -658,7 +658,7 @@ pub fn tools() -> Vec<ToolDef> {
         t(
             "comment.add",
             "New Comment",
-            "Start a comment thread: by default a note (type note) with `body` at `anchor` { page, point }; `page` and `at` say the same. type picks another kind of markup this kit makes. Geometry is in points with the origin at the top-left of the displayed page, y down (as in page.render images at 72 dpi and text.find rects). \
+            "Start a comment thread: by default a note (kind note) with `body` at `anchor` { page, point }; `page` and `at` say the same. kind picks another kind of markup this kit makes. Geometry is in points with the origin at the top-left of the displayed page, y down (as in page.render images at 72 dpi and text.find rects). \
              note: `at` [x, y] (icon top-left). stamp: `at` [x, y] (its centre) and `stamp`: approved, completed, confidential, draft, final, forComment, forPublicRelease, informationOnly, notApproved, notForPublicRelease, preliminaryResults, void, accepted, initialHere, rejected, signHere, witness; dynamic: true for the dynamic approved/confidential/received/reviewed/revised stamps with a By … at … line. highlight/underline/strikeout/squiggly: `find` (text on the page to mark; every match with all: true) or `quads`. \
              rectangle/oval/textbox: `rect` [x0, y0, x1, y1]. line/arrow: `from`, `to`. Optional `endings` (two names: start, end) for a line, arrow or polyline, or one name for a callout: none, square, circle, diamond, openArrow, closedArrow, butt, reverseOpenArrow, reverseClosedArrow, slash. An arrow without endings is none then openArrow. ink: `strokes` [[[x, y], …], …]. \
              polygon/cloud/polyline (connected lines): `points` [[x, y], …]. callout: `rect` (its text box), `to` (the point the arrow touches), optional `knee` (where the leader bends before it runs into the side of the box facing it; outside the box, else placed for you). caret (inserted text): `at`, the insertion point on the baseline. replace (Replace Text): `find` or `quads` like highlight, `body` the replacement. attachment: `path` (the file), `at`, optional `icon` (pushPin, paperclip, graph, tag). Undoable.",
@@ -668,7 +668,7 @@ pub fn tools() -> Vec<ToolDef> {
                 "doc": doc(),
                 "anchor": anchor(),
                 "page": { "type": "integer", "minimum": 1, "description": "The page (from 1), instead of anchor's." },
-                "type": { "type": "string", "default": "note", "enum": ["note", "highlight", "underline", "strikeout", "squiggly", "replace", "rectangle", "oval", "line", "arrow", "ink", "textbox", "stamp", "polygon", "cloud", "polyline", "callout", "caret", "attachment"] },
+                "kind": { "type": "string", "default": "note", "enum": ["note", "highlight", "underline", "strikeout", "squiggly", "replace", "rectangle", "oval", "line", "arrow", "ink", "textbox", "stamp", "polygon", "cloud", "polyline", "callout", "caret", "attachment"] },
                 "path": { "type": "string", "description": "attachment: the file to attach." },
                 "points": { "type": "array", "items": point(), "minItems": 2 },
                 "knee": point(),
@@ -676,22 +676,22 @@ pub fn tools() -> Vec<ToolDef> {
                 "author": { "type": "string" },
                 "name": name_arg(),
                 "at": point(),
-                "rect": { "type": "array", "items": { "type": "number" }, "minItems": 4, "maxItems": 4 },
+                "rect": { "type": "array", "items": { "type": "number" }, "unit": "pt", "minItems": 4, "maxItems": 4 },
                 "from": point(),
                 "to": point(),
                 "find": { "type": "string", "description": "Text on the page to mark up (case-insensitive)." },
                 "all": { "type": "boolean", "description": "Mark every match of `find` on the page, not just the first." },
-                "quads": { "type": "array", "items": { "type": "array", "items": { "type": "number" }, "minItems": 8, "maxItems": 8 } },
+                "quads": { "type": "array", "items": { "type": "array", "items": { "type": "number" }, "unit": "pt", "minItems": 8, "maxItems": 8 } },
                 "stamp": { "type": "string" },
                 "dynamic": { "type": "boolean" },
                 "strokes": { "type": "array", "items": { "type": "array", "items": point() } },
                 "icon": { "type": "string", "description": "note: comment, note, help, insert, key, newParagraph, paragraph; attachment: pushPin, paperclip, graph, tag." },
                 "color": color(),
                 "fill": color(),
-                "opacity": { "type": "number", "minimum": 0, "maximum": 1 },
-                "width": { "type": "number", "minimum": 0, "description": "Line width in points." },
+                "opacity": { "type": "number", "unit": "ratio", "minimum": 0, "maximum": 1 },
+                "width": { "type": "number", "unit": "pt", "minimum": 0, "description": "Line width." },
                 "endings": { "type": "array", "items": { "type": "string", "enum": ["none", "square", "circle", "diamond", "openArrow", "closedArrow", "butt", "reverseOpenArrow", "reverseClosedArrow", "slash"] }, "minItems": 1, "maxItems": 2, "description": "Line endings. Two names (start, end) for a line, arrow or polyline; one name for a callout." },
-                "fontSize": { "type": "number", "exclusiveMinimum": 0 },
+                "fontSize": { "type": "number", "unit": "pt", "exclusiveMinimum": 0 },
             }),
             &["doc"],
         )),
@@ -741,7 +741,7 @@ pub fn tools() -> Vec<ToolDef> {
                     "password": { "type": "string" },
                     "field": { "type": "string" },
                     "page": { "type": "integer", "minimum": 1 },
-                    "rect": { "type": "array", "items": { "type": "number" }, "minItems": 4, "maxItems": 4 },
+                    "rect": { "type": "array", "items": { "type": "number" }, "unit": "pt", "minItems": 4, "maxItems": 4 },
                     "reason": { "type": "string" },
                     "location": { "type": "string" },
                     "contact": { "type": "string" },
@@ -777,8 +777,8 @@ pub fn tools() -> Vec<ToolDef> {
                 "body": { "type": "string" },
                 "baseBody": { "type": "string", "description": "Original text of an open draft. Preserve edits received since it opened when posting body." },
                 "color": color(),
-                "opacity": { "type": "number", "minimum": 0, "maximum": 1 },
-                "width": { "type": "number", "minimum": 0 },
+                "opacity": { "type": "number", "unit": "ratio", "minimum": 0, "maximum": 1 },
+                "width": { "type": "number", "unit": "pt", "minimum": 0 },
                 "fill": {
                     "oneOf": [
                         { "type": "string" },
@@ -786,7 +786,7 @@ pub fn tools() -> Vec<ToolDef> {
                     ],
                     "description": "Interior colour of a rectangle, oval or polygon: {\"rgb\": \"#RRGGBB\"}, #RRGGBB, a colour name, or \"none\" for no fill.",
                 },
-                "rect": { "type": "array", "items": { "type": "number" }, "minItems": 4, "maxItems": 4 },
+                "rect": { "type": "array", "items": { "type": "number" }, "unit": "pt", "minItems": 4, "maxItems": 4 },
             })),
             &["doc", "id"],
         )),
@@ -847,8 +847,8 @@ pub fn tools() -> Vec<ToolDef> {
                 "doc": doc(),
                 "pages": pages("to change (default: all)"),
                 "box": { "type": "string", "enum": ["crop", "trim", "bleed", "art", "media"] },
-                "margins": { "type": "array", "items": { "type": "number", "minimum": 0 }, "minItems": 4, "maxItems": 4 },
-                "rect": { "type": "array", "items": { "type": "number" }, "minItems": 4, "maxItems": 4 },
+                "margins": { "type": "array", "items": { "type": "number", "minimum": 0 }, "unit": "pt", "minItems": 4, "maxItems": 4 },
+                "rect": { "type": "array", "items": { "type": "number" }, "unit": "pt", "minItems": 4, "maxItems": 4 },
             }),
             &["doc"],
         )),
@@ -864,15 +864,15 @@ pub fn tools() -> Vec<ToolDef> {
                 "pages": pages("to mark (default: all)"),
                 "headerLeft": { "type": "string" }, "headerCenter": { "type": "string" }, "headerRight": { "type": "string" },
                 "footerLeft": { "type": "string" }, "footerCenter": { "type": "string" }, "footerRight": { "type": "string" },
-                "fontSize": { "type": "number", "exclusiveMinimum": 0 },
+                "fontSize": { "type": "number", "unit": "pt", "exclusiveMinimum": 0 },
                 "color": { "type": "string", "description": "#RRGGBB or a colour name." },
-                "margins": { "type": "array", "items": { "type": "number", "minimum": 0 }, "minItems": 4, "maxItems": 4, "description": "Top, bottom, left, right in points (default 36, 36, 72, 72)." },
+                "margins": { "type": "array", "items": { "type": "number", "minimum": 0 }, "unit": "pt", "minItems": 4, "maxItems": 4, "description": "Top, bottom, left, right in points (default 36, 36, 72, 72)." },
                 "startNumber": { "type": "integer", "minimum": 1 },
                 "replace": { "type": "boolean" },
             }),
             &["doc"],
         )),
-        t("file.setWatermark", "Add watermark", "Add a watermark to pages: text, or a picture from `file` (an image, or page `filePage` of a PDF) at `scale` of the page (default 0.5); rotated (degrees counter-clockwise, default 45), semi-transparent (opacity 0–1, default 0.5), text fitted to the page unless fontSize is given, on top unless behind: true. replace: true swaps out existing ones. Undoable.")
+        t("file.setWatermark", "Add watermark", "Add a watermark to pages: text, or a picture from `file` (an image, or page `filePage` of a PDF) at `scale` of the page (default 0.5); rotated by `rotation` (degrees, clockwise; default -45, rising from bottom-left to top-right), semi-transparent (opacity 0–1, default 0.5), text fitted to the page unless fontSize is given, on top unless behind: true. replace: true swaps out existing ones. Undoable.")
             .cmd("edit.watermark")
             .with(schema(
                 json!({
@@ -881,11 +881,11 @@ pub fn tools() -> Vec<ToolDef> {
                     "text": { "type": "string", "minLength": 1 },
                     "file": { "type": "string" },
                     "filePage": { "type": "integer", "minimum": 1 },
-                    "scale": { "type": "number", "exclusiveMinimum": 0, "maximum": 1 },
-                    "fontSize": { "type": "number", "exclusiveMinimum": 0 },
+                    "scale": { "type": "number", "unit": "ratio", "exclusiveMinimum": 0, "maximum": 1 },
+                    "fontSize": { "type": "number", "unit": "pt", "exclusiveMinimum": 0 },
                     "color": { "type": "string" },
-                    "opacity": { "type": "number", "minimum": 0, "maximum": 1 },
-                    "rotation": { "type": "number" },
+                    "opacity": { "type": "number", "unit": "ratio", "minimum": 0, "maximum": 1 },
+                    "rotation": { "type": "number", "unit": "deg" },
                     "behind": { "type": "boolean" },
                     "replace": { "type": "boolean" },
                 }),
@@ -894,7 +894,7 @@ pub fn tools() -> Vec<ToolDef> {
         t("file.setBackground", "Add background", "Fill page backgrounds with a colour, or a picture from `file` (an image, or page `filePage` of a PDF) fitted at `scale` (default 1), behind the content. Undoable.")
             .cmd("edit.background")
             .with(schema(
-                json!({ "doc": doc(), "pages": pages("to fill (default: all)"), "color": { "type": "string" }, "file": { "type": "string" }, "filePage": { "type": "integer", "minimum": 1 }, "scale": { "type": "number", "exclusiveMinimum": 0, "maximum": 1 }, "opacity": { "type": "number", "minimum": 0, "maximum": 1 }, "replace": { "type": "boolean" } }),
+                json!({ "doc": doc(), "pages": pages("to fill (default: all)"), "color": { "type": "string" }, "file": { "type": "string" }, "filePage": { "type": "integer", "minimum": 1 }, "scale": { "type": "number", "exclusiveMinimum": 0, "maximum": 1 }, "opacity": { "type": "number", "unit": "ratio", "minimum": 0, "maximum": 1 }, "replace": { "type": "boolean" } }),
                 &["doc"],
             )),
         t("file.removeMarks", "Remove header & footer, watermark or background", "Remove every header and footer, watermark or background Kition PDF (or a compatible tool) added. Undoable.")
@@ -1076,16 +1076,16 @@ pub fn tools() -> Vec<ToolDef> {
             json!({
                 "doc": doc(),
                 "page": { "type": "integer", "minimum": 1 },
-                "type": { "type": "string", "enum": ["text", "check", "cross", "dot", "line", "date", "signature", "initials"] },
+                "kind": { "type": "string", "enum": ["text", "check", "cross", "dot", "line", "date", "signature", "initials"] },
                 "at": point(),
                 "text": { "type": "string", "minLength": 1 },
                 "path": { "type": "string", "description": "PNG or JPEG for signature/initials; pass either path or text." },
-                "format": { "type": "string", "description": "For type date: this pattern instead of the date-format preference, e.g. \"dd.mm.yyyy\"." },
-                "language": { "type": "string", "description": "For type date: month and weekday names in this language code (see fillSign.setDateFormat) instead of the preference." },
+                "format": { "type": "string", "description": "For kind date: this pattern instead of the date-format preference, e.g. \"dd.mm.yyyy\"." },
+                "language": { "type": "string", "description": "For kind date: month and weekday names in this language code (see fillSign.setDateFormat) instead of the preference." },
                 "author": { "type": "string" },
                 "name": name_arg(),
             }),
-            &["doc", "page", "type", "at"],
+            &["doc", "page", "kind", "at"],
         )),
         t("fillSign.setDateFormat", "Date format for Fill & Sign", "Preferences ▸ Date format: the pattern Fill & Sign dates use (default m/d/yyyy). Set it with `format` (date codes yyyy yy mmmm mmm mm m dddd ddd dd d, other runs of y, m or d are refused; H h M s t are time letters and need \\ before them; \\ shows the next character as is), or read it. `language` sets the language of month and weekday names (a code from `languages`, or `auto` to follow the app's interface language; English headless). Returns the format, the language, today in them, `unwritable` (characters of today's date that Fill & Sign can't write into a PDF yet, Western European only; fillSign.add refuses such a date), the ready-made presets and the languages.")
             .with(schema(json!({ "format": { "type": "string", "minLength": 1, "maxLength": 64 }, "language": { "type": "string" } }), &[])),
@@ -1150,7 +1150,7 @@ pub fn tools() -> Vec<ToolDef> {
                     "page": { "type": "integer", "minimum": 1 },
                     "image": { "type": "integer", "minimum": 1 },
                     "action": { "type": "string", "enum": ["move", "rotate", "flipHorizontal", "flipVertical", "replace", "delete"] },
-                    "rect": { "type": "array", "items": { "type": "number" }, "minItems": 4, "maxItems": 4 },
+                    "rect": { "type": "array", "items": { "type": "number" }, "unit": "pt", "minItems": 4, "maxItems": 4 },
                     "quarters": { "type": "integer" },
                     "path": { "type": "string" },
                 }),
@@ -1164,25 +1164,25 @@ pub fn tools() -> Vec<ToolDef> {
             .ro()
             .cmd("edit.edit_text")
             .with(schema(json!({ "doc": doc(), "page": { "type": "integer", "minimum": 1 } }), &["doc", "page"])),
-        t("text.edit", "Edit text", "Replace the text of one paragraph (paragraph, from text.listParagraphs: rewrapped to the paragraph's width with its line spacing) or one line (line, from text.listLines) in place, keeping position, size and colour. For a paragraph, also change its formatting: font (helvetica, times, courier) with bold/italic, size (points), color (#rrggbb), align (left, center, right, justify), underline, lineSpacing (× size), charSpacing (points) and scale (horizontal, percent), or move it (dx, dy in points; up is +dy) and rewrap it to a new width (points); text may then be omitted. Its own font is reused when it can show every character and no font/weight change is requested; otherwise it uses a standard font matching the source style or, for Japanese and other text no standard font can show (Cyrillic, Greek), real Mincho/Gothic fallback outlines matching the requested/source family and available weight, from a face that has every character (the result shows the font used). Missing Japanese weights use Regular, not synthetic bold; the small web build has only Gothic Regular. Paragraph bold may be set without font to keep the source family. Text that no available font can show is refused. Undoable.")
+        t("text.edit", "Edit text", "Replace the text of one paragraph (paragraph, from text.listParagraphs: rewrapped to the paragraph's width with its line spacing) or one line (line, from text.listLines) in place, keeping position, size and colour. For a paragraph, also change its formatting: fontFamily (helvetica, times, courier) with bold/italic, fontSize (points), color (#rrggbb), align (left, center, right, justify), underline, lineSpacing (× fontSize), charSpacing (points) and scale (horizontal, 1 is the glyphs' own width), or move it (dx, dy in points; up is +dy) and rewrap it to a new width (points); text may then be omitted. Its own font is reused when it can show every character and no font/weight change is requested; otherwise it uses a standard font matching the source style or, for Japanese and other text no standard font can show (Cyrillic, Greek), real Mincho/Gothic fallback outlines matching the requested/source family and available weight, from a face that has every character (the result shows the font used). Missing Japanese weights use Regular, not synthetic bold; the small web build has only Gothic Regular. Paragraph bold may be set without fontFamily to keep the source family. Text that no available font can show is refused. Undoable.")
             .cmd("edit.edit_text")
             .with(schema(
                 json!({ "doc": doc(), "page": { "type": "integer", "minimum": 1 }, "line": { "type": "integer", "minimum": 1 },
                     "paragraph": { "type": "integer", "minimum": 1 },
                     "text": { "type": "string" },
-                    "font": { "type": "string", "enum": ["helvetica", "times", "courier"] },
+                    "fontFamily": { "type": "string", "enum": ["helvetica", "times", "courier"] },
                     "bold": { "type": "boolean" },
                     "italic": { "type": "boolean" },
-                    "size": { "type": "number", "exclusiveMinimum": 0 },
+                    "fontSize": { "type": "number", "unit": "pt", "exclusiveMinimum": 0 },
                     "color": { "type": "string", "description": "#rrggbb" },
                     "align": { "type": "string", "enum": ["left", "center", "right", "justify"] },
                     "underline": { "type": "boolean" },
                     "lineSpacing": { "type": "number", "description": "Multiple of the font size (1.2 is ordinary)." },
-                    "dx": { "type": "number", "description": "Paragraph only: move right by this many points (negative: left)." },
-                    "dy": { "type": "number", "description": "Paragraph only: move up by this many points (negative: down)." },
-                    "width": { "type": "number", "description": "Paragraph only: rewrap to this width in points (dragging the box's edge)." },
-                    "charSpacing": { "type": "number", "description": "Points." },
-                    "scale": { "type": "number", "description": "Horizontal scale in percent." } }),
+                    "dx": { "type": "number", "unit": "pt", "description": "Paragraph only: move right by this many points (negative: left)." },
+                    "dy": { "type": "number", "unit": "pt", "description": "Paragraph only: move up by this many points (negative: down)." },
+                    "width": { "type": "number", "unit": "pt", "description": "Paragraph only: rewrap to this width in points (dragging the box's edge)." },
+                    "charSpacing": { "type": "number", "unit": "pt" },
+                    "scale": { "type": "number", "unit": "ratio", "exclusiveMinimum": 0, "description": "Horizontal scale: 1 is the glyphs' own width." } }),
                 &["doc", "page"],
             )),
         t("file.listRevisions", "List revisions", "List the document's saved revisions (oldest first): each incremental update is one. Returns revision number, where it ends in the file and its size, and which signatures sign exactly that revision.")

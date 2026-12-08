@@ -211,7 +211,7 @@ export const PARAM_LABELS: Record<string, string> = {
   from: 'From',
   body: 'Content',
   text: 'Text',
-  type: 'Type',
+  kind: 'Kind',
   rect: 'Rectangle',
   color: 'Color',
   fill: 'Fill color',

@@ -116,7 +116,7 @@ fn area_reduction_preserves_alpha_pasteboard_and_cross_page_bins() {
 #[test]
 fn bounded_failures_and_successful_tiles_preserve_cache_revision_and_save() {
     let mut doc = fixture();
-    doc.execute("comment.add", json!({ "page": 3, "type": "note", "body": "Keep edit", "at": [40, 40] })).unwrap();
+    doc.execute("comment.add", json!({ "page": 3, "kind": "note", "body": "Keep edit", "at": [40, 40] })).unwrap();
     let areas = doc.areas();
     let normal = areas[2];
     let old = doc.render(normal.x + 10.0, normal.y + 10.0, 1.0, 16, 16).unwrap();

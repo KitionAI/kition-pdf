@@ -11,16 +11,16 @@ fn bad(m: impl Into<String>) -> ToolError {
     ToolError::InvalidArgs(m.into())
 }
 
-/// `{"type": "number", "decimals": 2, "currency": "$"}`, `{"type": "date", "pattern": "mm/dd/yyyy"}`,
-/// `{"type": "phone"}`, `{"type": "mask", "mask": "AA-9999"}`, `"none"`…
+/// `{"kind": "number", "decimals": 2, "currency": "$"}`, `{"kind": "date", "pattern": "mm/dd/yyyy"}`,
+/// `{"kind": "phone"}`, `{"kind": "mask", "mask": "AA-9999"}`, `"none"`…
 fn format_arg(v: &Value) -> Result<Format> {
     if v.as_str() == Some("none") {
         return Ok(Format::None);
     }
-    let o = v.as_object().ok_or_else(|| bad("format must be an object such as {\"type\": \"number\", \"decimals\": 2}, or \"none\""))?;
+    let o = v.as_object().ok_or_else(|| bad("format must be an object such as {\"kind\": \"number\", \"decimals\": 2}, or \"none\""))?;
     let num = |k: &str, d: u64| o.get(k).and_then(Value::as_u64).unwrap_or(d).min(255) as u8;
     let s = |k: &str| o.get(k).and_then(Value::as_str).map(str::to_owned);
-    Ok(match o.get("type").and_then(Value::as_str).unwrap_or("") {
+    Ok(match o.get("kind").and_then(Value::as_str).unwrap_or("") {
         "none" => Format::None,
         "number" => Format::Number {
             decimals: num("decimals", 2),
@@ -37,7 +37,9 @@ fn format_arg(v: &Value) -> Result<Format> {
         "phone" => Format::Special(2),
         "ssn" => Format::Special(3),
         "mask" => Format::Mask(s("mask").ok_or_else(|| bad("mask needs \"mask\""))?),
-        t => return Err(bad(format!("unknown format type {t:?} (none, number, percent, date, time, zip, zip4, phone, ssn, mask)"))),
+        t => {
+            return Err(bad(format!("format.kind: unknown format {t:?}; use one of none, number, percent, date, time, zip, zip4, phone, ssn, mask")));
+        }
     })
 }
 
@@ -135,15 +137,15 @@ fn calculate_arg(v: &Value) -> Result<Calculate> {
 fn format_json(f: &Format) -> Value {
     match f {
         Format::None => Value::Null,
-        Format::Number { decimals, currency, .. } => json!({ "type": "number", "decimals": decimals, "currency": currency }),
-        Format::Percent { decimals, .. } => json!({ "type": "percent", "decimals": decimals }),
-        Format::Date(p) => json!({ "type": "date", "pattern": p }),
-        Format::Time(p) => json!({ "type": "time", "pattern": p }),
+        Format::Number { decimals, currency, .. } => json!({ "kind": "number", "decimals": decimals, "currency": currency }),
+        Format::Percent { decimals, .. } => json!({ "kind": "percent", "decimals": decimals }),
+        Format::Date(p) => json!({ "kind": "date", "pattern": p }),
+        Format::Time(p) => json!({ "kind": "time", "pattern": p }),
         Format::Special(n) => {
             let t = ["zip", "zip4", "phone", "ssn"][(*n).min(3) as usize];
-            json!({ "type": t })
+            json!({ "kind": t })
         }
-        Format::Mask(m) => json!({ "type": "mask", "mask": m }),
+        Format::Mask(m) => json!({ "kind": "mask", "mask": m }),
     }
 }
 
@@ -213,7 +215,7 @@ impl Automation {
                         let mut item = json!({
                             "page": w.page.map(|p| p + 1),
                             "rect": view_rect(w),
-                            "rotation": w.rotation,
+                            "rotation": (360 - w.rotation.rem_euclid(360)) % 360,
                             "tab": (w.tab != usize::MAX).then_some(w.tab),
                             "appearance": w.appearance,
                         });
@@ -240,7 +242,7 @@ impl Automation {
                     },
                     "page": w.and_then(|w| w.page).map(|p| p + 1),
                     "rect": rect,
-                    "rotation": w.map(|w| w.rotation).unwrap_or(0),
+                    "rotation": w.map(|w| (360 - w.rotation.rem_euclid(360)) % 360).unwrap_or(0),
                     "readOnly": f.read_only(),
                     "required": f.has(field_flags::REQUIRED),
                     "fontSize": da_size(&f.da),
@@ -331,7 +333,7 @@ impl Automation {
         let options = || -> Result<Vec<String>> {
             Ok(a.get("options").map(|_| a.strs("options")).transpose()?.unwrap_or_default().into_iter().map(str::to_owned).collect())
         };
-        let kind = match a.str("type")? {
+        let kind = match a.str("kind")? {
             "text" => NewField::Text { multiline: a.opt_bool("multiline")?.unwrap_or(false) },
             "date" => NewField::Date,
             "checkbox" => NewField::CheckBox,
@@ -343,7 +345,11 @@ impl Automation {
             "button" => NewField::Button { caption: a.opt_str("caption")?.unwrap_or("").to_owned() },
             "image" => NewField::Image,
             "signature" => NewField::Signature,
-            t => return Err(ToolError::InvalidArgs(format!("unknown field type {t:?}"))),
+            t => {
+                return Err(ToolError::InvalidArgs(format!(
+                    "kind: unknown field kind {t:?}; use one of text, date, checkbox, radio, combo, list, button, image, signature"
+                )));
+            }
         };
         let r: Vec<f64> = a.get("rect").and_then(Value::as_array).map(|x| x.iter().filter_map(Value::as_f64).collect()).unwrap_or_default();
         let r = <[f64; 4]>::try_from(r).map_err(|_| ToolError::InvalidArgs("rect must be 4 numbers".into()))?;
@@ -496,8 +502,9 @@ impl Automation {
             },
             rotation: match a.opt_int("rotation")? {
                 None => None,
-                Some(r @ (0 | 90 | 180 | 270)) => Some((0, r)),
-                Some(r) => return Err(ToolError::InvalidArgs(format!("rotation must be 0, 90, 180 or 270, not {r}"))),
+                // Clockwise, as the field reads it; the file stores `/MK /R` counter-clockwise.
+                Some(r @ (0 | 90 | 180 | 270)) => Some((0, (360 - r) % 360)),
+                Some(r) => return Err(ToolError::InvalidArgs(format!("rotation: got {r}; use 0, 90, 180 or 270 (degrees, clockwise)"))),
             },
             actions: None,
             check_style: match a.opt_str("checkStyle")? {

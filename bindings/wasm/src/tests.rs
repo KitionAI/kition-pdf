@@ -167,7 +167,7 @@ fn asks_for_the_whole_documents_lease_exactly_when_an_edit_rewrites_the_file() {
     let mut doc = PdfDocument::open("Report.pdf", &fixture()).unwrap();
     doc.version().unwrap();
     assert_eq!(
-        run(&mut doc, "comment.add", json!({ "page": 1, "type": "rectangle", "rect": [72, 72, 96, 96], "body": "Hidden?" })),
+        run(&mut doc, "comment.add", json!({ "page": 1, "kind": "rectangle", "rect": [72, 72, 96, 96], "body": "Hidden?" })),
         (String::new(), false)
     );
     assert_eq!(run(&mut doc, "file.removeHidden", json!({})), ("*".to_owned(), true));

@@ -93,9 +93,9 @@ fn assert_round_trip(doc: &mut PdfDocument) {
 #[test]
 fn pages_survive_save_and_reopen() {
     let mut doc = new_doc();
-    run(&mut doc, "page.addText", json!({ "page": 1, "text": "First", "at": [20, 40], "size": 18 }));
+    run(&mut doc, "page.addText", json!({ "page": 1, "text": "First", "at": [20, 40], "fontSize": 18 }));
     run(&mut doc, "page.insertBlank", json!({ "at": 2, "width": 300, "height": 200 }));
-    run(&mut doc, "page.addText", json!({ "page": 2, "text": "Second", "at": [20, 40], "size": 18 }));
+    run(&mut doc, "page.addText", json!({ "page": 2, "text": "Second", "at": [20, 40], "fontSize": 18 }));
     run(&mut doc, "page.duplicate", json!({ "pages": [1] }));
     run(&mut doc, "page.rotate", json!({ "pages": [2], "degrees": 90 }));
     run(&mut doc, "page.move", json!({ "pages": [3], "to": 1 }));
@@ -110,14 +110,14 @@ fn pages_survive_save_and_reopen() {
 #[test]
 fn comments_and_replies_survive_save_and_reopen() {
     let mut doc = new_doc();
-    run(&mut doc, "page.addText", json!({ "page": 1, "text": "Review this sentence", "at": [20, 40], "size": 14 }));
+    run(&mut doc, "page.addText", json!({ "page": 1, "text": "Review this sentence", "at": [20, 40], "fontSize": 14 }));
     let note = run(
         &mut doc,
         "comment.add",
-        json!({ "page": 1, "type": "note", "at": [30, 30], "body": "Check 中文 ✓", "author": "Ana", "color": "yellow" }),
+        json!({ "page": 1, "kind": "note", "at": [30, 30], "body": "Check 中文 ✓", "author": "Ana", "color": "yellow" }),
     )["comment"]["id"]
         .clone();
-    run(&mut doc, "comment.add", json!({ "page": 1, "type": "highlight", "find": "this sentence", "author": "Ana" }));
+    run(&mut doc, "comment.add", json!({ "page": 1, "kind": "highlight", "find": "this sentence", "author": "Ana" }));
     run(&mut doc, "comment.reply", json!({ "id": note, "body": "Done", "author": "Ben" }));
     run(&mut doc, "comment.setReviewState", json!({ "id": note, "state": "completed", "author": "Ben" }));
     let comments = run(&mut doc, "comment.list", json!({}));
@@ -142,9 +142,9 @@ fn bookmarks_survive_save_and_reopen() {
 #[test]
 fn form_fields_and_values_survive_save_and_reopen() {
     let mut doc = new_doc();
-    run(&mut doc, "form.addField", json!({ "page": 1, "type": "text", "name": "name", "rect": [20, 20, 160, 40] }));
-    run(&mut doc, "form.addField", json!({ "page": 1, "type": "checkbox", "name": "agree", "rect": [20, 60, 36, 76] }));
-    run(&mut doc, "form.addField", json!({ "page": 1, "type": "combo", "name": "size", "rect": [20, 90, 120, 110], "options": ["S", "M", "L"] }));
+    run(&mut doc, "form.addField", json!({ "page": 1, "kind": "text", "name": "name", "rect": [20, 20, 160, 40] }));
+    run(&mut doc, "form.addField", json!({ "page": 1, "kind": "checkbox", "name": "agree", "rect": [20, 60, 36, 76] }));
+    run(&mut doc, "form.addField", json!({ "page": 1, "kind": "combo", "name": "size", "rect": [20, 90, 120, 110], "options": ["S", "M", "L"] }));
     run(&mut doc, "form.fill", json!({ "values": { "name": "Ana 中文", "agree": true, "size": "M" } }));
     let fields = run(&mut doc, "form.listFields", json!({}));
     assert!(fields.to_string().contains("Ana 中文"), "{fields}");
@@ -155,7 +155,7 @@ fn form_fields_and_values_survive_save_and_reopen() {
 fn links_and_text_edits_survive_save_and_reopen() {
     let mut doc = new_doc();
     run(&mut doc, "page.insertBlank", json!({ "at": 2 }));
-    run(&mut doc, "page.addText", json!({ "page": 1, "text": "Kition PDF text", "at": [20, 40], "size": 16 }));
+    run(&mut doc, "page.addText", json!({ "page": 1, "text": "Kition PDF text", "at": [20, 40], "fontSize": 16 }));
     run(&mut doc, "text.edit", json!({ "page": 1, "line": 1, "text": "Kition PDF edited", "bold": true, "color": "#aa2200" }));
     run(&mut doc, "link.add", json!({ "page": 1, "rect": [20, 60, 120, 80], "url": "https://kition.ai" }));
     run(&mut doc, "link.add", json!({ "page": 1, "rect": [20, 90, 120, 110], "toPage": 2 }));
@@ -168,8 +168,8 @@ fn links_and_text_edits_survive_save_and_reopen() {
 #[test]
 fn applied_redactions_survive_a_full_rewrite_and_reopen() {
     let mut doc = new_doc();
-    run(&mut doc, "page.addText", json!({ "page": 1, "text": "Public line", "at": [20, 40], "size": 14 }));
-    run(&mut doc, "page.addText", json!({ "page": 1, "text": "Secret 4111", "at": [20, 80], "size": 14 }));
+    run(&mut doc, "page.addText", json!({ "page": 1, "text": "Public line", "at": [20, 40], "fontSize": 14 }));
+    run(&mut doc, "page.addText", json!({ "page": 1, "text": "Secret 4111", "at": [20, 80], "fontSize": 14 }));
     run(&mut doc, "redaction.mark", json!({ "find": "Secret 4111", "fill": "#000000" }));
     run(&mut doc, "redaction.apply", json!({}));
     let text = run(&mut doc, "text.extract", json!({}));

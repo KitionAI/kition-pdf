@@ -198,7 +198,7 @@ async fn nested_rename_holds_the_resulting_name() {
         if sibling {
             f.colleague(&[("form.setProps", json!({"field": "group.F3", "name": "free"}))]);
         } else {
-            f.colleague(&[("form.addField", json!({"page": 4, "name": "free", "type": "text", "rect": [20, 20, 100, 40]}))]);
+            f.colleague(&[("form.addField", json!({"page": 4, "name": "free", "kind": "text", "rect": [20, 20, 100, 40]}))]);
         }
         let theirs = std::fs::read(f.file()).unwrap();
         let mine = step("form.setProps", json!({"field": "group.F2", "name": "free"}));

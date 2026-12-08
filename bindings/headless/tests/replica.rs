@@ -44,7 +44,7 @@ fn notes(doc: &mut PdfDocument) -> Vec<String> {
 }
 
 fn note(page: u32, text: &str) -> Value {
-    json!({ "page": page, "type": "note", "at": [100, 100], "body": text })
+    json!({ "page": page, "kind": "note", "at": [100, 100], "body": text })
 }
 
 /// The room's document, as a collaborator holds it.
@@ -129,7 +129,7 @@ fn a_pdf_opens_from_its_exported_replica_with_its_base() {
     let root = std::fs::canonicalize(root).unwrap();
     let mut file = PdfDocument::create("Report.pdf", 612, 792).unwrap();
     file.execute("page.insertBlank", json!({ "at": 2 })).unwrap();
-    file.execute("form.addField", json!({ "page": 1, "type": "text", "rect": [72, 600, 300, 624], "name": "Name" })).unwrap();
+    file.execute("form.addField", json!({ "page": 1, "kind": "text", "rect": [72, 600, 300, 624], "name": "Name" })).unwrap();
     std::fs::write(root.join("Report.pdf"), file.save(None).unwrap()).unwrap();
 
     let mut kit = kit();

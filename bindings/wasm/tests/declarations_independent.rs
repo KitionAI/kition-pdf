@@ -30,13 +30,13 @@ pub fn fixture() -> PdfDocument {
     }
     for n in 1..=3 {
         doc.execute("page.addText", json!({ "page": n, "at": [72, 60], "text": format!("Page {n}") })).unwrap();
-        doc.execute("comment.add", json!({ "page": n, "type": "note", "at": [100, 100], "body": format!("note {n}") })).unwrap();
-        doc.execute("form.addField", json!({ "page": n, "type": "text", "rect": [72, 600, 300, 624], "name": format!("F{n}") })).unwrap();
+        doc.execute("comment.add", json!({ "page": n, "kind": "note", "at": [100, 100], "body": format!("note {n}") })).unwrap();
+        doc.execute("form.addField", json!({ "page": n, "kind": "text", "rect": [72, 600, 300, 624], "name": format!("F{n}") })).unwrap();
         doc.execute("bookmark.add", json!({ "page": n, "title": format!("B{n}") })).unwrap();
         doc.execute("link.add", json!({ "page": n, "rect": [100, 300, 200, 320], "url": format!("https://example.com/{n}") })).unwrap();
     }
-    doc.execute("form.addField", json!({ "page": 1, "type": "radio", "rect": [72, 650, 90, 668], "name": "R" })).unwrap();
-    doc.execute("comment.add", json!({ "page": 3, "type": "textbox", "rect": [300, 400, 450, 450], "body": "box" })).unwrap();
+    doc.execute("form.addField", json!({ "page": 1, "kind": "radio", "rect": [72, 650, 90, 668], "name": "R" })).unwrap();
+    doc.execute("comment.add", json!({ "page": 3, "kind": "textbox", "rect": [300, 400, 450, 450], "body": "box" })).unwrap();
     let bytes = doc.save(None).unwrap();
     PdfDocument::open("Report.pdf", &bytes).unwrap()
 }
@@ -170,14 +170,14 @@ fn readings(doc: &mut PdfDocument) -> Vec<Row> {
         row("bookmark_set_page", json!({ "path": [1], "page": 2 }), &[], &[], &["all"]),
         // ---- Comments (comments.rs comment_target: a thread by its id, wherever its page is; no
         // page or place in /Annots is named, so none is held).
-        row("comment.add", json!({ "page": 2, "type": "note", "at": [300, 300], "body": "n" }), &[("page:2", G)], &[("pdf", "pages")], &[]),
-        row("comment.add", json!({ "page": 1, "type": "highlight", "find": "Page" }), &[("page:1", G)], &[("pdf", "pages")], &["text"]),
+        row("comment.add", json!({ "page": 2, "kind": "note", "at": [300, 300], "body": "n" }), &[("page:2", G)], &[("pdf", "pages")], &[]),
+        row("comment.add", json!({ "page": 1, "kind": "highlight", "find": "Page" }), &[("page:1", G)], &[("pdf", "pages")], &["text"]),
         // `all`: every match on the page (comments.rs), not every page. was: the whole document.
-        row("comment.add", json!({ "page": 1, "type": "highlight", "find": "Page", "all": true }), &[("page:1", G)], &[("pdf", "pages")], &["text"]),
+        row("comment.add", json!({ "page": 1, "kind": "highlight", "find": "Page", "all": true }), &[("page:1", G)], &[("pdf", "pages")], &["text"]),
         // A highlight by quads marks the text under them (item 5).
         row(
             "comment.add",
-            json!({ "page": 1, "type": "highlight", "quads": [[72, 60, 140, 60, 72, 80, 140, 80]] }),
+            json!({ "page": 1, "kind": "highlight", "quads": [[72, 60, 140, 60, 72, 80, 140, 80]] }),
             &[("page:1", G)],
             &[("pdf", "pages")],
             &["covered"],
@@ -228,7 +228,7 @@ fn readings(doc: &mut PdfDocument) -> Vec<Row> {
         // measure.setScale: the page's size for the default viewport; appends to /VP.
         row("measure.setScale", json!({ "page": 1, "points": [[0, 0], [72, 0]], "distance": 1 }), &[("page:1", G)], &[("pdf", "pages")], &[]),
         // ---- Fill & Sign: `at` through crop and rotation; the date format is a preference.
-        row("fillSign.add", json!({ "page": 1, "type": "text", "at": [100, 500], "text": "x" }), &[("page:1", G)], &[("pdf", "pages")], &[]),
+        row("fillSign.add", json!({ "page": 1, "kind": "text", "at": [100, 500], "text": "x" }), &[("page:1", G)], &[("pdf", "pages")], &[]),
         // fillSign.setDateFormat: the session's preference only. was: the whole document.
         row("fillSign.setDateFormat", json!({ "format": "dd.mm.yyyy" }), &[], &[], &[]),
         // ---- Redaction (redact.rs).
@@ -278,17 +278,17 @@ fn readings(doc: &mut PdfDocument) -> Vec<Row> {
         // form.addField: `rect` through crop and rotation; a name given: free.
         row(
             "form.addField",
-            json!({ "page": 1, "type": "text", "rect": [72, 400, 300, 424], "name": "New" }),
+            json!({ "page": 1, "kind": "text", "rect": [72, 400, 300, 424], "name": "New" }),
             &[("page:1", G)],
             &[("pdf", "pages")],
             &["field"],
         ),
         // No name: `free_name` makes one free of every field's name. was: nothing for the name.
-        row("form.addField", json!({ "page": 1, "type": "text", "rect": [72, 400, 300, 424] }), &[("page:1", G)], &[("pdf", "pages")], &["names"]),
+        row("form.addField", json!({ "page": 1, "kind": "text", "rect": [72, 400, 300, 424] }), &[("page:1", G)], &[("pdf", "pages")], &["names"]),
         // `group` names an existing radio field; existing widget geometry is preserved.
         row(
             "form.addField",
-            json!({ "page": 2, "type": "radio", "rect": [72, 400, 90, 418], "group": "R", "export": "Two" }),
+            json!({ "page": 2, "kind": "radio", "rect": [72, 400, 90, 418], "group": "R", "export": "Two" }),
             &[("page:2", G), ("field:R", &["type", "name"])],
             &[("pdf", "pages")],
             &["field"],

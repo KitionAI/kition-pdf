@@ -97,12 +97,12 @@ async fn a_deleted_target_refuses_the_write_by_id() {
 #[tokio::test(flavor = "multi_thread")]
 async fn a_page_inserted_before_refuses_and_after_applies() {
     let f = Fixture::new(3);
-    let mine = step("comment.add", json!({ "page": 2, "type": "note", "at": [200, 200], "body": "mine" }));
+    let mine = step("comment.add", json!({ "page": 2, "kind": "note", "at": [200, 200], "body": "mine" }));
     case(&f, &[("page.insertBlank", json!({ "at": 2 }))], mine.clone(), Want::Refused("relocated+relocated")).await;
     case(
         &f,
         &[("page.insertBlank", json!({ "at": 4 }))],
-        step("comment.add", json!({ "page": 3, "type": "note", "at": [200, 200], "body": "mine" })),
+        step("comment.add", json!({ "page": 3, "kind": "note", "at": [200, 200], "body": "mine" })),
         Want::Applies,
     )
     .await;
@@ -122,7 +122,7 @@ async fn a_moved_comment_and_a_write_by_point() {
         Want::Applies,
     )
     .await;
-    let at = step("comment.add", json!({ "page": 2, "type": "note", "at": [200, 200], "body": "at a point" }));
+    let at = step("comment.add", json!({ "page": 2, "kind": "note", "at": [200, 200], "body": "at a point" }));
     case(&f, &[("comment.move", move_by(&f, 2, 200.0, 200.0))], at.clone(), Want::Applies).await;
     case(&f, &[("page.move", json!({ "pages": [2], "to": 3 }))], at, Want::Refused("relocated+relocated")).await;
     f.shutdown().await;
@@ -142,7 +142,7 @@ async fn the_page_holding_the_target_moved() {
     case(
         &f,
         &[("page.move", json!({ "pages": [3], "to": 1 }))],
-        step("comment.add", json!({ "page": 2, "type": "note", "at": [200, 200], "body": "by page" })),
+        step("comment.add", json!({ "page": 2, "kind": "note", "at": [200, 200], "body": "by page" })),
         Want::Refused("relocated+relocated"),
     )
     .await;
@@ -206,7 +206,7 @@ async fn a_renumbering_rewrite_refuses_unknown() {
     let (_, basis) = f.inspect().await;
     renumber(&f.file());
     let before = std::fs::read(f.file()).unwrap();
-    let on_page_1 = step("comment.add", json!({ "page": 1, "type": "note", "at": [200, 200], "body": "mine" }));
+    let on_page_1 = step("comment.add", json!({ "page": 1, "kind": "note", "at": [200, 200], "body": "mine" }));
     let refused = f.refused("run", json!({ "basis": basis, "steps": [on_page_1.clone()] })).await;
     assert_eq!(reasons(&refused), "unknown", "{refused}");
     assert_eq!(std::fs::read(f.file()).unwrap(), before);
@@ -247,7 +247,7 @@ async fn table_fifty_unrelated_rounds() {
                 0 => ("comment.edit", json!({ "id": id3, "body": format!("theirs {round}") })),
                 1 => ("form.fill", json!({ "values": { "F4": format!("theirs {round}") } })),
                 2 => ("page.rotate", json!({ "pages": [4], "degrees": 90 })),
-                _ => ("comment.add", json!({ "page": 2, "type": "note", "at": [300, 300], "body": format!("theirs {round}") })),
+                _ => ("comment.add", json!({ "page": 2, "kind": "note", "at": [300, 300], "body": format!("theirs {round}") })),
             };
             f.colleague(&[theirs]);
             let answer = f
@@ -321,7 +321,7 @@ fn form_step(form: usize, id: &Value) -> Value {
         0 => step("comment.edit", json!({ "id": id, "body": "mine" })),
         1 => step("form.fill", json!({ "values": { "F2": "mine" } })),
         2 => step("comment.edit", json!({ "id": id, "body": "mine" })),
-        3 => step("comment.add", json!({ "page": 2, "type": "note", "at": [200, 200], "body": "mine" })),
+        3 => step("comment.add", json!({ "page": 2, "kind": "note", "at": [200, 200], "body": "mine" })),
         _ => step("page.delete", json!({ "pages": [2] })),
     }
 }
@@ -626,7 +626,7 @@ async fn receipt_bytes() {
         for n in 0..children {
             doc.execute(
                 "comment.add",
-                json!({ "page": 2, "type": "note", "at": [50 + (n % 20) * 25, 150 + (n / 20) * 25], "body": format!("c{n}") }),
+                json!({ "page": 2, "kind": "note", "at": [50 + (n % 20) * 25, 150 + (n / 20) * 25], "body": format!("c{n}") }),
             )
             .unwrap();
         }
@@ -785,7 +785,7 @@ async fn independent_writer_full_rewrite_renumbering() {
     doc.save_to(&mut bytes).unwrap();
     std::fs::write(f.file(), &bytes).unwrap();
     std::fs::File::options().write(true).open(f.file()).unwrap().set_modified(at - std::time::Duration::from_secs(3600)).unwrap();
-    let on_page_1 = step("comment.add", json!({ "page": 1, "type": "note", "at": [200, 200], "body": "mine" }));
+    let on_page_1 = step("comment.add", json!({ "page": 1, "kind": "note", "at": [200, 200], "body": "mine" }));
     let refused = f.refused("run", json!({ "basis": basis, "steps": [on_page_1] })).await;
     assert_eq!(reasons(&refused), "unknown", "{refused}");
     assert_eq!(std::fs::read(f.file()).unwrap(), bytes, "a refused write wrote nothing");

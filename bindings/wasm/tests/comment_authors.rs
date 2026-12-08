@@ -23,8 +23,8 @@ fn comments(doc: &mut PdfDocument) -> Vec<(Value, Value, Value)> {
 #[test]
 fn a_comment_carries_its_authors_identity_beside_the_name() {
     let mut doc = PdfDocument::create("Authors.pdf", 612, 792).unwrap();
-    doc.execute("comment.add", json!({ "page": 1, "type": "note", "at": [100, 100], "body": "Mine", "author": "user:42", "name": "Ada" })).unwrap();
-    doc.execute("comment.add", json!({ "page": 1, "type": "note", "at": [300, 100], "body": "Named", "name": "Grace" })).unwrap();
+    doc.execute("comment.add", json!({ "page": 1, "kind": "note", "at": [100, 100], "body": "Mine", "author": "user:42", "name": "Ada" })).unwrap();
+    doc.execute("comment.add", json!({ "page": 1, "kind": "note", "at": [300, 100], "body": "Named", "name": "Grace" })).unwrap();
     let first = doc.execute("comment.list", json!({})).unwrap()["threads"][0]["id"].clone();
     doc.execute("comment.reply", json!({ "id": first, "body": "Reply", "author": "user:7", "name": "Lin" })).unwrap();
     let mut want = vec![
@@ -46,6 +46,6 @@ fn a_comment_carries_its_authors_identity_beside_the_name() {
     assert_eq!(again, want, "saving and opening again keeps both");
 
     // An edit with no identity (the next command of the same session) writes the name alone.
-    reopened.execute("comment.add", json!({ "page": 1, "type": "note", "at": [100, 300], "body": "Anon", "author": "Lee" })).unwrap();
+    reopened.execute("comment.add", json!({ "page": 1, "kind": "note", "at": [100, 300], "body": "Anon", "author": "Lee" })).unwrap();
     assert!(comments(&mut reopened).contains(&(json!("Anon"), json!("Lee"), json!("Lee"))));
 }

@@ -58,7 +58,7 @@ fn an_edit_of_one_page_redraws_that_page_only_and_undo_brings_its_old_tiles_back
     assert_eq!(stamps_before.len(), 3);
     assert!(stamps_before[0] != stamps_before[1] && stamps_before[1] != stamps_before[2]);
 
-    doc.execute("comment.add", json!({ "page": 2, "type": "rectangle", "rect": [20, 20, 120, 100] })).unwrap();
+    doc.execute("comment.add", json!({ "page": 2, "kind": "rectangle", "rect": [20, 20, 120, 100] })).unwrap();
     let stamps_after = stamps(&doc);
     assert_eq!((&stamps_after[0], &stamps_after[2]), (&stamps_before[0], &stamps_before[2]), "the other pages draw as before");
     assert_ne!(stamps_after[1], stamps_before[1]);
@@ -98,7 +98,7 @@ fn moving_and_turning_pages_keep_the_stamps_of_what_did_not_change() {
 #[test]
 fn a_save_starts_new_stamps_that_stay_stable() {
     let mut doc = document();
-    doc.execute("comment.add", json!({ "page": 1, "type": "note", "body": "Saved", "at": [40, 40] })).unwrap();
+    doc.execute("comment.add", json!({ "page": 1, "kind": "note", "body": "Saved", "at": [40, 40] })).unwrap();
     let edited = stamps(&doc);
     doc.save(None).unwrap();
     doc.mark_saved();
@@ -111,7 +111,7 @@ fn a_save_starts_new_stamps_that_stay_stable() {
 #[test]
 fn a_page_drawn_whole_and_cut_into_tiles_matches_the_renderer_drawing_that_area() {
     let mut doc = document();
-    doc.execute("comment.add", json!({ "page": 1, "type": "oval", "rect": [13.3, 17.7, 151.1, 121.9] })).unwrap();
+    doc.execute("comment.add", json!({ "page": 1, "kind": "oval", "rect": [13.3, 17.7, 151.1, 121.9] })).unwrap();
     let area = doc.areas()[0];
     let view = doc.render(area.x + 10.0, area.y + 20.0, 2.0, 300, 200).unwrap();
     let direct = doc

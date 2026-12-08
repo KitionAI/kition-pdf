@@ -14,9 +14,9 @@ fn run(doc: &mut PdfDocument, command: &str, params: Value) -> Value {
 /// A page with a text field, a button and a rectangle comment.
 fn form() -> PdfDocument {
     let mut doc = PdfDocument::create("form.pdf", 612, 792).unwrap();
-    run(&mut doc, "form.addField", json!({ "page": 1, "type": "text", "rect": [72, 100, 300, 124], "name": "member" }));
-    run(&mut doc, "form.addField", json!({ "page": 1, "type": "button", "rect": [72, 200, 232, 240], "name": "send", "caption": "Send" }));
-    run(&mut doc, "comment.add", json!({ "page": 1, "type": "rectangle", "rect": [72, 300, 300, 360] }));
+    run(&mut doc, "form.addField", json!({ "page": 1, "kind": "text", "rect": [72, 100, 300, 124], "name": "member" }));
+    run(&mut doc, "form.addField", json!({ "page": 1, "kind": "button", "rect": [72, 200, 232, 240], "name": "send", "caption": "Send" }));
+    run(&mut doc, "comment.add", json!({ "page": 1, "kind": "rectangle", "rect": [72, 300, 300, 360] }));
     doc
 }
 

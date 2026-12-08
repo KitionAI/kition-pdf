@@ -31,7 +31,7 @@
  "measure.getInfo": {
   "params": {
    "page": 1,
-   "type": "distance",
+   "kind": "distance",
    "points": [
     [
      72,

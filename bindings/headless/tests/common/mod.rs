@@ -32,8 +32,8 @@ pub fn fixture_doc(pages: usize) -> PdfDocument {
     }
     for n in 1..=pages {
         doc.execute("page.addText", json!({ "page": n, "at": [72, 60], "text": format!("Page {n}") })).unwrap();
-        doc.execute("comment.add", json!({ "page": n, "type": "note", "at": [100, 100 + n], "body": format!("note {n}") })).unwrap();
-        doc.execute("form.addField", json!({ "page": n, "type": "text", "rect": [72, 600, 300, 624], "name": format!("F{n}") })).unwrap();
+        doc.execute("comment.add", json!({ "page": n, "kind": "note", "at": [100, 100 + n], "body": format!("note {n}") })).unwrap();
+        doc.execute("form.addField", json!({ "page": n, "kind": "text", "rect": [72, 600, 300, 624], "name": format!("F{n}") })).unwrap();
         doc.execute("bookmark.add", json!({ "page": n, "title": format!("B{n}") })).unwrap();
     }
     doc

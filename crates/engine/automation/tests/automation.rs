@@ -920,14 +920,14 @@ fn comments_through_tools() {
     let mut a = auto(&dir);
     let doc = ok(&mut a, "doc_open", json!({ "path": "a.pdf" }))["doc"].as_u64().unwrap();
     // "Page 2" sits at y = 150 (user space) = 150 from the top of the 300 pt page.
-    let hl = ok(&mut a, "comment.add", json!({ "doc": doc, "page": 2, "type": "highlight", "find": "page 2", "body": "check", "author": "Ada" }));
+    let hl = ok(&mut a, "comment.add", json!({ "doc": doc, "page": 2, "kind": "highlight", "find": "page 2", "body": "check", "author": "Ada" }));
     assert_eq!(hl["comment"]["lines"], 1);
     let id = hl["comment"]["id"].as_str().unwrap().to_string();
-    ok(&mut a, "comment.add", json!({ "doc": doc, "page": 2, "type": "note", "at": [150, 20], "body": "Sticky" }));
-    ok(&mut a, "comment.add", json!({ "doc": doc, "page": 1, "type": "rectangle", "rect": [10, 10, 60, 40], "color": "blue", "width": 3 }));
-    ok(&mut a, "comment.add", json!({ "doc": doc, "page": 1, "type": "textbox", "rect": [10, 200, 190, 240], "body": "Hello", "fontSize": 10 }));
-    ok(&mut a, "comment.add", json!({ "doc": doc, "page": 1, "type": "ink", "strokes": [[[10, 280], [50, 260], [90, 285]]] }));
-    ok(&mut a, "comment.add", json!({ "doc": doc, "page": 3, "type": "arrow", "from": [10, 10], "to": [100, 100] }));
+    ok(&mut a, "comment.add", json!({ "doc": doc, "page": 2, "kind": "note", "at": [150, 20], "body": "Sticky" }));
+    ok(&mut a, "comment.add", json!({ "doc": doc, "page": 1, "kind": "rectangle", "rect": [10, 10, 60, 40], "color": "blue", "width": 3 }));
+    ok(&mut a, "comment.add", json!({ "doc": doc, "page": 1, "kind": "textbox", "rect": [10, 200, 190, 240], "body": "Hello", "fontSize": 10 }));
+    ok(&mut a, "comment.add", json!({ "doc": doc, "page": 1, "kind": "ink", "strokes": [[[10, 280], [50, 260], [90, 285]]] }));
+    ok(&mut a, "comment.add", json!({ "doc": doc, "page": 3, "kind": "arrow", "from": [10, 10], "to": [100, 100] }));
     ok(&mut a, "comment.reply", json!({ "doc": doc, "id": id, "body": "Looks right", "author": "Bob" }));
     ok(&mut a, "comment.setReviewState", json!({ "doc": doc, "id": id, "state": "accepted", "author": "Bob" }));
 
@@ -986,10 +986,10 @@ fn comments_through_tools() {
     ok(&mut a, "comment.delete", json!({ "doc": doc, "id": id }));
     assert_eq!(ok(&mut a, "comment.list", json!({ "doc": doc }))["count"], 5);
     assert!(matches!(a.call("comment.delete", &json!({ "doc": doc, "id": id })), Err(ToolError::Failed(_))));
-    assert!(matches!(a.call("comment.add", &json!({ "doc": doc, "page": 1, "type": "highlight", "find": "nowhere" })), Err(ToolError::Failed(_))));
-    assert!(matches!(a.call("comment.add", &json!({ "doc": doc, "page": 1, "type": "rectangle" })), Err(ToolError::InvalidArgs(_))));
+    assert!(matches!(a.call("comment.add", &json!({ "doc": doc, "page": 1, "kind": "highlight", "find": "nowhere" })), Err(ToolError::Failed(_))));
+    assert!(matches!(a.call("comment.add", &json!({ "doc": doc, "page": 1, "kind": "rectangle" })), Err(ToolError::InvalidArgs(_))));
     assert!(matches!(
-        a.call("comment.add", &json!({ "doc": doc, "page": 1, "type": "note", "at": [1, 1], "color": "mauve" })),
+        a.call("comment.add", &json!({ "doc": doc, "page": 1, "kind": "note", "at": [1, 1], "color": "mauve" })),
         Err(ToolError::InvalidArgs(_))
     ));
     assert!(matches!(a.call("comment.edit", &json!({ "doc": doc, "id": rect_id })), Err(ToolError::InvalidArgs(_))));
@@ -1007,7 +1007,7 @@ fn nested_replies_stay_in_the_listing() {
     let dir = workdir("nested-replies");
     let mut a = auto(&dir);
     let doc = ok(&mut a, "doc_open", json!({ "path": "a.pdf" }))["doc"].as_u64().unwrap();
-    let root = ok(&mut a, "comment.add", json!({ "doc": doc, "page": 1, "type": "note", "at": [40, 40], "body": "ROOT_NOTE", "author": "A" }));
+    let root = ok(&mut a, "comment.add", json!({ "doc": doc, "page": 1, "kind": "note", "at": [40, 40], "body": "ROOT_NOTE", "author": "A" }));
     let root_id = root["comment"]["id"].as_str().unwrap().to_string();
     ok(&mut a, "comment.reply", json!({ "doc": doc, "id": root_id, "body": "DIRECT_REPLY", "author": "B" }));
     let listed = ok(&mut a, "comment.list", json!({ "doc": doc }));
@@ -1015,7 +1015,7 @@ fn nested_replies_stay_in_the_listing() {
     let direct_id =
         root_comment["comments"].as_array().unwrap()[1..].iter().find(|r| r["body"] == "DIRECT_REPLY").unwrap()["id"].as_str().unwrap().to_string();
     ok(&mut a, "comment.reply", json!({ "doc": doc, "id": direct_id, "body": "NESTED_REPLY", "author": "C" }));
-    ok(&mut a, "comment.add", json!({ "doc": doc, "page": 1, "type": "note", "at": [120, 120], "body": "CONTROL_NOTE", "author": "D" }));
+    ok(&mut a, "comment.add", json!({ "doc": doc, "page": 1, "kind": "note", "at": [120, 120], "body": "CONTROL_NOTE", "author": "D" }));
 
     let list = ok(&mut a, "comment.list", json!({ "doc": doc }));
     assert_eq!(list["count"], 2, "the two notes stay roots: {list}");
@@ -1049,7 +1049,7 @@ fn protecting_through_tools() {
     let re = ok(&mut b, "doc_open", json!({ "path": "locked.pdf", "password": "open" }))["doc"].as_u64().unwrap();
     assert!(matches!(b.call("page.delete", &json!({ "doc": re, "pages": [1] })), Err(ToolError::Failed(_))));
     assert!(matches!(b.call("file.unprotect", &json!({ "doc": re })), Err(ToolError::Failed(_))));
-    ok(&mut b, "comment.add", json!({ "doc": re, "page": 1, "type": "note", "at": [10, 10], "body": "allowed" }));
+    ok(&mut b, "comment.add", json!({ "doc": re, "page": 1, "kind": "note", "at": [10, 10], "body": "allowed" }));
     // With the permissions password everything is possible, including removing security.
     let owner = ok(&mut b, "doc_open", json!({ "path": "locked.pdf", "password": "boss" }))["doc"].as_u64().unwrap();
     assert_eq!(ok(&mut b, "file.unprotect", json!({ "doc": owner }))["security"]["protected"], false);
@@ -1068,7 +1068,7 @@ fn signing_an_encrypted_form_through_tools() {
     let mut a = auto(&dir);
     ok(&mut a, "sign_id_create", json!({ "name": "Ada Lovelace", "key": "p256", "password": "secret1", "path": "ada.p12" }));
     let doc = ok(&mut a, "doc_open", json!({ "path": "a.pdf" }))["doc"].as_u64().unwrap();
-    let field = ok(&mut a, "form.addField", json!({ "doc": doc, "page": 1, "type": "signature", "rect": [20, 200, 180, 250] }))["field"]
+    let field = ok(&mut a, "form.addField", json!({ "doc": doc, "page": 1, "kind": "signature", "rect": [20, 200, 180, 250] }))["field"]
         .as_str()
         .unwrap()
         .to_owned();
@@ -1396,7 +1396,7 @@ fn editing_existing_text_through_tools() {
     ok(
         &mut a,
         "text.edit",
-        json!({ "doc": doc, "page": 3, "paragraph": 1, "font": "times", "bold": true, "size": 20, "color": "#cc0000", "align": "center" }),
+        json!({ "doc": doc, "page": 3, "paragraph": 1, "fontFamily": "times", "bold": true, "fontSize": 20, "color": "#cc0000", "align": "center" }),
     );
     let p = &ok(&mut a, "text.listParagraphs", json!({ "doc": doc, "page": 3 }))["paragraphs"][0];
     assert_eq!((p["text"].as_str(), p["font"].as_str(), p["size"].as_f64()), (Some("Part three"), Some("Times-Bold"), Some(20.0)));
@@ -1461,7 +1461,7 @@ fn paragraph_bold_without_font_keeps_the_source_family() {
     let dir = workdir("paragraph-bold");
     let mut a = auto(&dir);
     let doc = ok(&mut a, "doc_open", json!({ "path": "a.pdf" }))["doc"].as_u64().unwrap();
-    ok(&mut a, "text.edit", json!({ "doc": doc, "page": 2, "paragraph": 1, "font": "times" }));
+    ok(&mut a, "text.edit", json!({ "doc": doc, "page": 2, "paragraph": 1, "fontFamily": "times" }));
     let bold = ok(&mut a, "text.edit", json!({ "doc": doc, "page": 2, "paragraph": 1, "bold": true }));
     assert_eq!(bold["paragraph"]["font"], "Times-Bold");
     let regular = ok(&mut a, "text.edit", json!({ "doc": doc, "page": 2, "paragraph": 1, "bold": false }));
@@ -1578,12 +1578,12 @@ fn fill_and_sign_through_tools() {
     let dir = workdir("fill");
     let mut a = auto(&dir);
     let doc = ok(&mut a, "doc_open", json!({ "path": "a.pdf" }))["doc"].as_u64().unwrap();
-    ok(&mut a, "fillSign.add", json!({ "doc": doc, "page": 1, "type": "text", "at": [20, 40], "text": "Ada Lovelace" }));
-    ok(&mut a, "fillSign.add", json!({ "doc": doc, "page": 1, "type": "check", "at": [20, 80] }));
-    ok(&mut a, "fillSign.add", json!({ "doc": doc, "page": 1, "type": "date", "at": [20, 100] }));
-    ok(&mut a, "fillSign.add", json!({ "doc": doc, "page": 1, "type": "signature", "at": [20, 150], "text": "Ada Lovelace" }));
+    ok(&mut a, "fillSign.add", json!({ "doc": doc, "page": 1, "kind": "text", "at": [20, 40], "text": "Ada Lovelace" }));
+    ok(&mut a, "fillSign.add", json!({ "doc": doc, "page": 1, "kind": "check", "at": [20, 80] }));
+    ok(&mut a, "fillSign.add", json!({ "doc": doc, "page": 1, "kind": "date", "at": [20, 100] }));
+    ok(&mut a, "fillSign.add", json!({ "doc": doc, "page": 1, "kind": "signature", "at": [20, 150], "text": "Ada Lovelace" }));
     assert!(matches!(
-        a.call("fillSign.add", &json!({ "doc": doc, "page": 1, "type": "initials", "at": [20, 190], "text": "   " })),
+        a.call("fillSign.add", &json!({ "doc": doc, "page": 1, "kind": "initials", "at": [20, 190], "text": "   " })),
         Err(ToolError::InvalidArgs(_))
     ));
     let texts = page_text(&mut a, doc);
@@ -1592,8 +1592,8 @@ fn fill_and_sign_through_tools() {
     let f = ok(&mut a, "fillSign.setDateFormat", json!({}));
     assert_eq!((f["format"].as_str(), f["today"].as_str()), (Some("m/d/yyyy"), Some("11/14/2023")), "{f}");
     assert_eq!(ok(&mut a, "fillSign.setDateFormat", json!({ "format": "yyyy.mm.dd." }))["today"], "2023.11.14.");
-    ok(&mut a, "fillSign.add", json!({ "doc": doc, "page": 1, "type": "date", "at": [20, 220] }));
-    ok(&mut a, "fillSign.add", json!({ "doc": doc, "page": 1, "type": "date", "at": [20, 240], "format": "d \\de mmmm" }));
+    ok(&mut a, "fillSign.add", json!({ "doc": doc, "page": 1, "kind": "date", "at": [20, 220] }));
+    ok(&mut a, "fillSign.add", json!({ "doc": doc, "page": 1, "kind": "date", "at": [20, 240], "format": "d \\de mmmm" }));
     let texts = page_text(&mut a, doc);
     assert!(texts[0].contains("2023.11.14.") && texts[0].contains("14 de November"), "{texts:?}");
     assert!(matches!(a.call("fillSign.setDateFormat", &json!({ "format": "HH:MM" })), Err(ToolError::InvalidArgs(_))));
@@ -1602,11 +1602,11 @@ fn fill_and_sign_through_tools() {
     let f = ok(&mut a, "fillSign.setDateFormat", json!({ "format": "d. mmmm yyyy", "language": "cs" }));
     assert_eq!((f["language"].as_str(), f["today"].as_str()), (Some("cs"), Some("14. listopadu 2023")), "{f}");
     assert_eq!(f["languages"].as_array().unwrap().len(), kition_pdf_engine::dates::DATE_LANGUAGES.len(), "every date language");
-    ok(&mut a, "fillSign.add", json!({ "doc": doc, "page": 1, "type": "date", "at": [20, 280], "format": "d \\de mmmm", "language": "es" }));
+    ok(&mut a, "fillSign.add", json!({ "doc": doc, "page": 1, "kind": "date", "at": [20, 280], "format": "d \\de mmmm", "language": "es" }));
     assert!(page_text(&mut a, doc)[0].contains("14 de noviembre"));
     assert!(matches!(a.call("fillSign.setDateFormat", &json!({ "format": "yyy" })), Err(ToolError::InvalidArgs(_))));
     // A date the PDF's text font can't hold is refused, not saved as "?".
-    match a.call("fillSign.add", &json!({ "doc": doc, "page": 1, "type": "date", "at": [20, 300], "format": "dddd", "language": "ja" })) {
+    match a.call("fillSign.add", &json!({ "doc": doc, "page": 1, "kind": "date", "at": [20, 300], "format": "dddd", "language": "ja" })) {
         Err(ToolError::InvalidArgs(e)) => assert!(e.contains("火曜日") && e.contains("can't be written into the PDF yet"), "{e}"),
         other => panic!("expected a refusal, got {other:?}"),
     }
@@ -1615,18 +1615,18 @@ fn fill_and_sign_through_tools() {
     ok(&mut a, "fillSign.setDateFormat", json!({ "format": "d. mmmm yyyy", "language": "cs" }));
     assert!(matches!(a.call("fillSign.setDateFormat", &json!({ "format": "dd", "language": "xx" })), Err(ToolError::InvalidArgs(_))));
     assert!(matches!(
-        a.call("fillSign.add", &json!({ "doc": doc, "page": 1, "type": "date", "at": [20, 300], "language": "xx" })),
+        a.call("fillSign.add", &json!({ "doc": doc, "page": 1, "kind": "date", "at": [20, 300], "language": "xx" })),
         Err(ToolError::InvalidArgs(_))
     ));
     let f = ok(&mut a, "fillSign.setDateFormat", json!({ "language": "auto" }));
     assert_eq!((f["format"].as_str(), f["language"].as_str(), f["today"].as_str()), (Some("d. mmmm yyyy"), Some("auto"), Some("14. November 2023")));
     assert!(matches!(
-        a.call("fillSign.add", &json!({ "doc": doc, "page": 1, "type": "date", "at": [20, 260], "format": "Year" })),
+        a.call("fillSign.add", &json!({ "doc": doc, "page": 1, "kind": "date", "at": [20, 260], "format": "Year" })),
         Err(ToolError::InvalidArgs(_))
     ));
     let list = ok(&mut a, "comment.list", json!({ "doc": doc }));
     assert_eq!(list["count"], 7);
-    assert!(matches!(a.call("fillSign.add", &json!({ "doc": doc, "page": 1, "type": "text", "at": [1, 1] })), Err(ToolError::InvalidArgs(_))));
+    assert!(matches!(a.call("fillSign.add", &json!({ "doc": doc, "page": 1, "kind": "text", "at": [1, 1] })), Err(ToolError::InvalidArgs(_))));
 }
 
 #[test]
@@ -1647,7 +1647,7 @@ fn image_signatures_through_tools_preserve_transparency_and_survive_save() {
     let mut a = auto(&dir);
     let doc = ok(&mut a, "file.new", json!({ "from": "blank", "width": 200, "height": 300 }))["doc"].as_u64().unwrap();
     for (kind, y) in [("signature", 60), ("initials", 120)] {
-        ok(&mut a, "fillSign.add", json!({ "doc": doc, "page": 1, "type": kind, "at": [20, y], "path": "signature.png" }));
+        ok(&mut a, "fillSign.add", json!({ "doc": doc, "page": 1, "kind": kind, "at": [20, y], "path": "signature.png" }));
     }
     let render = |a: &mut Automation, doc| {
         let output = a.call("page.render", &json!({ "doc": doc, "page": 1, "dpi": 72 })).unwrap();
@@ -1682,10 +1682,10 @@ fn image_signatures_through_tools_preserve_transparency_and_survive_save() {
     assert_eq!(ok(&mut a, "comment.list", json!({ "doc": reopened }))["count"], 2);
     assert_eq!(render(&mut a, reopened), resized, "resized appearances retain alpha and geometry after save");
     for args in [
-        json!({ "type": "signature", "path": "broken.png" }),
-        json!({ "type": "signature", "path": "signature.png", "text": "Ada" }),
-        json!({ "type": "check", "path": "signature.png" }),
-        json!({ "type": "signature", "path": "../outside.png" }),
+        json!({ "kind": "signature", "path": "broken.png" }),
+        json!({ "kind": "signature", "path": "signature.png", "text": "Ada" }),
+        json!({ "kind": "check", "path": "signature.png" }),
+        json!({ "kind": "signature", "path": "../outside.png" }),
     ] {
         let mut args = args;
         args["doc"] = json!(doc);
@@ -1714,11 +1714,11 @@ fn image_signature_preview_layers_are_read_only_and_survive_encrypted_save() {
     let mut a = auto(&dir);
     let doc = ok(&mut a, "doc_open", json!({ "path": "form.pdf" }))["doc"].as_u64().unwrap();
     ok(&mut a, "page.rotate", json!({ "doc": doc, "pages": [1], "degrees": 90 }));
-    ok(&mut a, "fillSign.add", json!({ "doc": doc, "page": 1, "type": "initials", "at": [20, 40], "path": "signature.png" }));
+    ok(&mut a, "fillSign.add", json!({ "doc": doc, "page": 1, "kind": "initials", "at": [20, 40], "path": "signature.png" }));
     let background = a.call("page.render", &json!({ "doc": doc, "page": 1, "dpi": 72 })).unwrap();
     let Content::Png { data: expected, .. } = &background[0] else { panic!() };
     let expected = image::load_from_memory(expected).unwrap().to_rgba8();
-    ok(&mut a, "fillSign.add", json!({ "doc": doc, "page": 1, "type": "signature", "at": [120, 100], "path": "signature.png" }));
+    ok(&mut a, "fillSign.add", json!({ "doc": doc, "page": 1, "kind": "signature", "at": [120, 100], "path": "signature.png" }));
     let second = thread_id(&mut a, doc, 1, 2);
     ok(&mut a, "comment.edit", json!({ "doc": doc, "id": second, "opacity": 0.5 }));
     ok(&mut a, "file.protect", json!({ "doc": doc, "openPassword": "preview-test" }));
@@ -1756,7 +1756,7 @@ fn image_signature_preview_layers_are_read_only_and_survive_encrypted_save() {
     for dpi in [0, 601] {
         assert!(matches!(a.call("comment.previewImage", &json!({ "doc": reopened, "id": second, "dpi": dpi })), Err(ToolError::InvalidArgs(_))));
     }
-    ok(&mut a, "fillSign.add", json!({ "doc": reopened, "page": 1, "type": "check", "at": [10, 10] }));
+    ok(&mut a, "fillSign.add", json!({ "doc": reopened, "page": 1, "kind": "check", "at": [10, 10] }));
     let third = thread_id(&mut a, reopened, 1, 3);
     assert!(a.call("comment.previewImage", &json!({ "doc": reopened, "id": third })).is_err());
 }
@@ -1873,9 +1873,9 @@ fn saving_with_flatten_fill_sign_bakes_marks_and_leaves_other_comments() {
     let dir = workdir("fill-sign-flatten");
     let mut a = auto(&dir);
     let doc = ok(&mut a, "doc_open", json!({ "path": "a.pdf" }))["doc"].as_u64().unwrap();
-    ok(&mut a, "fillSign.add", json!({ "doc": doc, "page": 1, "type": "text", "at": [40.0, 80.0], "text": "Hello" }));
-    ok(&mut a, "comment.add", json!({ "doc": doc, "page": 1, "type": "highlight", "find": "Page", "body": "keep" }));
-    ok(&mut a, "form.addField", json!({ "doc": doc, "page": 1, "type": "text", "rect": [20.0, 120.0, 180.0, 142.0] }));
+    ok(&mut a, "fillSign.add", json!({ "doc": doc, "page": 1, "kind": "text", "at": [40.0, 80.0], "text": "Hello" }));
+    ok(&mut a, "comment.add", json!({ "doc": doc, "page": 1, "kind": "highlight", "find": "Page", "body": "keep" }));
+    ok(&mut a, "form.addField", json!({ "doc": doc, "page": 1, "kind": "text", "rect": [20.0, 120.0, 180.0, 142.0] }));
     ok(&mut a, "doc_save", json!({ "doc": doc, "path": "kept.pdf" }));
     let kept = ok(&mut a, "doc_open", json!({ "path": "kept.pdf" }))["doc"].as_u64().unwrap();
     let kept_comments = ok(&mut a, "comment.list", json!({ "doc": kept }))["threads"].as_array().unwrap().clone();
@@ -1895,7 +1895,7 @@ fn flattening_through_tools() {
     let dir = workdir("flatten");
     let mut a = auto(&dir);
     let doc = ok(&mut a, "doc_open", json!({ "path": "a.pdf" }))["doc"].as_u64().unwrap();
-    ok(&mut a, "comment.add", json!({ "doc": doc, "page": 1, "type": "textbox", "rect": [10, 200, 190, 240], "body": "Approved" }));
+    ok(&mut a, "comment.add", json!({ "doc": doc, "page": 1, "kind": "textbox", "rect": [10, 200, 190, 240], "body": "Approved" }));
     ok(&mut a, "file.flatten", json!({ "doc": doc }));
     assert_eq!(ok(&mut a, "comment.list", json!({ "doc": doc }))["count"], 0);
     assert!(page_text(&mut a, doc)[0].contains("Approved"), "the text box is now page text");
@@ -1921,10 +1921,10 @@ fn preparing_a_form_through_tools() {
     let mut a = auto(&dir);
     let doc = ok(&mut a, "doc_open", json!({ "path": "a.pdf" }))["doc"].as_u64().unwrap();
     let add = |a: &mut Automation, args: Value| ok(a, "form.addField", args)["field"].as_str().unwrap().to_owned();
-    assert_eq!(add(&mut a, json!({ "doc": doc, "page": 1, "type": "text", "rect": [20, 20, 180, 42] })), "Text1");
-    assert_eq!(add(&mut a, json!({ "doc": doc, "page": 1, "type": "combo", "rect": [20, 60, 180, 82], "options": ["Red", "Green"] })), "Dropdown1");
-    assert_eq!(add(&mut a, json!({ "doc": doc, "page": 1, "type": "radio", "rect": [20, 100, 34, 114], "group": "size", "export": "S" })), "size");
-    assert_eq!(add(&mut a, json!({ "doc": doc, "page": 1, "type": "radio", "rect": [40, 100, 54, 114], "group": "size", "export": "L" })), "size");
+    assert_eq!(add(&mut a, json!({ "doc": doc, "page": 1, "kind": "text", "rect": [20, 20, 180, 42] })), "Text1");
+    assert_eq!(add(&mut a, json!({ "doc": doc, "page": 1, "kind": "combo", "rect": [20, 60, 180, 82], "options": ["Red", "Green"] })), "Dropdown1");
+    assert_eq!(add(&mut a, json!({ "doc": doc, "page": 1, "kind": "radio", "rect": [20, 100, 34, 114], "group": "size", "export": "S" })), "size");
+    assert_eq!(add(&mut a, json!({ "doc": doc, "page": 1, "kind": "radio", "rect": [40, 100, 54, 114], "group": "size", "export": "L" })), "size");
     let r = ok(&mut a, "form.setProps", json!({ "doc": doc, "field": "Text1", "name": "full name", "required": true, "tooltip": "Your name" }));
     assert_eq!(r["field"], "full name");
     ok(&mut a, "form.deleteField", json!({ "doc": doc, "field": "Dropdown1" }));
@@ -1955,12 +1955,12 @@ fn preparing_a_form_through_tools() {
         Err(ToolError::InvalidArgs(_))
     ));
     assert!(matches!(
-        a.call("form.addField", &json!({ "doc": doc, "page": 1, "type": "slider", "rect": [0, 0, 9, 9] })),
+        a.call("form.addField", &json!({ "doc": doc, "page": 1, "kind": "slider", "rect": [0, 0, 9, 9] })),
         Err(ToolError::InvalidArgs(_))
     ));
     assert!(matches!(a.call("form.deleteField", &json!({ "doc": doc, "field": "nope" })), Err(ToolError::Failed(_))));
     // An image field shows the picture it is given.
-    assert_eq!(add(&mut a, json!({ "doc": doc, "page": 2, "type": "image", "rect": [20, 20, 120, 120] })), "Image1");
+    assert_eq!(add(&mut a, json!({ "doc": doc, "page": 2, "kind": "image", "rect": [20, 20, 120, 120] })), "Image1");
     let png = |a: &mut Automation| match a.call("page.render", &json!({ "doc": doc, "page": 2, "dpi": 36 })).unwrap().remove(0) {
         Content::Png { data, .. } => data,
         other => panic!("{other:?}"),
@@ -1979,7 +1979,7 @@ fn rotating_a_field_through_tools() {
     let dir = workdir("rotate-field");
     let mut a = auto(&dir);
     let doc = ok(&mut a, "doc_open", json!({ "path": "a.pdf" }))["doc"].as_u64().unwrap();
-    ok(&mut a, "form.addField", json!({ "doc": doc, "page": 1, "type": "text", "rect": [20, 20, 180, 42], "name": "City" }));
+    ok(&mut a, "form.addField", json!({ "doc": doc, "page": 1, "kind": "text", "rect": [20, 20, 180, 42], "name": "City" }));
     let rect_of = |a: &mut Automation| {
         let f = &ok(a, "form.listFields", json!({ "doc": doc }))["fields"][0];
         (f["rotation"].as_i64().unwrap(), f["rect"].as_array().unwrap().iter().map(|v| v.as_f64().unwrap()).collect::<Vec<_>>())
@@ -2110,7 +2110,7 @@ fn removing_hidden_information_through_tools() {
     let dir = workdir("hidden");
     let mut a = auto(&dir);
     let doc = ok(&mut a, "doc_open", json!({ "path": "a.pdf" }))["doc"].as_u64().unwrap();
-    ok(&mut a, "comment.add", json!({ "doc": doc, "page": 1, "type": "note", "at": [20, 20], "body": "internal note" }));
+    ok(&mut a, "comment.add", json!({ "doc": doc, "page": 1, "kind": "note", "at": [20, 20], "body": "internal note" }));
     ok(&mut a, "doc_set_info", json!({ "doc": doc, "key": "Title", "value": "Secret plan" }));
     let info = ok(&mut a, "file.getHiddenInfo", json!({ "doc": doc }));
     let count = |v: &Value, c: &str| v["categories"].as_array().unwrap().iter().find(|x| x["category"] == c).unwrap()["count"].as_u64().unwrap();
@@ -2168,23 +2168,27 @@ fn adding_content_through_tools() {
     std::fs::write(dir.join("logo.png"), png).unwrap();
     let mut a = auto(&dir);
     let doc = ok(&mut a, "doc_open", json!({ "path": "a.pdf" }))["doc"].as_u64().unwrap();
-    ok(&mut a, "page.addText", json!({ "doc": doc, "page": 1, "text": "CONFIDENTIAL", "at": [20, 20], "size": 18, "bold": true, "color": "red" }));
+    ok(
+        &mut a,
+        "page.addText",
+        json!({ "doc": doc, "page": 1, "text": "CONFIDENTIAL", "at": [20, 20], "fontSize": 18, "bold": true, "color": "red" }),
+    );
     let r = ok(&mut a, "page_add_image", json!({ "doc": doc, "page": 1, "path": "logo.png", "rect": [100, 200, 180, 240] }));
     assert_eq!(r["rect"], json!([100.0, 200.0, 180.0, 240.0]));
     assert!(page_text(&mut a, doc)[0].contains("CONFIDENTIAL"));
     let list = ok(&mut a, "content.list", json!({ "doc": doc }));
     assert_eq!(list["count"], 2);
-    assert_eq!((list["items"][0]["type"].as_str(), list["items"][0]["bold"].as_bool()), (Some("text"), Some(true)));
-    ok(&mut a, "content.set", json!({ "doc": doc, "page": 1, "index": 1, "text": "DRAFT", "font": "times" }));
+    assert_eq!((list["items"][0]["kind"].as_str(), list["items"][0]["bold"].as_bool()), (Some("text"), Some(true)));
+    ok(&mut a, "content.set", json!({ "doc": doc, "page": 1, "index": 1, "text": "DRAFT", "fontFamily": "times" }));
     let text = page_text(&mut a, doc)[0].clone();
     assert!(text.contains("DRAFT") && !text.contains("CONFIDENTIAL"), "{text}");
     // Image tools: rotate, flip, crop, replace.
-    ok(&mut a, "content.set", json!({ "doc": doc, "page": 1, "index": 2, "rotate": 90, "flipH": true, "crop": [0.1, 0, 0.1, 0] }));
+    ok(&mut a, "content.set", json!({ "doc": doc, "page": 1, "index": 2, "rotation": 270, "flipH": true, "crop": [0.1, 0, 0.1, 0] }));
     ok(&mut a, "content.set", json!({ "doc": doc, "page": 1, "index": 2, "image": "logo.png" }));
     assert_eq!(ok(&mut a, "file.properties", json!({ "doc": doc }))["document"]["dirty"], true);
-    assert!(matches!(a.call("content.set", &json!({ "doc": doc, "page": 1, "index": 2, "rotate": 45 })), Err(ToolError::InvalidArgs(_))));
+    assert!(matches!(a.call("content.set", &json!({ "doc": doc, "page": 1, "index": 2, "rotation": 45 })), Err(ToolError::InvalidArgs(_))));
     assert!(
-        matches!(a.call("content.set", &json!({ "doc": doc, "page": 1, "index": 1, "rotate": 90 })), Err(ToolError::InvalidArgs(_))),
+        matches!(a.call("content.set", &json!({ "doc": doc, "page": 1, "index": 1, "rotation": 90 })), Err(ToolError::InvalidArgs(_))),
         "text doesn't rotate"
     );
     ok(&mut a, "content.delete", json!({ "doc": doc, "page": 1, "index": 2 }));
@@ -2198,17 +2202,17 @@ fn form_formats_and_calculations_through_tools() {
     let mut a = auto(&dir);
     let doc = ok(&mut a, "doc_open", json!({ "path": "a.pdf" }))["doc"].as_u64().unwrap();
     for (name, y) in [("Price", 20), ("Qty", 60), ("Total", 100)] {
-        ok(&mut a, "form.addField", json!({ "doc": doc, "page": 1, "type": "text", "rect": [20, y, 180, y + 22], "name": name }));
+        ok(&mut a, "form.addField", json!({ "doc": doc, "page": 1, "kind": "text", "rect": [20, y, 180, y + 22], "name": name }));
     }
     ok(
         &mut a,
         "form.setProps",
-        json!({ "doc": doc, "field": "Price", "format": { "type": "number", "decimals": 2, "currency": "$" }, "validate": { "min": 0 } }),
+        json!({ "doc": doc, "field": "Price", "format": { "kind": "number", "decimals": 2, "currency": "$" }, "validate": { "min": 0 } }),
     );
     ok(
         &mut a,
         "form.setProps",
-        json!({ "doc": doc, "field": "Total", "format": { "type": "number", "decimals": 2, "currency": "$" }, "calculate": { "notation": "Price * Qty" } }),
+        json!({ "doc": doc, "field": "Total", "format": { "kind": "number", "decimals": 2, "currency": "$" }, "calculate": { "notation": "Price * Qty" } }),
     );
     ok(&mut a, "form.fill", json!({ "doc": doc, "values": { "Price": "19.99", "Qty": "3" } }));
     let f = ok(&mut a, "form.listFields", json!({ "doc": doc }));
@@ -2218,7 +2222,7 @@ fn form_formats_and_calculations_through_tools() {
     assert!(page_text(&mut a, doc)[0].contains("$59.97"));
     let err = a.call("form.fill", &json!({ "doc": doc, "values": { "Price": "-5" } })).unwrap_err();
     assert!(err.to_string().contains("greater than or equal to 0"), "{err}");
-    assert!(matches!(a.call("form.setProps", &json!({ "doc": doc, "field": "Qty", "format": { "type": "roman" } })), Err(ToolError::InvalidArgs(_))));
+    assert!(matches!(a.call("form.setProps", &json!({ "doc": doc, "field": "Qty", "format": { "kind": "roman" } })), Err(ToolError::InvalidArgs(_))));
 }
 
 #[test]
@@ -2228,7 +2232,7 @@ fn tab_order_and_field_appearance_through_tools() {
     let doc = ok(&mut a, "doc_open", json!({ "path": "a.pdf" }))["doc"].as_u64().unwrap();
     // Added out of reading order: B (top right), A (top left), C (below).
     for (name, x, y) in [("B", 110, 20), ("A", 10, 20), ("C", 10, 60)] {
-        ok(&mut a, "form.addField", json!({ "doc": doc, "page": 1, "type": "text", "rect": [x, y, x + 80, y + 20], "name": name }));
+        ok(&mut a, "form.addField", json!({ "doc": doc, "page": 1, "kind": "text", "rect": [x, y, x + 80, y + 20], "name": name }));
     }
     let r = ok(&mut a, "form.setTabOrder", json!({ "doc": doc, "order": "row" }));
     assert_eq!(r["tabOrder"], json!(["A", "B", "C"]));
@@ -2264,10 +2268,10 @@ fn listing_fields_gives_every_widget() {
         ok(
             &mut a,
             "form.addField",
-            json!({ "doc": doc, "page": 1, "type": "radio", "group": "size", "export": export, "rect": [x, 40, x + 14, 54] }),
+            json!({ "doc": doc, "page": 1, "kind": "radio", "group": "size", "export": export, "rect": [x, 40, x + 14, 54] }),
         );
     }
-    ok(&mut a, "form.addField", json!({ "doc": doc, "page": 2, "type": "text", "rect": [20, 80, 180, 102], "name": "city" }));
+    ok(&mut a, "form.addField", json!({ "doc": doc, "page": 2, "kind": "text", "rect": [20, 80, 180, 102], "name": "city" }));
     ok(&mut a, "form.fill", json!({ "doc": doc, "values": { "size": "M" } }));
     let list = ok(&mut a, "form.listFields", json!({ "doc": doc }));
     let fields = list["fields"].as_array().unwrap();
@@ -2299,8 +2303,8 @@ fn comments_and_form_data_travel_as_xfdf_fdf_and_text() {
     let dir = workdir("xfdf");
     let mut a = auto(&dir);
     let doc = ok(&mut a, "doc_open", json!({ "path": "a.pdf" }))["doc"].as_u64().unwrap();
-    let note = ok(&mut a, "comment.add", json!({ "doc": doc, "page": 2, "type": "note", "at": [30, 30], "body": "Please review", "author": "Ada" }));
-    ok(&mut a, "form.addField", json!({ "doc": doc, "page": 1, "type": "text", "rect": [20, 20, 180, 42], "name": "City" }));
+    let note = ok(&mut a, "comment.add", json!({ "doc": doc, "page": 2, "kind": "note", "at": [30, 30], "body": "Please review", "author": "Ada" }));
+    ok(&mut a, "form.addField", json!({ "doc": doc, "page": 1, "kind": "text", "rect": [20, 20, 180, 42], "name": "City" }));
     ok(&mut a, "form.fill", json!({ "doc": doc, "values": { "City": "Paris" } }));
     ok(&mut a, "doc_save", json!({ "doc": doc, "path": "reviewed.pdf" }));
     ok(&mut a, "doc_export_data", json!({ "doc": doc, "path": "all.xfdf" }));
@@ -2363,19 +2367,19 @@ fn stamps_through_tools() {
     let dir = workdir("stamps");
     let mut a = auto(&dir);
     let doc = ok(&mut a, "doc_open", json!({ "path": "a.pdf" }))["doc"].as_u64().unwrap();
-    ok(&mut a, "comment.add", json!({ "doc": doc, "page": 1, "type": "stamp", "stamp": "approved", "at": [100, 100] }));
+    ok(&mut a, "comment.add", json!({ "doc": doc, "page": 1, "kind": "stamp", "stamp": "approved", "at": [100, 100] }));
     ok(
         &mut a,
         "comment.add",
-        json!({ "doc": doc, "page": 1, "type": "stamp", "stamp": "reviewed", "dynamic": true, "at": [100, 200], "author": "Ada" }),
+        json!({ "doc": doc, "page": 1, "kind": "stamp", "stamp": "reviewed", "dynamic": true, "at": [100, 200], "author": "Ada" }),
     );
-    ok(&mut a, "comment.add", json!({ "doc": doc, "page": 1, "type": "stamp", "stamp": "signHere", "at": [100, 250] }));
+    ok(&mut a, "comment.add", json!({ "doc": doc, "page": 1, "kind": "stamp", "stamp": "signHere", "at": [100, 250] }));
     let list = ok(&mut a, "comment.list", json!({ "doc": doc }));
     assert_eq!(list["count"], 3, "{list}");
     let text = page_text(&mut a, doc)[0].clone();
     assert!(text.contains("APPROVED") && text.contains("REVIEWED") && text.contains("By Ada at") && text.contains("SIGN HERE"), "{text}");
     assert!(matches!(
-        a.call("comment.add", &json!({ "doc": doc, "page": 1, "type": "stamp", "stamp": "nonsense", "at": [1, 1] })),
+        a.call("comment.add", &json!({ "doc": doc, "page": 1, "kind": "stamp", "stamp": "nonsense", "at": [1, 1] })),
         Err(ToolError::InvalidArgs(_))
     ));
     // A custom stamp from another PDF's page.
@@ -2473,7 +2477,7 @@ fn doc_info_rects_are_displayed_page_coordinates() {
     let doc = ok(&mut a, "file.new", json!({ "from": "blank", "width": 612, "height": 792, "pages": 2 }))["doc"].as_u64().unwrap();
     ok(&mut a, "page.rotate", json!({ "doc": doc, "pages": [2], "degrees": 90 }));
     for page in 1..=2 {
-        ok(&mut a, "comment.add", json!({ "doc": doc, "page": page, "type": "note", "at": [72, 72], "author": "Example", "body": "Fixture note" }));
+        ok(&mut a, "comment.add", json!({ "doc": doc, "page": page, "kind": "note", "at": [72, 72], "author": "Example", "body": "Fixture note" }));
         ok(&mut a, "link.add", json!({ "doc": doc, "page": page, "rect": [72, 100, 200, 120], "url": "https://example.com" }));
     }
     ok(&mut a, "doc_save", json!({ "doc": doc, "path": "fixture.pdf" }));
@@ -2520,8 +2524,8 @@ fn note_icons_anchor_at_the_requested_corner_on_rotated_pages() {
         ok(&mut a, "page.rotate", json!({ "doc": doc, "pages": [page], "degrees": degrees }));
     }
     for page in 1..=4 {
-        ok(&mut a, "comment.add", json!({ "doc": doc, "page": page, "type": "note", "at": [72, 72], "body": "Fixture note" }));
-        ok(&mut a, "comment.add", json!({ "doc": doc, "page": page, "type": "attachment", "at": [200, 300], "path": "note.txt" }));
+        ok(&mut a, "comment.add", json!({ "doc": doc, "page": page, "kind": "note", "at": [72, 72], "body": "Fixture note" }));
+        ok(&mut a, "comment.add", json!({ "doc": doc, "page": page, "kind": "attachment", "at": [200, 300], "path": "note.txt" }));
     }
     let comments = ok(&mut a, "comment.list", json!({ "doc": doc }));
     let comments = comments["threads"].as_array().unwrap();
@@ -2554,7 +2558,7 @@ fn image_signatures_stay_upright_on_rotated_pages() {
     }
     for page in 1..=4 {
         // 64 x 32 pt from x = 60 as displayed, centred on y = 140.
-        ok(&mut a, "fillSign.add", json!({ "doc": doc, "page": page, "type": "signature", "at": [60, 140], "path": "quadrants.png" }));
+        ok(&mut a, "fillSign.add", json!({ "doc": doc, "page": page, "kind": "signature", "at": [60, 140], "path": "quadrants.png" }));
     }
     let (white, red, green, blue, yellow) = ([255, 255, 255], [255, 0, 0], [0, 255, 0], [0, 0, 255], [255, 255, 0]);
     let check = |a: &mut Automation, doc: u64| {
@@ -2594,8 +2598,8 @@ fn typed_signatures_stay_upright_on_rotated_pages() {
         ok(&mut a, "page.rotate", json!({ "doc": doc, "pages": [page], "degrees": degrees }));
     }
     for page in 1..=4 {
-        ok(&mut a, "fillSign.add", json!({ "doc": doc, "page": page, "type": "signature", "at": [30, 60], "text": "Ada Lovelace" }));
-        ok(&mut a, "fillSign.add", json!({ "doc": doc, "page": page, "type": "initials", "at": [30, 140], "text": "AL" }));
+        ok(&mut a, "fillSign.add", json!({ "doc": doc, "page": page, "kind": "signature", "at": [30, 60], "text": "Ada Lovelace" }));
+        ok(&mut a, "fillSign.add", json!({ "doc": doc, "page": page, "kind": "initials", "at": [30, 140], "text": "AL" }));
     }
     let check = |a: &mut Automation, doc: u64| {
         let mut upright = Vec::new();
@@ -2644,7 +2648,7 @@ fn comment_checkmarks_locks_hiding_and_summaries_through_tools() {
     let dir = workdir("comment-polish");
     let mut a = auto(&dir);
     let doc = ok(&mut a, "doc_open", json!({ "path": "a.pdf" }))["doc"].as_u64().unwrap();
-    let c = ok(&mut a, "comment.add", json!({ "doc": doc, "page": 1, "type": "note", "at": [20, 20], "body": "Sticky", "author": "Ada" }));
+    let c = ok(&mut a, "comment.add", json!({ "doc": doc, "page": 1, "kind": "note", "at": [20, 20], "body": "Sticky", "author": "Ada" }));
     let id = c["comment"]["id"].as_str().unwrap().to_string();
     ok(&mut a, "comment.setReviewState", json!({ "doc": doc, "id": id, "state": "accepted" }));
     ok(&mut a, "comment.mark", json!({ "doc": doc, "id": id }));
@@ -2675,30 +2679,30 @@ fn line_endings_through_the_tool() {
     let dir = workdir("endings");
     let mut a = auto(&dir);
     let doc = ok(&mut a, "doc_open", json!({ "path": "a.pdf" }))["doc"].as_u64().unwrap();
-    ok(&mut a, "comment.add", json!({ "doc": doc, "page": 1, "type": "line", "from": [20, 40], "to": [120, 80], "endings": ["none", "diamond"] }));
+    ok(&mut a, "comment.add", json!({ "doc": doc, "page": 1, "kind": "line", "from": [20, 40], "to": [120, 80], "endings": ["none", "diamond"] }));
     ok(
         &mut a,
         "comment.add",
-        json!({ "doc": doc, "page": 1, "type": "polyline", "points": [[20, 120], [60, 100], [100, 140]], "endings": ["circle", "slash"] }),
+        json!({ "doc": doc, "page": 1, "kind": "polyline", "points": [[20, 120], [60, 100], [100, 140]], "endings": ["circle", "slash"] }),
     );
     ok(
         &mut a,
         "comment.add",
-        json!({ "doc": doc, "page": 1, "type": "callout", "rect": [110, 200, 190, 240], "to": [40, 160], "body": "Look", "endings": ["square"] }),
+        json!({ "doc": doc, "page": 1, "kind": "callout", "rect": [110, 200, 190, 240], "to": [40, 160], "body": "Look", "endings": ["square"] }),
     );
     assert!(matches!(
-        a.call("comment.add", &json!({ "doc": doc, "page": 1, "type": "line", "from": [20, 40], "to": [120, 80], "endings": ["Sparkle", "none"] })),
+        a.call("comment.add", &json!({ "doc": doc, "page": 1, "kind": "line", "from": [20, 40], "to": [120, 80], "endings": ["Sparkle", "none"] })),
         Err(ToolError::InvalidArgs(_))
     ));
     assert!(matches!(
         a.call(
             "comment.add",
-            &json!({ "doc": doc, "page": 1, "type": "callout", "rect": [10, 10, 80, 40], "to": [90, 80], "endings": ["none", "none"] })
+            &json!({ "doc": doc, "page": 1, "kind": "callout", "rect": [10, 10, 80, 40], "to": [90, 80], "endings": ["none", "none"] })
         ),
         Err(ToolError::InvalidArgs(_))
     ));
     assert!(matches!(
-        a.call("comment.add", &json!({ "doc": doc, "page": 1, "type": "rectangle", "rect": [10, 10, 40, 40], "endings": ["circle"] })),
+        a.call("comment.add", &json!({ "doc": doc, "page": 1, "kind": "rectangle", "rect": [10, 10, 40, 40], "endings": ["circle"] })),
         Err(ToolError::InvalidArgs(_))
     ));
     ok(&mut a, "doc_save", json!({ "doc": doc, "path": "ended.pdf" }));
@@ -2762,18 +2766,18 @@ fn drawing_comments_through_tools() {
     let r: Vec<f64> = callout["rect"].as_array().unwrap().iter().map(|v| v.as_f64().unwrap()).collect();
     assert!(r[0] < 40.0 && r[3] > 159.0, "the rect holds the leader line: {r:?}");
     assert!(matches!(
-        a.call("comment.add", &json!({ "doc": doc, "page": 1, "type": "polygon", "points": [[1, 1]] })),
+        a.call("comment.add", &json!({ "doc": doc, "page": 1, "kind": "polygon", "points": [[1, 1]] })),
         Err(ToolError::Failed(_) | ToolError::InvalidArgs(_))
     ));
     // Replace Text: a strikeout over the found text and a grouped caret.
-    ok(&mut a, "comment.add", json!({ "doc": doc, "page": 2, "type": "replace", "find": "page 2", "body": "second page" }));
+    ok(&mut a, "comment.add", json!({ "doc": doc, "page": 2, "kind": "replace", "find": "page 2", "body": "second page" }));
     let list = ok(&mut a, "comment.list", json!({ "doc": doc, "page": 2 }));
     let strike = list["threads"].as_array().unwrap().iter().find(|c| c["type"] == "StrikeOut").unwrap().clone();
     assert_eq!(strike["comments"][1]["body"], "second page", "the caret threads under the strikeout");
-    assert!(matches!(a.call("comment.add", &json!({ "doc": doc, "page": 2, "type": "replace", "find": "page 2" })), Err(ToolError::InvalidArgs(_))));
+    assert!(matches!(a.call("comment.add", &json!({ "doc": doc, "page": 2, "kind": "replace", "find": "page 2" })), Err(ToolError::InvalidArgs(_))));
     // A file attached as a comment.
     std::fs::write(dir.join("notes.txt"), b"remember").unwrap();
-    ok(&mut a, "comment.add", json!({ "doc": doc, "page": 1, "type": "attachment", "path": "notes.txt", "at": [250, 20], "icon": "paperclip" }));
+    ok(&mut a, "comment.add", json!({ "doc": doc, "page": 1, "kind": "attachment", "path": "notes.txt", "at": [250, 20], "icon": "paperclip" }));
     let info = ok(&mut a, "file.properties", json!({ "doc": doc }));
     assert!(info.to_string().contains("notes.txt"), "{info}");
     let png = a.call("page.render", &json!({ "doc": doc, "page": 1, "dpi": 72 })).unwrap();
@@ -2828,7 +2832,7 @@ fn digital_ids_signing_and_validation_through_tools() {
     assert_eq!(t["trusted"].as_array().unwrap().len(), 1);
     let list = ok(&mut a, "signature.list", json!({ "doc": doc }));
     assert_eq!((list["allValid"].as_bool(), list["signatures"][0]["status"].as_str()), (Some(true), Some("valid")));
-    ok(&mut a, "comment.add", json!({ "doc": doc, "page": 1, "type": "note", "at": [20, 20], "body": "ok" }));
+    ok(&mut a, "comment.add", json!({ "doc": doc, "page": 1, "kind": "note", "at": [20, 20], "body": "ok" }));
     let s = &ok(&mut a, "signature.list", json!({ "doc": doc }))["signatures"][0];
     assert_eq!((s["status"].as_str(), s["modification"].as_str()), (Some("valid"), Some("allowed")));
     // A full rewrite is refused for a signed document.
@@ -2967,7 +2971,7 @@ fn javascript_through_tools() {
     let mut a = auto(&dir);
     let doc = ok(&mut a, "doc_open", json!({ "path": "a.pdf" }))["doc"].as_u64().unwrap();
     for (name, y) in [("Price", 20), ("Qty", 60), ("Total", 100)] {
-        ok(&mut a, "form.addField", json!({ "doc": doc, "page": 1, "type": "text", "rect": [20, y, 180, y + 22], "name": name }));
+        ok(&mut a, "form.addField", json!({ "doc": doc, "page": 1, "kind": "text", "rect": [20, y, 180, y + 22], "name": name }));
     }
     ok(&mut a, "script.set", json!({ "doc": doc, "name": "lib", "script": "function money(v) { return util.printf('EUR %,2.2f', v); }" }));
     assert_eq!(ok(&mut a, "script.list", json!({ "doc": doc }))["scripts"][0]["name"], "lib");
@@ -3009,7 +3013,7 @@ fn merging_form_data_into_a_spreadsheet() {
     let dir = workdir("merge-data");
     let mut a = auto(&dir);
     let doc = ok(&mut a, "doc_open", json!({ "path": "a.pdf" }))["doc"].as_u64().unwrap();
-    ok(&mut a, "form.addField", json!({ "doc": doc, "page": 1, "type": "text", "rect": [20, 20, 180, 42], "name": "City" }));
+    ok(&mut a, "form.addField", json!({ "doc": doc, "page": 1, "kind": "text", "rect": [20, 20, 180, 42], "name": "City" }));
     for (city, file) in [("Paris", "one.xfdf"), ("Oslo", "two.fdf")] {
         ok(&mut a, "form.fill", json!({ "doc": doc, "values": { "City": city } }));
         ok(&mut a, "doc_export_data", json!({ "doc": doc, "path": file, "what": "fields" }));
@@ -3025,7 +3029,7 @@ fn field_actions_through_tools() {
     let dir = workdir("field-actions");
     let mut a = auto(&dir);
     let doc = ok(&mut a, "doc_open", json!({ "path": "a.pdf" }))["doc"].as_u64().unwrap();
-    ok(&mut a, "form.addField", json!({ "doc": doc, "page": 1, "type": "button", "rect": [20, 20, 120, 42], "name": "Go" }));
+    ok(&mut a, "form.addField", json!({ "doc": doc, "page": 1, "kind": "button", "rect": [20, 20, 120, 42], "name": "Go" }));
     let r = ok(
         &mut a,
         "form.setActions",
@@ -3275,7 +3279,7 @@ fn measurements_calibrate_draw_save_reopen_and_export() {
         assert_eq!(m["page"], 1);
         assert_eq!(m["label"], "Room, \"A\"");
     }
-    let preview = ok(&mut a, "measure.getInfo", json!({"doc":doc,"page":1,"type":"area","points":[[10,20],[70,20],[70,100],[10,100]]}));
+    let preview = ok(&mut a, "measure.getInfo", json!({"doc":doc,"page":1,"kind":"area","points":[[10,20],[70,20],[70,100],[10,100]]}));
     assert!((preview["reading"]["value"].as_f64().unwrap() - 48.0).abs() < 1e-6);
     let rendered = a.call("page.render", &json!({"doc":doc,"page":1,"dpi":72})).unwrap();
     assert!(matches!(rendered.first(), Some(Content::Png { .. })));
@@ -3839,7 +3843,7 @@ fn a_batch_is_one_undo_step_and_all_or_nothing() {
     let doc = ok(&mut a, "doc_open", json!({ "path": "a.pdf" }))["doc"].as_u64().unwrap();
     let steps = json!([
         { "command": "page.rotate", "params": { "pages": [1], "degrees": 90 } },
-        { "command": "comment.add", "params": { "page": 2, "type": "note", "at": [20, 20], "body": "Batched" } },
+        { "command": "comment.add", "params": { "page": 2, "kind": "note", "at": [20, 20], "body": "Batched" } },
         { "command": "page.delete", "params": { "pages": [3] } },
     ]);
     let done = ok(&mut a, "edit.batch", json!({ "doc": doc, "steps": steps, "label": "Tidy up" }));

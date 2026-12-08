@@ -1477,7 +1477,7 @@ pub fn region(command: &str, params: &Value, objects: &Projection) -> Option<Val
         // holds the page's geometry instead).
         "content.set" | "content.delete" => {
             vec![
-                json!(["entry", "content.list", {}, "items", { "page": at("page"), "index": at("index") }, ["type", "text", "font", "size", "bold", "italic", "$content"]]),
+                json!(["entry", "content.list", {}, "items", { "page": at("page"), "index": at("index") }, ["kind", "text", "fontFamily", "fontSize", "bold", "italic", "rotation", "$content"]]),
             ]
         }
         "image.edit" => vec![json!(["entry", "page.listImages", { "page": at("page") }, "images", at("image")])],

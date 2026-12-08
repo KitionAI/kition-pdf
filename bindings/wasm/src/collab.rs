@@ -380,12 +380,12 @@ mod tests {
     fn fixture() -> Vec<u8> {
         let mut doc = PdfDocument::create("Report.pdf", 612, 792).unwrap();
         doc.execute("page.insertBlank", json!({ "at": 2 })).unwrap();
-        doc.execute("form.addField", json!({ "page": 1, "type": "text", "rect": [72, 600, 300, 624], "name": "Name" })).unwrap();
+        doc.execute("form.addField", json!({ "page": 1, "kind": "text", "rect": [72, 600, 300, 624], "name": "Name" })).unwrap();
         doc.save(None).unwrap()
     }
 
     fn note(doc: &mut PdfDocument, page: u32, text: &str) {
-        doc.execute("comment.add", json!({ "page": page, "type": "note", "at": [100, 100], "body": text })).unwrap();
+        doc.execute("comment.add", json!({ "page": page, "kind": "note", "at": [100, 100], "body": text })).unwrap();
     }
 
     fn comment_count(doc: &mut PdfDocument) -> usize {
@@ -425,7 +425,7 @@ mod tests {
     fn execute_as_records_the_given_origin() {
         let mut doc = PdfDocument::open("Report.pdf", &fixture()).unwrap();
         let agent = Origin::agent("agent:test");
-        doc.execute_as("comment.add", json!({ "page": 1, "type": "note", "at": [10, 10], "body": "agent" }), &agent).unwrap();
+        doc.execute_as("comment.add", json!({ "page": 1, "kind": "note", "at": [10, 10], "body": "agent" }), &agent).unwrap();
         assert_eq!(comment_count(&mut doc), 1);
         // Engine rule E14a: canUndo is the person's, who has no step; the agent's undo takes it back.
         assert!(!doc.can_undo());
@@ -782,7 +782,7 @@ mod tests {
         assert!(described["commands"].as_array().unwrap().iter().any(|command| command["id"] == "comment.add"));
 
         let command =
-            json!({ "ops": [{ "op": "command", "id": "comment.add", "params": { "page": 1, "type": "note", "at": [10, 10], "body": "agent" } }] });
+            json!({ "ops": [{ "op": "command", "id": "comment.add", "params": { "page": 1, "kind": "note", "at": [10, 10], "body": "agent" } }] });
         assert_eq!(exchange.batch(&mut doc, &command, true).unwrap_err().code, ModelErrorCode::ReadOnly);
         let before = doc.version().unwrap();
         exchange.batch(&mut doc, &command, false).unwrap();

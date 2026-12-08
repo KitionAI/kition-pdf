@@ -86,7 +86,7 @@ try {
   // Edit and save inside Kition: a bookmark, then a comment whose replica objects are tracked.
   await ask('bookmark.add', { page: 1, title: 'Inside' })
   const before = await version()
-  await ask('comment.add', { page: 1, type: 'note', at: [40, 40], body: 'kept' })
+  await ask('comment.add', { page: 1, kind: 'note', at: [40, 40], body: 'kept' })
   const first = await changesSince(before)
   const made = createdIds(first.changes)
   const keptId = async () => (await ask('comment.list')).threads.find((comment) => comment.comments[0].body === 'kept')?.id ?? null

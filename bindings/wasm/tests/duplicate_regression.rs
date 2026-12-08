@@ -8,7 +8,7 @@ use serde_json::json;
 #[test]
 fn duplicated_pages_store_fresh_annotation_names() {
     let mut pdf = PdfDocument::create("copy.pdf", 612, 792).unwrap();
-    pdf.execute("comment.add", json!({"page": 1, "type": "note", "at": [100, 100], "body": "original"})).unwrap();
+    pdf.execute("comment.add", json!({"page": 1, "kind": "note", "at": [100, 100], "body": "original"})).unwrap();
     let parent = pdf.execute("comment.list", json!({})).unwrap()["threads"][0]["id"].clone();
     pdf.execute("comment.reply", json!({"id": parent, "body": "reply"})).unwrap();
     pdf.execute("page.duplicate", json!({"pages": [1]})).unwrap();

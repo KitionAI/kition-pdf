@@ -159,7 +159,7 @@ export async function saveScenarios({ page, kit, bytes, manifest, result, snapsh
     return { page: item.page, rect: item.rect, type: item.type, body: item.comments[0].body }
   }
   await run(12, async () => {
-    assert.equal((await ask('comment.add', { ...annotation, type: 'rectangle' })).changed, true)
+    assert.equal((await ask('comment.add', { ...annotation, kind: 'rectangle' })).changed, true)
     const observed = await comment(); await toolbarSave()
     annotated = await exported('annotation-rectangle', 4, latest, annotation)
     return { annotation: observed }

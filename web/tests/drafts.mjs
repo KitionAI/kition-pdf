@@ -86,7 +86,7 @@ try {
 
   // a. The person comments; the agent's draft comments on another page and is compared.
   await noteByHand(1, 'Person first')
-  await run('comment.add', { page: 2, type: 'note', at: [40, 40], body: 'From the draft' }, { draft: true })
+  await run('comment.add', { page: 2, kind: 'note', at: [40, 40], body: 'From the draft' }, { draft: true })
   assert.ok((await contents(true)).includes('From the draft'), 'the draft holds the agent\'s comment')
   const beforeCompare = await version()
   const comparison = await page.evaluate(() => window.devHost.connection().draft.compare({ maxSize: 256 }))
@@ -115,7 +115,7 @@ try {
   console.log(`PASS ${which}: one Undo takes the draft back, Redo brings it again`)
 
   // c. A draft and the person both comment on page 1: the merge is refused and says why.
-  await run('comment.add', { page: 1, type: 'note', at: [60, 60], body: 'Draft same page' }, { draft: true })
+  await run('comment.add', { page: 1, kind: 'note', at: [60, 60], body: 'Draft same page' }, { draft: true })
   await noteByHand(1, 'Person same page')
   const listed = await shown()
   const at = await version()

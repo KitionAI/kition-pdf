@@ -113,9 +113,9 @@ fn prepared(dir: &Workdir, extension: &str) -> (Automation, DocId) {
     std::fs::write(dir.0.join("input.pdf"), fixture(extension)).unwrap();
     let mut a = Automation::new().with_root(&dir.0).unwrap().with_clock(|| 1_700_000_000);
     let id = DocId(ok(&mut a, "doc_open", json!({ "path": "input.pdf" }))["doc"].as_u64().unwrap());
-    ok(&mut a, "fillSign.add", json!({ "doc": id.0, "page": 1, "type": "check", "at": [20, 40] }));
-    ok(&mut a, "comment.add", json!({ "doc": id.0, "page": 1, "type": "note", "at": [80, 40], "body": "Retained prior annotation" }));
-    ok(&mut a, "comment.add", json!({ "doc": id.0, "page": 1, "type": "note", "at": [100, 40], "body": "Redo branch annotation" }));
+    ok(&mut a, "fillSign.add", json!({ "doc": id.0, "page": 1, "kind": "check", "at": [20, 40] }));
+    ok(&mut a, "comment.add", json!({ "doc": id.0, "page": 1, "kind": "note", "at": [80, 40], "body": "Retained prior annotation" }));
+    ok(&mut a, "comment.add", json!({ "doc": id.0, "page": 1, "kind": "note", "at": [100, 40], "body": "Redo branch annotation" }));
     ok(&mut a, "edit_undo", json!({ "doc": id.0 }));
     let current = a.session().get(id).unwrap();
     assert!(current.dirty && current.can_undo().is_some() && current.can_redo().is_some());

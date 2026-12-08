@@ -521,11 +521,11 @@ impl Automation {
                 let text = a.opt_str("text")?.map(str::to_owned).unwrap_or(block.text);
                 let mut style = kition_pdf_engine::BlockStyle {
                     bold: a.opt_bool("bold")?,
-                    size: a.opt_num("size")?,
+                    size: a.opt_num("fontSize")?,
                     underline: a.opt_bool("underline")?,
                     line_spacing: a.opt_num("lineSpacing")?,
                     char_spacing: a.opt_num("charSpacing")?,
-                    scale: a.opt_num("scale")?,
+                    scale: a.opt_num("scale")?.map(|ratio| ratio * 100.0),
                     width: a.opt_num("width")?,
                     ..Default::default()
                 };
@@ -533,12 +533,16 @@ impl Automation {
                 if dx.is_some() || dy.is_some() {
                     style.offset = Some([dx.unwrap_or(0.0), dy.unwrap_or(0.0)]);
                 }
-                if let Some(f) = a.opt_str("font")? {
+                if let Some(f) = a.opt_str("fontFamily")? {
                     let family = match f {
                         "helvetica" => kition_pdf_engine::FontFamily::Helvetica,
                         "times" => kition_pdf_engine::FontFamily::Times,
                         "courier" => kition_pdf_engine::FontFamily::Courier,
-                        other => return Err(ToolError::InvalidArgs(format!("unknown font {other:?} (helvetica, times, courier)"))),
+                        other => {
+                            return Err(ToolError::InvalidArgs(format!(
+                                "fontFamily: unknown font family {other:?}; use one of helvetica, times, courier"
+                            )));
+                        }
                     };
                     style.family = Some((family, a.opt_bool("bold")?.unwrap_or(false), a.opt_bool("italic")?.unwrap_or(false)));
                 }
@@ -1065,7 +1069,8 @@ impl Automation {
                     font_size: a.opt_num("fontSize")?.unwrap_or(0.0),
                     color: color("color", d.color)?,
                     opacity: a.opt_num("opacity")?.unwrap_or(d.opacity),
-                    rotation: a.opt_num("rotation")?.unwrap_or(d.rotation),
+                    // The command takes degrees clockwise (y down), the settings counter-clockwise.
+                    rotation: a.opt_num("rotation")?.map(|clockwise| -clockwise).unwrap_or(d.rotation),
                     behind: a.opt_bool("behind")?.unwrap_or(false),
                     offset: [0.0; 2],
                 };
