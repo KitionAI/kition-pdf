@@ -519,7 +519,7 @@ impl Reader {
                 };
                 json!({
                     "page": self.page(int(1)),
-                    "lines": pick(&lines["lines"], &["text", "area", "font", "fontSize"]),
+                    "lines": pick(&lines["lines"], &["text", "area", "baseFont", "fontSize"]),
                     "images": pick(&images["images"], &["frame", "pixelWidth", "pixelHeight", "name", "kind", "$content"]),
                 })
             }

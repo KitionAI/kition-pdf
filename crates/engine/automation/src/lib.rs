@@ -413,7 +413,7 @@ impl Automation {
                             "line": i + 1,
                             "text": l.text,
                             "area": xywh_f32([u[0].min(v[0]), u[1].min(v[1]), u[0].max(v[0]), u[1].max(v[1])]),
-                            "font": l.base_font,
+                            "baseFont": l.base_font,
                             "fontSize": (l.size * 100.0).round() / 100.0,
                         })
                     })
@@ -498,7 +498,7 @@ impl Automation {
                             "text": b.text,
                             "lines": b.lines.iter().map(|l| l + 1).collect::<Vec<_>>(),
                             "area": xywh_f32([u[0].min(v[0]), u[1].min(v[1]), u[0].max(v[0]), u[1].max(v[1])]),
-                            "font": b.base_font,
+                            "baseFont": b.base_font,
                             "fontSize": (b.size * 100.0).round() / 100.0,
                         })
                     })
@@ -555,7 +555,7 @@ impl Automation {
                 }
                 let mut out = self.apply(&a, Edit::EditTextBlock { page, block: k as usize - 1, text, style })?;
                 if let Some(b) = self.doc(&a)?.text_blocks(page).get(k as usize - 1) {
-                    out["paragraph"] = json!({ "text": b.text, "lines": b.lines.len(), "font": b.base_font });
+                    out["paragraph"] = json!({ "text": b.text, "lines": b.lines.len(), "baseFont": b.base_font });
                 }
                 out
             }
@@ -570,7 +570,7 @@ impl Automation {
                 let mut out = self.apply(&a, Edit::EditTextLine { page, line: line as usize - 1, text })?;
                 let after = self.doc(&a)?.text_lines(page);
                 if let Some(l) = after.get(line as usize - 1) {
-                    out["line"] = json!({ "text": l.text, "font": l.base_font });
+                    out["line"] = json!({ "text": l.text, "baseFont": l.base_font });
                 }
                 out
             }

@@ -1420,7 +1420,7 @@ fn editing_existing_text_through_tools() {
         json!({ "doc": doc, "page": 3, "paragraph": 1, "fontFamily": "times", "bold": true, "fontSize": 20, "color": { "rgb": "#cc0000" }, "align": "center" }),
     );
     let p = &ok(&mut a, "text.listParagraphs", json!({ "doc": doc, "page": 3 }))["paragraphs"][0];
-    assert_eq!((p["text"].as_str(), p["font"].as_str(), p["fontSize"].as_f64()), (Some("Part three"), Some("Times-Bold"), Some(20.0)));
+    assert_eq!((p["text"].as_str(), p["baseFont"].as_str(), p["fontSize"].as_f64()), (Some("Part three"), Some("Times-Bold"), Some(20.0)));
     // Moved 15 pt right and 10 pt down (dy is up; the listing's area is measured from the top).
     let rect = |p: &serde_json::Value| -> Vec<f64> { corners(&p["area"]) };
     let before = rect(p);
@@ -1484,9 +1484,9 @@ fn paragraph_bold_without_font_keeps_the_source_family() {
     let doc = ok(&mut a, "doc_open", json!({ "path": "a.pdf" }))["doc"].as_u64().unwrap();
     ok(&mut a, "text.edit", json!({ "doc": doc, "page": 2, "paragraph": 1, "fontFamily": "times" }));
     let bold = ok(&mut a, "text.edit", json!({ "doc": doc, "page": 2, "paragraph": 1, "bold": true }));
-    assert_eq!(bold["paragraph"]["font"], "Times-Bold");
+    assert_eq!(bold["paragraph"]["baseFont"], "Times-Bold");
     let regular = ok(&mut a, "text.edit", json!({ "doc": doc, "page": 2, "paragraph": 1, "bold": false }));
-    assert_eq!(regular["paragraph"]["font"], "Times-Roman");
+    assert_eq!(regular["paragraph"]["baseFont"], "Times-Roman");
     assert_eq!(regular["paragraph"]["text"], "Page 2");
     assert!(matches!(a.call("text.edit", &json!({ "doc": doc, "page": 2, "paragraph": 1, "bold": "yes" })), Err(ToolError::InvalidArgs(_))));
 }
