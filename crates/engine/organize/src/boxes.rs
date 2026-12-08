@@ -28,8 +28,9 @@ impl PageBox {
         }
     }
 
+    /// The box a parameter names: one of the plain words media, crop, bleed, trim or art.
     pub fn from_name(s: &str) -> Option<Self> {
-        match s.to_ascii_lowercase().trim_end_matches("box") {
+        match s {
             "media" => Some(Self::Media),
             "crop" => Some(Self::Crop),
             "bleed" => Some(Self::Bleed),
