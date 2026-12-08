@@ -18,6 +18,7 @@ fn schema() -> Value {
     json!({
         "degrees": {
             "type": "integer",
+            "unit": "deg",
             "description": "How far to turn the view: a multiple of 90, clockwise; negative turns it counterclockwise (-90 is a quarter turn back). Defaults to 90.",
             "default": 90,
         }

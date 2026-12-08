@@ -246,8 +246,8 @@ fn parameter_schema(tool: &str, input: &Value) -> Value {
 }
 
 /// One JSON Schema node in the standard's value schema form: its type (or `json` when it has
-/// none the standard knows), description, enum, items, and properties; other keywords (bounds,
-/// formats) go into the description.
+/// none the standard knows), description, enum, items, properties and the unit of a number; other
+/// keywords (bounds, formats) go into the description.
 fn value_node(node: &Value) -> Value {
     let Some(object) = node.as_object() else { return json!({ "type": "json" }) };
     let branches = object.get("oneOf").or_else(|| object.get("anyOf")).and_then(Value::as_array);
@@ -278,6 +278,10 @@ fn value_node(node: &Value) -> Value {
             "items" if kind == "array" => {
                 out.insert(key.clone(), value_node(value));
             }
+            // The unit a number (or a list of numbers, such as a point) is in, as the tool declares it.
+            "unit" if value.is_string() && (matches!(kind.as_str(), "number" | "integer") || kind == "array" && numeric_items(object)) => {
+                out.insert(key.clone(), value.clone());
+            }
             "properties" if kind == "object" => {
                 let inner = parameter_schema("", node);
                 out.insert(key.clone(), inner);
@@ -297,6 +301,11 @@ fn value_node(node: &Value) -> Value {
         out.insert("description".into(), Value::String(format!("{description}({})", notes.join(", "))));
     }
     Value::Object(out)
+}
+
+/// Whether an array node's items are numbers (a point, a list of lengths), which may carry a unit.
+fn numeric_items(object: &Map<String, Value>) -> bool {
+    object.get("items").and_then(|items| items.get("type")).and_then(Value::as_str).is_some_and(|kind| matches!(kind, "number" | "integer"))
 }
 
 fn enum_fits(kind: &str, choice: &Value) -> bool {
