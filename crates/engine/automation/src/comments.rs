@@ -822,7 +822,8 @@ impl Automation {
     pub(crate) fn comment_set_review_state(&mut self, a: &Args) -> Result<Value> {
         let (page, index) = self.comment_target(a)?;
         let name = a.str("reviewState")?;
-        let state = ReviewState::from_name(name).ok_or_else(|| ToolError::InvalidArgs(format!("reviewState got {name:?}; it takes none, accepted, rejected, cancelled or completed")))?;
+        let state = ReviewState::from_name(name)
+            .ok_or_else(|| ToolError::InvalidArgs(format!("reviewState got {name:?}; it takes none, accepted, rejected, cancelled or completed")))?;
         let author = author_of(a)?;
         self.apply(a, Edit::SetAnnotationStatus { page, index, state, author })
     }

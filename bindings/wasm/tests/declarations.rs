@@ -394,7 +394,12 @@ fn expected() -> Vec<Expected> {
             &[],
         ),
         ("comment.edit", json!({ "id": "comment:1/1", "opacity": 0.5, "width": 2 }), &[("comment:1/1", &["opacity", "width"])], &[]),
-        ("comment.setReviewState", json!({ "id": "comment:1/1", "reviewState": "accepted" }), &[("comment:1/1", &["status", "pdfRect", "color"])], &[]),
+        (
+            "comment.setReviewState",
+            json!({ "id": "comment:1/1", "reviewState": "accepted" }),
+            &[("comment:1/1", &["status", "pdfRect", "color"])],
+            &[],
+        ),
         ("comment.mark", json!({ "id": "comment:3/1", "marked": true }), &[("comment:3/1", &["marked", "pdfRect"])], &[]),
         ("comment.lock", json!({ "id": "comment:3/1", "locked": true }), &[("comment:3/1", &["locked"])], &[]),
         ("comment.delete", json!({ "id": "comment:3/1" }), &[("comment:3/1", &["*"])], &[]),
