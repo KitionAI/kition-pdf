@@ -143,14 +143,14 @@ fn annotations_leave_out_what_they_do_not_have() {
         json!({
             "id": "hl", "kind": "highlight", "index": 1, "bodySet": true, "contents": "Check this", "author": "Ada",
             "modified": "2026-11-20T09:00:00Z", "pdfRect": [72, 700, 200, 720], "color": { "rgb": "#FFFF00" }, "opacity": 0.5,
-            "locked": false, "status": "Accepted", "marked": false
+            "locked": false, "status": "accepted", "marked": false
         })
     );
     assert_eq!(
         annotation(&objects, "s1"),
         json!({
             "id": "s1", "kind": "note", "index": 3, "bodySet": true, "contents": "Accepted set by Bob", "author": "Bob",
-            "modified": "2026-11-20T11:35:00Z", "pdfRect": [72, 700, 92, 720], "locked": false, "replyTo": "hl", "state": "Accepted",
+            "modified": "2026-11-20T11:35:00Z", "pdfRect": [72, 700, 92, 720], "locked": false, "replyTo": "hl", "state": "accepted",
             "marked": false
         })
     );

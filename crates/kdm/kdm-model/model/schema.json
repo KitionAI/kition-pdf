@@ -100,8 +100,8 @@
         "width": { "kind": "number", "optional": true, "label": "border width in points", "minimum": 0 },
         "locked": { "kind": "boolean", "label": "locked" },
         "replyTo": { "kind": "string", "optional": true, "label": "the annotation it replies to", "sample": false },
-        "state": { "kind": "string", "optional": true, "label": "the state a status reply sets", "sample": false },
-        "status": { "kind": "string", "optional": true, "label": "review status" },
+        "state": { "kind": "string", "optional": true, "label": "the state a status reply sets, a lower camel case word: accepted, rejected, cancelled, completed, none, marked or unmarked", "sample": false },
+        "status": { "kind": "string", "optional": true, "label": "review status, a lower camel case word: accepted, rejected, cancelled, completed or none" },
         "marked": { "kind": "boolean", "label": "checked" }
       }
     },
@@ -163,7 +163,7 @@
         },
         "tooltip": { "kind": "string", "optional": true, "label": "tooltip" },
         "appearance": { "kind": "string", "label": "default appearance", "sample": false },
-        "align": { "kind": "integer", "label": "alignment", "minimum": 0, "maximum": 2 },
+        "align": { "values": ["left", "center", "right"], "label": "alignment" },
         "actions": { "kind": "string", "label": "actions", "sample": false },
         "widgets": { "kind": "json", "label": "widgets", "sample": false, "items": { "type": "Widget" }, "description": "Where the field shows, one widget after another." }
       }

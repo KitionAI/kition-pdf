@@ -742,7 +742,7 @@ pub fn project_keyed(doc: &Document, key: &dyn Fn(u32) -> String) -> Projection 
                 f.insert("replyTo".into(), json!(reply_to));
             }
             if let Some(state) = &state {
-                f.insert("state".into(), json!(state));
+                f.insert("state".into(), json!(state_word(state)));
             }
             parents.insert(comment.id.clone(), reply_to.clone());
             // The rectangle as the renderer reads it: four numbers, else none at the origin.
@@ -806,7 +806,15 @@ pub fn project_keyed(doc: &Document, key: &dyn Fn(u32) -> String) -> Projection 
             f.insert("tooltip".into(), json!(tooltip));
         }
         f.insert("appearance".into(), json!(field.da));
-        f.insert("align".into(), json!(field.quadding));
+        // `/Q` 0, 1, 2 as the words a field's alignment is read in.
+        f.insert(
+            "align".into(),
+            json!(match field.quadding {
+                1 => "center",
+                2 => "right",
+                _ => "left",
+            }),
+        );
         f.insert("actions".into(), json!(kition_kit::session::sha256_hex(format!("{:?} {:?}", field.actions, field.button).as_bytes())));
         let widgets: Vec<Value> = field
             .widgets
@@ -860,6 +868,13 @@ struct ThreadEntry {
 /// state.
 fn is_mark(state: &str) -> bool {
     matches!(state, "Marked" | "Unmarked")
+}
+
+/// A review or check state as the object model reads it: the file's `/State` name (`Accepted`,
+/// `Cancelled`, `Marked`, ...) as a lower camel case word (`accepted`, `cancelled`, `marked`).
+fn state_word(state: &str) -> String {
+    let mut chars = state.chars();
+    chars.next().map(|c| c.to_lowercase().chain(chars).collect()).unwrap_or_default()
 }
 
 /// The comment threads of `entries` (every comment annotation, in page and `/Annots` order), and
@@ -917,7 +932,7 @@ fn threads(pages: &mut [PageView], mut entries: Vec<ThreadEntry>, parents: &Hash
         let Some(comment) = pages.get_mut(entry.page).and_then(|page| page.comments.get_mut(entry.place)) else { continue };
         let thread = if entry.reply_to.is_none() { by_id.get(entry.id.as_str()).copied() } else { None };
         if let Some(status) = thread.and_then(|thread| thread.status.as_ref()) {
-            comment.fields.insert("status".into(), json!(status));
+            comment.fields.insert("status".into(), json!(state_word(status)));
         }
         comment.fields.insert("marked".into(), json!(thread.is_some_and(|thread| thread.marked)));
     }
