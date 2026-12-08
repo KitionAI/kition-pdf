@@ -59,12 +59,12 @@ import { useFillTool } from './page/useFillTool'
 import { FillSignGroup, type FillMark } from './ribbon/FillSignGroup'
 import { SelectionBar } from './SelectionBar'
 import { matchRuns, selectionBounds, selectionRuns, type MarkupRun, type MarkupType } from './markup'
-import type { Match } from './searchSession'
+import { matchOf, type FoundMatch, type Match } from './searchSession'
 import { FoundMatches, SearchHighlights } from './SearchHighlights'
 import { searchPanTarget } from './searchGeometry'
 import { SelectionHighlights } from './SelectionHighlights'
 import { useTextSelection } from './useTextSelection'
-import { selectionPoint, type SelectionRequest, type SelectionResult } from './textSelection'
+import { selectionOf, selectionPoint, type SelectionRequest, type SelectionResult } from './textSelection'
 import { PdfCollaboration } from './Collaboration'
 import { holdItem, holdPages, usePdfCollaboration } from './liveLeases'
 import { withRewriteLease } from './rewriteLease'
@@ -79,7 +79,7 @@ import type { PageLayout } from './layout'
 import { Loupe } from './Loupe'
 import { PLAY_INK, PlayInk, PlayMenu, strokeNear, usePlayTool, type PlayPen, type PlayStroke } from './Play'
 import { useLoupeTool, useMarqueeTool, type LoupeAt } from './page/useViewTools'
-import { MARKUPS, NUDGE, NUDGE_FAR, asRect, clientToDocument, hitTest, inRect, keptOnPage, movable, pageAt, pageDelta, pageSize, type PageComment, type PageLink, type Rect } from './page/geometry'
+import { MARKUPS, NUDGE, NUDGE_FAR, asRect, frameOf, clientToDocument, hitTest, inRect, keptOnPage, movable, pageAt, pageDelta, pageSize, type PageComment, type PageLink, type Rect } from './page/geometry'
 import { MarkupBar } from './page/MarkupBar'
 import { usePageObjects } from './page/usePageObjects'
 import { usePageTool, type Dragging, type Hovering } from './page/usePageTool'
@@ -466,7 +466,7 @@ export function App({ host, phrase }: { host: HostConnection; phrase: Phrases })
   // What the event handlers outside React's render read.
   const live = useRef({ layout, rows, pages: state?.pages ?? [], current })
   live.current = { layout, rows, pages: state?.pages ?? [], current }
-  const selectText = useCallback(async (request: SelectionRequest) => doc ? JSON.parse(await doc.execute('text.select', request)) as SelectionResult : null, [doc])
+  const selectText = useCallback(async (request: SelectionRequest) => doc ? selectionOf(JSON.parse(await doc.execute('text.select', request))) : null, [doc])
   const selection = useTextSelection({ document: doc, revision: host.init.capabilities.includes('live-editing') ? 0 : session.change.revision, pages, execute: selectText, t,
     onStart: (at) => {
       // A press on the pages (a drag on the text too) keeps the find bar and its current match:
@@ -1210,7 +1210,7 @@ export function App({ host, phrase }: { host: HostConnection; phrase: Phrases })
     chosen,
     choose: choosePageComment,
     move: (item, dx, dy) => moveComment(item, round2(dx), round2(dy)),
-    resize: (item, rect) => editComment(item, { rect: rect.map(round2) }),
+    resize: (item, rect) => editComment(item, { frame: frameOf(rect) }),
     follow: (link) => followLink(link),
     open: (item) => {
       choosePageComment(item)
@@ -1490,7 +1490,8 @@ export function App({ host, phrase }: { host: HostConnection; phrase: Phrases })
   jumpRef.current = jump
   // The find bar's answers (`findOptions.onMatch`): its match is shown, and every match marked,
   // while the bar is open.
-  const findMatched = (answer: { matches?: Match[]; current?: number | null; match?: Match | null } | null) => {
+  const findMatched = (found: { matches?: FoundMatch[]; current?: number | null; match?: FoundMatch | null } | null) => {
+    const answer = found && { ...found, matches: found.matches?.map(matchOf), match: found.match ? matchOf(found.match) : found.match }
     if (!answer) {
       setSearchMatch(null)
       setFoundMatches(null)
@@ -1682,7 +1683,7 @@ export function App({ host, phrase }: { host: HostConnection; phrase: Phrases })
       if (!text.trim()) return
       const area = pages[page - 1]?.area
       const rect = open.rect ?? fitTextBox(text, point, measureLine, ...pageSize(area))
-      void leased.run('comment.add', { kind: 'textbox', page, rect, body: text, ...style }).then((answer) => { if (answer != null) void chooseMade(answer, tool) })
+      void leased.run('comment.add', { kind: 'textbox', page, frame: frameOf(rect), body: text, ...style }).then((answer) => { if (answer != null) void chooseMade(answer, tool) })
     } else {
       if (!text.trim()) return
       void leased.run('page.addText', { page, at: point.map(round2), text, ...(style.color ? { color: style.color } : {}) })

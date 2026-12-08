@@ -53,7 +53,7 @@ const ADDRESS_ALLOW: &[(&str, &str, &str)] = &[
     ("comment.add", "to", "a point in page coordinates (a line's end): held through the page's geometry"),
     ("fillSign.add", "at", "a point in page coordinates: held through the page's geometry with `page`"),
     ("measure.distance", "points", "points in page coordinates: held through the page's geometry"),
-    ("redaction.mark", "page", "read only with `rect`: without, `pages` (or every page) is searched or marked"),
+    ("redaction.mark", "page", "read only with `frame`: without, `pages` (or every page) is searched or marked"),
     (
         "link.edit",
         "index",
@@ -89,9 +89,17 @@ pub fn fixture() -> PdfDocument {
     for n in 1..=3 {
         doc.execute("page.addText", json!({ "page": n, "at": [72, 60], "text": format!("Page {n}") })).unwrap();
         doc.execute("comment.add", json!({ "page": n, "kind": "note", "at": [100, 100], "body": format!("note {n}") })).unwrap();
-        doc.execute("form.addField", json!({ "page": n, "kind": "text", "rect": [72, 600, 300, 624], "name": format!("F{n}") })).unwrap();
+        doc.execute(
+            "form.addField",
+            json!({ "page": n, "kind": "text", "frame": { "x": 72, "y": 600, "width": 228, "height": 24 }, "name": format!("F{n}") }),
+        )
+        .unwrap();
         doc.execute("bookmark.add", json!({ "page": n, "title": format!("B{n}") })).unwrap();
-        doc.execute("link.add", json!({ "page": n, "rect": [100, 300, 200, 320], "url": format!("https://example.com/{n}") })).unwrap();
+        doc.execute(
+            "link.add",
+            json!({ "page": n, "frame": { "x": 100, "y": 300, "width": 100, "height": 20 }, "url": format!("https://example.com/{n}") }),
+        )
+        .unwrap();
     }
     let bytes = doc.save(None).unwrap();
     PdfDocument::open("Report.pdf", &bytes).unwrap()
@@ -226,7 +234,7 @@ fn writes() -> Vec<(&'static str, Value)> {
         ("bookmark.add", json!({ "page": 1, "title": "New", "position": 1 })),
         ("comment.add", json!({ "page": 2, "kind": "note", "at": [300, 300], "body": "n" })),
         ("page.addText", json!({ "page": 3, "at": [72, 200], "text": "t" })),
-        ("form.addField", json!({ "page": 1, "kind": "text", "rect": [72, 400, 300, 424], "name": "New" })),
+        ("form.addField", json!({ "page": 1, "kind": "text", "frame": { "x": 72, "y": 400, "width": 228, "height": 24 }, "name": "New" })),
         ("file.setInitialView", json!({ "layout": "single" })),
         ("page.number", json!({ "from": 1, "to": 2, "style": "upperRoman" })),
     ]
@@ -416,7 +424,12 @@ fn expected() -> Vec<Expected> {
         ("form.setProps", json!({ "field": "F1", "required": true }), &[("field:F1", &["flags", "name"])], &[]),
         ("form.setProps", json!({ "field": "F2", "maxLength": 5 }), &[("field:F2", &["maxLength", "name"])], &[]),
         ("form.deleteField", json!({ "field": "F1" }), &[("field:F1", &["*"])], &[]),
-        ("form.addField", json!({ "page": 1, "kind": "text", "rect": [72, 400, 300, 424], "name": "New" }), &[("page:1", G)], &["field"]),
+        (
+            "form.addField",
+            json!({ "page": 1, "kind": "text", "frame": { "x": 72, "y": 400, "width": 228, "height": 24 }, "name": "New" }),
+            &[("page:1", G)],
+            &["field"],
+        ),
         ("form.setScript", json!({ "field": "F1", "event": "calculate", "script": "1" }), &[("field:F1", &["actions", "name"])], &[]),
         // lib.rs page tools: the pages named by number.
         ("page.rotate", json!({ "pages": [2], "degrees": 90 }), &[("page:2", &["rotation"])], &[]),
@@ -440,10 +453,15 @@ fn expected() -> Vec<Expected> {
             &[],
         ),
         ("link.delete", json!({ "page": 2, "index": 4 }), &[("page:2", &["*"]), ("link:2/4", &["*"]), ("comment:2/1", &["*"])], &[]),
-        ("link.add", json!({ "page": 1, "rect": [1, 1, 20, 20], "toPage": 2 }), &[("page:1", G), ("page:2", &["*"])], &[]),
+        (
+            "link.add",
+            json!({ "page": 1, "frame": { "x": 1, "y": 1, "width": 19, "height": 19 }, "toPage": 2 }),
+            &[("page:1", G), ("page:2", &["*"])],
+            &[],
+        ),
         ("bookmark.add", json!({ "page": 1, "title": "New", "position": 1 }), &[("page:1", &["*"]), ("bookmark:1", &["*"])], &[]),
         ("measure.distance", json!({ "page": 2, "points": [[10, 10], [50, 50]] }), &[("page:2", G)], &["viewports"]),
-        ("redaction.mark", json!({ "page": 1, "rect": [10, 10, 50, 50] }), &[("page:1", G)], &["covered"]),
+        ("redaction.mark", json!({ "page": 1, "frame": { "x": 10, "y": 10, "width": 40, "height": 40 } }), &[("page:1", G)], &["covered"]),
         ("redaction.mark", json!({ "find": "Page" }), &[("page:1", &["*"]), ("page:2", &["*"]), ("page:3", &["*"])], &["text"]),
         ("ocr.recognize", json!({ "pages": [2] }), &[("page:2", &["*"])], &["ocr-inputs"]),
         // Writes over the whole document.

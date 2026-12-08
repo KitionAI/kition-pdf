@@ -10,7 +10,7 @@
 // short window the side panel ends at the status bar and its thumbnails scroll inside it.
 // Prints PASS or FAIL per step.
 import { MARKS, handPdf } from './fixture.mjs'
-import { openHand } from './harness.mjs'
+import { openHand, withCorners } from './harness.mjs'
 
 const which = process.argv[2] ?? 'chromium'
 const hand = await openHand('hand-view-rotation', which)
@@ -18,7 +18,7 @@ const { page, kit, frame, step, until, part, finish, mod, openFixture, ask, insp
 
 /** The middle of line `i` (1-based) of a fixture page, page-local points from the top-left. */
 const lineMiddle = (i) => 792 - (690 - 15 * (i - 1)) - 4
-const comments = async () => (await ask('comment.list')).threads ?? []
+const comments = async () => ((await ask('comment.list')).threads ?? []).map(withCorners)
 const rotation = async () => (await inspect()).viewRotation
 const canUndo = async () => (await inspect()).canUndo
 const dirty = () => page.evaluate(async () => { const answer = await window.devHost.connection().ai.inspect(); return answer.dirty ?? answer.details?.dirty })

@@ -11,9 +11,9 @@
  * when they name none (or none that exists): a command nobody thought about never writes unleased.
  * The commands that take no lease at all are listed in `LEASE_FREE`, with why.
  */
-import type { Rect } from './page/geometry.ts'
+import type { Frame } from './page/geometry.ts'
 
-export type PdfLocation = { id: string; kind: 'comment'|'link'|'field'|'bookmark'; tool: string; page: number; rect?: Rect; index?: number; parent?: string; path?: number[] }
+export type PdfLocation = { id: string; kind: 'comment'|'link'|'field'|'bookmark'; tool: string; page: number; frame?: Frame; index?: number; parent?: string; path?: number[] }
 export type Scene = { pages: string[]; rows: PdfLocation[] }
 type Params = Record<string, unknown>
 export type Scope = { type: 'page'; page: string } | { type: 'object'; page: string; id: string }
@@ -115,7 +115,7 @@ function scopes(scene: Scene, cmd: string, p: Params): (Scope | typeof WHOLE)[] 
   if (cmd === 'edit.batch') return Array.isArray(p.steps) ? p.steps.flatMap(step => scopes(scene, step.command, step.params ?? {})) : []
   if (LEASE_FREE.has(cmd)) return []
   if (/^comment\./.test(cmd)) {
-    if (cmd === 'comment.edit' && 'body' in p && !['color','rect','width','fill','opacity'].some(k => k in p)) return []
+    if (cmd === 'comment.edit' && 'body' in p && !['color','frame','width','fill','opacity'].some(k => k in p)) return []
     const row = rows.find(r => r.kind === 'comment' && matches(r, p.comment ?? p.id))
     if (!row) return fallback()
     return members(scene, row, cmd === 'comment.delete' || cmd === 'comment.move')

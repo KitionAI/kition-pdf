@@ -149,8 +149,10 @@ async fn bookmarks_hold_the_parents_children() {
 async fn links_hold_the_link_at_the_index() {
     let mut doc = fixture_doc(2);
     use kition_kit::KitDocument;
-    doc.execute("link.add", json!({ "page": 1, "rect": [100, 300, 200, 320], "url": "https://example.com/a" })).unwrap();
-    doc.execute("link.add", json!({ "page": 2, "rect": [100, 300, 200, 320], "url": "https://example.com/b" })).unwrap();
+    doc.execute("link.add", json!({ "page": 1, "frame": { "x": 100, "y": 300, "width": 100, "height": 20 }, "url": "https://example.com/a" }))
+        .unwrap();
+    doc.execute("link.add", json!({ "page": 2, "frame": { "x": 100, "y": 300, "width": 100, "height": 20 }, "url": "https://example.com/b" }))
+        .unwrap();
     let f = Fixture::from_bytes(&doc.save(None).unwrap(), Default::default());
     let index = |page: u64| {
         read_on_disk(&f.file(), "link.list", json!({}))["links"].as_array().unwrap().iter().find(|l| l["page"] == page).unwrap()["index"].clone()
@@ -226,9 +228,15 @@ async fn field_actions_hold_the_page_they_go_to() {
 #[tokio::test(flavor = "multi_thread")]
 async fn a_field_without_a_name_holds_every_name() {
     let f = Fixture::new(2);
-    let mine = || step("form.addField", json!({ "page": 1, "kind": "text", "rect": [72, 400, 300, 424] }));
+    let mine = || step("form.addField", json!({ "page": 1, "kind": "text", "frame": { "x": 72, "y": 400, "width": 228, "height": 24 } }));
     case(&f, &[("form.fill", json!({ "values": { "F2": "theirs" } }))], mine(), Want::Applies).await;
-    case(&f, &[("form.addField", json!({ "page": 2, "kind": "text", "rect": [72, 400, 300, 424], "name": "Text2" }))], mine(), CHANGED).await;
+    case(
+        &f,
+        &[("form.addField", json!({ "page": 2, "kind": "text", "frame": { "x": 72, "y": 400, "width": 228, "height": 24 }, "name": "Text2" }))],
+        mine(),
+        CHANGED,
+    )
+    .await;
     f.shutdown().await;
 }
 
@@ -283,7 +291,7 @@ async fn a_reply_holds_what_it_copies() {
 #[tokio::test(flavor = "multi_thread")]
 async fn a_redaction_by_a_rectangle_holds_the_content_it_covers() {
     let f = Fixture::new(2);
-    let mine = || step("redaction.mark", json!({ "page": 1, "rect": [60, 50, 200, 90] }));
+    let mine = || step("redaction.mark", json!({ "page": 1, "frame": { "x": 60, "y": 50, "width": 140, "height": 40 } }));
     case(&f, &[("page.addText", json!({ "page": 1, "at": [72, 500], "text": "elsewhere" }))], mine(), Want::Applies).await;
     case(&f, &[("content.set", json!({ "page": 1, "index": 1, "text": "Other text" }))], mine(), CHANGED).await;
     f.shutdown().await;

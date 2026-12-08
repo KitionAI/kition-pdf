@@ -147,7 +147,10 @@ fn asks_for_the_whole_documents_lease_exactly_when_an_edit_rewrites_the_file() {
     doc.version().unwrap();
     assert_eq!(run(&mut doc, "page.rotate", json!({ "degrees": 90, "pages": [1] })), (String::new(), false));
     assert_eq!(run(&mut doc, "file.setWatermark", json!({ "pages": [1], "text": "DRAFT" })), (String::new(), false));
-    assert_eq!(run(&mut doc, "redaction.mark", json!({ "page": 1, "rect": [72, 72, 200, 120] })), (String::new(), false));
+    assert_eq!(
+        run(&mut doc, "redaction.mark", json!({ "page": 1, "frame": { "x": 72, "y": 72, "width": 128, "height": 48 } })),
+        (String::new(), false)
+    );
     assert_eq!(doc.lease_scope("edit.undo"), "", "undoing an edit that merges");
 
     assert_eq!(run(&mut doc, "redaction.apply", json!({})), ("*".to_owned(), true));
@@ -167,7 +170,11 @@ fn asks_for_the_whole_documents_lease_exactly_when_an_edit_rewrites_the_file() {
     let mut doc = PdfDocument::open("Report.pdf", &fixture()).unwrap();
     doc.version().unwrap();
     assert_eq!(
-        run(&mut doc, "comment.add", json!({ "page": 1, "kind": "rectangle", "rect": [72, 72, 96, 96], "body": "Hidden?" })),
+        run(
+            &mut doc,
+            "comment.add",
+            json!({ "page": 1, "kind": "rectangle", "frame": { "x": 72, "y": 72, "width": 24, "height": 24 }, "body": "Hidden?" })
+        ),
         (String::new(), false)
     );
     assert_eq!(run(&mut doc, "file.removeHidden", json!({})), ("*".to_owned(), true));

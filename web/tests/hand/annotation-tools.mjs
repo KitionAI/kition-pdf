@@ -12,7 +12,7 @@
 // under the ribbon), and as it comes and goes the pages stay where they are on screen, at the same
 // zoom. Prints PASS or FAIL per step.
 import { handPdf } from './fixture.mjs'
-import { openHand } from './harness.mjs'
+import { openHand, withCorners } from './harness.mjs'
 
 const which = process.argv[2] ?? 'chromium'
 const hand = await openHand('hand-annotation-tools', which)
@@ -20,7 +20,7 @@ const { page, kit, step, until, part, finish, mod, openFixture, ask, view, surfa
 
 /** The middle of line `i` (1-based) of a fixture page, page-local points from the top-left. */
 const lineMiddle = (i) => 792 - (690 - 15 * (i - 1)) - 4
-const comments = async () => (await ask('comment.list')).threads ?? []
+const comments = async () => ((await ask('comment.list')).threads ?? []).map(withCorners)
 const added = async (before) => (await comments()).filter((item) => !before.some((old) => old.id === item.id))
 const near = (a, b, tolerance = 1.5) => Math.abs(a - b) <= tolerance
 const outline = () => kit.getByTestId('pdf-comment-outline')

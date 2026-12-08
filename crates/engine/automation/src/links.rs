@@ -12,9 +12,7 @@ fn bad(m: impl Into<String>) -> ToolError {
 
 impl Automation {
     fn view_rect(&self, a: &Args, page: usize) -> Result<Option<[f64; 4]>> {
-        let Some(v) = a.get("rect") else { return Ok(None) };
-        let r: Vec<f64> = v.as_array().map(|x| x.iter().filter_map(Value::as_f64).collect()).unwrap_or_default();
-        let r = <[f64; 4]>::try_from(r).map_err(|_| bad("rect must be 4 numbers"))?;
+        let Some(r) = a.frame("frame")? else { return Ok(None) };
         let p = &self.doc(a)?.info.pages[page];
         let (u0, u1) = (p.view_to_user(r[0] as f32, r[1] as f32), p.view_to_user(r[2] as f32, r[3] as f32));
         Ok(Some([u0[0].min(u1[0]) as f64, u0[1].min(u1[1]) as f64, u0[0].max(u1[0]) as f64, u0[1].max(u1[1]) as f64]))
@@ -66,8 +64,8 @@ impl Automation {
             .map(|l| {
                 let p = &doc.info.pages[l.page];
                 let (v0, v1) = (p.user_to_view(l.rect[0] as f32, l.rect[1] as f32), p.user_to_view(l.rect[2] as f32, l.rect[3] as f32));
-                let rect = [v0[0].min(v1[0]), v0[1].min(v1[1]), v0[0].max(v1[0]), v0[1].max(v1[1])].map(|x| (x * 100.0).round() / 100.0);
-                let mut v = json!({ "page": l.page + 1, "index": l.index + 1, "rect": rect, "visible": l.style.visible });
+                let rect = [v0[0].min(v1[0]), v0[1].min(v1[1]), v0[0].max(v1[0]), v0[1].max(v1[1])];
+                let mut v = json!({ "page": l.page + 1, "index": l.index + 1, "frame": crate::xywh_f32(rect), "visible": l.style.visible });
                 match &l.action {
                     LinkAction::Page(p) => v["toPage"] = json!(p + 1),
                     LinkAction::Uri(u) => v["url"] = json!(u),
@@ -81,7 +79,7 @@ impl Automation {
 
     pub(crate) fn link_add(&mut self, a: &Args) -> Result<Value> {
         let page = self.page(a)?;
-        let rect = self.view_rect(a, page)?.ok_or_else(|| bad("link.add needs rect"))?;
+        let rect = self.view_rect(a, page)?.ok_or_else(|| bad("link.add needs frame"))?;
         let action = self.link_action(a)?.ok_or_else(|| bad("pass url or toPage"))?;
         let style = self.link_style(a, LinkStyle::default())?;
         self.apply(a, Edit::AddLink { page, rect, action, style })

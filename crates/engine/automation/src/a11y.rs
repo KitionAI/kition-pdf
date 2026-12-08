@@ -112,10 +112,9 @@ impl Automation {
                 let rect = f.page.zip(f.bbox).and_then(|(p, b)| {
                     let info = doc.info.pages.get(p)?;
                     let (u, v) = (info.user_to_view(b[0] as f32, b[1] as f32), info.user_to_view(b[2] as f32, b[3] as f32));
-                    let r = |x: f32| (x as f64 * 100.0).round() / 100.0;
-                    Some([r(u[0].min(v[0])), r(u[1].min(v[1])), r(u[0].max(v[0])), r(u[1].max(v[1]))])
+                    Some(crate::xywh_f32([u[0].min(v[0]), u[1].min(v[1]), u[0].max(v[0]), u[1].max(v[1])]))
                 });
-                json!({ "figure": f.obj.num, "page": f.page.map(|p| p + 1), "alt": f.alt, "rect": rect })
+                json!({ "figure": f.obj.num, "page": f.page.map(|p| p + 1), "alt": f.alt, "area": rect })
             })
             .collect();
         Ok(json!({ "count": list.len(), "figures": list }))
@@ -382,17 +381,25 @@ impl Automation {
         let (old, new) = self.compare_ids(a)?;
         let c = self.session.compare(old, new).map_err(failed)?;
         let limit = a.opt_int("limit")?.unwrap_or(500).max(1) as usize;
-        let r2 = |r: &[f64; 4]| r.map(|v| (v * 100.0).round() / 100.0);
-        let side =
-            |s: &kition_pdf_engine::compare::Side| json!({ "text": s.text, "page": s.page + 1, "rects": s.rects.iter().map(r2).collect::<Vec<_>>() });
+        // User-space rectangles as displayed-page areas, rounded to 1/100 pt.
+        let area = |id: kition_pdf_engine::DocId, page: usize, r: &[f64; 4]| match self.session.get(id).and_then(|d| d.info.pages.get(page)) {
+            Some(info) => crate::xywh_f32(crate::comments::rect_to_view(info, r.map(|v| v as f32))),
+            None => crate::xywh_rounded(*r),
+        };
+        let side = |id, s: &kition_pdf_engine::compare::Side| json!({ "text": s.text, "page": s.page + 1, "areas": s.rects.iter().map(|r| area(id, s.page, r)).collect::<Vec<_>>() });
         let list: Vec<Value> = c
             .changes
             .iter()
             .take(limit)
-            .map(|ch| json!({ "kind": ch.kind.label().to_lowercase(), "old": side(&ch.old), "new": side(&ch.new) }))
+            .map(|ch| json!({ "kind": ch.kind.label().to_lowercase(), "old": side(old, &ch.old), "new": side(new, &ch.new) }))
             .collect();
         let visual: Vec<Value> = if a.opt_bool("visual")?.unwrap_or(false) {
-            self.session.compare_visual(old, new, 72.0).map_err(failed)?.iter().map(|(p, r)| json!({ "page": p + 1, "rect": r2(r) })).collect()
+            self.session
+                .compare_visual(old, new, 72.0)
+                .map_err(failed)?
+                .iter()
+                .map(|(p, r)| json!({ "page": p + 1, "area": area(new, *p, r) }))
+                .collect()
         } else {
             Vec::new()
         };
@@ -426,6 +433,7 @@ impl Automation {
         let pages = if a.opt_ints("pages")?.is_some() { self.pages(a, "pages")? } else { Vec::new() };
         let id = self.doc(a)?.id;
         let found = self.session.detect_fields(id, &pages);
+        let doc = self.doc(a)?;
         let list: Vec<Value> = found
             .iter()
             .map(|(p, c)| {
@@ -433,7 +441,12 @@ impl Automation {
                     kition_pdf_engine::detect::Kind::Text => "text",
                     kition_pdf_engine::detect::Kind::CheckBox => "checkbox",
                 };
-                json!({ "page": p + 1, "kind": kind, "name": c.name, "rect": c.rect.map(|v| (v * 100.0).round() / 100.0) })
+                // Points from the top-left of the displayed page, as form.addField takes its frame.
+                let frame = match doc.info.pages.get(*p) {
+                    Some(info) => crate::xywh_f32(crate::comments::rect_to_view(info, c.rect.map(|v| v as f32))),
+                    None => crate::xywh_rounded(c.rect),
+                };
+                json!({ "page": p + 1, "kind": kind, "name": c.name, "frame": frame })
             })
             .collect();
         if a.opt_bool("add")?.unwrap_or(true) && !found.is_empty() {

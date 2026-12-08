@@ -8,7 +8,7 @@
 // (regressions/issue-hand-search-panel). A Home tab button's tooltip names its shortcut.
 // Prints PASS or FAIL per step.
 import { AURORA_PAGES, AURORA_PER_PAGE, MARKS, handPdf } from './fixture.mjs'
-import { FILE, openHand } from './harness.mjs'
+import { FILE, openHand, withCorners } from './harness.mjs'
 
 const which = process.argv[2] ?? 'chromium'
 // A host that keeps the person's view of each document (capability `view-state`): a file opened
@@ -18,7 +18,7 @@ const { page, kit, step, until, part, finish, mod, openFixture, ask, focused, to
 
 /** The middle of line `i` (1-based) of a fixture page, page-local points from the top-left. */
 const lineMiddle = (i) => 792 - (690 - 15 * (i - 1)) - 4
-const comments = async () => (await ask('comment.list')).threads ?? []
+const comments = async () => ((await ask('comment.list')).threads ?? []).map(withCorners)
 const added = async (before) => (await comments()).filter((item) => !before.some((old) => old.id === item.id))
 
 try {

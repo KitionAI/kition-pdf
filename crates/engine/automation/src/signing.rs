@@ -38,7 +38,7 @@ impl Automation {
         let rect = match (s.page, s.rect) {
             (Some(p), Some(r)) if s.visible => doc.info.pages.get(p).map(|pi| {
                 let (a0, a1) = (pi.user_to_view(r[0] as f32, r[3] as f32), pi.user_to_view(r[2] as f32, r[1] as f32));
-                json!([a0[0].min(a1[0]), a0[1].min(a1[1]), a0[0].max(a1[0]), a0[1].max(a1[1])])
+                crate::xywh([a0[0].min(a1[0]), a0[1].min(a1[1]), a0[0].max(a1[0]), a0[1].max(a1[1])].map(f64::from))
             }),
             _ => None,
         };
@@ -61,7 +61,7 @@ impl Automation {
             "contact": s.contact,
             "certify": s.certify,
             "page": s.page.map(|p| p + 1),
-            "rect": rect,
+            "area": rect,
             "visible": s.visible,
             "revision": s.revision,
             "subFilter": s.sub_filter,
@@ -154,7 +154,7 @@ impl Automation {
             Some(p) => return Err(bad(format!("page {p} does not exist"))),
             None => 0,
         };
-        let rect = match a.nums::<4>("rect")? {
+        let rect = match a.frame("frame")? {
             Some(r) => {
                 let p = &doc.info.pages[page];
                 let (u0, u1) = (p.view_to_user(r[0] as f32, r[1] as f32), p.view_to_user(r[2] as f32, r[3] as f32));

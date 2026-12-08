@@ -30,7 +30,11 @@ has no `pdf_export`.
   `details.pages` in `pdf_inspect` lists each page's index, label and size in points.
 - **Coordinates** are points (1/72 inch) **from the top-left corner of the displayed page**, `x`
   growing right and `y` growing down: `"at": [72, 60]` is one inch from the left and 60 points from
-  the top. `rect` is `[x0, y0, x1, y1]` in the same space.
+  the top. A rectangle is `{"x", "y", "width", "height"}` in the same space: `frame` where it is
+  an object's position and size that a command can set (a comment, a field, a link, added content,
+  an image), `area` (a list: `areas`) where it is only read (a text line or match, a figure, a
+  signature, a difference). A `frame` a list command answers goes back unchanged to the command that
+  moves or resizes the object.
 - **Lists give numbers:** links, comments, fields and figures are addressed by what their list
   command answers. Run [`link.list`](/kits/pdf/commands/link.list/),
   [`comment.list`](/kits/pdf/commands/comment.list/) (by the thread's `id`), [`form.listFields`](/kits/pdf/commands/form.listFields/)
@@ -47,11 +51,11 @@ has no `pdf_export`.
 | Type | Tool id | Fields |
 |---|---|---|
 | `Page` (in the root's `pages`, in order) | `page:<id>` | `label` (only when the file labels its pages), `width`, `height` (displayed size in points), `rotation`, `boxes` (PDF user space), `annotations`, `links` |
-| `Annotation` (a comment's annotation, in its page's `annotations`) | its `/NM`, as `comment.list` gives it | `type`, `contents`, `author` (the name), `modified`, `pdfRect`, `color`, `fill`, `opacity`, `width`, `locked`, `status`, `marked`, `replyTo`, `state`, `index` (its place among the page's annotations) |
+| `Annotation` (a comment's annotation, in its page's `annotations`) | its `/NM`, as `comment.list` gives it | `kind`, `contents`, `author` (the name), `modified`, `pdfRect`, `color`, `fill`, `opacity`, `width`, `locked`, `status`, `marked`, `replyTo`, `state`, `index` (its place among the page's annotations) |
 | `CommentThread` (in the root's `comments`) | `thread:<id of its annotation>` | `anchor` (`page`, `point` and `label`, as `comment.list` gives them), `resolved`, `comments`, `annotation` (the id the comment commands take) |
 | `Comment` (in its thread's `comments`) | `comment:<id of its annotation>` | `author` (the person's identity, else the name), `name`, `body`, `created`, `annotation` |
 | `Link` (in its page's `links`) | its `/NM` | `index` (its place among the page's annotations, as `link.list` numbers it), `pdfRect`, one of `url`, `toPage` (the page's tool id) and `other` (another action), `visible`, `color`, `width`, `highlight` |
-| `Field` (in the root's `fields`) | `field:<id>` | `name` (fully qualified), `type`, `value`, `default`, `flags`, `maxLength`, `options`, `tooltip`, `appearance`, `align`, `actions`, `widgets` (each `page`, `pdfRect`, `state`, `onState`, `locked`, `hidden`, `rotation`) |
+| `Field` (in the root's `fields`) | `field:<id>` | `name` (fully qualified), `kind`, `value`, `default`, `flags`, `maxLength`, `options`, `tooltip`, `appearance`, `align`, `actions`, `widgets` (each `page`, `pdfRect`, `state`, `onState`, `locked`, `hidden`, `rotation`) |
 | `Bookmark` (in the root's `bookmarks`, its children in `children`) | `bookmark:<id>` | `title`, `page` (the page's tool id), `open` |
 
 How the objects write values: a member the object does not have is left out (never `null`). Lengths
@@ -112,20 +116,20 @@ value. A change to a different, unused field still merges.
 
 | Write | Rests on |
 |---|---|
-| Comment threads by `id`: `comment.edit`, `comment.move`, `comment.resolve`, `comment.setReviewState`, `comment.mark`, `comment.lock`, `comment.reply`, `comment.delete` | The thread's identity (and with `comment`, that reply's), written fields and consumed inputs (a `body` holds the old contents and subtype; new text in a text box also holds its `pdfRect` and `width`, which it refits), for `comment.move` and `rect` its page's geometry; a reply, review state, resolve or check also the `status` it reads and the `pdfRect` (and `color`) it copies |
+| Comment threads by `id`: `comment.edit`, `comment.move`, `comment.resolve`, `comment.setReviewState`, `comment.mark`, `comment.lock`, `comment.reply`, `comment.delete` | The thread's identity (and with `comment`, that reply's), written fields and consumed inputs (a `body` holds the old contents and subtype; new text in a text box also holds its `pdfRect` and `width`, which it refits), for `comment.move` and `frame` its page's geometry; a reply, review state, resolve or check also the `status` it reads and the `pdfRect` (and `color`) it copies |
 | `comment.add`, `page.addText`, `fillSign.add`, `measure.setScale` | The page and its geometry (size, rotation, boxes); `comment.add` that finds text: the page's text; a highlight (or other mark of text) by quads: the content under them |
 | `measure.distance`, `measure.perimeter`, `measure.area` | The page, its geometry and its scales (`/VP`, which the reading uses) |
-| `redaction.mark` | By `rect`: the page, its geometry and **the content under the rectangle** (the text lines and images it touches). Finding text: the text of `pages` (every page without). `wholePages`: the pages' geometry |
+| `redaction.mark` | By `frame`: the page, its geometry and **the content under the rectangle** (the text lines and images it touches). Finding text: the text of `pages` (every page without). `wholePages`: the pages' geometry |
 | Pages by number: `page.rotate`, `page.delete`, `page.duplicate`, `page.setBox`, `page.insertBlank`, `page.number` | The page at each number (another page there refuses `relocated`) and what is read: `rotation` (and size with `orientation`), the geometry for boxes, the pages either side of an insertion (and the page before's size for a blank page without one); `page.number` holds the targets and label-restoration boundary |
 | `page.move` | The pages moved and the pages either side of where they go. `to` counts **in the list without the moved pages**: `{ "pages": [1], "to": 2 }` puts page 1 between pages 2 and 3 |
 | `file.setHeaderFooter`, `file.setWatermark`, `file.setBackground` | The pages named (all when none) and their geometry; a header or footer with `<<n>>` every page (it is the number of pages) |
 | `file.removeMarks` | The kit's header, footer, watermark and background marks on every page |
-| Links: `link.edit`, `link.delete` by `page` and `index` | The page, the link identity at that index, the fields replaced (a URL or destination replaces the action), the annotations before it; geometry conversion for `rect` holds the page geometry; `toPage`: that page |
+| Links: `link.edit`, `link.delete` by `page` and `index` | The page, the link identity at that index, the fields replaced (a URL or destination replaces the action), the annotations before it; geometry conversion for `frame` holds the page geometry; `toPage`: that page |
 | `link.add` | The page and its geometry; `toPage`: that page |
 | `link.addFromUrls` | The URL candidates and rectangles it will link and existing link rectangles; a blank appended page with no new candidates merges |
 | `link.removeAll` | Nothing: it removes every link there is |
 | Bookmarks: `bookmark.add` | The target page, the bookmarks along `parent` and the siblings either side of `position` (one put before them refuses `relocated`; one put after does not) |
-| Form fields by name: `form.fill`, `form.reset`, `form.setProps`, `form.deleteField`, `form.setScript`, `form.setActions` | The field and written or consumed inputs: a fill its replaced `value`, `type`, relevant flag bits, `maxLength`, relevant choice `options`, `actions` and widget appearance inputs; a reset `value`, `default` and widgets (no `fields`: every field); fills and resets also the calculated fields, their definitions, unwritten source values, formats and calculation order; the properties set (a new `rect` also the page's geometry, a new `name` free); an action going to a page that page |
+| Form fields by name: `form.fill`, `form.reset`, `form.setProps`, `form.deleteField`, `form.setScript`, `form.setActions` | The field and written or consumed inputs: a fill its replaced `value`, `type`, relevant flag bits, `maxLength`, relevant choice `options`, `actions` and widget appearance inputs; a reset `value`, `default` and widgets (no `fields`: every field); fills and resets also the calculated fields, their definitions, unwritten source values, formats and calculation order; the properties set (a new `frame` also the page's geometry, a new `name` free); an action going to a page that page |
 | `form.addField` | The page and its geometry; a `name` free; no name: every field's name (the new one is made free of them); a radio `group`: that field's identity and type |
 | `form.setTabOrder` | `order`: the pages (all when none) and the `/Tabs` mode replaced, without widget geometry. `field` with `move`: the field and the annotation order of the widgets on its page |
 | `form.detectFields` | The pages' content and geometry, the widgets there and every field's name |

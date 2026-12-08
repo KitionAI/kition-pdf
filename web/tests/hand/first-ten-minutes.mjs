@@ -11,7 +11,7 @@
 // HAND_SHOTS=<folder> keeps a screenshot after each thing. Prints PASS or FAIL per step.
 import { mkdirSync } from 'node:fs'
 import { AURORA_PAGES, AURORA_PER_PAGE, MARKS, OUTLINE, PAGES, handPdf } from './fixture.mjs'
-import { FILE, openHand } from './harness.mjs'
+import { FILE, openHand, withCorners, cornersOf } from './harness.mjs'
 import { dispatchCopy } from '../selection-probe.mjs'
 
 const which = process.argv[2] ?? 'chromium'
@@ -26,9 +26,9 @@ const lineMiddle = (i) => 792 - (690 - 15 * (i - 1)) - 4
 /** A user-space rectangle of an unturned Letter page as the page-local one (y down). */
 const local = ([x0, y0, x1, y1]) => [x0, 792 - y1, x1, 792 - y0]
 const middle = (rect) => [(rect[0] + rect[2]) / 2, (rect[1] + rect[3]) / 2]
-const comments = async () => (await ask('comment.list')).threads ?? []
+const comments = async () => ((await ask('comment.list')).threads ?? []).map(withCorners)
 const added = async (before) => (await comments()).filter((item) => !before.some((old) => old.id === item.id))
-const fields = async () => (await ask('form.listFields')).fields ?? []
+const fields = async () => ((await ask('form.listFields')).fields ?? []).map(withCorners)
 const value = async (name) => (await fields()).find((item) => item.name === name)?.value ?? null
 const pressed = async (id) => (await kit.getByTestId(`pdf-tool-${id}`).getAttribute('aria-pressed')) === 'true'
 const outline = () => kit.getByTestId('pdf-comment-outline')
@@ -397,7 +397,7 @@ try {
   await thing(13, 'Select a word, a line', '1', async () => {
     await press('Escape')
     const found = await ask('text.find', { query: 'aurora' })
-    const word = found.matches?.find((match) => match.page === 1)?.rects?.[0]
+    const word = cornersOf(found.matches?.find((match) => match.page === 1)?.areas?.[0])
     const at = await toScreen(0, (word[0] + word[2]) / 2, (word[1] + word[3]) / 2)
     await act(() => page.mouse.dblclick(at.x, at.y))
     await until(async () => (await highlights()) > 0 && (await copiedNow()) === 'aurora', 40)

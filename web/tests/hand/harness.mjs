@@ -125,3 +125,9 @@ export async function openHand(script, which, { query = 'locale=en-US', autosave
   }
   return { page, kit, frame, step, until, part, finish, mod, status, openFixture, inspect, ask, pages, view, focused, surface, toScreen, settle, press }
 }
+
+/** A frame or area `{x, y, width, height}` as its corners `[left, top, right, bottom]`. */
+export const cornersOf = (frame) => (frame ? [frame.x, frame.y, frame.x + frame.width, frame.y + frame.height] : undefined)
+
+/** A thread, field or link as the engine reads it, with its `frame` also as corners (`rect`) and a text markup's `areas` as `rects`. */
+export const withCorners = (item) => ({ ...item, rect: cornersOf(item.frame), ...(item.areas ? { rects: item.areas.map(cornersOf) } : {}) })

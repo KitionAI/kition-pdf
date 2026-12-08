@@ -16,7 +16,8 @@ const NAME: &str = "Reread.pdf";
 fn fixture() -> Vec<u8> {
     let mut doc = PdfDocument::create(NAME, 612, 792).unwrap();
     doc.execute("page.insertBlank", json!({ "at": 2 })).unwrap();
-    doc.execute("form.addField", json!({ "page": 1, "kind": "text", "rect": [72, 600, 300, 624], "name": "Name" })).unwrap();
+    doc.execute("form.addField", json!({ "page": 1, "kind": "text", "frame": { "x": 72, "y": 600, "width": 228, "height": 24 }, "name": "Name" }))
+        .unwrap();
     doc.save(None).unwrap()
 }
 

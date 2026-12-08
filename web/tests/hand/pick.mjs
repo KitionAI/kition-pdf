@@ -10,7 +10,7 @@
 // click is and nothing for a drag. Text dragged over is marked for redaction from the selection bar and from its right-click
 // menu (one mark over its lines, outlined on the page: comment.list); Protect's Apply redactions
 // asks first, Cancel keeps the marks and Apply removes what is under them (text.find).
-import { openHand } from './harness.mjs'
+import { openHand, withCorners } from './harness.mjs'
 
 const which = process.argv[2] ?? 'chromium'
 const hand = await openHand('hand-pick', which)
@@ -21,7 +21,7 @@ const pickBar = () => kit.getByTestId('pdf-pick-bar')
 const field = (name) => kit.locator(`#param-${name}`)
 const numbers = (text) => text.split(/[\s,;]+/).filter(Boolean).map(Number)
 const near = (a, b, slack = 1.5) => a.length === b.length && a.every((value, i) => Math.abs(value - b[i]) <= slack)
-const comments = async () => (await ask('comment.list')).threads ?? []
+const comments = async () => ((await ask('comment.list')).threads ?? []).map(withCorners)
 /** The middle of line `i` (1-based) of a fixture page, page-local points from the top-left. */
 const lineMiddle = (i) => 792 - (690 - 15 * (i - 1)) - 4
 
@@ -62,7 +62,7 @@ try {
   await part('rectangle', async () => {
     await openCommand('edit', 'link.add')
     await fill('toPage', '3')
-    const pick = kit.getByTestId('pdf-param-pick-rect')
+    const pick = kit.getByTestId('pdf-param-pick-frame')
     await step('Add a link offers to drag its rectangle on the page', (await pick.count()) === 1 && (await pick.textContent()) === 'Drag on the page')
     await pick.click()
     await until(async () => (await dialog().count()) === 0 && (await pickBar().count()) === 1, 30)
@@ -73,14 +73,16 @@ try {
     await step('a click is no box: the page is still pointed at', (await dialog().count()) === 0 && (await pickBar().count()) === 1)
     await drag(0, [100, 100], [250, 160])
     await dialog().waitFor({ timeout: 10_000 })
-    const rect = numbers(await field('rect').inputValue())
-    await step('the box dragged comes back in Rectangle, in points from the page\'s top-left', near(rect, [100, 100, 250, 160]), JSON.stringify(rect))
+    // Rectangle shows the frame as x, y, width, height.
+    const typed = numbers(await field('frame').inputValue())
+    const rect = [typed[0], typed[1], typed[0] + typed[2], typed[1] + typed[3]]
+    await step('the box dragged comes back in Rectangle, in points from the page\'s top-left', near(rect, [100, 100, 250, 160]), JSON.stringify(typed))
     await step('the page it was dragged on comes back in Page', (await field('page').inputValue()) === '1', await field('page').inputValue())
     if (!(await field('toPage').isVisible())) await dialog().getByTestId('pdf-params-more-trigger').click()
     await step('what was typed before is kept', (await field('toPage').inputValue()) === '3', await field('toPage').inputValue())
     await kit.getByTestId('command-dialog-run').click()
     await until(async () => (await dialog().count()) === 0, 40)
-    const links = (await ask('link.list')).links ?? []
+    const links = ((await ask('link.list')).links ?? []).map(withCorners)
     const made = links.find((link) => link.page === 1 && link.toPage === 3)
     await step('Run makes the link where the box was dragged', !!made && near(made.rect, rect, 0.6), JSON.stringify(links))
   })
@@ -88,14 +90,14 @@ try {
   await part('escape', async () => {
     await openCommand('edit', 'link.add')
     await fill('url', 'https://example.org/kept')
-    await kit.getByTestId('pdf-param-pick-rect').click()
+    await kit.getByTestId('pdf-param-pick-frame').click()
     await until(async () => (await pickBar().count()) === 1, 30)
     await page.keyboard.press('Escape')
     await dialog().waitFor({ timeout: 10_000 })
     if (!(await field('url').isVisible())) await dialog().getByTestId('pdf-params-more-trigger').click()
-    await step('Escape while pointing brings the form back with what was typed', (await field('url').inputValue()) === 'https://example.org/kept' && (await field('rect').inputValue()) === '' && (await pickBar().count()) === 0, `${await field('url').inputValue()} / ${await field('rect').inputValue()}`)
+    await step('Escape while pointing brings the form back with what was typed', (await field('url').inputValue()) === 'https://example.org/kept' && (await field('frame').inputValue()) === '' && (await pickBar().count()) === 0, `${await field('url').inputValue()} / ${await field('frame').inputValue()}`)
     // The bar's Back to the form does the same.
-    await kit.getByTestId('pdf-param-pick-rect').click()
+    await kit.getByTestId('pdf-param-pick-frame').click()
     await until(async () => (await pickBar().count()) === 1, 30)
     await kit.getByTestId('pdf-pick-cancel').click()
     await dialog().waitFor({ timeout: 10_000 })

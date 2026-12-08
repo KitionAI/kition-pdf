@@ -380,7 +380,11 @@ mod tests {
     fn fixture() -> Vec<u8> {
         let mut doc = PdfDocument::create("Report.pdf", 612, 792).unwrap();
         doc.execute("page.insertBlank", json!({ "at": 2 })).unwrap();
-        doc.execute("form.addField", json!({ "page": 1, "kind": "text", "rect": [72, 600, 300, 624], "name": "Name" })).unwrap();
+        doc.execute(
+            "form.addField",
+            json!({ "page": 1, "kind": "text", "frame": { "x": 72, "y": 600, "width": 228, "height": 24 }, "name": "Name" }),
+        )
+        .unwrap();
         doc.save(None).unwrap()
     }
 
@@ -937,7 +941,7 @@ mod tests {
         let mut doc = PdfDocument::open("Report.pdf", &fixture()).unwrap();
         note(&mut doc, 1, "before");
         let (changes, blobs) = draft_with(&mut doc, |draft| {
-            draft.execute("link.add", json!({ "page": 1, "rect": [72, 72, 200, 100], "toPage": 2 })).unwrap();
+            draft.execute("link.add", json!({ "page": 1, "frame": { "x": 72, "y": 72, "width": 128, "height": 28 }, "toPage": 2 })).unwrap();
         });
         doc.execute("page.delete", json!({ "pages": [2] })).unwrap();
         doc.add_blobs(&blobs).unwrap();

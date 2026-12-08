@@ -11,7 +11,8 @@ use serde_json::json;
 fn hierarchical_form() -> PdfDocument {
     let mut pdf = PdfDocument::create("form.pdf", 612, 792).unwrap();
     for name in ["first", "second"] {
-        pdf.execute("form.addField", json!({"page": 1, "name": name, "kind": "text", "rect": [10, 10, 100, 30]})).unwrap();
+        pdf.execute("form.addField", json!({"page": 1, "name": name, "kind": "text", "frame": { "x": 10, "y": 10, "width": 90, "height": 20 }}))
+            .unwrap();
     }
     let mut cos = Document::open(Arc::new(pdf.save(None).unwrap())).unwrap();
     let fields = kition_pdf_forms::fields(&cos);
@@ -42,7 +43,8 @@ fn rename_rejects_a_fully_qualified_sibling_collision() {
 fn rename_allows_a_leaf_name_in_another_namespace() {
     let mut pdf = hierarchical_form();
     pdf.execute("form.deleteField", json!({"field": "group.second"})).unwrap();
-    pdf.execute("form.addField", json!({"page": 1, "name": "second", "kind": "text", "rect": [10, 40, 100, 60]})).unwrap();
+    pdf.execute("form.addField", json!({"page": 1, "name": "second", "kind": "text", "frame": { "x": 10, "y": 40, "width": 90, "height": 20 }}))
+        .unwrap();
     pdf.execute("form.setProps", json!({"field": "group.first", "name": "second"})).unwrap();
     let mut reopened = PdfDocument::open("form.pdf", &pdf.save(None).unwrap()).unwrap();
     let fields = reopened.execute("form.listFields", json!({})).unwrap();

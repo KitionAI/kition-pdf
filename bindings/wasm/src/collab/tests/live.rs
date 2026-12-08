@@ -181,7 +181,7 @@ fn unlocked_typing_preserves_a_concurrent_frame_move_in_both_orders() {
         for doc in &mut docs {
             let listing = doc.execute("comment.list", json!({})).unwrap();
             let item = listing["threads"].as_array().unwrap().iter().find(|r| r["id"] == id).unwrap();
-            assert_eq!(item["rect"][0].as_f64(), Some(100.0), "frame survives pending typing");
+            assert_eq!(item["frame"]["x"].as_f64(), Some(100.0), "frame survives pending typing");
             assert_eq!(item["comments"][0]["body"], "n1 text");
         }
     }

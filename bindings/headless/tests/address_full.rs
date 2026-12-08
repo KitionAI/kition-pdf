@@ -54,7 +54,7 @@ fn mine(bytes: &[u8], address: Address) -> Value {
         ParagraphIndex => step("text.edit", json!({"page":2,"paragraph":1,"text":"Mine"})),
         FigureNumber => step("accessibility.setAlt", json!({"figure":figure(&cos,2).num,"alt":"Mine"})),
         Point => step("comment.add", json!({"page":2,"kind":"note","at":[220,180],"body":"mine"})),
-        Rectangle => step("redaction.mark", json!({"page":2,"rect":[60,40,260,90]})),
+        Rectangle => step("redaction.mark", json!({"page":2,"frame": { "x": 60, "y": 40, "width": 200, "height": 50 }})),
         Whole => step("file.protect", json!({"openPassword":"matrix-password"})),
     }
 }

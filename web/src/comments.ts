@@ -1,3 +1,5 @@
+import { cornersOf, type Frame } from './page/geometry.ts'
+
 /** One comment of a thread as `comment.list` answers it. */
 export type ThreadComment = { id: string | null; author?: string | null; name?: string | null; body?: string | null; created?: string | null }
 
@@ -7,8 +9,10 @@ export type Thread = {
   page: number
   index: number
   kind: string
-  rects?: number[][]
-  rect?: number[] | null
+  /** Its position and size on the displayed page. */
+  frame?: Frame | null
+  /** A text markup's rectangles, one per visible quad. */
+  areas?: Frame[]
   /** One object told apart by its member: `{ rgb: '#RRGGBB' }`, `{ gray }` or `{ cmyk }` (fractions from 0 to 1). */
   color?: { rgb: string } | { gray: number } | { cmyk: number[] } | null
   reviewState?: string | null
@@ -47,8 +51,8 @@ export function commentItem(thread: Thread): CommentItem {
     author: first?.author ?? null,
     contents: first?.body ?? null,
     modified: first?.created ?? null,
-    rect: thread.rect,
-    rects: thread.rects,
+    rect: cornersOf(thread.frame),
+    rects: thread.areas?.flatMap((area) => cornersOf(area) ?? []),
     // The editor draws and picks RGB colours only.
     color: thread.color && 'rgb' in thread.color ? thread.color.rgb : null,
     status: thread.reviewState ?? null,

@@ -10,7 +10,7 @@
 // selected text is read back with a copy event, the view through the canvas's handle. Prints PASS or FAIL
 // per step.
 import { AURORA_PAGES, AURORA_PER_PAGE } from './fixture.mjs'
-import { openHand } from './harness.mjs'
+import { openHand, cornersOf } from './harness.mjs'
 import { dispatchCopy } from '../selection-probe.mjs'
 
 const which = process.argv[2] ?? 'chromium'
@@ -48,7 +48,7 @@ try {
   await press(`${mod}+0`)
   // Where "aurora" is on page 1 (line 5): read before anything is selected.
   const found = await ask('text.find', { query: 'aurora' })
-  const word = found.matches?.find((match) => match.page === 1)?.rects?.[0]
+  const word = cornersOf(found.matches?.find((match) => match.page === 1)?.areas?.[0])
   if (!word) throw new Error(`text.find found no aurora on page 1: ${JSON.stringify(found).slice(0, 200)}`)
   const onWord = async () => toScreen(0, (word[0] + word[2]) / 2, (word[1] + word[3]) / 2)
 

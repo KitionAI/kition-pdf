@@ -20,11 +20,14 @@ impl PdfDocument {
             })
             .collect();
         let page_for = |tool: &Value| page_by_tool.get(tool.as_str()?).copied();
-        let geometry = |index: usize, rect: &Value| -> Option<[f32; 4]> {
+        // A stored user-space rectangle as the frame the commands take: `{x, y, width, height}`
+        // in points from the top-left of the displayed page.
+        let geometry = |index: usize, rect: &Value| -> Option<Value> {
             let page = info.pages.get(index)?;
             let corner = |p: usize| Some(page.user_to_view(rect.get(p)?.as_f64()? as f32, rect.get(p + 1)?.as_f64()? as f32));
             let (a, b) = (corner(0)?, corner(2)?);
-            Some([a[0].min(b[0]), a[1].min(b[1]), a[0].max(b[0]), a[1].max(b[1])])
+            let [x0, y0, x1, y1] = [a[0].min(b[0]), a[1].min(b[1]), a[0].max(b[0]), a[1].max(b[1])].map(f64::from);
+            Some(json!({ "x": x0, "y": y0, "width": x1 - x0, "height": y1 - y0 }))
         };
         let mut rows = Vec::new();
         for (index, page) in pages.iter().enumerate() {
@@ -32,7 +35,7 @@ impl PdfDocument {
                 for id in replica.list(page, field).map_err(engine_error)? {
                     let parent = if kind == "comment" { get(&id, "replyTo") } else { Value::Null };
                     rows.push(json!({"id":id.as_str(),"tool":get(&id,"id"),"kind":kind,"page":index+1,"parent":parent,
-                        "index":get(&id,"index"),"rect":geometry(index, &get(&id,"pdfRect"))}));
+                        "index":get(&id,"index"),"frame":geometry(index, &get(&id,"pdfRect"))}));
                 }
             }
         }
@@ -40,7 +43,9 @@ impl PdfDocument {
             let widgets = get(&id, "widgets");
             for widget in widgets.as_array().into_iter().flatten() {
                 if let Some(page) = page_for(&widget["page"]) {
-                    rows.push(json!({"id":id.as_str(),"tool":get(&id,"name"),"kind":"field","page":page+1,"rect":geometry(page,&widget["pdfRect"])}));
+                    rows.push(
+                        json!({"id":id.as_str(),"tool":get(&id,"name"),"kind":"field","page":page+1,"frame":geometry(page,&widget["pdfRect"])}),
+                    );
                 }
             }
             if !rows.iter().any(|row| row["id"] == id.as_str()) {

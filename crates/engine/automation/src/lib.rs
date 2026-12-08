@@ -403,7 +403,6 @@ impl Automation {
                 let page = self.page(&a)?;
                 let doc = self.doc(&a)?;
                 let info = &doc.info.pages[page];
-                let r = |x: f32| (x as f64 * 100.0).round() / 100.0;
                 let lines: Vec<Value> = doc
                     .text_lines(page)
                     .iter()
@@ -413,9 +412,9 @@ impl Automation {
                         json!({
                             "line": i + 1,
                             "text": l.text,
-                            "rect": [r(u[0].min(v[0])), r(u[1].min(v[1])), r(u[0].max(v[0])), r(u[1].max(v[1]))],
+                            "area": xywh_f32([u[0].min(v[0]), u[1].min(v[1]), u[0].max(v[0]), u[1].max(v[1])]),
                             "font": l.base_font,
-                            "size": (l.size * 100.0).round() / 100.0,
+                            "fontSize": (l.size * 100.0).round() / 100.0,
                         })
                     })
                     .collect();
@@ -425,14 +424,13 @@ impl Automation {
                 let page = self.page(&a)?;
                 let doc = self.doc(&a)?;
                 let info = &doc.info.pages[page];
-                let r = |x: f32| (x as f64 * 100.0).round() / 100.0;
                 let list: Vec<Value> = doc
                     .page_images(page)
                     .iter()
                     .enumerate()
                     .map(|(i, im)| {
                         let (u, v) = (info.user_to_view(im.rect[0] as f32, im.rect[1] as f32), info.user_to_view(im.rect[2] as f32, im.rect[3] as f32));
-                        json!({ "image": i + 1, "rect": [r(u[0].min(v[0])), r(u[1].min(v[1])), r(u[0].max(v[0])), r(u[1].max(v[1]))], "pixels": [im.width, im.height], "name": im.name, "kind": if im.is_form { "form" } else { "image" } })
+                        json!({ "image": i + 1, "frame": xywh_f32([u[0].min(v[0]), u[1].min(v[1]), u[0].max(v[0]), u[1].max(v[1])]), "pixels": [im.width, im.height], "name": im.name, "kind": if im.is_form { "form" } else { "image" } })
                     })
                     .collect();
                 json!({ "page": page + 1, "count": list.len(), "images": list })
@@ -462,9 +460,7 @@ impl Automation {
                     use kition_pdf_engine::ImageEdit;
                     let change = match a.str("action")? {
                         "move" => {
-                            let r: Vec<f64> =
-                                a.get("rect").and_then(Value::as_array).map(|x| x.iter().filter_map(Value::as_f64).collect()).unwrap_or_default();
-                            let r = <[f64; 4]>::try_from(r).map_err(|_| ToolError::InvalidArgs("move needs rect: 4 numbers".into()))?;
+                            let r = a.need_frame("frame", "move")?;
                             // Top-left-origin points → user space.
                             let info = &self.doc(&a)?.info.pages[page];
                             let (u0, u1) = (info.view_to_user(r[0] as f32, r[1] as f32), info.view_to_user(r[2] as f32, r[3] as f32));
@@ -491,7 +487,6 @@ impl Automation {
                 let page = self.page(&a)?;
                 let doc = self.doc(&a)?;
                 let info = &doc.info.pages[page];
-                let r = |x: f32| (x as f64 * 100.0).round() / 100.0;
                 let blocks: Vec<Value> = doc
                     .text_blocks(page)
                     .iter()
@@ -502,9 +497,9 @@ impl Automation {
                             "paragraph": i + 1,
                             "text": b.text,
                             "lines": b.lines.iter().map(|l| l + 1).collect::<Vec<_>>(),
-                            "rect": [r(u[0].min(v[0])), r(u[1].min(v[1])), r(u[0].max(v[0])), r(u[1].max(v[1]))],
+                            "area": xywh_f32([u[0].min(v[0]), u[1].min(v[1]), u[0].max(v[0]), u[1].max(v[1])]),
                             "font": b.base_font,
-                            "size": (b.size * 100.0).round() / 100.0,
+                            "fontSize": (b.size * 100.0).round() / 100.0,
                         })
                     })
                     .collect();
@@ -1217,13 +1212,13 @@ impl Automation {
                 })
                 .transpose()
         };
-        let spec = match (nums("margins")?, nums("rect")?) {
-            (Some(_), Some(_)) => return Err(ToolError::InvalidArgs("pass margins or rect, not both".into())),
+        let spec = match (nums("margins")?, a.frame("frame")?) {
+            (Some(_), Some(_)) => return Err(ToolError::InvalidArgs("pass margins or frame, not both".into())),
             (Some(m), None) => BoxSpec::Margins(m),
             (None, Some(r)) => {
                 // Top-left-origin points on the displayed page → user space (one page at a time).
                 if pages.len() != 1 {
-                    return Err(ToolError::InvalidArgs("rect applies to a single page; use margins for several".into()));
+                    return Err(ToolError::InvalidArgs("frame applies to a single page; use margins for several".into()));
                 }
                 let p = &doc.info.pages[pages[0]];
                 let (u0, u1) = (p.view_to_user(r[0] as f32, r[1] as f32), p.view_to_user(r[2] as f32, r[3] as f32));
@@ -1648,7 +1643,7 @@ impl Automation {
             None => (0..doc.info.pages.len()).collect(),
         };
         // Column select: only the text inside the rectangle, row by row.
-        let rect = a.nums::<4>("rect")?.map(|r| r.map(|v| v as f32));
+        let rect = a.frame("area")?.map(|r| r.map(|v| v as f32));
         let texts = self.page_texts(id, &pages)?;
         let text = |t: &PageText| match rect {
             Some(r) => t.column_text(&t.glyphs_in(r)),
@@ -1673,7 +1668,7 @@ impl Automation {
                 if matches.len() == limit {
                     break 'pages;
                 }
-                let mut found = json!({ "page": p + 1, "text": text.text_of(r.clone()), "rects": text.line_rects(r.clone()) });
+                let mut found = json!({ "page": p + 1, "text": text.text_of(r.clone()), "areas": areas(&text.line_rects(r.clone())) });
                 if let Some(context) = context {
                     // The match's text with what is around it, then the match taken off its end or start.
                     let own = text.text_of(r.clone());
@@ -1987,7 +1982,7 @@ fn info(d: &Document) -> Value {
         // A member the annotation does not have is left out; `modified` is ISO 8601 UTC, as the
         // object model's `Annotation` reads it.
         "annotations": i.annotations.iter().map(|a| {
-            let mut entry = json!({ "page": page1(a.page), "kind": a.kind, "rect": view_rect(i, a.page, a.rect) });
+            let mut entry = json!({ "page": page1(a.page), "kind": a.kind, "frame": xywh_f32(view_rect(i, a.page, a.rect)) });
             let modified = objects
                 .page(a.page as u64 + 1)
                 .and_then(|page| page.comments.iter().find(|c| c.index == a.index + 1))
@@ -2007,11 +2002,11 @@ fn info(d: &Document) -> Value {
             entry
         }).collect::<Vec<_>>(),
         "fields": i.fields.iter().map(|f| json!({
-            "name": f.name, "kind": format!("{:?}", f.kind), "value": f.value, "page": f.page.map(page1),
+            "name": f.name, "kind": field_kind(f.kind), "value": f.value, "page": f.page.map(page1),
             "tooltip": f.tooltip, "hasActions": f.has_actions,
         })).collect::<Vec<_>>(),
         "links": i.links.iter().map(|l| json!({
-            "page": page1(l.page), "rect": view_rect(i, l.page, l.rect),
+            "page": page1(l.page), "frame": xywh_f32(view_rect(i, l.page, l.rect)),
             "target": match &l.target {
                 kition_pdf_render::LinkTarget::Page(p, _) => json!({ "page": page1(*p) }),
                 kition_pdf_render::LinkTarget::Uri(u) => json!({ "uri": u }),
@@ -2043,6 +2038,45 @@ fn info(d: &Document) -> Value {
 /// page is unknown (a malformed annotation that points at no page).
 fn view_rect(i: &kition_pdf_render::DocInfo, page: usize, rect: [f32; 4]) -> [f32; 4] {
     i.pages.get(page).map_or(rect, |p| comments::rect_to_view(p, rect))
+}
+
+/// A form field's variety in the words form.addField takes.
+fn field_kind(kind: kition_pdf_render::FieldKind) -> &'static str {
+    use kition_pdf_render::FieldKind;
+    match kind {
+        FieldKind::Text => "text",
+        FieldKind::CheckBox => "checkbox",
+        FieldKind::Radio => "radio",
+        FieldKind::PushButton => "button",
+        FieldKind::Combo => "combo",
+        FieldKind::List => "list",
+        FieldKind::Signature => "signature",
+        FieldKind::Unknown => "unknown",
+    }
+}
+
+/// A displayed-page rectangle `[x0, y0, x1, y1]` (points, origin top-left, y down) as the
+/// `{x, y, width, height}` every command reads: a writable `frame` or a read-only `area`.
+pub(crate) fn xywh(r: [f64; 4]) -> Value {
+    json!({ "x": r[0], "y": r[1], "width": r[2] - r[0], "height": r[3] - r[1] })
+}
+
+/// [`xywh`] rounded to 1/100 pt; the width and height are those of the rounded corners, so
+/// `x + width` is the rounded right edge.
+pub(crate) fn xywh_rounded(r: [f64; 4]) -> Value {
+    let q = |v: f64| (v * 100.0).round() / 100.0;
+    let [x0, y0, x1, y1] = r.map(q);
+    json!({ "x": x0, "y": y0, "width": q(x1 - x0), "height": q(y1 - y0) })
+}
+
+/// [`xywh_rounded`] of a single-precision rectangle.
+pub(crate) fn xywh_f32(r: [f32; 4]) -> Value {
+    xywh_rounded(r.map(f64::from))
+}
+
+/// Read-only text rectangles (`[x0, y0, x1, y1]`, displayed-page points) as `areas`, unrounded.
+pub(crate) fn areas(rects: &[[f32; 4]]) -> Value {
+    Value::Array(rects.iter().map(|r| xywh(r.map(f64::from))).collect())
 }
 
 fn outline(items: &[kition_pdf_render::OutlineItem]) -> Value {

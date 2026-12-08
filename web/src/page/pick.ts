@@ -2,13 +2,13 @@
  * Pointing at the page for a parameters dialog: a command
  * with no tool of its own (a link, a redaction box, a measurement, a Fill & Sign mark, page
  * text, a form field) still takes its place from the page. Its dialog offers, beside a point
- * (`at`), a rectangle (`rect`) or a list of points (`points`), a button that puts the dialog
+ * (`at`), a rectangle (`frame` or `area`) or a list of points (`points`), a button that puts the dialog
  * away while the person clicks, drags a box or clicks several points on a page; the value comes
  * back into the field, and the page into `page`. Points are page-local, as everywhere in the page
  * layer (`geometry.ts`): points from the displayed page's top-left, y down, the space these
- * commands take their `at`, `rect` and `points` in.
+ * commands take their `at`, `frame`, `area` and `points` in.
  */
-import type { ParamNode } from '../params'
+import { isFrame, type ParamNode } from '../params'
 
 export type PickKind = 'point' | 'rect' | 'points'
 
@@ -31,12 +31,12 @@ const isNumbers = (node: ParamNode | undefined, count: number) =>
 /**
  * What field `key` of `command` (its schema, bounds read) can take from the page, or null: only
  * a command that also takes a `page` (the page is filled in with the value), and only the fields
- * named `at` (two numbers), `rect` (four) and `points` (pairs).
+ * named `at` (two numbers), `frame` or `area` (`{x, y, width, height}`) and `points` (pairs).
  */
 export function pickSpec(command: string, key: string, node: ParamNode, schema: Record<string, ParamNode>): PickSpec | null {
   if (!('page' in schema) || schema.page?.type !== 'integer') return null
   if (key === 'at' && isNumbers(node, 2)) return { key, kind: 'point', min: 1, max: 1 }
-  if (key === 'rect' && isNumbers(node, 4)) return { key, kind: 'rect', min: 1, max: 1 }
+  if ((key === 'frame' || key === 'area') && isFrame(node)) return { key, kind: 'rect', min: 1, max: 1 }
   if (key === 'points' && node.type === 'array' && isNumbers(node.items, 2)) {
     const max = Math.min(MAX_PICK_POINTS, POINTS_MAX[command] ?? node.maxItems ?? MAX_PICK_POINTS)
     const min = Math.min(max, POINTS_MIN[command] ?? Math.max(1, node.minItems ?? 1))
@@ -66,8 +66,12 @@ export function dragIsBox(a: { clientX: number; clientY: number }, b: { clientX:
 }
 
 /** The value a field gets from what was picked. */
-export function pickedValue(kind: PickKind, points: readonly (readonly [number, number])[]): number[] | number[][] | null {
+export function pickedValue(kind: PickKind, points: readonly (readonly [number, number])[]): number[] | number[][] | { x: number; y: number; width: number; height: number } | null {
   if (kind === 'point') return points[0] ? [points[0][0], points[0][1]] : null
-  if (kind === 'rect') return points.length >= 2 ? pickedRect(points[0], points[1]) : null
+  if (kind === 'rect') {
+    if (points.length < 2) return null
+    const [x0, y0, x1, y1] = pickedRect(points[0], points[1])
+    return { x: x0, y: y0, width: round2(x1 - x0), height: round2(y1 - y0) }
+  }
   return points.length ? points.map((point) => [point[0], point[1]]) : null
 }

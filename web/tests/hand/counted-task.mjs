@@ -10,7 +10,7 @@
 // on a stuck step or a wrong result, and when the task takes more than ACTIONS_AT_MOST actions.
 // HAND_SHOTS=<folder> keeps a screenshot of the end.
 import { AURORA_PAGES, AURORA_PER_PAGE, PAGES, handPdf } from './fixture.mjs'
-import { FILE, openHand } from './harness.mjs'
+import { FILE, openHand, withCorners } from './harness.mjs'
 
 /** The plan's goal for the task: 30 actions or fewer, no stuck step. */
 const ACTIONS_AT_MOST = 30
@@ -32,7 +32,7 @@ const stick = (where) => {
   log.push(`     ** stuck ${stuck.length}: ${where}`)
 }
 const near = (a, b, within = 1) => Math.abs(a - b) <= within
-const comments = async () => (await ask('comment.list')).threads ?? []
+const comments = async () => ((await ask('comment.list')).threads ?? []).map(withCorners)
 const dirty = () => page.evaluate(async () => { const answer = await window.devHost.connection().ai.inspect(); return answer.dirty ?? answer.details?.dirty })
 const city = async () => (await ask('form.listFields')).fields?.find((item) => item.name === 'city')?.value ?? null
 /** The heading of each page, in order ("Page N heading" names the page it was made as). */
@@ -53,7 +53,7 @@ try {
     await settle(800)
   }, 2)
   const before = await comments()
-  const matches = ((await ask('text.find', { query: 'aurora' })).matches ?? [])
+  const matches = ((await ask('text.find', { query: 'aurora' })).matches ?? []).map(withCorners)
 
   // 2. Find the word.
   await act('Cmd+F', () => page.keyboard.press(`${mod}+f`))

@@ -1,6 +1,6 @@
 import { useMemo, useRef } from 'react'
 import type { KitPointer, KitTool, KitToolContext } from '@kition/sdk/editor'
-import { handleCursor, hitTest, inRect, pageAt, pageSize, toDocument as documentPoint, toLocal, turnsOfArea, type Area, type PageComment, type PageObjects, type Rect } from './geometry'
+import { frameOf, handleCursor, hitTest, inRect, pageAt, pageSize, toDocument as documentPoint, toLocal, turnsOfArea, type Area, type PageComment, type PageObjects, type Rect } from './geometry'
 import { AREA_MIN_PX, PLACE_DRAG_PX, lineEnd, lineLongEnough, onPage, rectQuadOf, round2, shapeBigEnough, shapeRect, strokePoints, toolDef, type ToolId, type ToolStyle } from './tools'
 
 /** How near a line (in points) a highlighter's press still starts on its text. */
@@ -236,7 +236,7 @@ export function useDrawTool(options: Options): KitTool {
               return
             }
             preview(pointer, ctx)
-            live.current.add(id, page, { rect: shape.rect.map(round2) })
+            live.current.add(id, page, { frame: frameOf(shape.rect) })
           },
           cancel: clear,
         }

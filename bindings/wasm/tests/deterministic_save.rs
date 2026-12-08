@@ -19,7 +19,11 @@ fn build() -> Vec<u8> {
     let mut doc = PdfDocument::create("review.pdf", 612, 792).unwrap();
     doc.execute("page.addText", json!({ "page": 1, "at": [72, 72], "width": 400, "text": "Quarterly report", "fontSize": 24 })).unwrap();
     doc.execute("comment.add", json!({ "page": 1, "kind": "note", "at": [400, 80], "body": "Check the totals" })).unwrap();
-    doc.execute("comment.add", json!({ "page": 1, "kind": "rectangle", "rect": [72, 300, 300, 360], "color": "#dd3333" })).unwrap();
+    doc.execute(
+        "comment.add",
+        json!({ "page": 1, "kind": "rectangle", "frame": { "x": 72, "y": 300, "width": 228, "height": 60 }, "color": "#dd3333" }),
+    )
+    .unwrap();
     doc.execute("comment.add", json!({ "page": 1, "kind": "highlight", "find": "Quarterly" })).unwrap();
     doc.execute("comment.add", json!({ "page": 1, "kind": "stamp", "stamp": "approved", "dynamic": true, "at": [300, 600] })).unwrap();
     doc.save(Some("review.pdf")).unwrap()

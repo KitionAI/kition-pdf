@@ -71,7 +71,11 @@ pub fn fixture() -> Vec<u8> {
     let mut doc = fixture_doc(4);
     for n in 1..=4 {
         doc.execute("page.addText", json!({"page":n,"at":[72,210],"text":format!("Neighbour {n}")})).unwrap();
-        doc.execute("link.add", json!({"page":n,"rect":[100,300,200,320],"url":format!("https://example.com/{n}")})).unwrap();
+        doc.execute(
+            "link.add",
+            json!({"page":n,"frame": { "x": 100, "y": 300, "width": 100, "height": 20 },"url":format!("https://example.com/{n}")}),
+        )
+        .unwrap();
     }
     let mut cos = open(&doc.save(None).unwrap());
     let root = cos.root().unwrap();

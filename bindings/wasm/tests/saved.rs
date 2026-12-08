@@ -38,9 +38,17 @@ fn fixtures() -> Vec<(String, Vec<u8>)> {
     for n in 1..=3 {
         doc.execute("page.addText", json!({ "page": n, "at": [72, 60], "text": format!("Page {n}") })).unwrap();
         doc.execute("comment.add", json!({ "page": n, "kind": "note", "at": [100, 100], "body": format!("note {n}") })).unwrap();
-        doc.execute("form.addField", json!({ "page": n, "kind": "text", "rect": [72, 600, 300, 624], "name": format!("F{n}") })).unwrap();
+        doc.execute(
+            "form.addField",
+            json!({ "page": n, "kind": "text", "frame": { "x": 72, "y": 600, "width": 228, "height": 24 }, "name": format!("F{n}") }),
+        )
+        .unwrap();
         doc.execute("bookmark.add", json!({ "page": n, "title": format!("B{n}") })).unwrap();
-        doc.execute("link.add", json!({ "page": n, "rect": [100, 300, 200, 320], "url": format!("https://example.com/{n}") })).unwrap();
+        doc.execute(
+            "link.add",
+            json!({ "page": n, "frame": { "x": 100, "y": 300, "width": 100, "height": 20 }, "url": format!("https://example.com/{n}") }),
+        )
+        .unwrap();
     }
     out.push(("built".into(), doc.save(None).unwrap()));
     out
@@ -63,7 +71,7 @@ fn writes() -> Vec<(&'static str, Value)> {
         ("page.delete", json!({ "pages": [1] })),
         ("page.addText", json!({ "page": 1, "at": [72.25, 300.125], "text": "text" })),
         ("bookmark.add", json!({ "page": 1, "title": "Added", "position": 1 })),
-        ("link.add", json!({ "page": 1, "rect": [10.1, 10.2, 50.3, 30.4], "url": "https://example.com/x" })),
+        ("link.add", json!({ "page": 1, "frame": { "x": 10.1, "y": 10.2, "width": 40.2, "height": 20.2 }, "url": "https://example.com/x" })),
         ("page.setBox", json!({ "pages": [1], "box": "crop", "margins": [10.5, 10.5, 10.5, 10.5] })),
         ("content.set", json!({ "page": 1, "index": 1, "text": "updated" })),
         ("page.number", json!({ "from": 1, "to": 1, "style": "upperRoman" })),
@@ -81,7 +89,7 @@ fn resolved(doc: &mut PdfDocument, params: &Value) -> Option<Value> {
     let thread = listed["threads"].as_array()?.iter().find(|thread| thread["index"] == index)?.clone();
     params["id"] = thread["id"].clone();
     if let Some(by) = params.as_object_mut().unwrap().remove("moveBy") {
-        let (x, y) = (thread["rect"][0].as_f64()? + by[0].as_f64()?, thread["rect"][1].as_f64()? + by[1].as_f64()?);
+        let (x, y) = (thread["frame"]["x"].as_f64()? + by[0].as_f64()?, thread["frame"]["y"].as_f64()? + by[1].as_f64()?);
         params["anchor"] = json!({ "point": { "x": x, "y": y } });
     }
     Some(params)

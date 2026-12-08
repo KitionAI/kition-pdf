@@ -129,7 +129,8 @@ fn a_pdf_opens_from_its_exported_replica_with_its_base() {
     let root = std::fs::canonicalize(root).unwrap();
     let mut file = PdfDocument::create("Report.pdf", 612, 792).unwrap();
     file.execute("page.insertBlank", json!({ "at": 2 })).unwrap();
-    file.execute("form.addField", json!({ "page": 1, "kind": "text", "rect": [72, 600, 300, 624], "name": "Name" })).unwrap();
+    file.execute("form.addField", json!({ "page": 1, "kind": "text", "frame": { "x": 72, "y": 600, "width": 228, "height": 24 }, "name": "Name" }))
+        .unwrap();
     std::fs::write(root.join("Report.pdf"), file.save(None).unwrap()).unwrap();
 
     let mut kit = kit();

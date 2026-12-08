@@ -8,7 +8,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { Button, TextInput, useKitEditor } from '@kition/sdk/editor'
 import { ListBox } from '@kition/tessera/ui'
-import type { Match } from './searchSession'
+import { matchOf, type FoundMatch, type Match } from './searchSession'
 import { byPage, type FoundInContext } from './finding'
 
 
@@ -50,9 +50,9 @@ export function SearchPanel({ revision, ask, onChoose, initial = '' }: {
     let live = true
     setBusy(true)
     const timer = window.setTimeout(() => {
-      void query<{ matches: FoundInContext[] }>('text.find', { query: words, context: CONTEXT, limit: LIMIT, ...(caseSensitive ? { caseSensitive } : {}), ...(wholeWords ? { wholeWords } : {}) }).then((answer) => {
+      void query<{ matches: Array<Omit<FoundInContext, 'rects'> & FoundMatch> }>('text.find', { query: words, context: CONTEXT, limit: LIMIT, ...(caseSensitive ? { caseSensitive } : {}), ...(wholeWords ? { wholeWords } : {}) }).then((answer) => {
         if (!live) return
-        setFound(answer?.matches ?? [])
+        setFound((answer?.matches ?? []).map(matchOf))
         setChosen(null)
         setBusy(false)
       })

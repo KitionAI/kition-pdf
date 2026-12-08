@@ -8,7 +8,7 @@
 // status, and the Comments tab's Delete acts on it (disabled with none chosen), as Delete does.
 // Results are read back with comment.list. Prints PASS or FAIL per step.
 import { AURORA_PAGES, AURORA_PER_PAGE, NOTE } from './fixture.mjs'
-import { openHand } from './harness.mjs'
+import { openHand, withCorners } from './harness.mjs'
 
 const which = process.argv[2] ?? 'chromium'
 const hand = await openHand('hand-markup', which)
@@ -18,7 +18,7 @@ const { page, kit, step, until, part, finish, mod, status, openFixture, ask, toS
 const lineMiddle = (i) => 792 - (690 - 15 * (i - 1)) - 4
 // A read through the host's agent connection refreshes the editor (its selection and the find
 // bar's match start again), so the steps read before they select, never between.
-const comments = async () => (await ask('comment.list')).threads ?? []
+const comments = async () => ((await ask('comment.list')).threads ?? []).map(withCorners)
 const added = async (before) => (await comments()).filter((item) => !before.some((old) => old.id === item.id))
 /** Whether a comment's rectangle lies on line `i` (within its height) from about x = 72. */
 const onLine = (rect, i) => rect && rect[1] >= lineMiddle(i) - 10 && rect[3] <= lineMiddle(i) + 8 && rect[0] >= 68 && rect[0] <= 80

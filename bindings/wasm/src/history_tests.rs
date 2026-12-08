@@ -21,7 +21,7 @@ fn history(doc: &PdfDocument) -> Value {
 fn history_names_the_steps_and_the_pages_an_undo_changed() {
     let mut doc = document();
     assert_eq!(history(&doc), json!({ "undo": null, "redo": null, "last": null }));
-    doc.execute("comment.add", json!({ "page": 3, "kind": "rectangle", "rect": [20, 20, 120, 100] })).unwrap();
+    doc.execute("comment.add", json!({ "page": 3, "kind": "rectangle", "frame": { "x": 20, "y": 20, "width": 100, "height": 80 } })).unwrap();
     assert_eq!(history(&doc)["undo"], json!("Add rectangle"), "the step an undo takes back");
 
     doc.execute("edit.undo", json!({})).unwrap();

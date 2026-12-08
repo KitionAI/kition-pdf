@@ -422,7 +422,7 @@ features:
     cases: [pdf.editor.view-tools/by-hand]
     since: "2026-11-28"
   - id: pdf.editor.pick-on-page
-    title: "Pointing at the page for a command with no tool of its own: beside a point (at), a rectangle (rect) or points (points) of a command that takes a page (add a link, mark a box for redaction, measure, Fill & Sign, page text, a form field, a scale), the parameters dialog has Click on the page, Drag on the page or Click points on the page; the dialog goes away while a bar says what to do, the click, the box dragged (a click is no box) or the points clicked (marked on the page; Enter, Done or a double click ends them, a distance after two, Backspace takes one away) come back in the field in points from the page's top-left, with the page in Page and everything else as typed; Escape or Back to the form brings the form back as it was"
+    title: "Pointing at the page for a command with no tool of its own: beside a point (at), a rectangle (frame) or points (points) of a command that takes a page (add a link, mark a box for redaction, measure, Fill & Sign, page text, a form field, a scale), the parameters dialog has Click on the page, Drag on the page or Click points on the page; the dialog goes away while a bar says what to do, the click, the box dragged (a click is no box) or the points clicked (marked on the page; Enter, Done or a double click ends them, a distance after two, Backspace takes one away) come back in the field in points from the page's top-left, with the page in Page and everything else as typed; Escape or Back to the form brings the form back as it was"
     dimension: [function]
     priority: P1
     status: has

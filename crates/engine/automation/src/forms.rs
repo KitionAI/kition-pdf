@@ -214,7 +214,7 @@ impl Automation {
                     .map(|(i, w)| {
                         let mut item = json!({
                             "page": w.page.map(|p| p + 1),
-                            "rect": view_rect(w),
+                            "frame": view_rect(w).map(crate::xywh_f32),
                             "rotation": (360 - w.rotation.rem_euclid(360)) % 360,
                             "tab": (w.tab != usize::MAX).then_some(w.tab),
                             "appearance": w.appearance,
@@ -241,7 +241,7 @@ impl Automation {
                         _ => json!(f.value.first()),
                     },
                     "page": w.and_then(|w| w.page).map(|p| p + 1),
-                    "rect": rect,
+                    "frame": rect.map(crate::xywh_f32),
                     "rotation": w.map(|w| (360 - w.rotation.rem_euclid(360)) % 360).unwrap_or(0),
                     "readOnly": f.read_only(),
                     "required": f.has(field_flags::REQUIRED),
@@ -351,14 +351,13 @@ impl Automation {
                 )));
             }
         };
-        let r: Vec<f64> = a.get("rect").and_then(Value::as_array).map(|x| x.iter().filter_map(Value::as_f64).collect()).unwrap_or_default();
-        let r = <[f64; 4]>::try_from(r).map_err(|_| ToolError::InvalidArgs("rect must be 4 numbers".into()))?;
+        let r = a.need_frame("frame", "form.addField")?;
         // Top-left-origin points on the displayed page → user space.
         let p = &doc.info.pages[page];
         let (u0, u1) = (p.view_to_user(r[0] as f32, r[1] as f32), p.view_to_user(r[2] as f32, r[3] as f32));
         let rect = [u0[0].min(u1[0]) as f64, u0[1].min(u1[1]) as f64, u0[0].max(u1[0]) as f64, u0[1].max(u1[1]) as f64];
         if rect[2] - rect[0] < 1.0 || rect[3] - rect[1] < 1.0 {
-            return Err(ToolError::InvalidArgs("rect is empty".into()));
+            return Err(ToolError::InvalidArgs("frame: the width and height must be at least 1 pt".into()));
         }
         let before: Vec<String> = doc.form.iter().map(|f| f.name.clone()).collect();
         let name = a.opt_str("name")?.map(str::to_owned);
@@ -392,7 +391,7 @@ impl Automation {
                     return Err(bad(format!("field {name:?} is listed more than once")));
                 }
             }
-            for key in ["name", "rect", "rotation"] {
+            for key in ["name", "frame", "rotation"] {
                 if a.get(key).is_some() {
                     return Err(bad(format!("{key} applies to one field; use field instead of fields")));
                 }
@@ -431,11 +430,9 @@ impl Automation {
         let doc = self.doc(a)?;
         let f = doc.form.iter().find(|f| f.name == name).ok_or_else(|| failed(format!("there is no field named {name:?} (see form.listFields)")))?;
         // Position: top-left-origin points on the displayed page → user space.
-        let rect = match a.get("rect") {
+        let rect = match a.frame("frame")? {
             None => None,
-            Some(v) => {
-                let r: Vec<f64> = v.as_array().map(|x| x.iter().filter_map(Value::as_f64).collect()).unwrap_or_default();
-                let r = <[f64; 4]>::try_from(r).map_err(|_| ToolError::InvalidArgs("rect must be 4 numbers".into()))?;
+            Some(r) => {
                 let page = f.widgets.first().and_then(|w| w.page).ok_or_else(|| failed(format!("{name} is not on a page")))?;
                 let p = &doc.info.pages[page];
                 let (u0, u1) = (p.view_to_user(r[0] as f32, r[1] as f32), p.view_to_user(r[2] as f32, r[3] as f32));

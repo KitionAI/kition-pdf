@@ -5,7 +5,7 @@ import { matchRuns, rectQuad, selectionBounds, selectionEnd, selectionRuns } fro
 
 const pages = { type: 'array', items: { type: 'integer', minimum: 1 } }
 const point = { type: 'array', items: { type: 'number' }, minItems: 2, maxItems: 2 }
-const rect = { type: 'array', items: { type: 'number' }, minItems: 4, maxItems: 4 }
+const frame = { type: 'object', description: 'The text box. {x, y, width, height} in points from the top-left of the displayed page (y down).' }
 const points = { type: 'array', items: point, minItems: 2 }
 const words = { type: 'array', items: { type: 'string' } }
 
@@ -30,7 +30,8 @@ test('a point is two numbers, a rectangle four, several points x, y; x, y', () =
   assert.deepEqual(parseValue(point, '[72, 72]'), { value: [72, 72] })
   assert.deepEqual(parseValue(point, '300'), { error: { kind: 'count', min: 2, max: 2 } })
   assert.deepEqual(parseValue(point, '300, x'), { error: { kind: 'numbers', count: 2 } })
-  assert.deepEqual(parseValue(rect, '10, 20, 110, 70'), { value: [10, 20, 110, 70] })
+  assert.deepEqual(parseValue(frame, '10, 20, 100, 50'), { value: { x: 10, y: 20, width: 100, height: 50 } })
+  assert.equal(shownValue(frame, { x: 10, y: 20, width: 100, height: 50 }), '10, 20, 100, 50')
   assert.deepEqual(parseValue(points, '10, 20; 30, 40'), { value: [[10, 20], [30, 40]] })
   assert.deepEqual(parseValue(points, '10, 20; 30'), { error: { kind: 'points', count: 2 } })
   assert.deepEqual(parseValue(words, 'alpha, beta gamma'), { value: ['alpha', 'beta gamma'] })
@@ -97,7 +98,7 @@ test('list bounds are read back from the description the editor\'s schema carrie
 
 test('a dialog starts from what is in front of the person: the selection, the last press, the current page', async () => {
   const { commandDefaults } = await import('./pdf.ts')
-  const add = { id: 'comment.add', schema: { page: {}, at: {}, rect: {}, find: {}, kind: {}, body: {} } }
+  const add = { id: 'comment.add', schema: { page: {}, at: {}, frame: {}, find: {}, kind: {}, body: {} } }
   const move = { id: 'page.move', schema: { pages: {}, to: {} } }
   const blank = { id: 'page.insertBlank', schema: { at: {} } }
   const plain = commandDefaults({ current: 2, click: null, selection: null })
@@ -108,7 +109,7 @@ test('a dialog starts from what is in front of the person: the selection, the la
   assert.deepEqual(clicked(add).at, [300, 411])
   assert.deepEqual(commandDefaults({ current: 0, click: { page: 3, point: [300, 400] }, selection: null })(add).at, [72, 72])
   const selected = commandDefaults({ current: 0, click: null, selection: { page: 5, rect: [72.2, 100, 300, 112.6], text: 'quiet  aurora\n' } })
-  assert.deepEqual(selected(add), { page: 5, at: [72, 72], rect: [72, 100, 300, 113], find: 'quiet aurora', kind: 'note', body: '' })
+  assert.deepEqual(selected(add), { page: 5, at: [72, 72], frame: { x: 72, y: 100, width: 228, height: 13 }, find: 'quiet aurora', kind: 'note', body: '' })
 })
 
 test('a comment\'s time reads the forms the engine answers', async () => {

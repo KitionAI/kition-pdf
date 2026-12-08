@@ -34,7 +34,16 @@ fn glyph(page: fixture::Page, index: usize) -> [f32; 4] {
 }
 
 fn rects_equal(value: &Value, expected: &[[f32; 4]]) {
-    let actual: Vec<[f32; 4]> = serde_json::from_value(value.clone()).unwrap();
+    // Each area {x, y, width, height} as its corners.
+    let actual: Vec<[f32; 4]> = value
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|area| {
+            let n = |key: &str| area[key].as_f64().unwrap();
+            [n("x"), n("y"), n("x") + n("width"), n("y") + n("height")].map(|v| v as f32)
+        })
+        .collect();
     assert_eq!(actual.len(), expected.len());
     for (a, e) in actual.iter().flatten().zip(expected.iter().flatten()) {
         assert!(a.is_finite() && (a - e).abs() <= 0.01, "{a} != {e}");
@@ -50,14 +59,14 @@ fn inclusive_full_partial_reverse_and_single_glyph_ranges_follow_rotations_and_c
             let result = call(&mut automation, "text.select", args.clone());
             assert_eq!(result["text"], expected);
             assert_eq!(result["pages"][0]["text"], expected);
-            rects_equal(&result["pages"][0]["rects"], &page.rects(partial));
+            rects_equal(&result["pages"][0]["areas"], &page.rects(partial));
             let reversed = json!({"anchor":args["focus"],"focus":args["anchor"],"doc":id,"page":index + 1});
             assert_eq!(call(&mut automation, "text.select", reversed), result);
         }
         let result =
             call(&mut automation, "text.select", json!({"doc":id,"page":index + 1,"anchor":center(glyph(page,1)),"focus":center(glyph(page,1))}));
         assert_eq!(result["text"], "B");
-        rects_equal(&result["pages"][0]["rects"], &[glyph(page, 1)]);
+        rects_equal(&result["pages"][0]["areas"], &[glyph(page, 1)]);
     }
 }
 
@@ -69,10 +78,10 @@ fn cross_page_range_normalizes_direction_and_includes_whole_intermediate_pages()
     let result = call(&mut automation, "text.select", args.clone());
     assert_eq!(result["text"], "B\nCD\nAB\nCD\nAB\nCD\nAB\nC");
     assert_eq!(result["pages"].as_array().unwrap().iter().map(|p| p["page"].as_u64().unwrap()).collect::<Vec<_>>(), [2, 3, 4, 5]);
-    rects_equal(&result["pages"][0]["rects"], &[glyph(pages[1], 1), pages[1].rects(false)[1]]);
-    rects_equal(&result["pages"][1]["rects"], &pages[2].rects(false));
-    rects_equal(&result["pages"][2]["rects"], &pages[3].rects(false));
-    rects_equal(&result["pages"][3]["rects"], &[pages[4].rects(false)[0], glyph(pages[4], 2)]);
+    rects_equal(&result["pages"][0]["areas"], &[glyph(pages[1], 1), pages[1].rects(false)[1]]);
+    rects_equal(&result["pages"][1]["areas"], &pages[2].rects(false));
+    rects_equal(&result["pages"][2]["areas"], &pages[3].rects(false));
+    rects_equal(&result["pages"][3]["areas"], &[pages[4].rects(false)[0], glyph(pages[4], 2)]);
     assert_eq!(call(&mut automation, "text.select", json!({"doc":id,"page":5,"endPage":2,"anchor":args["focus"],"focus":args["anchor"]})), result);
 }
 
@@ -87,7 +96,7 @@ fn column_selection_uses_glyph_centers_and_retains_only_selected_line_runs() {
             json!({"doc":id,"page":index + 1,"mode":"column","anchor":[rect[0],rect[1]],"focus":[rect[2],rect[3]]}),
         );
         assert_eq!(result["text"], if page.rotation == 180 { "C\nA" } else { "A\nC" });
-        rects_equal(&result["pages"][0]["rects"], &[glyph(page, 0), glyph(page, 2)]);
+        rects_equal(&result["pages"][0]["areas"], &[glyph(page, 0), glyph(page, 2)]);
         assert_eq!(
             call(
                 &mut automation,
@@ -98,7 +107,7 @@ fn column_selection_uses_glyph_centers_and_retains_only_selected_line_runs() {
         );
     }
     let empty = call(&mut automation, "text.select", json!({"doc":id,"page":1,"mode":"column","anchor":[0,0],"focus":[1,1]}));
-    assert_eq!(empty, json!({"text":"","pages":[{"page":1,"text":"","rects":[]}]}));
+    assert_eq!(empty, json!({"text":"","pages":[{"page":1,"text":"","areas":[]}]}));
 }
 
 #[test]
@@ -107,7 +116,7 @@ fn blank_pages_and_maximum_page_span_are_safe_without_partial_results() {
     let bytes = automation.session().create_blank(240., 200., 65).unwrap();
     let id = automation.session_mut().open("BlankSelection.pdf", None, bytes, None).unwrap().0;
     let result = call(&mut automation, "text.select", json!({"doc":id,"page":1,"anchor":[1,1],"focus":[2,2]}));
-    assert_eq!(result, json!({"text":"","pages":[{"page":1,"text":"","rects":[]}]}));
+    assert_eq!(result, json!({"text":"","pages":[{"page":1,"text":"","areas":[]}]}));
     let args = json!({"doc":id,"page":1,"endPage":64,"anchor":[1,1],"focus":[2,2]});
     let result = call(&mut automation, "text.select", args.clone());
     assert_eq!(result["pages"].as_array().unwrap().len(), 64);

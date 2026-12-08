@@ -142,9 +142,17 @@ fn bookmarks_survive_save_and_reopen() {
 #[test]
 fn form_fields_and_values_survive_save_and_reopen() {
     let mut doc = new_doc();
-    run(&mut doc, "form.addField", json!({ "page": 1, "kind": "text", "name": "name", "rect": [20, 20, 160, 40] }));
-    run(&mut doc, "form.addField", json!({ "page": 1, "kind": "checkbox", "name": "agree", "rect": [20, 60, 36, 76] }));
-    run(&mut doc, "form.addField", json!({ "page": 1, "kind": "combo", "name": "size", "rect": [20, 90, 120, 110], "options": ["S", "M", "L"] }));
+    run(&mut doc, "form.addField", json!({ "page": 1, "kind": "text", "name": "name", "frame": { "x": 20, "y": 20, "width": 140, "height": 20 } }));
+    run(
+        &mut doc,
+        "form.addField",
+        json!({ "page": 1, "kind": "checkbox", "name": "agree", "frame": { "x": 20, "y": 60, "width": 16, "height": 16 } }),
+    );
+    run(
+        &mut doc,
+        "form.addField",
+        json!({ "page": 1, "kind": "combo", "name": "size", "frame": { "x": 20, "y": 90, "width": 100, "height": 20 }, "options": ["S", "M", "L"] }),
+    );
     run(&mut doc, "form.fill", json!({ "values": { "name": "Ana 中文", "agree": true, "size": "M" } }));
     let fields = run(&mut doc, "form.listFields", json!({}));
     assert!(fields.to_string().contains("Ana 中文"), "{fields}");
@@ -157,8 +165,8 @@ fn links_and_text_edits_survive_save_and_reopen() {
     run(&mut doc, "page.insertBlank", json!({ "at": 2 }));
     run(&mut doc, "page.addText", json!({ "page": 1, "text": "Kition PDF text", "at": [20, 40], "fontSize": 16 }));
     run(&mut doc, "text.edit", json!({ "page": 1, "line": 1, "text": "Kition PDF edited", "bold": true, "color": "#aa2200" }));
-    run(&mut doc, "link.add", json!({ "page": 1, "rect": [20, 60, 120, 80], "url": "https://kition.ai" }));
-    run(&mut doc, "link.add", json!({ "page": 1, "rect": [20, 90, 120, 110], "toPage": 2 }));
+    run(&mut doc, "link.add", json!({ "page": 1, "frame": { "x": 20, "y": 60, "width": 100, "height": 20 }, "url": "https://kition.ai" }));
+    run(&mut doc, "link.add", json!({ "page": 1, "frame": { "x": 20, "y": 90, "width": 100, "height": 20 }, "toPage": 2 }));
     let text = run(&mut doc, "text.extract", json!({ "pages": [1] }));
     assert!(text.to_string().contains("Kition PDF edited"), "{text}");
     assert_eq!(run(&mut doc, "link.list", json!({}))["links"].as_array().map_or(0, Vec::len), 2);

@@ -77,7 +77,16 @@ fn text_find_returns_independent_multiline_and_partial_rects_for_every_page_tran
         for (index, (found, page)) in result["matches"].as_array().unwrap().iter().zip(fixture::pages()).enumerate() {
             assert_eq!(found["page"], index + 1);
             assert_eq!(found["text"], matched_text);
-            let rects: Vec<[f32; 4]> = serde_json::from_value(found["rects"].clone()).unwrap();
+            let value = &found["areas"];
+            let rects: Vec<[f32; 4]> = value
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|area| {
+                    let n = |key: &str| area[key].as_f64().unwrap();
+                    [n("x"), n("y"), n("x") + n("width"), n("y") + n("height")].map(|v| v as f32)
+                })
+                .collect();
             rectangles_equal(&rects, &page.rects(partial), &format!("tool page {} query {query}", index + 1));
         }
         println!("search tool query={query:?} pages=8 repeated_cache_result=identical");

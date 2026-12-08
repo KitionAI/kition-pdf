@@ -1,10 +1,21 @@
+import { cornersOf, type Frame } from './page/geometry.ts'
+
+/** A match as the page code uses it: its rectangles as corners `[left, top, right, bottom]`. */
 export type Match = { page: number; rects: number[][] }
+/** A match as `text.find` and `edit.find` answer it: its rectangles as `areas` `{x, y, width, height}`. */
+export type FoundMatch = { page: number; areas: Frame[] }
+
+/** An answered match as the page code uses it, its other members kept. */
+export function matchOf<T extends FoundMatch>({ areas, ...found }: T): Omit<T, 'areas'> & Match {
+  return { ...found, rects: areas.flatMap((area) => cornersOf(area) ?? []) }
+}
 export const SEARCH_DELAY_MS = 200
 export const SEARCH_CACHE_ENTRIES = 32
 // Counts query characters, matches, rectangles, and coordinate values, not estimated heap bytes.
 export const SEARCH_CACHE_UNITS = 65_536
 
-type Find = (text: string) => Promise<{ matches: Match[] } | null>
+/** `text.find`'s answer: each match's rectangles as `areas` `{x, y, width, height}`. */
+type Find = (text: string) => Promise<{ matches: FoundMatch[] } | null>
 type Cached = { matches: Match[]; units: number }
 
 /** One document revision's debounced search, with bounded retained query geometry. */
@@ -68,7 +79,7 @@ export class SearchSession {
       if (this.disposed || generation !== this.generation) return
       if (!answer) { this.notify(null); return }
       // The engine also returns matched text; retain only navigation geometry.
-      const matches = answer.matches.map(({ page, rects }) => ({ page, rects }))
+      const matches = answer.matches.map(({ page, areas }) => matchOf({ page, areas }))
       const units = text.length + matches.reduce((sum, match) => sum + 1 + match.rects.reduce((count, rect) => count + 1 + rect.length, 0), 0)
       if (units <= SEARCH_CACHE_UNITS) {
         this.cache.set(text, { matches, units })

@@ -212,6 +212,28 @@ impl Args<'_> {
         <[f64; N]>::try_from(nums).map(Some).map_err(|_| wrong())
     }
 
+    /// A rectangle parameter `{x, y, width, height}` (points from the top-left of the displayed
+    /// page) as `[x0, y0, x1, y1]`.
+    pub(crate) fn frame(&self, key: &str) -> Result<Option<[f64; 4]>> {
+        let Some(v) = self.get(key) else { return Ok(None) };
+        let wrong = || {
+            ToolError::InvalidArgs(format!(
+                "{key} must be {{\"x\": …, \"y\": …, \"width\": …, \"height\": …}} in points from the top-left of the displayed page; got {v}"
+            ))
+        };
+        let obj = v.as_object().ok_or_else(wrong)?;
+        if obj.keys().any(|k| !matches!(k.as_str(), "x" | "y" | "width" | "height")) {
+            return Err(wrong());
+        }
+        let n = |k: &str| obj.get(k).and_then(Value::as_f64).filter(|f| f.is_finite()).ok_or_else(wrong);
+        let (x, y, width, height) = (n("x")?, n("y")?, n("width")?, n("height")?);
+        Ok(Some([x, y, x + width, y + height]))
+    }
+
+    pub(crate) fn need_frame(&self, key: &str, why: &str) -> Result<[f64; 4]> {
+        self.frame(key)?.ok_or_else(|| ToolError::InvalidArgs(format!("{why} needs `{key}`")))
+    }
+
     fn need<const N: usize>(&self, key: &str, why: &str) -> Result<[f64; N]> {
         self.nums(key)?.ok_or_else(|| ToolError::InvalidArgs(format!("{why} needs `{key}`")))
     }
@@ -245,9 +267,11 @@ impl Automation {
             _ => return Err(ToolError::InvalidArgs("layer must be background or image".into())),
         };
         Ok(vec![
-            Content::Json(json!({ "page": page + 1, "index": index + 1, "rect": rect_to_view(info, annotation.rect), "rotation": info.rotation,
+            Content::Json(
+                json!({ "page": page + 1, "index": index + 1, "frame": crate::xywh_f32(rect_to_view(info, annotation.rect)), "rotation": info.rotation,
                 "imageRotation": (i64::from(info.rotation) - preview.turn).rem_euclid(360),
-                "layer": layer, "opacity": preview.opacity, "dpi": dpi })),
+                "layer": layer, "opacity": preview.opacity, "dpi": dpi }),
+            ),
             image,
         ])
     }
@@ -296,7 +320,7 @@ impl Automation {
     /// Every thread of the document in document order, as `comment.list` answers them: the
     /// object model's `CommentThread` and `Comment` objects (`kition_pdf_engine::projection`,
     /// `ThreadView`), and this kit's own members of the thread's annotation (`page`, `index`,
-    /// `kind`, `rect` and `rects` in view space, `color`, `reviewState`, `marked`, `locked`).
+    /// `kind`, `frame` and the text marks' `areas` in view space, `color`, `reviewState`, `marked`, `locked`).
     fn threads(&self, a: &Args) -> Result<Vec<Value>> {
         let doc = self.doc(a)?;
         let all = self.comments(a)?;
@@ -316,7 +340,7 @@ impl Automation {
                 if let Some(kind) = field("kind") {
                     entry["kind"] = kind;
                 }
-                entry["rect"] = json!(thread.rect);
+                entry["frame"] = crate::xywh_f32(thread.rect);
                 // The colour as the object model writes one (`{"rgb": "#RRGGBB"}`, `{"gray": g}`,
                 // `{"cmyk": [c, m, y, k]}`): the one it draws with when that is RGB (a text box's
                 // text colour), else its own.
@@ -346,7 +370,7 @@ impl Automation {
                             ])
                         })
                         .collect();
-                    entry["rects"] = json!(rects);
+                    entry["areas"] = json!(rects.into_iter().map(crate::xywh_f32).collect::<Vec<_>>());
                 }
                 entry
             })
@@ -509,11 +533,11 @@ impl Automation {
                     let by = dynamic.then(|| self.session.stamp_by_line(&author));
                     Shape::Stamp { rect, stamp, by }
                 }
-                "rectangle" => Shape::Rectangle { rect: rect_to_user(&info, a.need::<4>("rect", "a rectangle")?) },
-                "oval" => Shape::Oval { rect: rect_to_user(&info, a.need::<4>("rect", "an oval")?) },
+                "rectangle" => Shape::Rectangle { rect: rect_to_user(&info, a.need_frame("frame", "a rectangle")?) },
+                "oval" => Shape::Oval { rect: rect_to_user(&info, a.need_frame("frame", "an oval")?) },
                 "textbox" => {
                     let font_size = a.opt_num("fontSize")?.unwrap_or(12.0);
-                    Shape::TextBox { rect: rect_to_user(&info, a.need::<4>("rect", "a text box")?), font_size }
+                    Shape::TextBox { rect: rect_to_user(&info, a.need_frame("frame", "a text box")?), font_size }
                 }
                 "line" | "arrow" => {
                     let (f, t) = (a.need::<2>("from", "a line")?, a.need::<2>("to", "a line")?);
@@ -559,7 +583,7 @@ impl Automation {
                     }
                 }
                 "callout" => {
-                    let rect = rect_to_user(&info, a.need::<4>("rect", "a callout (its text box)")?);
+                    let rect = rect_to_user(&info, a.need_frame("frame", "a callout (its text box)")?);
                     let t = a.need::<2>("to", "a callout (the point it points at)")?;
                     let point = to_user(&info, t[0], t[1]);
                     // Without a knee (or with one inside the box, where the leader would cross
@@ -860,11 +884,11 @@ impl Automation {
             let fill = if f.as_str().is_some_and(|f| f.eq_ignore_ascii_case("none")) { None } else { Some(colour_value("fill", f)?) };
             edits.push(Edit::FillAnnotation { page, index, fill });
         }
-        if let Some(r) = a.nums::<4>("rect")? {
+        if let Some(r) = a.frame("frame")? {
             edits.push(Edit::ResizeAnnotation { page, index, rect: rect_to_user(&info, r) });
         }
         if edits.is_empty() {
-            return Err(ToolError::InvalidArgs("nothing to change: pass body, color, opacity, width, fill or rect".into()));
+            return Err(ToolError::InvalidArgs("nothing to change: pass body, color, opacity, width, fill or frame".into()));
         }
         let edit = if edits.len() == 1 { edits.remove(0) } else { Edit::Batch { label: "Edit comment".into(), edits } };
         self.apply(a, edit)

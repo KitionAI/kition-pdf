@@ -96,7 +96,11 @@ mod tests {
     fn document() -> PdfDocument {
         let mut doc = PdfDocument::create("Turns.pdf", 200, 100).unwrap();
         doc.execute("page.insertBlank", json!({ "at": 2, "width": 100, "height": 300 })).unwrap();
-        doc.execute("comment.add", json!({ "page": 1, "kind": "rectangle", "rect": [0, 0, 40, 20], "color": "#ff0000", "fill": "#ff0000" })).unwrap();
+        doc.execute(
+            "comment.add",
+            json!({ "page": 1, "kind": "rectangle", "frame": { "x": 0, "y": 0, "width": 40, "height": 20 }, "color": "#ff0000", "fill": "#ff0000" }),
+        )
+        .unwrap();
         doc
     }
 

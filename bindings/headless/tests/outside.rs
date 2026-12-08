@@ -30,11 +30,11 @@ fn contents_on_disk(f: &Fixture, page: u64) -> Value {
 }
 
 /// `comment.move` of page `page`'s first thread by (dx, dy): its anchor point is the top-left of
-/// its rectangle now, moved by that much.
+/// its frame now, moved by that much.
 fn move_by(f: &Fixture, page: u64, dx: f64, dy: f64) -> Value {
     let thread = read_on_disk(&f.file(), "comment.list", json!({ "page": page }))["threads"][0].clone();
-    let rect = &thread["rect"];
-    json!({ "id": thread["id"], "anchor": { "point": { "x": rect[0].as_f64().unwrap() + dx, "y": rect[1].as_f64().unwrap() + dy } } })
+    let frame = &thread["frame"];
+    json!({ "id": thread["id"], "anchor": { "point": { "x": frame["x"].as_f64().unwrap() + dx, "y": frame["y"].as_f64().unwrap() + dy } } })
 }
 
 // ---- Scenarios ----
@@ -496,7 +496,11 @@ const FORMS2: &[(&str, &[usize])] = &[
 fn fixture_with_links() -> Vec<u8> {
     let mut doc = fixture_doc(4);
     for n in 1..=4 {
-        doc.execute("link.add", json!({ "page": n, "rect": [100, 300, 200, 320], "url": format!("https://example.com/{n}") })).unwrap();
+        doc.execute(
+            "link.add",
+            json!({ "page": n, "frame": { "x": 100, "y": 300, "width": 100, "height": 20 }, "url": format!("https://example.com/{n}") }),
+        )
+        .unwrap();
     }
     doc.save(None).unwrap()
 }
@@ -538,7 +542,7 @@ fn form_step2(form: usize, id: &Value, link: &Value) -> Value {
         5 => step("bookmark.add", json!({ "page": 2, "title": "Mine", "parent": [2] })),
         6 => step("link.edit", json!({ "page": 2, "index": link, "url": "https://example.com/mine" })),
         7 => step("content.set", json!({ "page": 2, "index": 1, "text": "Mine 2" })),
-        8 => step("redaction.mark", json!({ "page": 2, "rect": [60, 50, 200, 90] })),
+        8 => step("redaction.mark", json!({ "page": 2, "frame": { "x": 60, "y": 50, "width": 140, "height": 40 } })),
         9 => step("file.setInitialView", json!({ "layout": "single" })),
         _ => form_step(form, id),
     }

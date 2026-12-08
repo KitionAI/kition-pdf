@@ -10,7 +10,7 @@
 // (regressions/issue-hand-thumbs-tab-stop). In the Chinese editor a fill's Undo names the field
 // in Chinese (regressions/issue-hand-fill-step-name). Prints PASS or FAIL per step.
 import { AURORA_PAGES, AURORA_PER_PAGE, handPdf } from './fixture.mjs'
-import { FILE, openHand } from './harness.mjs'
+import { FILE, openHand, withCorners } from './harness.mjs'
 
 const which = process.argv[2] ?? 'chromium'
 const hand = await openHand('hand-find-highlight-menu', which)
@@ -18,7 +18,7 @@ const { page, kit, step, until, part, finish, mod, openFixture, ask, focused, to
 
 /** The middle of line `i` (1-based) of a fixture page, page-local points from the top-left. */
 const lineMiddle = (i) => 792 - (690 - 15 * (i - 1)) - 4
-const comments = async () => (await ask('comment.list')).threads ?? []
+const comments = async () => ((await ask('comment.list')).threads ?? []).map(withCorners)
 const added = async (before) => (await comments()).filter((item) => !before.some((old) => old.id === item.id))
 const pressed = async (id) => (await kit.getByTestId(`pdf-tool-${id}`).getAttribute('aria-pressed')) === 'true'
 const count = () => kit.getByTestId('pdf-find-bar-count').textContent({ timeout: 2000 }).catch(() => null)

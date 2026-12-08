@@ -2,8 +2,10 @@
  * The page layer's geometry: what lies under the pointer on a
  * page, a selected comment's handles, and the rectangle a drag makes. Every rectangle here is
  * page-local, as the engine's `comment.list`, `form.listFields`, `link.list` and `text.listLines`
- * answer them: points from the displayed page's top-left, y down, `[left, top, right, bottom]`,
- * already turned by the page's rotation. A page's `area` places it in the document, the space the
+ * answer them: points from the displayed page's top-left, y down, already turned by the page's
+ * rotation. The engine reads and takes a rectangle as `{x, y, width, height}` (a `frame`, or a
+ * read-only `area`); the page code works in its corners `[left, top, right, bottom]` (`cornersOf`,
+ * `frameOf`). A page's `area` places it in the document, the space the
  * canvas's pointer and view are in, so a page-local point is the pointer less the area's corner,
  * turned back by the view's rotation (`turns`, `view.rotate`): the area is the page as the view
  * shows it, and `toLocal`, `toDocument` and `documentRect` (in `viewRotation.ts`'s terms) go between
@@ -14,6 +16,21 @@ import { fromView, rectToView, toView, turnedSize, turnsOf, type Turns } from '.
 import type { CommentItem } from '../comments.ts'
 
 export type Rect = [number, number, number, number]
+/** A rectangle as the engine reads and takes it: a `frame` (writable) or an `area` (read-only). */
+export type Frame = { x: number; y: number; width: number; height: number }
+
+/** An engine frame or area as its corners `[left, top, right, bottom]`; null when it is not one. */
+export function cornersOf(frame: Frame | null | undefined): Rect | null {
+  if (!frame || ![frame.x, frame.y, frame.width, frame.height].every(Number.isFinite)) return null
+  return [frame.x, frame.y, frame.x + frame.width, frame.y + frame.height]
+}
+
+/** Corners `[left, top, right, bottom]` as the `{x, y, width, height}` the engine takes, rounded to 1/100 pt. */
+export function frameOf(rect: readonly number[]): Frame {
+  const r = (value: number) => Math.round(value * 100) / 100
+  const [x0, y0, x1, y1] = [Math.min(rect[0], rect[2]), Math.min(rect[1], rect[3]), Math.max(rect[0], rect[2]), Math.max(rect[1], rect[3])].map(r)
+  return { x: x0, y: y0, width: r(x1 - x0), height: r(y1 - y0) }
+}
 /** A page as the view shows it: its box in the document, and the view's quarter turns clockwise (none when absent). */
 export type Area = { x0: number; y0: number; x1: number; y1: number; turns?: number }
 export type View = { x: number; y: number; zoom: number }
@@ -73,13 +90,13 @@ export type PageComment = {
   locked?: boolean
 }
 /** One of a field's widgets (`form.listFields`'s `widgets`): where it is, its place in the tab order, whether it has an appearance to show, and a check box's or radio button's export value and state. */
-export type FieldWidget = { page: number | null; rect: number[] | null; rotation?: number; tab?: number | null; appearance?: boolean; hidden?: boolean; export?: string | null; on?: boolean }
+export type FieldWidget = { page: number | null; frame: Frame | null; rotation?: number; tab?: number | null; appearance?: boolean; hidden?: boolean; export?: string | null; on?: boolean }
 export type FieldOption = string | { value: string; label: string }
 /** A form field as `form.listFields` answers it. */
 export type PageField = {
   name: string
   page: number | null
-  rect: number[] | null
+  frame: Frame | null
   kind: string
   value?: unknown
   readOnly?: boolean
@@ -94,18 +111,18 @@ export type PageField = {
   widgets?: FieldWidget[]
 }
 
-/** A field's widgets; an answer without them stands for its one widget (its page and rect). */
+/** A field's widgets; an answer without them stands for its one widget (its page and frame). */
 export function widgetsOf(field: PageField): FieldWidget[] {
-  return field.widgets?.length ? field.widgets : [{ page: field.page, rect: field.rect }]
+  return field.widgets?.length ? field.widgets : [{ page: field.page, frame: field.frame }]
 }
-export type PageLink = { page: number; index: number; rect: number[]; toPage?: number; url?: string; other?: string }
+export type PageLink = { page: number; index: number; frame: Frame; toPage?: number; url?: string; other?: string }
 export type PageObjects = { comments: CommentItem[]; fields: PageField[]; links: PageLink[] }
 
 export const NO_OBJECTS: PageObjects = { comments: [], fields: [], links: [] }
 
 /** Text markup: it follows its text, so it is never moved, and a drag over it selects that text. */
 export const MARKUPS = new Set(['highlight', 'underline', 'strikeout', 'squiggly', 'replace'])
-/** The kinds `comment.edit`'s `rect` resizes (the engine refuses the others). */
+/** The kinds `comment.edit`'s `frame` resizes (the engine refuses the others). */
 export const RESIZABLE = new Set(['rectangle', 'oval', 'textbox', 'callout', 'stamp', 'ink'])
 
 /** How far round a comment a press, a hover or a right-click still reaches it, in CSS pixels. */
@@ -131,8 +148,9 @@ export function resizable(item: PageComment) {
   return !item.locked && RESIZABLE.has(item.kind)
 }
 
-/** A finite, non-empty rectangle from an answer's four numbers, ordered; null otherwise. */
-export function asRect(value: readonly number[] | null | undefined): Rect | null {
+/** A finite rectangle's corners, ordered, from four numbers or an engine frame or area; null otherwise. */
+export function asRect(value: readonly number[] | Frame | null | undefined): Rect | null {
+  if (value && !Array.isArray(value)) return asRect(cornersOf(value as Frame))
   if (!value || value.length !== 4 || !value.every(Number.isFinite)) return null
   const rect: Rect = [Math.min(value[0], value[2]), Math.min(value[1], value[3]), Math.max(value[0], value[2]), Math.max(value[1], value[3])]
   return rect
@@ -202,7 +220,7 @@ export function hitTest(objects: PageObjects, chosen: PageComment | null, page: 
   for (let i = objects.fields.length - 1; i >= 0; i -= 1) {
     const field = objects.fields[i]
     for (const widget of widgetsOf(field)) {
-      const rect = asRect(widget.rect)
+      const rect = asRect(widget.frame)
       if (widget.page === page && !widget.hidden && rect && inRect(rect, x, y)) return { kind: 'field', field }
     }
   }
@@ -219,7 +237,7 @@ export function hitTest(objects: PageObjects, chosen: PageComment | null, page: 
   }
   for (let i = objects.links.length - 1; i >= 0; i -= 1) {
     const link = objects.links[i]
-    const rect = asRect(link.rect)
+    const rect = asRect(link.frame)
     if (link.page === page && rect && inRect(rect, x, y)) return { kind: 'link', link }
   }
   if (markup) return { kind: 'markup', comment: markup }

@@ -39,11 +39,18 @@ export function crossPageCase(first, second, reverse = false) {
   return { id: reverse ? 'cross-page-reverse' : 'cross-page-forward', mode: 'range', ...(reverse ? { page: endpoints.endPage, anchor: endpoints.focus, endPage: endpoints.page, focus: endpoints.anchor } : endpoints), expected }
 }
 
+/** An expected selection (rectangles as corners) as `text.select` answers it: each page's rectangles as `areas` `{x, y, width, height}`. */
+export function answerOf(expected) {
+  return { ...expected, pages: expected.pages.map(({ rects, ...page }) => ({ ...page, areas: rects.map(([x0, y0, x1, y1]) => ({ x: x0, y: y0, width: x1 - x0, height: y1 - y0 })) })) }
+}
+
+/** `text.select`'s answer `actual` against an expected selection, each rectangle's corners within `tolerance`. */
 export function assertSelected(actual, expected, tolerance = 0.02) {
   assert.ok(actual && actual.text === expected.text, 'Selected plain text differs from authored text')
   assert.equal(actual.pages.length, expected.pages.length, 'Selected page count')
   expected.pages.forEach((page, index) => {
-    const selected = actual.pages[index]
+    const answered = actual.pages[index]
+    const selected = { ...answered, rects: (answered.areas ?? []).map((area) => [area.x, area.y, area.x + area.width, area.y + area.height]) }
     assert.equal(selected.page, page.page)
     assert.ok(selected.text === page.text, 'Selected per-page text differs from authored text')
     assert.equal(selected.rects.length, page.rects.length, 'Selected rectangle count')

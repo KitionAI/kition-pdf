@@ -31,12 +31,22 @@ pub fn fixture() -> PdfDocument {
     for n in 1..=3 {
         doc.execute("page.addText", json!({ "page": n, "at": [72, 60], "text": format!("Page {n}") })).unwrap();
         doc.execute("comment.add", json!({ "page": n, "kind": "note", "at": [100, 100], "body": format!("note {n}") })).unwrap();
-        doc.execute("form.addField", json!({ "page": n, "kind": "text", "rect": [72, 600, 300, 624], "name": format!("F{n}") })).unwrap();
+        doc.execute(
+            "form.addField",
+            json!({ "page": n, "kind": "text", "frame": { "x": 72, "y": 600, "width": 228, "height": 24 }, "name": format!("F{n}") }),
+        )
+        .unwrap();
         doc.execute("bookmark.add", json!({ "page": n, "title": format!("B{n}") })).unwrap();
-        doc.execute("link.add", json!({ "page": n, "rect": [100, 300, 200, 320], "url": format!("https://example.com/{n}") })).unwrap();
+        doc.execute(
+            "link.add",
+            json!({ "page": n, "frame": { "x": 100, "y": 300, "width": 100, "height": 20 }, "url": format!("https://example.com/{n}") }),
+        )
+        .unwrap();
     }
-    doc.execute("form.addField", json!({ "page": 1, "kind": "radio", "rect": [72, 650, 90, 668], "name": "R" })).unwrap();
-    doc.execute("comment.add", json!({ "page": 3, "kind": "textbox", "rect": [300, 400, 450, 450], "body": "box" })).unwrap();
+    doc.execute("form.addField", json!({ "page": 1, "kind": "radio", "frame": { "x": 72, "y": 650, "width": 18, "height": 18 }, "name": "R" }))
+        .unwrap();
+    doc.execute("comment.add", json!({ "page": 3, "kind": "textbox", "frame": { "x": 300, "y": 400, "width": 150, "height": 50 }, "body": "box" }))
+        .unwrap();
     let bytes = doc.save(None).unwrap();
     PdfDocument::open("Report.pdf", &bytes).unwrap()
 }
@@ -117,7 +127,7 @@ fn readings(doc: &mut PdfDocument) -> Vec<Row> {
         // page.duplicate: copies the page and what is on it as it is (links to other pages lose
         // their destination: a consequence of the copy).
         row("page.duplicate", json!({ "pages": [2] }), &[("page:2", STAR)], &[("pdf", "pages")], &[]),
-        // page.setBox: margins from each page's media box, `rect` through crop and rotation.
+        // page.setBox: margins from each page's media box, `frame` through crop and rotation.
         row("page.setBox", json!({ "pages": [2], "box": "crop", "margins": [10, 10, 10, 10] }), &[("page:2", G)], &[("pdf", "pages")], &[]),
         // page.number: the existing label ranges and the number page `to`+1 showed (labels.rs).
         row(
@@ -127,7 +137,7 @@ fn readings(doc: &mut PdfDocument) -> Vec<Row> {
             &[("pdf", "pages")],
             &[],
         ),
-        // page.addText: `at`/`rect` flipped through the displayed height, placed through the
+        // page.addText: `at`/`frame` flipped through the displayed height, placed through the
         // page's view matrix (crop, rotation, unit).
         row("page.addText", json!({ "page": 3, "at": [72, 200], "text": "t" }), &[("page:3", G)], &[("pdf", "pages")], &[]),
         // ---- Page marks (engine marks; edit stamp): each page's display size and view matrix.
@@ -232,8 +242,14 @@ fn readings(doc: &mut PdfDocument) -> Vec<Row> {
         // fillSign.setDateFormat: the session's preference only. was: the whole document.
         row("fillSign.setDateFormat", json!({ "format": "dd.mm.yyyy" }), &[], &[], &[]),
         // ---- Redaction (redact.rs).
-        // `rect` on `page` (`pages` not read): the content it covers (item 5). was: geometry only.
-        row("redaction.mark", json!({ "page": 1, "rect": [10, 10, 50, 50] }), &[("page:1", G)], &[("pdf", "pages")], &["covered"]),
+        // `frame` on `page` (`pages` not read): the content it covers (item 5). was: geometry only.
+        row(
+            "redaction.mark",
+            json!({ "page": 1, "frame": { "x": 10, "y": 10, "width": 40, "height": 40 } }),
+            &[("page:1", G)],
+            &[("pdf", "pages")],
+            &["covered"],
+        ),
         // `find` without `pages`: every page's text. was: the whole document.
         row("redaction.mark", json!({ "find": "Page" }), &pages(STAR), &[("pdf", "pages")], &["text"]),
         // `wholePages`: each page's crop box. was: the page only, no geometry.
@@ -261,8 +277,14 @@ fn readings(doc: &mut PdfDocument) -> Vec<Row> {
         row("form.setProps", json!({ "field": "F3", "tooltip": "t" }), &[("field:F3", &["tooltip", "name"])], &[], &[]),
         row("form.setProps", json!({ "field": "F1", "required": true }), &[("field:F1", &["flags", "name"])], &[], &[]),
         row("form.setProps", json!({ "field": "F2", "maxLength": 5 }), &[("field:F2", &["maxLength", "name"])], &[], &[]),
-        // `rect`: in the coordinates of the page of the field's first widget.
-        row("form.setProps", json!({ "field": "F1", "rect": [72, 600, 320, 624] }), &[("field:F1", &["widgets", "name"]), ("page:1", G)], &[], &[]),
+        // `frame`: in the coordinates of the page of the field's first widget.
+        row(
+            "form.setProps",
+            json!({ "field": "F1", "frame": { "x": 72, "y": 600, "width": 248, "height": 24 } }),
+            &[("field:F1", &["widgets", "name"]), ("page:1", G)],
+            &[],
+            &[],
+        ),
         // A rename: the new name free (set_props checks it against every name).
         row("form.setProps", json!({ "field": "F1", "name": "G1" }), &[("field:F1", &["name"])], &[], &["field"]),
         row("form.deleteField", json!({ "field": "F1" }), &[("field:F1", STAR)], &[], &[]),
@@ -275,20 +297,26 @@ fn readings(doc: &mut PdfDocument) -> Vec<Row> {
             &[("pdf", "pages")],
             &[],
         ),
-        // form.addField: `rect` through crop and rotation; a name given: free.
+        // form.addField: `frame` through crop and rotation; a name given: free.
         row(
             "form.addField",
-            json!({ "page": 1, "kind": "text", "rect": [72, 400, 300, 424], "name": "New" }),
+            json!({ "page": 1, "kind": "text", "frame": { "x": 72, "y": 400, "width": 228, "height": 24 }, "name": "New" }),
             &[("page:1", G)],
             &[("pdf", "pages")],
             &["field"],
         ),
         // No name: `free_name` makes one free of every field's name. was: nothing for the name.
-        row("form.addField", json!({ "page": 1, "kind": "text", "rect": [72, 400, 300, 424] }), &[("page:1", G)], &[("pdf", "pages")], &["names"]),
+        row(
+            "form.addField",
+            json!({ "page": 1, "kind": "text", "frame": { "x": 72, "y": 400, "width": 228, "height": 24 } }),
+            &[("page:1", G)],
+            &[("pdf", "pages")],
+            &["names"],
+        ),
         // `group` names an existing radio field; existing widget geometry is preserved.
         row(
             "form.addField",
-            json!({ "page": 2, "kind": "radio", "rect": [72, 400, 90, 418], "group": "R", "export": "Two" }),
+            json!({ "page": 2, "kind": "radio", "frame": { "x": 72, "y": 400, "width": 18, "height": 18 }, "group": "R", "export": "Two" }),
             &[("page:2", G), ("field:R", &["kind", "name"])],
             &[("pdf", "pages")],
             &["field"],
@@ -316,7 +344,13 @@ fn readings(doc: &mut PdfDocument) -> Vec<Row> {
         // script.enabled: a session preference. was: the whole document.
         row("script.enabled", json!({ "enabled": true }), &[], &[], &[]),
         // ---- Links (links.rs; annot links): `index` is the place in /Annots, as link.list numbers it.
-        row("link.add", json!({ "page": 1, "rect": [1, 1, 20, 20], "toPage": 2 }), &[("page:1", G), ("page:2", STAR)], &[("pdf", "pages")], &[]),
+        row(
+            "link.add",
+            json!({ "page": 1, "frame": { "x": 1, "y": 1, "width": 19, "height": 19 }, "toPage": 2 }),
+            &[("page:1", G), ("page:2", STAR)],
+            &[("pdf", "pages")],
+            &[],
+        ),
         // link.edit replaces the action given; was: the whole link entry as a fact.
         row(
             "link.edit",
@@ -333,10 +367,10 @@ fn readings(doc: &mut PdfDocument) -> Vec<Row> {
             &[("pdf", "pages"), ("page:2", "links")],
             &[],
         ),
-        // `rect` through crop and rotation. was: no geometry.
+        // `frame` through crop and rotation. was: no geometry.
         row(
             "link.edit",
-            json!({ "page": 1, "index": l1, "rect": [10, 10, 60, 30] }),
+            json!({ "page": 1, "index": l1, "frame": { "x": 10, "y": 10, "width": 50, "height": 20 } }),
             &[("page:1", G), (&format!("link:1/{l1}"), &["pdfRect"]), ("comment:1/1", STAR)],
             &[("pdf", "pages"), ("page:1", "links")],
             &[],
@@ -357,8 +391,14 @@ fn readings(doc: &mut PdfDocument) -> Vec<Row> {
         // ---- Page content (content.rs; edit added, text, images, objects): items by place.
         // content.set merges the parameters over the item's content and style.
         row("content.set", json!({ "page": 1, "index": 1, "text": "y" }), &[("page:1", STAR)], &[("pdf", "pages")], &["entry"]),
-        // `rect` flipped through the displayed height (content.rs to_display). was: no geometry.
-        row("content.set", json!({ "page": 1, "index": 1, "rect": [72, 100, 300, 140] }), &[("page:1", G)], &[("pdf", "pages")], &["entry"]),
+        // `frame` flipped through the displayed height (content.rs to_display). was: no geometry.
+        row(
+            "content.set",
+            json!({ "page": 1, "index": 1, "frame": { "x": 72, "y": 100, "width": 228, "height": 40 } }),
+            &[("page:1", G)],
+            &[("pdf", "pages")],
+            &["entry"],
+        ),
         row("content.delete", json!({ "page": 2, "index": 1 }), &[("page:2", STAR)], &[("pdf", "pages")], &["entry"]),
         // object.move: the offset through the page's rotation (engine view_vector). was: no geometry.
         row(

@@ -54,7 +54,11 @@ fn a(doc: &mut PdfDocument) {
 
 /// B: a rectangle comment (more new objects, after A's).
 fn b(doc: &mut PdfDocument) {
-    doc.execute("comment.add", json!({ "page": 1, "kind": "rectangle", "rect": [72, 300, 300, 360], "body": "second" })).unwrap();
+    doc.execute(
+        "comment.add",
+        json!({ "page": 1, "kind": "rectangle", "frame": { "x": 72, "y": 300, "width": 228, "height": 60 }, "body": "second" }),
+    )
+    .unwrap();
 }
 
 /// C: text on the page (a new content stream and its font), no new ids.

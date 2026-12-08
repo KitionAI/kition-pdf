@@ -10,8 +10,8 @@ const objects = {
     { id: 'mark', page: 1, index: 3, kind: 'highlight', rect: [300, 300, 400, 312] },
     { id: 'locked', page: 2, index: 1, kind: 'rectangle', rect: [10, 10, 50, 50], locked: true },
   ],
-  fields: [{ name: 'city', page: 1, kind: 'text', rect: [400, 50, 500, 70] }],
-  links: [{ page: 1, index: 1, rect: [300, 300, 400, 312], toPage: 2 }, { page: 1, index: 2, rect: [300, 400, 400, 412], url: 'https://example.org' }],
+  fields: [{ name: 'city', page: 1, kind: 'text', frame: { x: 400, y: 50, width: 100, height: 20 } }],
+  links: [{ page: 1, index: 1, frame: { x: 300, y: 300, width: 100, height: 12 }, toPage: 2 }, { page: 1, index: 2, frame: { x: 300, y: 400, width: 100, height: 12 }, url: 'https://example.org' }],
 }
 
 test('a document point finds its page and the page-local point; between pages none', () => {
@@ -79,11 +79,11 @@ test('screen boxes and client points follow the view', () => {
 })
 
 test('a press on any widget of a field finds the field, not only on its first (issue-hand-radio-widgets)', () => {
-  const size = { name: 'size', page: 1, kind: 'radio', rect: [10, 10, 22, 22], widgets: [
-    { page: 1, rect: [10, 10, 22, 22], export: 'S' },
-    { page: 1, rect: [40, 10, 52, 22], export: 'M' },
-    { page: 2, rect: [70, 10, 82, 22], export: 'L' },
-    { page: 1, rect: [100, 10, 112, 22], export: 'X', hidden: true },
+  const size = { name: 'size', page: 1, kind: 'radio', frame: { x: 10, y: 10, width: 12, height: 12 }, widgets: [
+    { page: 1, frame: { x: 10, y: 10, width: 12, height: 12 }, export: 'S' },
+    { page: 1, frame: { x: 40, y: 10, width: 12, height: 12 }, export: 'M' },
+    { page: 2, frame: { x: 70, y: 10, width: 12, height: 12 }, export: 'L' },
+    { page: 1, frame: { x: 100, y: 10, width: 12, height: 12 }, export: 'X', hidden: true },
   ] }
   const form = { comments: [], fields: [size], links: [] }
   assert.equal(hitTest(form, null, 1, [46, 16], 1).kind, 'field')

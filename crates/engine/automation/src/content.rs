@@ -21,15 +21,6 @@ fn to_view(r: [f64; 4], ph: f64) -> [f64; 4] {
     [r[0], ph - r[3], r[2], ph - r[1]]
 }
 
-fn rect_arg(a: &Args, key: &str) -> Result<Option<[f64; 4]>> {
-    a.get(key)
-        .map(|v| {
-            let r: Vec<f64> = v.as_array().map(|x| x.iter().filter_map(Value::as_f64).collect()).unwrap_or_default();
-            <[f64; 4]>::try_from(r).map_err(|_| bad(format!("{key} must be 4 numbers")))
-        })
-        .transpose()
-}
-
 /// Apply the style arguments to `t`.
 fn style(a: &Args, t: &mut AddedText) -> Result<()> {
     if let Some(s) = a.opt_num("fontSize")? {
@@ -92,8 +83,7 @@ impl Automation {
             .map(|it| {
                 let index = per_page.entry(it.page).or_default();
                 let ph = doc.info.pages[it.page].height as f64;
-                let mut v =
-                    json!({ "page": it.page + 1, "index": *index + 1, "rect": to_view(it.content.rect(), ph).map(|x| (x * 100.0).round() / 100.0) });
+                let mut v = json!({ "page": it.page + 1, "index": *index + 1, "frame": crate::xywh_rounded(to_view(it.content.rect(), ph)) });
                 *index += 1;
                 match &it.content {
                     AddedContent::Text(t) => {
@@ -118,7 +108,7 @@ impl Automation {
     pub(crate) fn page_add_text(&mut self, a: &Args) -> Result<Value> {
         let page = self.page(a)?;
         let ph = self.doc(a)?.info.pages[page].height as f64;
-        let rect = match (rect_arg(a, "rect")?, a.get("at")) {
+        let rect = match (a.frame("frame")?, a.get("at")) {
             (Some(r), _) => to_display(r, ph),
             (None, Some(v)) => {
                 let p: Vec<f64> = v.as_array().map(|x| x.iter().filter_map(Value::as_f64).collect()).unwrap_or_default();
@@ -126,7 +116,7 @@ impl Automation {
                 let w = a.opt_num("width")?.unwrap_or(200.0);
                 [x, ph - y - 20.0, x + w, ph - y]
             }
-            (None, None) => return Err(bad("pass at [x, y] (the text's top-left) or rect")),
+            (None, None) => return Err(bad("pass at [x, y] (the text's top-left) or frame")),
         };
         let mut t = AddedText { rect, text: a.str("text")?.to_string(), ..AddedText::default() };
         style(a, &mut t)?;
@@ -141,12 +131,12 @@ impl Automation {
         let path = self.resolve(a.str("path")?, false)?;
         let bytes = crate::read_file(&path)?;
         let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
-        let rect = rect_arg(a, "rect")?.map(|r| to_display(r, ph));
+        let rect = a.frame("frame")?.map(|r| to_display(r, ph));
         let mut out = self.apply(a, Edit::AddImage { page, rect, name, bytes: std::sync::Arc::new(bytes) })?;
         let doc = self.doc(a)?;
         let mine: Vec<_> = doc.added.iter().filter(|x| x.page == page).collect();
         out["index"] = json!(mine.len());
-        out["rect"] = json!(mine.last().map(|x| to_view(x.content.rect(), ph)));
+        out["frame"] = json!(mine.last().map(|x| crate::xywh_rounded(to_view(x.content.rect(), ph))));
         Ok(out)
     }
 
@@ -167,7 +157,7 @@ impl Automation {
 
     pub(crate) fn content_update(&mut self, a: &Args) -> Result<Value> {
         let (page, index, content, ph) = self.item(a)?;
-        let mut content = match rect_arg(a, "rect")? {
+        let mut content = match a.frame("frame")? {
             Some(r) => content.with_rect(to_display(r, ph)),
             None => content,
         };
@@ -199,7 +189,7 @@ impl Automation {
                 if a.opt_bool("flipV")? == Some(true) {
                     i.flip_v = !i.flip_v;
                 }
-                if let Some(c) = rect_arg(a, "crop")? {
+                if let Some(c) = a.nums::<4>("crop")? {
                     if !c.iter().all(|v| (0.0..0.5).contains(v)) {
                         return Err(bad("crop takes fractions from 0 to under 0.5 (left, bottom, right, top)"));
                     }
@@ -236,7 +226,7 @@ impl Automation {
             .map(|o| {
                 let rect = crate::comments::rect_to_view(info, o.rect.map(|v| v as f32));
                 json!({"kind":o.target.kind.as_str(),"index":o.target.index.saturating_add(1),"type":o.content_type,
-                "rect":rect.map(|v|(f64::from(v)*100.0).round()/100.0),"text":o.text})
+                "area":crate::xywh_f32(rect),"text":o.text})
             })
             .collect::<Vec<_>>();
         Ok(json!({"page":page+1,"generation":doc.edit_generation(),"count":items.len(),"objects":items}))

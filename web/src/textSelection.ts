@@ -1,3 +1,4 @@
+import { cornersOf, type Frame } from './page/geometry.ts'
 import { toLocal, type Area } from './page/geometry.ts'
 export type SelectionPoint = { page: number; point: [number, number] }
 /** What a range's ends widen to: two quick clicks a word, three the line, four the page. */
@@ -23,11 +24,17 @@ export type SelectionRequest = {
 }
 /** One end of a range as the engine resolved it: its page (1-based) and glyph index. */
 export type SelectionEnd = { page: number; glyph: number }
+/** A selection as the page code uses it: each page's highlight rectangles as corners `[left, top, right, bottom]`. */
 export type SelectionResult = {
   text: string
   pages: Array<{ page: number; text: string; rects: number[][] }>
   /** A range's ends (a column has none); null on a page without text. */
   ends?: { anchor: SelectionEnd | null; head: SelectionEnd | null }
+}
+
+/** `text.select`'s answer, whose pages give their rectangles as `areas` `{x, y, width, height}`, as a `SelectionResult`. */
+export function selectionOf(answer: { text: string; pages: Array<{ page: number; text: string; areas: Frame[] }>; ends?: SelectionResult['ends'] }): SelectionResult {
+  return { ...answer, pages: answer.pages.map(({ areas, ...page }) => ({ ...page, rects: areas.flatMap((area) => cornersOf(area) ?? []) })) }
 }
 
 /** The unit `clicks` quick presses select: none for one, then a word, the line, the page. */

@@ -14,7 +14,7 @@ pub(crate) struct FindState {
     whole_word: bool,
     /// The document's edit generation the matches were found in: any change since searches again.
     generation: u64,
-    /// Each match's `{ page, rects }`, as `text.find` gives them.
+    /// Each match's `{ page, areas }`, as `text.find` gives them.
     matches: Vec<Value>,
     /// The match shown, from 0.
     current: usize,
@@ -78,7 +78,7 @@ impl Automation {
         let found = self.text_find(&Args(&json!({
             "doc": id.0, "query": text, "caseSensitive": match_case, "wholeWords": whole_word, "limit": MAX_MATCHES,
         })))?;
-        Ok(found["matches"].as_array().into_iter().flatten().map(|found| json!({ "page": found["page"], "rects": found["rects"] })).collect())
+        Ok(found["matches"].as_array().into_iter().flatten().map(|found| json!({ "page": found["page"], "areas": found["areas"] })).collect())
     }
 }
 
@@ -86,16 +86,16 @@ impl Automation {
 /// top-left within 2 pt), else the first at or after it in reading order, else the last.
 fn kept_match(matches: &[Value], previous: &Value) -> usize {
     let page = |found: &Value| found["page"].as_i64().unwrap_or(0);
-    let corner = |found: &Value, at: usize| found["rects"][0][at].as_f64().unwrap_or(0.0);
-    let (left, top) = (corner(previous, 0), corner(previous, 1));
+    let corner = |found: &Value, at: &str| found["areas"][0][at].as_f64().unwrap_or(0.0);
+    let (left, top) = (corner(previous, "x"), corner(previous, "y"));
     if let Some(same) = matches
         .iter()
-        .position(|found| page(found) == page(previous) && (corner(found, 0) - left).abs() < 2.0 && (corner(found, 1) - top).abs() < 2.0)
+        .position(|found| page(found) == page(previous) && (corner(found, "x") - left).abs() < 2.0 && (corner(found, "y") - top).abs() < 2.0)
     {
         return same;
     }
     matches
         .iter()
-        .position(|found| page(found) > page(previous) || (page(found) == page(previous) && corner(found, 1) >= top - 2.0))
+        .position(|found| page(found) > page(previous) || (page(found) == page(previous) && corner(found, "y") >= top - 2.0))
         .unwrap_or(matches.len().saturating_sub(1))
 }

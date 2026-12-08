@@ -504,7 +504,11 @@ impl Reader {
                 for image in images["images"].as_array_mut().into_iter().flatten() {
                     image["$content"] = json!(image["image"].as_u64().and_then(|index| self.image_content(int(1), index)));
                 }
-                let touched = |item: &Value| rects_of(&item["rect"]).first().is_some_and(|r| rects.iter().any(|q| overlaps(r, q)));
+                let touched = |item: &Value| {
+                    rects_of(if item.get("area").is_some() { &item["area"] } else { &item["frame"] })
+                        .first()
+                        .is_some_and(|r| rects.iter().any(|q| overlaps(r, q)))
+                };
                 let pick = |list: &Value, keys: &[&str]| -> Vec<Value> {
                     list.as_array()
                         .into_iter()
@@ -515,8 +519,8 @@ impl Reader {
                 };
                 json!({
                     "page": self.page(int(1)),
-                    "lines": pick(&lines["lines"], &["text", "rect", "font", "size"]),
-                    "images": pick(&images["images"], &["rect", "pixels", "name", "kind", "$content"]),
+                    "lines": pick(&lines["lines"], &["text", "area", "font", "fontSize"]),
+                    "images": pick(&images["images"], &["frame", "pixels", "name", "kind", "$content"]),
                 })
             }
             // The page's viewports (`/VP`): the scales measurements read.
@@ -721,10 +725,16 @@ fn rects_of(value: &Value) -> Vec<[f64; 4]> {
             _ => None,
         }
     };
+    // A frame or area `{x, y, width, height}`.
+    let xywh = |item: &Value| -> Option<[f64; 4]> {
+        let n = |key: &str| item.get(key).and_then(Value::as_f64);
+        let (x, y) = (n("x")?, n("y")?);
+        one(&[x, y, x + n("width")?, y + n("height")?])
+    };
     match value.as_array() {
         Some(list) if list.iter().all(Value::is_number) => one(&numbers(list)).into_iter().collect(),
-        Some(list) => list.iter().filter_map(|item| item.as_array().and_then(|item| one(&numbers(item)))).collect(),
-        None => Vec::new(),
+        Some(list) => list.iter().filter_map(|item| item.as_array().map_or_else(|| xywh(item), |item| one(&numbers(item)))).collect(),
+        None => xywh(value).into_iter().collect(),
     }
 }
 
@@ -752,7 +762,7 @@ const LINK_STYLE: &[&str] = &["visible", "color", "width", "highlight"];
 /// A link action replaces its URL, page destination or other action as a unit.
 const LINK_ACTION: &[&str] = &["url", "toPage", "other"];
 
-/// Comment types that mark the page's text under them (`comment.add` with `rect` or `quads`).
+/// Comment types that mark the page's text under them (`comment.add` with `frame` or `quads`).
 const MARKUP: &[&str] = &["highlight", "underline", "strikeout", "squiggly", "replace"];
 
 /// The object holds of one call, built by command family ([`under`]).
@@ -987,7 +997,7 @@ fn comment_edit_fields(params: &Value, free_text: bool) -> Vec<&'static str> {
         ("opacity", "opacity"),
         ("width", "width"),
         ("fill", "fill"),
-        ("rect", "pdfRect"),
+        ("frame", "pdfRect"),
     ] {
         if params.get(param).is_some() && !fields.contains(&field) {
             fields.push(field);
@@ -1024,7 +1034,7 @@ fn field_props(params: &Value) -> Vec<&'static str> {
         ("fontSize", "appearance"),
         ("maxLength", "maxLength"),
         ("options", "options"),
-        ("rect", "widgets"),
+        ("frame", "widgets"),
         ("rotation", "widgets"),
         ("tooltip", "tooltip"),
         ("name", "name"),
@@ -1039,7 +1049,7 @@ fn field_props(params: &Value) -> Vec<&'static str> {
 /// The fields of a link `link.edit` reads or replaces (links.rs `link.edit`, annot `links::set`).
 fn link_edit_fields(params: &Value) -> Vec<&'static str> {
     let mut fields = Vec::new();
-    if params.get("rect").is_some() {
+    if params.get("frame").is_some() {
         fields.push("pdfRect");
     }
     if params.get("url").is_some() || params.get("toPage").is_some() {
@@ -1094,7 +1104,7 @@ pub fn under(command: &str, params: &Value, objects: &Projection) -> Under {
         }
         "redaction.mark" => {
             let whole = params.get("wholePages").and_then(Value::as_bool) == Some(true);
-            if params.get("rect").is_some() {
+            if params.get("frame").is_some() {
                 // A rectangle: on `page` (`pages` is not read).
                 for number in page("page") {
                     h.page(number, GEOMETRY);
@@ -1204,7 +1214,7 @@ pub fn under(command: &str, params: &Value, objects: &Projection) -> Under {
         // ---- Items of a page's content by index (no id): the page; the item is a fact.
         "content.set" => {
             // A new rectangle is flipped through the page's displayed height (content.rs `to_display`).
-            let fields: &[&str] = if params.get("rect").is_some() { GEOMETRY } else { &[] };
+            let fields: &[&str] = if params.get("frame").is_some() { GEOMETRY } else { &[] };
             for number in page("page") {
                 h.page(number, fields);
             }
@@ -1230,7 +1240,7 @@ pub fn under(command: &str, params: &Value, objects: &Projection) -> Under {
         // ---- Links by page and index among the page's annotations.
         "link.edit" => {
             let fields = link_edit_fields(params);
-            h.link(params, &fields, params.get("rect").is_some());
+            h.link(params, &fields, params.get("frame").is_some());
             for number in page("toPage") {
                 h.page(number, &[]);
             }
@@ -1246,7 +1256,7 @@ pub fn under(command: &str, params: &Value, objects: &Projection) -> Under {
                 objects.comment(id).is_some_and(|(_, _, c)| matches!(c.fields.get("kind").and_then(Value::as_str), Some("textbox" | "callout")))
             });
             let fields = comment_edit_fields(params, free_text);
-            h.comment(params, &fields, params.get("rect").is_some());
+            h.comment(params, &fields, params.get("frame").is_some());
         }
         "comment.move" => h.comment(params, &["pdfRect"], true),
         // A reply (state and check replies too) copies the comment's rectangle (and colour);
@@ -1289,7 +1299,7 @@ pub fn under(command: &str, params: &Value, objects: &Projection) -> Under {
                 h.field(name, &props);
                 // A new rectangle is in the coordinates of the page of the field's first widget
                 // (forms.rs `field_props_arg`).
-                if params.get("rect").is_some()
+                if params.get("frame").is_some()
                     && let Some(page) = h.widget_page(name)
                 {
                     h.premise(page, GEOMETRY, &[]);
@@ -1378,21 +1388,21 @@ pub fn region(command: &str, params: &Value, objects: &Projection) -> Option<Val
     let at = |key: &str| params.get(key).and_then(Value::as_u64).unwrap_or(0);
     let every_page = || (1..=objects.pages.len() as u64).collect::<Vec<u64>>();
     let or_all = |pages: Vec<u64>| if pages.is_empty() { every_page() } else { pages };
-    let rect = params.get("rect").cloned().unwrap_or(Value::Null);
+    let rect = params.get("frame").cloned().unwrap_or(Value::Null);
     let mut facts: Vec<Value> = match command {
         // Writes that find text on the page (`all`: every match there, not every page).
         "comment.add" if params.get("find").is_some() => page("page").iter().map(|page| json!(["text", page])).collect(),
         // A mark over the page's text by a rectangle: the content it covers.
         "comment.add"
             if params.get("kind").and_then(Value::as_str).is_some_and(|t| MARKUP.contains(&t))
-                && (params.get("rect").is_some() || params.get("quads").is_some()) =>
+                && (params.get("frame").is_some() || params.get("quads").is_some()) =>
         {
-            let area = if params.get("rect").is_some() { rect.clone() } else { params.get("quads").cloned().unwrap_or(Value::Null) };
+            let area = if params.get("frame").is_some() { rect.clone() } else { params.get("quads").cloned().unwrap_or(Value::Null) };
             page("page").iter().map(|page| json!(["covered", page, area])).collect()
         }
         "redaction.mark" => {
             let finds = ["find", "pattern", "words"].iter().any(|key| params.get(*key).is_some());
-            if params.get("rect").is_some() {
+            if params.get("frame").is_some() {
                 page("page").iter().map(|page| json!(["covered", page, rect])).collect()
             } else if finds {
                 or_all(page("pages")).iter().map(|page| json!(["text", page])).collect()
@@ -1474,7 +1484,7 @@ pub fn region(command: &str, params: &Value, objects: &Projection) -> Option<Val
         // Items of a page's content by index: no item has an id but its content, so the item at
         // the place, with its drawing stream as well as the editing metadata `content.list`
         // shows (another program may change only the drawing). Not its rectangle as listed: that is
-        // turned with the page, which a change of the item's text does not read (a new `rect`
+        // turned with the page, which a change of the item's text does not read (a new `frame`
         // holds the page's geometry instead).
         "content.set" | "content.delete" => {
             vec![

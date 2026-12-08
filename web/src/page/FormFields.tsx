@@ -1,6 +1,6 @@
 /**
  * Filling a form on the page: a control over each widget of
- * each field, where `form.listFields` says it is (its page and rect), moving with the view's zoom
+ * each field, where `form.listFields` says it is (its page and frame), moving with the view's zoom
  * and scroll and with the page's rotation: a text box (a text area when the field takes several
  * lines), a drop-down, a list, a check box, a radio button. A text box is filled when it lets go
  * (Tab, a press elsewhere) or on Enter; Escape puts the field's value back; a check box, a radio
@@ -34,7 +34,7 @@ export function fieldSlots(fields: readonly PageField[]): FieldSlot[] {
   for (const field of fields) {
     if (!FILLABLE.has(field.kind)) continue
     widgetsOf(field).forEach((widget, index) => {
-      const rect = asRect(widget.rect)
+      const rect = asRect(widget.frame)
       if (widget.hidden || typeof widget.page !== 'number' || !rect) return
       out.push({ key: `${field.name}@${index}`, field, widget, index, page: widget.page, rect, order: typeof widget.tab === 'number' ? widget.tab : Number.MAX_SAFE_INTEGER })
     })

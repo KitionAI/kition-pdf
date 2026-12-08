@@ -13,14 +13,14 @@
 // 30 px of the zoom slider do not multiply the zoom by 3 or more
 // (regressions/issue-hand-find-and-zoom). Prints PASS or FAIL per step.
 import { dispatchCopy } from '../selection-probe.mjs'
-import { openHand } from './harness.mjs'
+import { openHand, withCorners } from './harness.mjs'
 
 const which = process.argv[2] ?? 'chromium'
 const hand = await openHand('hand-fields-bar-and-comment-rows', which)
 const { page, kit, frame, step, until, part, finish, mod, openFixture, ask, pages, view, surface, toScreen, settle, press } = hand
 
 const near = (a, b, tolerance = 1.5) => Math.abs(a - b) <= tolerance
-const comments = async () => (await ask('comment.list')).threads ?? []
+const comments = async () => ((await ask('comment.list')).threads ?? []).map(withCorners)
 const pressed = async (id) => (await kit.getByTestId(`pdf-tool-${id}`).getAttribute('aria-pressed')) === 'true'
 const tool = async (id) => {
   await kit.getByTestId(`pdf-tool-${id}`).click()

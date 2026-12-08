@@ -50,6 +50,19 @@ fn point() -> Value {
     json!({ "type": "array", "items": { "type": "number" }, "unit": "pt", "minItems": 2, "maxItems": 2, "description": "[x, y] in points from the top-left of the displayed page." })
 }
 
+/// A rectangle parameter: `{x, y, width, height}` in points from the top-left of the displayed
+/// page, y down.
+fn rect_param(what: &str) -> Value {
+    let n = || json!({ "type": "number", "unit": "pt" });
+    json!({
+        "type": "object",
+        "properties": { "x": n(), "y": n(), "width": n(), "height": n() },
+        "required": ["x", "y", "width", "height"],
+        "additionalProperties": false,
+        "description": format!("{what} {{x, y, width, height}} in points from the top-left of the displayed page (y down)."),
+    })
+}
+
 fn measure_points() -> Value {
     json!({"type":"array","items":point(),"minItems":1,"maxItems":2048})
 }
@@ -202,7 +215,7 @@ pub fn tools() -> Vec<ToolDef> {
         t("page.render", "Render a page", "Render one page to a PNG image (default 96 dpi, at most 600).")
             .ro()
             .with(schema(json!({ "doc": doc(), "page": { "type": "integer", "minimum": 1 }, "dpi": { "type": "number", "minimum": 1, "maximum": 600 } }), &["doc", "page"])),
-        t("object.list", "List editable objects", "List existing paragraphs, Image/Form artwork and added content once, with source kind/index references, displayed rectangles and document generation. Indexes change when content changes; use generation in object.move to reject stale references.")
+        t("object.list", "List editable objects", "List existing paragraphs, Image/Form artwork and added content once, with source kind/index references, each one's area ({x, y, width, height} on the displayed page) and document generation. Indexes change when content changes; use generation in object.move to reject stale references.")
             .ro().with(schema(json!({"doc":doc(),"page":{"type":"integer","minimum":1}}), &["doc","page"])),
         t("object.move", "Move objects together", "Atomically translate 1–1000 mixed references from object.list by [dx, dy] in displayed points (right/down). Preserves glyph codes, fonts, image data and relative spacing; success is one undo step. Clipping and vertical text are refused. A bad/stale reference refuses the entire move.")
             .with(schema(json!({"doc":doc(),"page":{"type":"integer","minimum":1},
@@ -210,13 +223,13 @@ pub fn tools() -> Vec<ToolDef> {
                     "type":"object","properties":{"kind":{"type":"string","enum":["added","text","image"]},"index":{"type":"integer","minimum":1}},"required":["kind","index"],"additionalProperties":false}},
                 "offset":{"type":"array","items":{"type":"number"}, "unit": "pt","minItems":2,"maxItems":2},
                 "generation":{"type":"integer","minimum":0,"description":"Use generation returned by object.list to reject a stale selection."}}), &["doc","page","objects","offset"])),
-        t("text.extract", "Extract text", "Extract the text of some or all pages, in reading order. With rect, only the text inside that rectangle on each page, as Column select takes it: one row per visual line, side-by-side pieces (table cells) separated by a tab.")
+        t("text.extract", "Extract text", "Extract the text of some or all pages, in reading order. With area, only the text inside that rectangle on each page, as Column select takes it: one row per visual line, side-by-side pieces (table cells) separated by a tab.")
             .ro()
             .cmd("edit.column_select")
             .with(schema(
                 json!({
                     "doc": doc(), "pages": pages("to extract (default: all)"),
-                    "rect": { "type": "array", "items": { "type": "number" }, "unit": "pt", "minItems": 4, "maxItems": 4, "description": "Column select: [x0, y0, x1, y1] in points from the top-left of the displayed page; a glyph counts when its centre is inside." }
+                    "area": rect_param("Column select; a glyph counts when its centre is inside.")
                 }),
                 &["doc"],
             )),
@@ -229,7 +242,7 @@ pub fn tools() -> Vec<ToolDef> {
                 "wholeWords": { "type": "boolean", "default": false, "description": "Only matches with no letter or digit right before or after them (in Chinese, Japanese and Thai, which have no spaces between words, any character boundary counts)." },
                 "context": { "type": "integer", "minimum": 0, "maximum": 80, "description": "With each match, up to this many characters of the page's text before it (before) and after it (after), for a list of results." }
             }), &["doc", "query"])),
-        t("text.select", "Select text", "Read text and highlight rectangles between inclusive nearest-glyph endpoints in displayed page-local top-left points (rotation and crop already applied). Range selection normalizes direction and page order; intermediate pages are complete. Column selection includes glyph centers inside the rectangle and requires one page. Returns {text,pages:[{page,text,rects}]}, retaining blank pages and joining page text with a newline. Refuses spans over 64 pages, text over 1 MiB UTF-8 including page separators, or over 16384 rectangles; never returns a partial selection. A range end is a point (anchor, focus) or a glyph index (anchorGlyph, focusGlyph, as a previous answer's ends gave it); unit widens both ends to whole words, lines or the page (double, triple and quadruple clicks); step moves the focus end by stepBy glyphs, words or lines on its page (Shift with the arrow keys). With ends, a range answer also gives its ends: {anchor:{page,glyph},head:{page,glyph}}, null on a page without text.")
+        t("text.select", "Select text", "Read text and highlight rectangles between inclusive nearest-glyph endpoints in displayed page-local top-left points (rotation and crop already applied). Range selection normalizes direction and page order; intermediate pages are complete. Column selection includes glyph centers inside the rectangle and requires one page. Returns {text,pages:[{page,text,areas}]} (each area {x, y, width, height}), retaining blank pages and joining page text with a newline. Refuses spans over 64 pages, text over 1 MiB UTF-8 including page separators, or over 16384 rectangles; never returns a partial selection. A range end is a point (anchor, focus) or a glyph index (anchorGlyph, focusGlyph, as a previous answer's ends gave it); unit widens both ends to whole words, lines or the page (double, triple and quadruple clicks); step moves the focus end by stepBy glyphs, words or lines on its page (Shift with the arrow keys). With ends, a range answer also gives its ends: {anchor:{page,glyph},head:{page,glyph}}, null on a page without text.")
             .ro()
             .with(schema(json!({
                 "doc": doc(), "page": {"type":"integer","minimum":1},
@@ -355,7 +368,7 @@ pub fn tools() -> Vec<ToolDef> {
             }),
             &["doc", "from", "to"],
         )),
-        t("form.listFields", "List form fields", "Every interactive form field: name, kind (text, checkbox, radio, combo, list, button, signature), value, options, page, rect (top-left-origin points) and rotation (0, 90, 180 or 270 degrees, clockwise) of its first widget, read-only and required flags, fontSize (0: auto), and widgets: every widget's page, rect, rotation, tab (its place in the document's tab order), appearance (whether it has one to show) and, for check boxes and radio buttons, its export value and whether it is on.")
+        t("form.listFields", "List form fields", "Every interactive form field: name, kind (text, checkbox, radio, combo, list, button, signature), value, options, page, frame ({x, y, width, height}, top-left-origin points) and rotation (0, 90, 180 or 270 degrees, clockwise) of its first widget, read-only and required flags, fontSize (0: auto), and widgets: every widget's page, frame, rotation, tab (its place in the document's tab order), appearance (whether it has one to show) and, for check boxes and radio buttons, its export value and whether it is on.")
             .ro()
             .with(schema(json!({ "doc": doc() }), &["doc"])),
         t(
@@ -370,14 +383,14 @@ pub fn tools() -> Vec<ToolDef> {
         t(
             "form.addField",
             "Prepare form: add a field",
-            "Add a form field on a page. kind: text, date, checkbox, radio, combo, list, button, image (a picture placeholder; fill it with form_set_image), signature. rect in points from the top-left of the displayed page [x0, y0, x1, y1]. name defaults to the next free name (Text1, Check Box1, Group1, Dropdown1, List Box1, Button1, Image1, Signature1, Date1). Radio buttons join the radio group named by group (a new group otherwise) with the export value export. Returns the field's name. Undoable.",
+            "Add a form field on a page. kind: text, date, checkbox, radio, combo, list, button, image (a picture placeholder; fill it with form_set_image), signature. frame {x, y, width, height} in points from the top-left of the displayed page. name defaults to the next free name (Text1, Check Box1, Group1, Dropdown1, List Box1, Button1, Image1, Signature1, Date1). Radio buttons join the radio group named by group (a new group otherwise) with the export value export. Returns the field's name. Undoable.",
         )
         .with(schema(
             json!({
                 "doc": doc(),
                 "page": { "type": "integer", "minimum": 1 },
                 "kind": { "type": "string", "enum": ["text", "date", "checkbox", "radio", "combo", "list", "button", "image", "signature"] },
-                "rect": { "type": "array", "items": { "type": "number" }, "unit": "pt", "minItems": 4, "maxItems": 4 },
+                "frame": rect_param("The field's widget."),
                 "name": { "type": "string" },
                 "multiline": { "type": "boolean" },
                 "group": { "type": "string", "description": "Radio group to join." },
@@ -387,7 +400,7 @@ pub fn tools() -> Vec<ToolDef> {
                 "multiSelect": { "type": "boolean" },
                 "caption": { "type": "string", "description": "Button label." },
             }),
-            &["doc", "page", "kind", "rect"],
+            &["doc", "page", "kind", "frame"],
         )),
         t("stamp_custom", "Add a custom stamp", "Stamp a picture: a PDF page (filePage, default 1) or an image file, centred at at [x, y] (points from the top-left of the displayed page) at its natural size, at most 200 pt. name labels it (default: the file name). Undoable.")
             .cmd("comment.stamp")
@@ -408,7 +421,7 @@ pub fn tools() -> Vec<ToolDef> {
         t(
             "form.setProps",
             "Field properties",
-            "Change field properties: give field for one field, or fields for a list of unique field names (1–1000). A bulk change is atomic and one Undo step; an invalid or locked field leaves every field unchanged. Only the given properties change, and partial appearance changes preserve each field's other colours and font. name (rename), rect (position) and rotation require a single field. General and Options: tooltip, readOnly, required, multiline, maxLength (0 = no limit), options (combo/list items), fontSize (0 = auto), format, validate, calculate (the standard AF rules). Options: align (left, center, right), default (Reset form's value; check boxes/radio buttons use their on state, \"\" for off), flags { scroll, richText, password, fileSelect, spellCheck, comb (needs maxLength), sort, editable, multiSelect, commitImmediately }, checkStyle (check boxes/radio buttons: check, circle, cross, diamond, square, star). rotation is 0, 90, 180 or 270 degrees, clockwise, and swaps width/height when the axis changes. Undoable.",
+            "Change field properties: give field for one field, or fields for a list of unique field names (1–1000). A bulk change is atomic and one Undo step; an invalid or locked field leaves every field unchanged. Only the given properties change, and partial appearance changes preserve each field's other colours and font. name (rename), frame (position and size) and rotation require a single field. General and Options: tooltip, readOnly, required, multiline, maxLength (0 = no limit), options (combo/list items), fontSize (0 = auto), format, validate, calculate (the standard AF rules). Options: align (left, center, right), default (Reset form's value; check boxes/radio buttons use their on state, \"\" for off), flags { scroll, richText, password, fileSelect, spellCheck, comb (needs maxLength), sort, editable, multiSelect, commitImmediately }, checkStyle (check boxes/radio buttons: check, circle, cross, diamond, square, star). rotation is 0, 90, 180 or 270 degrees, clockwise, and swaps width/height when the axis changes. Undoable.",
         )
         .with({
             let mut input = schema(
@@ -429,7 +442,7 @@ pub fn tools() -> Vec<ToolDef> {
                 "checkStyle": { "type": "string", "enum": ["check", "circle", "cross", "diamond", "square", "star"], "description": "Check boxes and radio buttons: the mark shown when on." },
                 "flags": { "type": "object", "additionalProperties": { "type": "boolean" } },
                 "fontSize": { "type": "number", "unit": "pt", "minimum": 0 },
-                "rect": { "type": "array", "items": { "type": "number" }, "unit": "pt", "minItems": 4, "maxItems": 4, "description": "Move/resize: points from the top-left of the displayed page." },
+                "frame": rect_param("Move/resize the field's widget."),
                 "rotation": { "type": "integer", "unit": "deg", "enum": [0, 90, 180, 270], "description": "Widget rotation in degrees, clockwise, as form.listFields reads it. Changing between horizontal and vertical swaps the rectangle around its center." },
                 "appearance": { "type": "object", "description": "Appearance tab: border, fill, textColor (#RRGGBB, a name or \"none\"), width (0–12 points; 1 thin, 2 medium, 3 thick), style (solid, dashed, beveled, inset, underline), font (helvetica, times, courier)." },
                 "format": { "oneOf": [{ "type": "object" }, { "type": "string", "enum": ["none"] }], "description": "Format tab: {\"kind\": \"number\", \"decimals\": 2, \"currency\": \"$\", \"separator\": 0-4, \"negative\": 0-3}, {\"kind\": \"percent\"}, {\"kind\": \"date\"|\"time\", \"pattern\": \"mm/dd/yyyy\"}, {\"kind\": \"zip\"|\"zip4\"|\"phone\"|\"ssn\"}, {\"kind\": \"mask\", \"mask\": \"AA-9999\"}, or \"none\"." },
@@ -457,13 +470,13 @@ pub fn tools() -> Vec<ToolDef> {
         t(
             "redaction.mark",
             "Mark for redaction",
-            "Mark content for redaction (nothing is removed until redaction.apply). One of: rect [x0, y0, x1, y1] (points from the top-left of the displayed page) with page; quads (selected text: one mark over its lines, each [x1, y1, x2, y2, x3, y3, x4, y4], the corners upper-left, upper-right, lower-left, lower-right in the same space, as text.select answers its rects and comment.add takes quads) with page; find (text, every match); words (a list of words or phrases, every match of each; the result's matchedWords says how many marks each made); pattern (phone, email, credit-card, ssn, date: every match, the Search & Redact patterns); wholePages: true. find, words, pattern and wholePages work on pages (default all). overlay: text shown on the box once applied, or codeSet (foia: U.S. FOIA (b)(1)(A)…(b)(9); privacy-act: U.S. Privacy Act (d)(5), (j)(1)…(k)(7)) with codes, shown as \"(b)(6), (b)(7)(C)\"; fill: box colour (default black). Undoable.",
+            "Mark content for redaction (nothing is removed until redaction.apply). One of: frame {x, y, width, height} (points from the top-left of the displayed page) with page; quads (selected text: one mark over its lines, each [x1, y1, x2, y2, x3, y3, x4, y4], the corners upper-left, upper-right, lower-left, lower-right in the same space, as comment.add takes quads) with page; find (text, every match); words (a list of words or phrases, every match of each; the result's matchedWords says how many marks each made); pattern (phone, email, credit-card, ssn, date: every match, the Search & Redact patterns); wholePages: true. find, words, pattern and wholePages work on pages (default all). overlay: text shown on the box once applied, or codeSet (foia: U.S. FOIA (b)(1)(A)…(b)(9); privacy-act: U.S. Privacy Act (d)(5), (j)(1)…(k)(7)) with codes, shown as \"(b)(6), (b)(7)(C)\"; fill: box colour (default black). Undoable.",
         )
         .with(schema(
             json!({
                 "doc": doc(),
                 "page": { "type": "integer", "minimum": 1 },
-                "rect": { "type": "array", "items": { "type": "number" }, "unit": "pt", "minItems": 4, "maxItems": 4 },
+                "frame": rect_param("The area to mark."),
                 "quads": { "type": "array", "items": { "type": "array", "items": { "type": "number" }, "unit": "pt", "minItems": 8, "maxItems": 8 }, "minItems": 1, "maxItems": 4096 },
                 "find": { "type": "string", "minLength": 1 },
                 "words": { "type": "array", "items": { "type": "string", "minLength": 1 }, "minItems": 1, "maxItems": 1000 },
@@ -547,13 +560,13 @@ pub fn tools() -> Vec<ToolDef> {
             }),
             &["doc"],
         )),
-        t("content.list", "List added content", "Text and images added with page.addText/page_add_image (or Edit a PDF ▸ Add content), per page with a 1-based index, kind (text or image), rect (points from the top-left of the page), the text's fontFamily, fontSize, bold and italic, and an image's rotation (degrees, clockwise).")
+        t("content.list", "List added content", "Text and images added with page.addText/page_add_image (or Edit a PDF ▸ Add content), per page with a 1-based index, kind (text or image), frame ({x, y, width, height}, points from the top-left of the page), the text's fontFamily, fontSize, bold and italic, and an image's rotation (degrees, clockwise).")
             .ro()
             .with(schema(json!({ "doc": doc() }), &["doc"])),
         t(
             "page.addText",
             "Add text to a page",
-            "Add text as page content (not a comment). Place it with at [x, y] (top-left, points from the top-left of the displayed page) and width (wrap width, default 200), or rect. Newlines start new lines; long lines wrap. Style: fontFamily helvetica/times/courier or a document font's family (kition-fonts, or one the host added, such as Lora), fontSize, bold, italic, color (#RRGGBB or a name), align left/center/right. Characters the standard fonts lack (Chinese, Japanese) are drawn from a document font that has them; the standard families are drawn from Arimo, Tinos and Cousine when the host added them, so the page embeds every font it uses. It stays editable with content.set. Undoable.",
+            "Add text as page content (not a comment). Place it with at [x, y] (top-left, points from the top-left of the displayed page) and width (wrap width, default 200), or frame. Newlines start new lines; long lines wrap. Style: fontFamily helvetica/times/courier or a document font's family (kition-fonts, or one the host added, such as Lora), fontSize, bold, italic, color (#RRGGBB or a name), align left/center/right. Characters the standard fonts lack (Chinese, Japanese) are drawn from a document font that has them; the standard families are drawn from Arimo, Tinos and Cousine when the host added them, so the page embeds every font it uses. It stays editable with content.set. Undoable.",
         )
         .cmd("edit.text")
         .with(schema(
@@ -561,7 +574,7 @@ pub fn tools() -> Vec<ToolDef> {
                 "doc": doc(), "page": { "type": "integer", "minimum": 1 }, "text": { "type": "string", "minLength": 1 },
                 "at": { "type": "array", "items": { "type": "number" }, "unit": "pt", "minItems": 2, "maxItems": 2 },
                 "width": { "type": "number", "unit": "pt", "exclusiveMinimum": 0 },
-                "rect": { "type": "array", "items": { "type": "number" }, "unit": "pt", "minItems": 4, "maxItems": 4 },
+                "frame": rect_param("The text box."),
                 "fontFamily": { "type": "string", "description": "helvetica, times, courier, or a document font's family name." }, "fontSize": { "type": "number", "unit": "pt", "minimum": 1, "maximum": 500 },
                 "bold": { "type": "boolean" }, "italic": { "type": "boolean" }, "color": { "type": "string" },
                 "align": { "type": "string", "enum": ["left", "center", "right", "justify"] },
@@ -571,18 +584,18 @@ pub fn tools() -> Vec<ToolDef> {
         t(
             "page_add_image",
             "Add an image to a page",
-            "Add an image file (PNG, JPEG, TIFF, GIF, BMP) as page content: in rect (points from the top-left of the page), or centred at its natural size (shrunk to fit). Undoable; movable with content.set.",
+            "Add an image file (PNG, JPEG, TIFF, GIF, BMP) as page content: in frame (points from the top-left of the page), or centred at its natural size (shrunk to fit). Undoable; movable with content.set.",
         )
         .cmd("edit.image")
         .with(schema(
-            json!({ "doc": doc(), "page": { "type": "integer", "minimum": 1 }, "path": { "type": "string" }, "rect": { "type": "array", "items": { "type": "number" }, "unit": "pt", "minItems": 4, "maxItems": 4 } }),
+            json!({ "doc": doc(), "page": { "type": "integer", "minimum": 1 }, "path": { "type": "string" }, "frame": rect_param("Where the image goes.") }),
             &["doc", "page", "path"],
         )),
-        t("content.set", "Edit added content", "Move/resize (rect), retype (text) or restyle (fontFamily, fontSize, bold, italic, color, align) an added item (page, index from content.list). Images: rotation (0, 90, 180 or 270 degrees, clockwise, as content.list reads it), flipH / flipV (toggle), crop [left, bottom, right, top] as fractions trimmed, image (a file that replaces the picture). Undoable.")
+        t("content.set", "Edit added content", "Move/resize (frame), retype (text) or restyle (fontFamily, fontSize, bold, italic, color, align) an added item (page, index from content.list). Images: rotation (0, 90, 180 or 270 degrees, clockwise, as content.list reads it), flipH / flipV (toggle), crop [left, bottom, right, top] as fractions trimmed, image (a file that replaces the picture). Undoable.")
             .with(schema(
                 json!({
                     "doc": doc(), "page": { "type": "integer", "minimum": 1 }, "index": { "type": "integer", "minimum": 1 },
-                    "rect": { "type": "array", "items": { "type": "number" }, "unit": "pt", "minItems": 4, "maxItems": 4 }, "text": { "type": "string" },
+                    "frame": rect_param("Move/resize the item."), "text": { "type": "string" },
                     "fontFamily": { "type": "string", "description": "helvetica, times, courier, or a document font's family name." }, "fontSize": { "type": "number", "unit": "pt", "minimum": 1, "maximum": 500 },
                     "bold": { "type": "boolean" }, "italic": { "type": "boolean" }, "color": { "type": "string" },
                     "align": { "type": "string", "enum": ["left", "center", "right", "justify"] },
@@ -595,24 +608,24 @@ pub fn tools() -> Vec<ToolDef> {
         t("content.delete", "Delete added content", "Delete an added item (page, index from content.list). Undoable.")
             .destructive()
             .with(schema(json!({ "doc": doc(), "page": { "type": "integer", "minimum": 1 }, "index": { "type": "integer", "minimum": 1 } }), &["doc", "page", "index"])),
-        t("link.list", "List links", "Every link: page, 1-based index (for link.edit/link.delete), rect (points from the top-left of the page), and where it goes (url or toPage).")
+        t("link.list", "List links", "Every link: page, 1-based index (for link.edit/link.delete), frame ({x, y, width, height}, points from the top-left of the page), and where it goes (url or toPage).")
             .ro()
             .with(schema(json!({ "doc": doc() }), &["doc"])),
-        t("link.add", "Add a link", "Add a link over rect on page that opens url or goes to toPage. Appearance: visible (rectangle), color, width 1-3, highlight none/invert/outline/inset. Undoable.")
+        t("link.add", "Add a link", "Add a link over frame on page that opens url or goes to toPage. Appearance: visible (rectangle), color, width 1-3, highlight none/invert/outline/inset. Undoable.")
             .cmd("edit.link")
             .with(schema(
                 json!({
-                    "doc": doc(), "page": { "type": "integer", "minimum": 1 }, "rect": { "type": "array", "items": { "type": "number" }, "unit": "pt", "minItems": 4, "maxItems": 4 },
+                    "doc": doc(), "page": { "type": "integer", "minimum": 1 }, "frame": rect_param("The link's clickable area."),
                     "url": { "type": "string" }, "toPage": { "type": "integer", "minimum": 1 },
                     "visible": { "type": "boolean" }, "color": color(), "width": { "type": "number", "unit": "pt" }, "highlight": { "type": "string", "enum": ["none", "invert", "outline", "inset"] },
                 }),
-                &["doc", "page", "rect"],
+                &["doc", "page", "frame"],
             )),
-        t("link.edit", "Edit a link", "Change a link's rect, destination (url or toPage) or appearance. Undoable.")
+        t("link.edit", "Edit a link", "Change a link's frame, destination (url or toPage) or appearance. Undoable.")
             .with(schema(
                 json!({
                     "doc": doc(), "page": { "type": "integer", "minimum": 1 }, "index": { "type": "integer", "minimum": 1 },
-                    "rect": { "type": "array", "items": { "type": "number" }, "unit": "pt", "minItems": 4, "maxItems": 4 },
+                    "frame": rect_param("Move/resize the link."),
                     "url": { "type": "string" }, "toPage": { "type": "integer", "minimum": 1 },
                     "visible": { "type": "boolean" }, "color": color(), "width": { "type": "number", "unit": "pt" }, "highlight": { "type": "string", "enum": ["none", "invert", "outline", "inset"] },
                 }),
@@ -639,12 +652,12 @@ pub fn tools() -> Vec<ToolDef> {
         t("measure.list", "List measurements", "Saved measurement annotations with calculated values, scale and vertices in display coordinates. Measurements with unsupported imported formats (compound or fractional units, non-rectilinear scales) or invalid geometry are listed under unsupported with a reason.")
             .ro().with(schema(json!({"doc":doc(),"page":{"type":"integer","minimum":1}}), &["doc"])),
         t("measure.setScale", "Set or read a measurement scale", "Read the scale at a point, or add a rectangular viewport using unitsPerPoint or two calibration points and their real-world distance. Existing measurements retain their original scales. Undoable.")
-            .cmd("measure.scale").with(schema(json!({"doc":doc(),"page":{"type":"integer","minimum":1},"at":point(),"rect":{"type":"array","items":{"type":"number"},"unit":"pt","minItems":4,"maxItems":4},"name":{"type":"string"},"unit":{"type":"string"},"precision":{"type":"integer","minimum":0,"maximum":6},"unitsPerPoint":{"type":"number","exclusiveMinimum":0},"points":measure_points(),"distance":{"type":"number","exclusiveMinimum":0}}), &["doc","page"])),
+            .cmd("measure.scale").with(schema(json!({"doc":doc(),"page":{"type":"integer","minimum":1},"at":point(),"frame": rect_param("The viewport the scale applies to (default: the whole page)."),"name":{"type":"string"},"unit":{"type":"string"},"precision":{"type":"integer","minimum":0,"maximum":6},"unitsPerPoint":{"type":"number","exclusiveMinimum":0},"points":measure_points(),"distance":{"type":"number","exclusiveMinimum":0}}), &["doc","page"])),
         t("measure.setSnap", "Snap a measurement vertex", "Snap a point to vector paths, endpoints, midpoints or intersections. Coordinates and tolerance are in display points. Bounded extraction reports truncated geometry.")
             .ro().cmd("measure.snap").with(schema(json!({"doc":doc(),"page":{"type":"integer","minimum":1},"at":point(),"tolerance":{"type":"number","minimum":0,"maximum":10000},"endpoints":{"type":"boolean"},"midpoints":{"type":"boolean"},"intersections":{"type":"boolean"},"paths":{"type":"boolean"}}), &["doc","page","at"])),
         t("measure_export", "Export measurements as CSV", "Atomically write saved measurement values, labels, authors and scale ratios as spreadsheet-safe CSV. Returns how many unsupported measurements were left out.")
             .cmd("measure.export").with(schema(json!({"doc":doc(),"out":path_arg()}), &["doc","out"])),
-        t("comment.list", "List comments", "Every comment thread (an annotation other than links, form widgets, pop-ups and replies) in document order: its id, anchor { page, point, label } (page as a string, point the top-left of its rectangle), resolved (its review state is accepted, rejected, cancelled or completed), comments (the thread's first comment, then its replies, each with id, author, name, body and created: ISO 8601 UTC, empty when the file gives no date), and this kit's own page, index, kind (the word comment.add takes: note, highlight, rectangle, oval, arrow, textbox, callout, cloud, replace…; redaction for a redaction mark), rectangle, rects (one page-local rectangle per visible text markup quad), colour (one object told apart by its member: {\"rgb\": \"#RRGGBB\"}, {\"gray\": g} or {\"cmyk\": [c, m, y, k]} with fractions from 0 to 1), reviewState (none, accepted, rejected, cancelled or completed; left out when no reply set one), marked and locked. A member the thread does not have is left out.")
+        t("comment.list", "List comments", "Every comment thread (an annotation other than links, form widgets, pop-ups and replies) in document order: its id, anchor { page, point, label } (page as a string, point the top-left of its rectangle), resolved (its review state is accepted, rejected, cancelled or completed), comments (the thread's first comment, then its replies, each with id, author, name, body and created: ISO 8601 UTC, empty when the file gives no date), and this kit's own page, index, kind (the word comment.add takes: note, highlight, rectangle, oval, arrow, textbox, callout, cloud, replace…; redaction for a redaction mark), frame ({x, y, width, height}), areas (one page-local rectangle per visible text markup quad), colour (one object told apart by its member: {\"rgb\": \"#RRGGBB\"}, {\"gray\": g} or {\"cmyk\": [c, m, y, k]} with fractions from 0 to 1), reviewState (none, accepted, rejected, cancelled or completed; left out when no reply set one), marked and locked. A member the thread does not have is left out.")
             .ro()
             .with(schema(
                 json!({
@@ -658,10 +671,10 @@ pub fn tools() -> Vec<ToolDef> {
         t(
             "comment.add",
             "New Comment",
-            "Start a comment thread: by default a note (kind note) with `body` at `anchor` { page, point }; `page` and `at` say the same. kind picks another kind of markup this kit makes. Geometry is in points with the origin at the top-left of the displayed page, y down (as in page.render images at 72 dpi and text.find rects). \
+            "Start a comment thread: by default a note (kind note) with `body` at `anchor` { page, point }; `page` and `at` say the same. kind picks another kind of markup this kit makes. Geometry is in points with the origin at the top-left of the displayed page, y down (as in page.render images at 72 dpi and text.find areas). \
              note: `at` [x, y] (icon top-left). stamp: `at` [x, y] (its centre) and `stamp`: approved, completed, confidential, draft, final, forComment, forPublicRelease, informationOnly, notApproved, notForPublicRelease, preliminaryResults, void, accepted, initialHere, rejected, signHere, witness; dynamic: true for the dynamic approved/confidential/received/reviewed/revised stamps with a By … at … line. highlight/underline/strikeout/squiggly: `find` (text on the page to mark; every match with all: true) or `quads`. \
-             rectangle/oval/textbox: `rect` [x0, y0, x1, y1]. line/arrow: `from`, `to`. Optional `endings` (two names: start, end) for a line, arrow or polyline, or one name for a callout: none, square, circle, diamond, openArrow, closedArrow, butt, reverseOpenArrow, reverseClosedArrow, slash. An arrow without endings is none then openArrow. ink: `strokes` [[[x, y], …], …]. \
-             polygon/cloud/polyline (connected lines): `points` [[x, y], …]. callout: `rect` (its text box), `to` (the point the arrow touches), optional `knee` (where the leader bends before it runs into the side of the box facing it; outside the box, else placed for you). caret (inserted text): `at`, the insertion point on the baseline. replace (Replace Text): `find` or `quads` like highlight, `body` the replacement. attachment: `path` (the file), `at`, optional `icon` (pushPin, paperclip, graph, tag). Undoable.",
+             rectangle/oval/textbox: `frame` {x, y, width, height}. line/arrow: `from`, `to`. Optional `endings` (two names: start, end) for a line, arrow or polyline, or one name for a callout: none, square, circle, diamond, openArrow, closedArrow, butt, reverseOpenArrow, reverseClosedArrow, slash. An arrow without endings is none then openArrow. ink: `strokes` [[[x, y], …], …]. \
+             polygon/cloud/polyline (connected lines): `points` [[x, y], …]. callout: `frame` (its text box), `to` (the point the arrow touches), optional `knee` (where the leader bends before it runs into the side of the box facing it; outside the box, else placed for you). caret (inserted text): `at`, the insertion point on the baseline. replace (Replace Text): `find` or `quads` like highlight, `body` the replacement. attachment: `path` (the file), `at`, optional `icon` (pushPin, paperclip, graph, tag). Undoable.",
         )
         .with(schema(
             json!({
@@ -676,7 +689,7 @@ pub fn tools() -> Vec<ToolDef> {
                 "author": { "type": "string" },
                 "name": name_arg(),
                 "at": point(),
-                "rect": { "type": "array", "items": { "type": "number" }, "unit": "pt", "minItems": 4, "maxItems": 4 },
+                "frame": rect_param("rectangle, oval, textbox; callout: its text box."),
                 "from": point(),
                 "to": point(),
                 "find": { "type": "string", "description": "Text on the page to mark up (case-insensitive)." },
@@ -707,7 +720,7 @@ pub fn tools() -> Vec<ToolDef> {
             comment_ref(json!({ "state": { "type": "string", "enum": ["none", "accepted", "rejected", "cancelled", "completed"] }, "author": { "type": "string" }, "name": name_arg() })),
             &["doc", "id", "state"],
         )),
-        t("signature.list", "List and validate signatures", "Every signature field with its validation: status (valid, unknown = intact but the signer isn't trusted, invalid, unsigned), signer and certificate, date, reason, location, certification level, page and rect, the revision it covers and changes made after signing (none, allowed, disallowed), each with an explanation.")
+        t("signature.list", "List and validate signatures", "Every signature field with its validation: status (valid, unknown = intact but the signer isn't trusted, invalid, unsigned), signer and certificate, date, reason, location, certification level, page and area, the revision it covers and changes made after signing (none, allowed, disallowed), each with an explanation.")
             .ro()
             .with(schema(json!({ "doc": doc() }), &["doc"])),
         t("sign_id_create", "Create a digital ID", "Create a self-signed digital ID and save it as a password-protected .p12 file (Configure a new digital ID ▸ Create a new digital ID ▸ Save to file). Default key: 2048-bit RSA, valid 5 years.").with(schema(
@@ -732,7 +745,7 @@ pub fn tools() -> Vec<ToolDef> {
             .ro()
             .cmd("sign.digital")
             .with(schema(json!({}), &[])),
-        t("sign_document", "Sign a document", "Sign with a digital ID (a .p12/.pfx path, or on macOS a Keychain identity: \"keychain:<common name or fingerprint>\" from sign_keychain_ids, or on Windows a store identity: \"windows:<common name or fingerprint>\" from sign_windows_ids) and save the signed file to `out` (signing always saves; the document then shows the signed file). Sign an existing empty signature field (`field`), or a new one on `page` at `rect` (omit rect for an invisible signature). certify: no_changes, form.fill or comments makes a certification signature. PAdES B-B, SHA-256 (SHA-384 for P-384 keys).")
+        t("sign_document", "Sign a document", "Sign with a digital ID (a .p12/.pfx path, or on macOS a Keychain identity: \"keychain:<common name or fingerprint>\" from sign_keychain_ids, or on Windows a store identity: \"windows:<common name or fingerprint>\" from sign_windows_ids) and save the signed file to `out` (signing always saves; the document then shows the signed file). Sign an existing empty signature field (`field`), or a new one on `page` at `frame` (omit frame for an invisible signature). certify: no_changes, form.fill or comments makes a certification signature. PAdES B-B, SHA-256 (SHA-384 for P-384 keys).")
             .cmd("sign.digital")
             .with(schema(
                 json!({
@@ -741,7 +754,7 @@ pub fn tools() -> Vec<ToolDef> {
                     "password": { "type": "string" },
                     "field": { "type": "string" },
                     "page": { "type": "integer", "minimum": 1 },
-                    "rect": { "type": "array", "items": { "type": "number" }, "unit": "pt", "minItems": 4, "maxItems": 4 },
+                    "frame": rect_param("The new signature field (omit for an invisible signature)."),
                     "reason": { "type": "string" },
                     "location": { "type": "string" },
                     "contact": { "type": "string" },
@@ -771,7 +784,7 @@ pub fn tools() -> Vec<ToolDef> {
                 json!({ "doc": doc(), "sort": { "type": "string", "enum": ["page", "author", "date", "type"] }, "out": save_out, "open": open }),
                 &["doc"],
             )),
-        t("comment.edit", "Edit a comment", "Change a comment's text (`body`; `comment` names a reply of the thread, else the thread's first comment), or the thread's colour, opacity, line width, fill (rectangle/oval/polygon; \"none\" removes it) or rectangle (rectangle/oval/text box/stamp). Stamps keep their original appearance when resized. comment.move moves a thread. One undo step.").with(schema(
+        t("comment.edit", "Edit a comment", "Change a comment's text (`body`; `comment` names a reply of the thread, else the thread's first comment), or the thread's colour, opacity, line width, fill (rectangle/oval/polygon; \"none\" removes it) or frame (rectangle/oval/text box/stamp). Stamps keep their original appearance when resized. comment.move moves a thread. One undo step.").with(schema(
             comment_ref(json!({
                 "comment": comment_in_thread(),
                 "body": { "type": "string" },
@@ -786,7 +799,7 @@ pub fn tools() -> Vec<ToolDef> {
                     ],
                     "description": "Interior colour of a rectangle, oval or polygon: {\"rgb\": \"#RRGGBB\"}, #RRGGBB, a colour name, or \"none\" for no fill.",
                 },
-                "rect": { "type": "array", "items": { "type": "number" }, "unit": "pt", "minItems": 4, "maxItems": 4 },
+                "frame": rect_param("Move/resize the comment."),
             })),
             &["doc", "id"],
         )),
@@ -801,7 +814,7 @@ pub fn tools() -> Vec<ToolDef> {
         t("comment.previous", "Previous comment", "The thread before the one with this id in document order (the last when id is absent, the last again before the first), as comment.list answers it.")
             .ro()
             .with(schema(comment_ref(json!({})), &["doc"])),
-        t("comment.previewImage", "Preview image signature layers", "Return a PNG of the page without the selected image signature/initials (layer=background, default), or its embedded image with alpha (layer=image). Includes the displayed rectangle, document rotation, imageRotation (how far clockwise the image is shown turned) and annotation opacity. Cache these layers for live placement/resizing; commit once with comment.edit. Does not change the document or undo history.")
+        t("comment.previewImage", "Preview image signature layers", "Return a PNG of the page without the selected image signature/initials (layer=background, default), or its embedded image with alpha (layer=image). Includes the comment's frame on the displayed page, document rotation, imageRotation (how far clockwise the image is shown turned) and annotation opacity. Cache these layers for live placement/resizing; commit once with comment.edit. Does not change the document or undo history.")
             .ro().with(schema(comment_ref(json!({ "layer": { "type": "string", "enum": ["background", "image"], "default": "background" }, "dpi": { "type": "number", "minimum": 1, "maximum": 600, "default": 96 } })), &["doc", "id"])),
         t("comment.delete", "Delete a comment", "Delete a thread with its pop-up and replies, or, with `comment`, one reply of it (with the replies to that reply). Undoable.")
             .destructive()
@@ -839,7 +852,7 @@ pub fn tools() -> Vec<ToolDef> {
         t(
             "page.setBox",
             "Set page boxes / crop",
-            "Set a page box (crop by default; also trim, bleed, art, media) on pages: either margins in points from the media box [left, bottom, right, top], or an absolute rect in points from the top-left of the displayed page. Omit both to reset the box to its default. Undoable.",
+            "Set a page box (crop by default; also trim, bleed, art, media) on pages: either margins in points from the media box [left, bottom, right, top], or an absolute frame {x, y, width, height} in points from the top-left of the displayed page. Omit both to reset the box to its default. Undoable.",
         )
         .cmd("page.boxes")
         .with(schema(
@@ -848,7 +861,7 @@ pub fn tools() -> Vec<ToolDef> {
                 "pages": pages("to change (default: all)"),
                 "box": { "type": "string", "enum": ["crop", "trim", "bleed", "art", "media"] },
                 "margins": { "type": "array", "items": { "type": "number", "minimum": 0 }, "unit": "pt", "minItems": 4, "maxItems": 4 },
-                "rect": { "type": "array", "items": { "type": "number" }, "unit": "pt", "minItems": 4, "maxItems": 4 },
+                "frame": rect_param("The box, on a single page."),
             }),
             &["doc"],
         )),
@@ -996,7 +1009,7 @@ pub fn tools() -> Vec<ToolDef> {
                 }),
                 &["paths", "folder"],
             )),
-        t("file.compare", "Compare files", "Compare the text of two open documents: other is the older version, doc the newer. Returns counts and each change (replaced, inserted, deleted) with the old and new text, pages (1-based) and rectangles (points, origin bottom-left).")
+        t("file.compare", "Compare files", "Compare the text of two open documents: other is the older version, doc the newer. Returns counts and each change (replaced, inserted, deleted) with the old and new text, pages (1-based) and areas ({x, y, width, height}, points from the top-left of the displayed page).")
             .ro()
             .cmd("doc.compare")
             .with(schema(json!({ "doc": doc(), "other": { "type": "integer", "description": "The older document (from doc_open)." }, "limit": { "type": "integer", "minimum": 1, "description": "List at most this many changes (default 500)." }, "visual": { "type": "boolean", "description": "Also compare how pages look (page n with page n): regions that differ visually." } }), &["doc", "other"])),
@@ -1006,7 +1019,7 @@ pub fn tools() -> Vec<ToolDef> {
         t("file.compareMark", "Mark differences as comments", "Add the differences from other (older) to doc (newer) as comments in doc: highlights over replaced (blue) and inserted (green) text, notes where text was deleted (red), authored Compare. Undoable.")
             .cmd("doc.compare")
             .with(schema(json!({ "doc": doc(), "other": { "type": "integer" } }), &["doc", "other"])),
-        t("form.detectFields", "Detect form fields", "Prepare a form ▸ automatic field detection: find the blanks a printed form asks to be filled (underscore runs, lines, empty boxes, small squares for check boxes) and name each field from its label. With add (default true) the fields are created as one undoable step; otherwise they are only proposed. Returns page (1-based), kind, name and rect (points, origin bottom-left).")
+        t("form.detectFields", "Detect form fields", "Prepare a form ▸ automatic field detection: find the blanks a printed form asks to be filled (underscore runs, lines, empty boxes, small squares for check boxes) and name each field from its label. With add (default true) the fields are created as one undoable step; otherwise they are only proposed. Returns page (1-based), kind, name and frame (points from the top-left of the displayed page, as form.addField takes it).")
             .cmd("form.detect")
             .with(schema(json!({ "doc": doc(), "pages": pages("to look at (default: all)"), "add": { "type": "boolean" } }), &["doc"])),
         t("form.listActions", "Field actions", "Field Properties ▸ Actions: the field's action for each trigger (mouse_up, mouse_down, mouse_enter, mouse_exit, on_focus, on_blur).")
@@ -1134,15 +1147,15 @@ pub fn tools() -> Vec<ToolDef> {
             .ro()
             .cmd("optimize.advanced")
             .with(schema(json!({ "doc": doc() }), &["doc"])),
-        t("text.listLines", "List text lines", "The lines of existing text on a page (Edit a PDF ▸ Edit text): number, text, box (top-left-origin points), font and size. Use the number with text.edit.")
+        t("text.listLines", "List text lines", "The lines of existing text on a page (Edit a PDF ▸ Edit text): number, text, area ({x, y, width, height}, top-left-origin points), font and fontSize. Use the number with text.edit.")
             .ro()
             .cmd("edit.edit_text")
             .with(schema(json!({ "doc": doc(), "page": { "type": "integer", "minimum": 1 } }), &["doc", "page"])),
-        t("page.listImages", "List page images", "The raster images and grouped Form artwork a page draws (Edit a PDF): number, box (top-left-origin points), kind (image/form), pixel size ([0,0] for forms) and resource name. Forms include nested graphics and are edited as a whole. Numbers count forms and images together in drawing order, so a page with forms numbers its images differently than before forms were listed: always take numbers from a fresh page.listImages call.")
+        t("page.listImages", "List page images", "The raster images and grouped Form artwork a page draws (Edit a PDF): number, frame ({x, y, width, height}, top-left-origin points; image.edit move takes it), kind (image/form), pixel size ([0,0] for forms) and resource name. Forms include nested graphics and are edited as a whole. Numbers count forms and images together in drawing order, so a page with forms numbers its images differently than before forms were listed: always take numbers from a fresh page.listImages call.")
             .ro()
             .cmd("edit.edit_text")
             .with(schema(json!({ "doc": doc(), "page": { "type": "integer", "minimum": 1 } }), &["doc", "page"])),
-        t("image.edit", "Edit an image", "Change one of a page's images (number from page.listImages): action move (rect: new box in top-left-origin points), rotate (quarters clockwise, default 1), flip_horizontal, flip_vertical, replace (path: an image file, drawn in the same place) or delete. Undoable. Form artwork supports move/resize/rotate/flip/delete as a group; replace and image_save only support raster images.")
+        t("image.edit", "Edit an image", "Change one of a page's images (number from page.listImages): action move (frame: the new {x, y, width, height} in top-left-origin points), rotate (quarters clockwise, default 1), flip_horizontal, flip_vertical, replace (path: an image file, drawn in the same place) or delete. Undoable. Form artwork supports move/resize/rotate/flip/delete as a group; replace and image_save only support raster images.")
             .cmd("edit.edit_text")
             .with(schema(
                 json!({
@@ -1150,7 +1163,7 @@ pub fn tools() -> Vec<ToolDef> {
                     "page": { "type": "integer", "minimum": 1 },
                     "image": { "type": "integer", "minimum": 1 },
                     "action": { "type": "string", "enum": ["move", "rotate", "flipHorizontal", "flipVertical", "replace", "delete"] },
-                    "rect": { "type": "array", "items": { "type": "number" }, "unit": "pt", "minItems": 4, "maxItems": 4 },
+                    "frame": rect_param("move: the image's new frame."),
                     "quarters": { "type": "integer" },
                     "path": { "type": "string" },
                 }),
@@ -1160,7 +1173,7 @@ pub fn tools() -> Vec<ToolDef> {
             .destructive()
             .cmd("edit.edit_text")
             .with(schema(json!({ "doc": doc(), "page": { "type": "integer", "minimum": 1 }, "image": { "type": "integer", "minimum": 1 }, "path": { "type": "string" } }), &["doc", "page", "image", "path"])),
-        t("text.listParagraphs", "List paragraphs", "The paragraphs on a page (lines grouped by font, size, alignment and spacing): number, text, its line numbers, box (top-left-origin points), font and size. Use the number with text.edit's paragraph.")
+        t("text.listParagraphs", "List paragraphs", "The paragraphs on a page (lines grouped by font, size, alignment and spacing): number, text, its line numbers, area ({x, y, width, height}, top-left-origin points), font and fontSize. Use the number with text.edit's paragraph.")
             .ro()
             .cmd("edit.edit_text")
             .with(schema(json!({ "doc": doc(), "page": { "type": "integer", "minimum": 1 } }), &["doc", "page"])),
@@ -1240,7 +1253,7 @@ pub fn tools() -> Vec<ToolDef> {
             .ro()
             .cmd("view.comments")
             .with(schema(json!({"doc":doc(),"value":{"type":"boolean","description":"true shows the panel, false hides it. Without it, the panel toggles."}}), &["doc"])),
-        t("edit.find", "Find", "The editor frame's find bar: finds text and steps through the matches. A call with new text or options, or after the document changed, searches again and shows the first match on or after page (with backward, the last before it); the same call again shows the next match (with backward, the previous), wrapping round. Answers count, current (the match shown, from 1; 0 without matches), match ({ page, rects } as text.find gives them, or null) and matches. Empty text clears the search.")
+        t("edit.find", "Find", "The editor frame's find bar: finds text and steps through the matches. A call with new text or options, or after the document changed, searches again and shows the first match on or after page (with backward, the last before it); the same call again shows the next match (with backward, the previous), wrapping round. Answers count, current (the match shown, from 1; 0 without matches), match ({ page, areas } as text.find gives them, or null) and matches. Empty text clears the search.")
             .ro()
             .cmd("edit.find")
             .with(schema(json!({

@@ -120,7 +120,7 @@ impl Automation {
             preflight(text, glyphs.iter().copied(), &budget, false)?;
             let (selected, rects) = (text.column_text(&glyphs), text.glyph_rects(&glyphs));
             budget.add(&selected, &rects, false)?;
-            return Ok(json!({"text":selected,"pages":[{"page":first + 1,"text":selected,"rects":rects}]}));
+            return Ok(json!({"text":selected,"pages":[{"page":first + 1,"text":selected,"areas":crate::areas(&rects)}]}));
         }
         let resolve = |page: usize, end: &End, key: &str| -> Result<Option<usize>> {
             let Some(text) = text_of(page) else { return Ok(None) };
@@ -166,7 +166,7 @@ impl Automation {
                 combined.push('\n');
             }
             combined.push_str(&selected);
-            output.push(json!({"page":page + 1,"text":selected,"rects":rects}));
+            output.push(json!({"page":page + 1,"text":selected,"areas":crate::areas(&rects)}));
         }
         if !answer_ends {
             return Ok(json!({"text":combined,"pages":output}));

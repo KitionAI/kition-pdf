@@ -48,7 +48,7 @@ impl Automation {
         // (page, quads) per mark.
         let mut marks: Vec<(usize, Vec<[f64; 8]>)> = Vec::new();
         let chosen = [
-            a.get("rect").is_some(),
+            a.get("frame").is_some(),
             a.get("quads").is_some(),
             a.get("find").is_some(),
             a.get("words").is_some(),
@@ -56,15 +56,13 @@ impl Automation {
             a.opt_bool("wholePages")?.unwrap_or(false),
         ];
         if chosen.iter().filter(|c| **c).count() != 1 {
-            return Err(ToolError::InvalidArgs("pass exactly one of rect or quads (with page), find, words, pattern or wholePages: true".into()));
+            return Err(ToolError::InvalidArgs("pass exactly one of frame or quads (with page), find, words, pattern or wholePages: true".into()));
         }
         // Per searched word or phrase: how many marks it made.
         let mut matched_words: Vec<(String, usize)> = Vec::new();
-        if a.get("rect").is_some() {
+        if let Some(r) = a.frame("frame")? {
             let page = self.page(a)?;
             let info = &self.doc(a)?.info.pages[page];
-            let r: Vec<f64> = a.get("rect").and_then(Value::as_array).map(|x| x.iter().filter_map(Value::as_f64).collect()).unwrap_or_default();
-            let r = <[f64; 4]>::try_from(r).map_err(|_| ToolError::InvalidArgs("rect must be 4 numbers".into()))?;
             let q = info.view_rect_to_quad([r[0] as f32, r[1] as f32, r[2] as f32, r[3] as f32]);
             marks.push((page, vec![q]));
         } else if let Some(given) = a.get("quads") {

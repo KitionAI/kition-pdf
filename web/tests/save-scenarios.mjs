@@ -149,14 +149,14 @@ export async function saveScenarios({ page, kit, bytes, manifest, result, snapsh
   })
   await run(10, async () => { await open(held.data); await bookmarks(3) })
   await run(11, async () => { await open(latest.data); await bookmarks(4) })
-  const annotation = { page: 1, rect: [170, 150, 210, 180], width: 2, color: '#ff0000', body: 'Original save rectangle' }
+  const annotation = { page: 1, frame: { x: 170, y: 150, width: 40, height: 30 }, width: 2, color: '#ff0000', body: 'Original save rectangle' }
   const comment = async () => {
     const comments = (await ask('comment.list')).result.threads
     assert.equal(comments.length, 1)
     const item = comments[0]
     assert.equal(item.page, annotation.page); assert.equal(item.comments[0].body, annotation.body)
-    assert.deepEqual(item.rect, annotation.rect)
-    return { page: item.page, rect: item.rect, kind: item.kind, body: item.comments[0].body }
+    assert.deepEqual(item.frame, annotation.frame)
+    return { page: item.page, frame: item.frame, kind: item.kind, body: item.comments[0].body }
   }
   await run(12, async () => {
     assert.equal((await ask('comment.add', { ...annotation, kind: 'rectangle' })).changed, true)

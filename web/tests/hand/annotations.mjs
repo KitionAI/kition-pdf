@@ -10,7 +10,7 @@
 // note's text; a quarter-turned page moves its comment the way the pointer goes; an agent's read
 // keeps the selection. Results are read back with comment.list. Prints PASS or FAIL per step.
 import { MARKS, handPdf } from './fixture.mjs'
-import { openHand } from './harness.mjs'
+import { openHand, withCorners } from './harness.mjs'
 
 const which = process.argv[2] ?? 'chromium'
 const hand = await openHand('hand-annotations', which, { query: 'locale=en-US&open=1' })
@@ -19,7 +19,7 @@ const { page, kit, step, until, part, finish, mod, status, openFixture, ask, vie
 /** A user-space rectangle of an unturned Letter page as the page-local one the tools answer (y down). */
 const local = ([x0, y0, x1, y1]) => [x0, 792 - y1, x1, 792 - y0]
 const middle = (rect) => [(rect[0] + rect[2]) / 2, (rect[1] + rect[3]) / 2]
-const comments = async () => (await ask('comment.list')).threads ?? []
+const comments = async () => ((await ask('comment.list')).threads ?? []).map(withCorners)
 const byId = async (id) => (await comments()).find((item) => item.id === id)
 const cursor = () => kit.getByTestId('kit-canvas-surface').evaluate((element) => getComputedStyle(element).cursor)
 const outline = () => kit.getByTestId('pdf-comment-outline')

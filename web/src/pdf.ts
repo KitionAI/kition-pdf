@@ -106,7 +106,7 @@ const round = (value: number) => Math.round(value)
 /**
  * Where the person is, as a command's dialog starts: the selection's page, else the current page
  * (1-based), for `page` and `pages` (the pages selected in the thumbnails for `pages`); the last press on that page for a point (`at`), else a point
- * near the page's top-left; the selection's rectangle for `rect` and its text for `find`; a blank
+ * near the page's top-left; the selection's rectangle for `frame` (or `area`), `{x, y, width, height}` in whole points, and its text for `find`; a blank
  * page goes after the current one.
  */
 export function commandDefaults({ current, click, selection, pages }: Where) {
@@ -118,7 +118,10 @@ export function commandDefaults({ current, click, selection, pages }: Where) {
     if ('pages' in schema) values.pages = pages?.length ? [...pages] : [page]
     if ('from' in schema && command.id === 'page.number') values.from = 1
     if ('at' in schema) values.at = command.id === 'page.insertBlank' ? current + 2 : click && click.page === page ? click.point.map(round) : [72, 72]
-    if ('rect' in schema && selection) values.rect = selection.rect.map(round)
+    if (selection && ('frame' in schema || 'area' in schema)) {
+      const [x0, y0, x1, y1] = selection.rect.map(round)
+      values['frame' in schema ? 'frame' : 'area'] = { x: x0, y: y0, width: x1 - x0, height: y1 - y0 }
+    }
     const text = selection?.text.replace(/\s+/g, ' ').trim() ?? ''
     if ('find' in schema && text && text.length <= 200) values.find = text
     if (command.id === 'comment.add') Object.assign(values, { kind: 'note', body: '' })

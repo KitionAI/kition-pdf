@@ -16,7 +16,11 @@ enum Writer {
 fn with_links() -> Vec<u8> {
     let mut doc = fixture_doc(4);
     for page in 1..=4 {
-        doc.execute("link.add", json!({"page": page, "rect": [100, 300, 200, 320], "url": format!("https://example.com/{page}")})).unwrap();
+        doc.execute(
+            "link.add",
+            json!({"page": page, "frame": { "x": 100, "y": 300, "width": 100, "height": 20 }, "url": format!("https://example.com/{page}")}),
+        )
+        .unwrap();
     }
     doc.save(None).unwrap()
 }
@@ -198,7 +202,10 @@ async fn nested_rename_holds_the_resulting_name() {
         if sibling {
             f.colleague(&[("form.setProps", json!({"field": "group.F3", "name": "free"}))]);
         } else {
-            f.colleague(&[("form.addField", json!({"page": 4, "name": "free", "kind": "text", "rect": [20, 20, 100, 40]}))]);
+            f.colleague(&[(
+                "form.addField",
+                json!({"page": 4, "name": "free", "kind": "text", "frame": { "x": 20, "y": 20, "width": 80, "height": 20 }}),
+            )]);
         }
         let theirs = std::fs::read(f.file()).unwrap();
         let mine = step("form.setProps", json!({"field": "group.F2", "name": "free"}));

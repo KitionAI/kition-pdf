@@ -14,13 +14,13 @@
 // and keys; a drop-down's option is picked with selectOption (a native list's popup is the
 // browser's own). Results are read back with form.listFields. Prints PASS or FAIL per step.
 import { READ_ONLY, handPdf } from './fixture.mjs'
-import { openHand } from './harness.mjs'
+import { openHand, withCorners } from './harness.mjs'
 
 const which = process.argv[2] ?? 'chromium'
 const hand = await openHand('hand-forms', which)
 const { page, kit, frame, step, until, part, finish, mod, status, openFixture, ask, focused, toScreen, settle, press, view } = hand
 
-const fields = async () => (await ask('form.listFields')).fields ?? []
+const fields = async () => ((await ask('form.listFields')).fields ?? []).map(withCorners)
 const value = async (name) => (await fields()).find((item) => item.name === name)?.value ?? null
 const control = (name) => kit.getByTestId(`pdf-page-field-${name}`)
 /** A user-space rectangle of the Letter page as the page-local one (y down). */

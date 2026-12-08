@@ -115,7 +115,7 @@ fn bulk_property_arguments_are_strict_and_fail_without_any_edit() {
         json!({"doc": id, "fields": ["alpha", 7], "required": true}),
         json!({"doc": id, "fields": ["alpha", "beta"], "name": "same"}),
         json!({"doc": id, "fields": ["alpha", "beta"], "rotation": 90}),
-        json!({"doc": id, "fields": ["alpha", "beta"], "rect": [0, 0, 20, 20]}),
+        json!({"doc": id, "fields": ["alpha", "beta"], "frame": { "x": 0, "y": 0, "width": 20, "height": 20 }}),
         json!({"doc": id, "fields": ["alpha", "beta"]}),
         json!({"doc": id, "fields": ["alpha", "beta"], "required": "yes"}),
         json!({"doc": id, "fields": ["alpha", "beta"], "appearance": {"style": "invalid"}}),

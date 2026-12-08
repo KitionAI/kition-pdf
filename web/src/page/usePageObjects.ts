@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { NO_OBJECTS, asRect, fieldsAndLinks, type PageObjects, type Rect } from './geometry'
+import { NO_OBJECTS, asRect, fieldsAndLinks, type Frame, type PageObjects, type Rect } from './geometry'
 import { commentItem, commentItems, type Thread } from '../comments'
 
 type Query = <R>(command: string, params?: Record<string, unknown>) => Promise<R | null>
@@ -58,8 +58,8 @@ export function usePageObjects(doc: Engine | null, revision: number, gesture: bo
     if (!doc) return null
     pages.set(page, 'reading')
     doc.execute('text.listLines', { page }).then((text) => {
-      const answer = JSON.parse(text) as { lines?: Array<{ rect?: number[] }> }
-      pages.set(page, (answer.lines ?? []).map((line) => asRect(line.rect)).filter((rect): rect is Rect => rect != null))
+      const answer = JSON.parse(text) as { lines?: Array<{ area?: Frame }> }
+      pages.set(page, (answer.lines ?? []).map((line) => asRect(line.area)).filter((rect): rect is Rect => rect != null))
     // Lines the engine cannot read: the whole page shows the text cursor, as before.
     }).catch(() => pages.set(page, 'unknown'))
     return null

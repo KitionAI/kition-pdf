@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { selectionCases, crossPageCase, assertSelected } from './selection-support.mjs'
+import { selectionCases, crossPageCase, assertSelected, answerOf } from './selection-support.mjs'
 
 const page = (number, rotation, full, partial) => ({ page: number, rotation, queries: [{ query: 'AB CD', rects: full }, { query: 'B C', rects: partial }] })
 const pages = [
@@ -17,7 +17,7 @@ for (const fixture of pages) test(`selection oracle derives forward/reverse/colu
   assert.equal(partial.expected.text, 'B\nC')
   assert.equal(column.expected.text, fixture.rotation === 180 ? 'C\nA' : 'A\nC')
   assert.equal(column.expected.pages[0].rects.length, 2)
-  assertSelected(forward.expected, reverse.expected)
+  assertSelected(answerOf(forward.expected), reverse.expected)
 })
 test('cross-page reverse preserves ascending page/text order', () => {
   const forward = crossPageCase(pages[0], pages[1]), reverse = crossPageCase(pages[0], pages[1], true)
@@ -28,8 +28,8 @@ test('cross-page reverse preserves ascending page/text order', () => {
 })
 test('oracle rejects wrong text, missing rectangles, and displaced geometry', () => {
   const { expected } = selectionCases(pages[0])[0]
-  assert.throws(() => assertSelected({ ...expected, text: 'wrong' }, expected))
-  assert.throws(() => assertSelected({ ...expected, pages: [{ ...expected.pages[0], rects: [] }] }, expected))
+  assert.throws(() => assertSelected(answerOf({ ...expected, text: 'wrong' }), expected))
+  assert.throws(() => assertSelected(answerOf({ ...expected, pages: [{ ...expected.pages[0], rects: [] }] }), expected))
   const moved = structuredClone(expected); moved.pages[0].rects[0][0] += 1
-  assert.throws(() => assertSelected(moved, expected))
+  assert.throws(() => assertSelected(answerOf(moved), expected))
 })

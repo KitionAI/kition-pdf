@@ -157,7 +157,7 @@ Opened `report.pdf`: 692 × 872
 Ran 1 commands on `report.pdf` (saved): 692 × 872 Changes: no object changed.
 {"count":9,"threads":[…,{"id":"3173ca78-99bf-4a3b-8384-ef4acf67217a","anchor":{"label":"Page 1","page":"1",…},
   "comments":[{"author":"Tomas Bekele","body":"Say how many days the recall cost in total, not per bike.",…}],
-  "resolved":false,"type":"Text",…}, …]}
+  "resolved":false,"kind":"note",…}, …]}
 
 > pdf_run {"path":"report.pdf","basis":"wja0","steps":[
     {"command":"comment.reply","params":{"id":"3173ca78-99bf-4a3b-8384-ef4acf67217a","author":"Assistant",

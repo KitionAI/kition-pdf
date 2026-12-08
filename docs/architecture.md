@@ -99,8 +99,8 @@ does pages, links, fields and bookmarks:
   their tool ids), which is what the `comment.*` commands take.
 
 `comment.list`, `comment.goto`, `comment.next` and `comment.previous` answer these threads (the same
-`ThreadView`s the replica holds) with this kit's own members beside them (`page`, `index`, `type`,
-`rect`, `rects`, `color`, `reviewState`, `marked`, `locked`). They are written only through the
+`ThreadView`s the replica holds) with this kit's own members beside them (`page`, `index`, `kind`,
+`frame`, `areas`, `color`, `reviewState`, `marked`, `locked`). They are written only through the
 `comment.*` commands, which change the annotations.
 
 A PDF's comments are the file's annotations, so commenting on a PDF needs the right to edit it: a

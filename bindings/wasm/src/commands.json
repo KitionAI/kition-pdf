@@ -1060,7 +1060,7 @@
        "page": {
         "type": "number"
        },
-       "rects": {
+       "areas": {
         "type": "array"
        },
        "text": {

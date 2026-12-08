@@ -1,6 +1,7 @@
 /**
  * The parameters dialog's values as a person types them: a list
- * of pages as `3`, `3, 5` or `2-4`, a point as `300, 400`, a rectangle as four numbers, several
+ * of pages as `3`, `3, 5` or `2-4`, a point as `300, 400`, a rectangle (`{x, y, width, height}`) as
+ * four numbers `x, y, width, height`, several
  * points as `x, y; x, y`, a list of words with commas; JSON still works for every array. The
  * command's schema is the engine's and is not changed: what is typed is turned into the arrays it
  * asks for before the command runs, and a value that cannot be is refused at its field.
@@ -53,11 +54,17 @@ const MAX_RANGE = 10_000
 
 const isNumbers = (node: ParamNode | undefined) => node?.type === 'array' && (node.items?.type === 'number' || node.items?.type === 'integer')
 const isPoints = (node: ParamNode) => node.type === 'array' && isNumbers(node.items)
+/** A rectangle parameter (a `frame` or an `area`): an object `{x, y, width, height}`, as its description says. */
+export const isFrame = (node: ParamNode | undefined) => node?.type === 'object' && (node.description ?? '').includes('{x, y, width, height}')
+const FRAME_KEYS = ['x', 'y', 'width', 'height'] as const
 
 /** How a value shows in its field: lists without brackets, points with semicolons between them. */
 export function shownValue(node: ParamNode, value: unknown): string {
   if (value === undefined || value === null) return ''
   if (typeof value === 'string') return value
+  if (isFrame(node) && typeof value === 'object' && FRAME_KEYS.every((key) => typeof (value as Record<string, unknown>)[key] === 'number')) {
+    return FRAME_KEYS.map((key) => (value as Record<string, number>)[key]).join(', ')
+  }
   if (Array.isArray(value)) {
     if (isNumbers(node) && value.every((item) => typeof item === 'number')) return value.join(', ')
     if (isPoints(node) && value.every((item) => Array.isArray(item) && item.every((n) => typeof n === 'number'))) return value.map((item) => (item as number[]).join(', ')).join('; ')
@@ -169,6 +176,13 @@ export function parseValue(node: ParamNode, text: string): Parsed {
     }
     default:
       if (trimmed === '') return { value: undefined }
+      // A rectangle: `x, y, width, height`.
+      if (isFrame(node) && !trimmed.startsWith('{')) {
+        const numbers = numbersOf(trimmed, false)
+        if (!numbers || numbers.length !== 4) return { error: { kind: 'numbers', count: 4 } }
+        const [x, y, width, height] = numbers
+        return { value: { x, y, width, height } }
+      }
       // An object (form.fill's values) or a value of several types: JSON, else the text itself.
       try {
         return { value: JSON.parse(trimmed) }
@@ -212,7 +226,8 @@ export const PARAM_LABELS: Record<string, string> = {
   body: 'Content',
   text: 'Text',
   kind: 'Kind',
-  rect: 'Rectangle',
+  frame: 'Rectangle',
+  area: 'Rectangle',
   color: 'Color',
   fill: 'Fill color',
   opacity: 'Opacity',

@@ -3,7 +3,7 @@ import { CollaborationOverlay, useKitEditor, usePresence, type CollaborationLoca
 import type { PdfInfo } from './pdf'
 import { asRect, pageSize, screenBox, type Rect } from './page/geometry'
 import { parseScope, type Scene } from './leaseScopes'
-import type { SelectionResult } from './textSelection'
+import { selectionOf, type SelectionResult } from './textSelection'
 
 type Target = Parameters<CollaborationLocate>[0]
 type Place = { page: number; rect: Rect }
@@ -22,7 +22,7 @@ export function PdfCollaboration({scene, pages, view, local}: {scene: Scene; pag
       const page = scene.pages.indexOf(a.object)+1, endPage = scene.pages.indexOf(b.object)+1
       if (!page || !endPage || a.field !== 'glyph') return [key,[]]
       try {
-        const r: SelectionResult = JSON.parse(await doc.execute('text.select',{page,endPage,mode:'range',anchorGlyph:a.offset,focusGlyph:b.offset}))
+        const r: SelectionResult = selectionOf(JSON.parse(await doc.execute('text.select',{page,endPage,mode:'range',anchorGlyph:a.offset,focusGlyph:b.offset})))
         return [key,r.pages.flatMap(p => p.rects.flatMap(r => { const rect = asRect(r); return rect ? [{page:p.page,rect}] : [] }))]
       } catch { return [key,[]] }
     }
@@ -43,7 +43,7 @@ export function PdfCollaboration({scene, pages, view, local}: {scene: Scene; pag
     if (!places.length) {
       if (id === 'pdf' || id === '*' || id === 'pdf.pages') places = pages.flatMap((_,i) => pageRect(i))
       else if (scene.pages.includes(id)) places = pageRect(scene.pages.indexOf(id))
-      else places = scene.rows.filter(r => r.id === id).flatMap(r => r.rect ? [{page:r.page,rect:r.rect}] : pageRect(r.page-1))
+      else places = scene.rows.filter(r => r.id === id).flatMap(r => { const rect = asRect(r.frame); return rect ? [{page:r.page,rect}] : pageRect(r.page-1) })
     }
     const caret = typeof target !== 'string' && !('anchor' in target)
     return places.flatMap(p => {
