@@ -18,8 +18,8 @@ pub enum LinkAction {
 /// Link Properties ▸ Appearance.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct LinkStyle {
-    /// A visible rectangle (`/Border` width > 0) or invisible.
-    pub visible: bool,
+    /// Whether the link draws its border rectangle (`/Border` width > 0).
+    pub border: bool,
     /// The border colour, in the colour space the file writes it in.
     pub color: DeviceColor,
     /// 1 thin, 2 medium, 3 thick.
@@ -62,9 +62,9 @@ impl Highlight {
 
 impl Default for LinkStyle {
     fn default() -> Self {
-        // The defaults for a new link: invisible rectangle, invert highlight.
+        // The defaults for a new link: no border, invert highlight.
         LinkStyle {
-            visible: false,
+            border: false,
             color: DeviceColor::Rgb([0.0, 0.0, 1.0]),
             width: 1.0,
             dashed: false,
@@ -123,7 +123,7 @@ fn style_of(doc: &Document, d: &Dict) -> LinkStyle {
     let s = bs.as_ref().and_then(|b| b.name(b"S").map(<[u8]>::to_vec)).unwrap_or_default();
     let c = nums(doc, d.get(b"C"));
     LinkStyle {
-        visible: width > 0.0,
+        border: width > 0.0,
         color: DeviceColor::from_components(&c).unwrap_or(DeviceColor::Rgb([0.0, 0.0, 1.0])),
         width: if width > 0.0 { width } else { 1.0 },
         dashed: s == b"D",
@@ -166,7 +166,7 @@ pub fn list(doc: &Document) -> Vec<LinkItem> {
 
 fn write_style(d: &mut Dict, s: &LinkStyle) {
     let mut bs = Dict::new();
-    bs.set(b"W".to_vec(), Object::Real(if s.visible { s.width.clamp(0.5, 12.0) } else { 0.0 }));
+    bs.set(b"W".to_vec(), Object::Real(if s.border { s.width.clamp(0.5, 12.0) } else { 0.0 }));
     bs.set(
         b"S".to_vec(),
         Object::name(if s.dashed {

@@ -363,7 +363,7 @@ fn readings(doc: &mut PdfDocument) -> Vec<Row> {
         row(
             "link.edit",
             json!({ "page": 2, "index": l2, "color": { "rgb": "#E32222" } }),
-            &[("page:2", STAR), (&format!("link:2/{l2}"), &["visible", "color", "width", "highlight"]), ("comment:2/1", STAR)],
+            &[("page:2", STAR), (&format!("link:2/{l2}"), &["border", "color", "width", "highlight"]), ("comment:2/1", STAR)],
             &[("pdf", "pages"), ("page:2", "links")],
             &[],
         ),

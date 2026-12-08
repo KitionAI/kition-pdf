@@ -555,7 +555,7 @@ fn links_are_added_edited_listed_and_removed() {
     let before = links::list(&doc).len();
     let i = links::add(&mut doc, 0, [10.0, 10.0, 110.0, 30.0], &LinkAction::Uri("https://example.org".into()), &LinkStyle::default()).unwrap();
     let style = LinkStyle {
-        visible: true,
+        border: true,
         color: crate::DeviceColor::Rgb([1.0, 0.0, 0.0]),
         width: 2.0,
         dashed: true,
@@ -568,7 +568,7 @@ fn links_are_added_edited_listed_and_removed() {
     assert_eq!(all.len(), before + 2);
     let web = all.iter().find(|l| l.page == 0 && l.index == i).unwrap();
     assert_eq!(
-        (web.action.clone(), web.style.visible, web.style.highlight),
+        (web.action.clone(), web.style.border, web.style.highlight),
         (LinkAction::Uri("https://example.org".into()), false, Highlight::Invert)
     );
     let page = all.iter().find(|l| l.page == 1 && l.action == LinkAction::Page(0)).unwrap().clone();

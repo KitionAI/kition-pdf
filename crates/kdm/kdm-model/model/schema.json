@@ -62,7 +62,7 @@
         "url": { "kind": "string", "optional": true, "label": "web address (a link has one of url, toPage and other)" },
         "toPage": { "kind": "string", "optional": true, "label": "the page it goes to" },
         "other": { "kind": "string", "optional": true, "label": "another action", "sample": false },
-        "visible": { "kind": "boolean", "label": "visible rectangle" },
+        "border": { "kind": "boolean", "label": "draws its border rectangle" },
         "color": { "kind": "json", "type": "kdm.Color", "optional": true, "label": "border colour: {rgb: \"#RRGGBB\"}, {gray: g} or {cmyk: [c, m, y, k]} (fractions 0 to 1)" },
         "width": { "kind": "number", "optional": true, "label": "border width in points", "minimum": 0 },
         "highlight": { "kind": "string", "label": "highlight", "sample": false }

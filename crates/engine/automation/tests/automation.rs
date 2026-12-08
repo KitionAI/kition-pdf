@@ -2537,7 +2537,7 @@ fn links_through_tools() {
     ok(
         &mut a,
         "link.add",
-        json!({ "doc": doc, "page": 1, "frame": { "x": 72, "y": 300, "width": 128, "height": 20 }, "toPage": 1, "visible": true, "color": { "rgb": "#E32222" } }),
+        json!({ "doc": doc, "page": 1, "frame": { "x": 72, "y": 300, "width": 128, "height": 20 }, "toPage": 1, "border": true, "color": { "rgb": "#E32222" } }),
     );
     let list = ok(&mut a, "link.list", json!({ "doc": doc }));
     assert_eq!(list["count"], 3);
@@ -4151,7 +4151,7 @@ fn values_read_back_go_back_unchanged() {
     ok(
         &mut a,
         "link.add",
-        json!({ "doc": doc, "page": 1, "frame": { "x": 20, "y": 40.5, "width": 80, "height": 18.25 }, "url": "https://example.org", "visible": true, "color": { "gray": 0.4 } }),
+        json!({ "doc": doc, "page": 1, "frame": { "x": 20, "y": 40.5, "width": 80, "height": 18.25 }, "url": "https://example.org", "border": true, "color": { "gray": 0.4 } }),
     );
     let link = ok(&mut a, "link.list", json!({ "doc": doc }))["links"][0].clone();
     assert_eq!(

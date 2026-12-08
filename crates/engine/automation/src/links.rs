@@ -35,8 +35,8 @@ impl Automation {
 
     fn link_style(&self, a: &Args, base: LinkStyle) -> Result<LinkStyle> {
         let mut s = base;
-        if let Some(v) = a.opt_bool("visible")? {
-            s.visible = v;
+        if let Some(v) = a.opt_bool("border")? {
+            s.border = v;
         }
         if let Some(c) = a.color("color")? {
             s.color = c;
@@ -65,7 +65,7 @@ impl Automation {
                 let p = &doc.info.pages[l.page];
                 let (v0, v1) = (p.user_to_view(l.rect[0] as f32, l.rect[1] as f32), p.user_to_view(l.rect[2] as f32, l.rect[3] as f32));
                 let rect = [v0[0].min(v1[0]), v0[1].min(v1[1]), v0[0].max(v1[0]), v0[1].max(v1[1])];
-                let mut v = json!({ "page": l.page + 1, "index": l.index + 1, "frame": crate::xywh_f32(rect), "visible": l.style.visible });
+                let mut v = json!({ "page": l.page + 1, "index": l.index + 1, "frame": crate::xywh_f32(rect), "border": l.style.border });
                 if let Some(colour) = crate::comments::colour_json(l.style.color) {
                     v["color"] = colour;
                 }

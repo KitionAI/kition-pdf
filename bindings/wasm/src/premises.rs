@@ -758,7 +758,7 @@ pub const GEOMETRY: &[&str] = &["width", "height", "rotation", "boxes"];
 
 /// What a link's style edit starts from: `link.edit` merges the parameters given over the style it
 /// reads (links.rs `link_style`).
-const LINK_STYLE: &[&str] = &["visible", "color", "width", "highlight"];
+const LINK_STYLE: &[&str] = &["border", "color", "width", "highlight"];
 /// A link action replaces its URL, page destination or other action as a unit.
 const LINK_ACTION: &[&str] = &["url", "toPage", "other"];
 
@@ -1055,7 +1055,7 @@ fn link_edit_fields(params: &Value) -> Vec<&'static str> {
     if params.get("url").is_some() || params.get("toPage").is_some() {
         fields.extend(LINK_ACTION);
     }
-    if ["visible", "color", "width", "highlight"].iter().any(|key| params.get(*key).is_some()) {
+    if ["border", "color", "width", "highlight"].iter().any(|key| params.get(*key).is_some()) {
         fields.extend(LINK_STYLE);
     }
     fields

@@ -675,7 +675,7 @@ pub fn project_keyed(doc: &Document, key: &dyn Fn(u32) -> String) -> Projection 
             },
             kition_pdf_annot::links::LinkAction::Other(other) => f.insert("other".into(), json!(other)),
         };
-        f.insert("visible".into(), json!(link.style.visible));
+        f.insert("border".into(), json!(link.style.border));
         // The border colour in the colour space the file writes it in (a link without one reads as
         // the colour its style draws with).
         if let Some(link_colour) = colour(&link.style.color.components()) {

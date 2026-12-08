@@ -54,7 +54,7 @@ has no `pdf_export`.
 | `Annotation` (a comment's annotation, in its page's `annotations`) | its `/NM`, as `comment.list` gives it | `kind`, `contents`, `author` (the name), `modified`, `pdfRect`, `color`, `fill`, `opacity`, `width`, `locked`, `status`, `marked`, `replyTo`, `state`, `index` (its place among the page's annotations) |
 | `CommentThread` (in the root's `comments`) | `thread:<id of its annotation>` | `anchor` (`page`, `point` and `label`, as `comment.list` gives them), `resolved`, `comments`, `annotation` (the id the comment commands take) |
 | `Comment` (in its thread's `comments`) | `comment:<id of its annotation>` | `author` (the person's identity, else the name), `name`, `body`, `created`, `annotation` |
-| `Link` (in its page's `links`) | its `/NM` | `index` (its place among the page's annotations, as `link.list` numbers it), `pdfRect`, one of `url`, `toPage` (the page's tool id) and `other` (another action), `visible`, `color`, `width`, `highlight` |
+| `Link` (in its page's `links`) | its `/NM` | `index` (its place among the page's annotations, as `link.list` numbers it), `pdfRect`, one of `url`, `toPage` (the page's tool id) and `other` (another action), `border` (true draws the border), `color`, `width`, `highlight` |
 | `Field` (in the root's `fields`) | `field:<id>` | `name` (fully qualified), `kind`, `value`, `default`, `flags`, `maxLength`, `options`, `tooltip`, `appearance`, `align`, `actions`, `widgets` (each `page`, `pdfRect`, `state`, `onState`, `locked`, `hidden`, `rotation`) |
 | `Bookmark` (in the root's `bookmarks`, its children in `children`) | `bookmark:<id>` | `title`, `page` (the page's tool id), `open` |
 

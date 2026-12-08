@@ -631,16 +631,16 @@ pub fn tools() -> Vec<ToolDef> {
         t("content.delete", "Delete added content", "Delete an added item (page, index from content.list). Undoable.")
             .destructive()
             .with(schema(json!({ "doc": doc(), "page": { "type": "integer", "minimum": 1 }, "index": { "type": "integer", "minimum": 1 } }), &["doc", "page", "index"])),
-        t("link.list", "List links", "Every link: page, 1-based index (for link.edit/link.delete), frame ({x, y, width, height}, points from the top-left of the page), visible, color (the border colour in the colour space the file writes it in, as link.edit takes it) and where it goes (url or toPage).")
+        t("link.list", "List links", "Every link: page, 1-based index (for link.edit/link.delete), frame ({x, y, width, height}, points from the top-left of the page), border (true when the link draws its border), color (the border colour in the colour space the file writes it in, as link.edit takes it) and where it goes (url or toPage).")
             .ro()
             .with(schema(json!({ "doc": doc() }), &["doc"])),
-        t("link.add", "Add a link", "Add a link over frame on page that opens url or goes to toPage. Appearance: visible (rectangle), color, width 1-3, highlight none/invert/outline/inset. Undoable.")
+        t("link.add", "Add a link", "Add a link over frame on page that opens url or goes to toPage. Appearance: border (true draws the rectangle), color, width 1-3, highlight none/invert/outline/inset. Undoable.")
             .cmd("edit.link")
             .with(schema(
                 json!({
                     "doc": doc(), "page": { "type": "integer", "minimum": 1 }, "frame": rect_param("The link's clickable area."),
                     "url": { "type": "string" }, "toPage": { "type": "integer", "minimum": 1 },
-                    "visible": { "type": "boolean" }, "color": color(), "width": { "type": "number", "unit": "pt" }, "highlight": { "type": "string", "enum": ["none", "invert", "outline", "inset"] },
+                    "border": { "type": "boolean" }, "color": color(), "width": { "type": "number", "unit": "pt" }, "highlight": { "type": "string", "enum": ["none", "invert", "outline", "inset"] },
                 }),
                 &["doc", "page", "frame"],
             )),
@@ -650,7 +650,7 @@ pub fn tools() -> Vec<ToolDef> {
                     "doc": doc(), "page": { "type": "integer", "minimum": 1 }, "index": { "type": "integer", "minimum": 1 },
                     "frame": rect_param("Move/resize the link."),
                     "url": { "type": "string" }, "toPage": { "type": "integer", "minimum": 1 },
-                    "visible": { "type": "boolean" }, "color": color(), "width": { "type": "number", "unit": "pt" }, "highlight": { "type": "string", "enum": ["none", "invert", "outline", "inset"] },
+                    "border": { "type": "boolean" }, "color": color(), "width": { "type": "number", "unit": "pt" }, "highlight": { "type": "string", "enum": ["none", "invert", "outline", "inset"] },
                 }),
                 &["doc", "page", "index"],
             )),
