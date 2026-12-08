@@ -152,10 +152,10 @@ impl Automation {
         };
         let mut out = self.apply(a, edit)?;
         out["marked"] = json!(count);
-        out["pages_marked"] = json!(marks.iter().map(|m| m.0 + 1).collect::<std::collections::BTreeSet<_>>());
-        out["marks_pending"] = json!(self.doc(a)?.redaction_marks());
+        out["pagesMarked"] = json!(marks.iter().map(|m| m.0 + 1).collect::<std::collections::BTreeSet<_>>());
+        out["marksPending"] = json!(self.doc(a)?.redaction_marks());
         if a.get("words").is_some() {
-            out["matched_words"] = json!(matched_words.iter().map(|(w, n)| json!({ "word": w, "marked": n })).collect::<Vec<_>>());
+            out["matchedWords"] = json!(matched_words.iter().map(|(w, n)| json!({ "word": w, "marked": n })).collect::<Vec<_>>());
         }
         Ok(out)
     }
@@ -172,7 +172,7 @@ impl Automation {
         let mut out = self.apply(a, Edit::ApplyRedactions { pages })?;
         let after = self.doc(a)?.redaction_marks();
         out["applied"] = json!(before - after);
-        out["marks_pending"] = json!(after);
+        out["marksPending"] = json!(after);
         Ok(out)
     }
 

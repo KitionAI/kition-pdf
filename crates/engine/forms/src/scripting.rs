@@ -249,7 +249,7 @@ pub fn set_field_script(doc: &mut Document, name: &str, event: &str, js: Option<
         a.set(b"JS".to_vec(), PdfString::text(js));
         Object::Ref(doc.add(Object::Dict(a)))
     };
-    if event == "mouse_up" {
+    if event == "mouseUp" {
         for w in &f.widgets {
             let a = js.map(|j| action(doc, j));
             doc.update_dict(w.obj, |d| match a {

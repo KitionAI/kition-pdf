@@ -437,7 +437,7 @@ fn redaction_codes_join_in_set_order_and_reject_strangers() {
     assert_eq!(foia.overlay(&["(b)(6)", "(b)(1)(A)", "(b)(6)"]), Ok("(b)(1)(A), (b)(6)".into()));
     assert_eq!(foia.overlay(&[]), Ok(String::new()));
     assert_eq!(foia.overlay(&["(b)(6)", "(k)(1)"]), Err("(k)(1)"));
-    let privacy = CodeSet::from_id("privacy-act").unwrap();
+    let privacy = CodeSet::from_id("privacyAct").unwrap();
     assert_eq!(privacy.overlay(&["(k)(7)", "(d)(5)"]), Ok("(d)(5), (k)(7)".into()));
     assert_eq!(CodeSet::from_id("gdpr"), None);
     assert!(CODE_SETS.iter().all(|s| !s.codes.is_empty() && s.codes.iter().all(|c| !c.is_empty())));

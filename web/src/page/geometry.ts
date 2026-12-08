@@ -82,15 +82,15 @@ export type PageField = {
   rect: number[] | null
   type: string
   value?: unknown
-  read_only?: boolean
+  readOnly?: boolean
   required?: boolean
   tooltip?: string
   options?: FieldOption[]
   multiline?: boolean
-  multi_select?: boolean
+  multiSelect?: boolean
   editable?: boolean
-  max_length?: number
-  font_size?: number
+  maxLength?: number
+  fontSize?: number
   widgets?: FieldWidget[]
 }
 
@@ -98,7 +98,7 @@ export type PageField = {
 export function widgetsOf(field: PageField): FieldWidget[] {
   return field.widgets?.length ? field.widgets : [{ page: field.page, rect: field.rect }]
 }
-export type PageLink = { page: number; index: number; rect: number[]; to_page?: number; url?: string; other?: string }
+export type PageLink = { page: number; index: number; rect: number[]; toPage?: number; url?: string; other?: string }
 export type PageObjects = { comments: CommentItem[]; fields: PageField[]; links: PageLink[] }
 
 export const NO_OBJECTS: PageObjects = { comments: [], fields: [], links: [] }

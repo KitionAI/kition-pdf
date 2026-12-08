@@ -26,7 +26,7 @@ fn new_doc() -> PdfDocument {
 fn lasting(doc: &mut PdfDocument) -> Value {
     let mut inspected = run(doc, "file.inspect", json!({}));
     let object = inspected.as_object_mut().unwrap();
-    object.remove("file_size");
+    object.remove("fileSize");
     for key in ["dirty", "doc", "path", "undo", "redo"] {
         object["document"].as_object_mut().unwrap().remove(key);
     }
@@ -100,7 +100,7 @@ fn pages_survive_save_and_reopen() {
     run(&mut doc, "page.rotate", json!({ "pages": [2], "degrees": 90 }));
     run(&mut doc, "page.move", json!({ "pages": [3], "to": 1 }));
     run(&mut doc, "page.setBox", json!({ "pages": [1], "box": "crop", "margins": [10, 10, 10, 10] }));
-    run(&mut doc, "page.number", json!({ "from": 1, "to": 3, "style": "lower-roman", "prefix": "p-" }));
+    run(&mut doc, "page.number", json!({ "from": 1, "to": 3, "style": "lowerRoman", "prefix": "p-" }));
     let pages = run(&mut doc, "file.inspect", json!({}))["pages"].clone();
     assert_eq!(pages.as_array().unwrap().len(), 3, "{pages}");
     assert_eq!(pages[0]["label"], "p-i", "{pages}");

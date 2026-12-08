@@ -307,10 +307,10 @@ impl Automation {
                 }
                 let style = match a.opt_str("style")?.unwrap_or("decimal") {
                     "decimal" => L::Decimal,
-                    "upper-roman" => L::UpperRoman,
-                    "lower-roman" => L::LowerRoman,
-                    "upper-alpha" => L::UpperAlpha,
-                    "lower-alpha" => L::LowerAlpha,
+                    "upperRoman" => L::UpperRoman,
+                    "lowerRoman" => L::LowerRoman,
+                    "upperAlpha" => L::UpperAlpha,
+                    "lowerAlpha" => L::LowerAlpha,
                     "none" => L::None,
                     other => return Err(ToolError::InvalidArgs(format!("unknown style {other:?}"))),
                 };
@@ -471,8 +471,8 @@ impl Automation {
                             ImageEdit::Move([u0[0].min(u1[0]) as f64, u0[1].min(u1[1]) as f64, u0[0].max(u1[0]) as f64, u0[1].max(u1[1]) as f64])
                         }
                         "rotate" => ImageEdit::Rotate(a.opt_int("quarters")?.unwrap_or(1) as i32),
-                        "flip_horizontal" => ImageEdit::Flip { horizontal: true },
-                        "flip_vertical" => ImageEdit::Flip { horizontal: false },
+                        "flipHorizontal" => ImageEdit::Flip { horizontal: true },
+                        "flipVertical" => ImageEdit::Flip { horizontal: false },
                         "delete" => ImageEdit::Delete,
                         "replace" => {
                             let path = self.resolve(a.str("path")?, false)?;
@@ -826,10 +826,10 @@ impl Automation {
                 // A signature signs the revision its byte range ends in.
                 let signed: Vec<&str> =
                     sigs.iter().filter(|s| s.signed && s.signed_len > start && s.signed_len <= *end).map(|s| s.field.as_str()).collect();
-                json!({ "revision": i + 1, "end": end, "bytes": end - start, "signed_by": signed })
+                json!({ "revision": i + 1, "end": end, "bytes": end - start, "signedBy": signed })
             })
             .collect();
-        Ok(json!({ "revisions": list, "unsaved_changes": doc.dirty }))
+        Ok(json!({ "revisions": list, "unsavedChanges": doc.dirty }))
     }
 
     fn doc_initial_view(&mut self, a: &Args) -> Result<Value> {
@@ -852,10 +852,10 @@ impl Automation {
                 "default" => L::Default,
                 "single" => L::SinglePage,
                 "continuous" => L::SinglePageContinuous,
-                "two_up" => L::TwoUp,
-                "two_up_continuous" => L::TwoUpContinuous,
-                "two_up_cover" => L::TwoUpCoverPage,
-                "two_up_continuous_cover" => L::TwoUpContinuousCoverPage,
+                "twoUp" => L::TwoUp,
+                "twoUpContinuous" => L::TwoUpContinuous,
+                "twoUpCover" => L::TwoUpCoverPage,
+                "twoUpContinuousCover" => L::TwoUpContinuousCoverPage,
                 o => return Err(bad(format!("unknown layout {o:?}"))),
             };
         }
@@ -866,10 +866,10 @@ impl Automation {
                 v.magnification = match m.as_str() {
                     "default" => M::Default,
                     "actual" => M::ActualSize,
-                    "fit_page" => M::FitPage,
-                    "fit_width" => M::FitWidth,
-                    "fit_height" => M::FitHeight,
-                    "fit_visible" => M::FitVisible,
+                    "fitPage" => M::FitPage,
+                    "fitWidth" => M::FitWidth,
+                    "fitHeight" => M::FitHeight,
+                    "fitVisible" => M::FitVisible,
                     o => return Err(bad(format!("unknown magnification {o:?}"))),
                 }
             }
@@ -902,18 +902,18 @@ impl Automation {
             };
         }
         let mut out = if v != before { self.apply(a, Edit::SetInitialView(Box::new(v.clone())))? } else { json!({}) };
-        out["initial_view"] = json!({
+        out["initialView"] = json!({
             "navigation": format!("{:?}", v.navigation),
             "layout": format!("{:?}", v.layout),
             "magnification": format!("{:?}", v.magnification),
             "page": v.page + 1,
-            "fit_window": v.fit_window,
-            "center_window": v.center_window,
-            "full_screen": v.full_screen,
-            "display_title": v.display_title,
-            "hide_menubar": v.hide_menubar,
-            "hide_toolbar": v.hide_toolbar,
-            "hide_window_ui": v.hide_window_ui,
+            "fitWindow": v.fit_window,
+            "centerWindow": v.center_window,
+            "fullScreen": v.full_screen,
+            "displayTitle": v.display_title,
+            "hideMenubar": v.hide_menubar,
+            "hideToolbar": v.hide_toolbar,
+            "hideWindowUi": v.hide_window_ui,
             "language": v.language,
             "binding": if v.right_to_left { "right" } else { "left" },
         });
@@ -1084,7 +1084,7 @@ impl Automation {
             },
             _ => {
                 let kind = match a.str("kind")? {
-                    "header_footer" => MarkKind::HeaderFooter,
+                    "headerFooter" => MarkKind::HeaderFooter,
                     "watermark" => MarkKind::Watermark,
                     "background" => MarkKind::Background,
                     other => return Err(ToolError::InvalidArgs(format!("unknown kind {other:?}"))),
@@ -1227,7 +1227,7 @@ impl Automation {
             (None, None) => BoxSpec::Remove,
         };
         let mut out = self.apply(a, Edit::SetPageBox { pages, which, spec })?;
-        out["page_sizes"] = json!(self.doc(a)?.info.pages.iter().map(|p| [p.width, p.height]).collect::<Vec<_>>());
+        out["pageSizes"] = json!(self.doc(a)?.info.pages.iter().map(|p| [p.width, p.height]).collect::<Vec<_>>());
         Ok(out)
     }
 
@@ -1257,9 +1257,9 @@ impl Automation {
                 None => d.changes,
                 Some("none") => Changes::None,
                 Some("pages") => Changes::Pages,
-                Some("fill-sign") => Changes::FillSign,
-                Some("comment-fill-sign") => Changes::CommentFillSign,
-                Some("any-except-extract") => Changes::AnyExceptExtract,
+                Some("fillSign") => Changes::FillSign,
+                Some("commentFillSign") => Changes::CommentFillSign,
+                Some("anyExceptExtract") => Changes::AnyExceptExtract,
                 Some(o) => return Err(ToolError::InvalidArgs(format!("unknown changes {o:?}"))),
             },
             copy: a.opt_bool("copy")?.unwrap_or(d.copy),
@@ -1926,7 +1926,7 @@ fn security(d: &Document) -> Value {
                 "pending": s.pending,
                 "printing": if !p.print() { "none" } else if p.print_high_quality() { "high" } else { "low" },
                 "modify": p.modify(), "assemble": p.assemble(), "copy": p.copy(), "annotate": p.annotate(),
-                "fill_forms": p.fill_forms(), "accessibility": p.extract_for_accessibility(),
+                "fillForms": p.fill_forms(), "accessibility": p.extract_for_accessibility(),
             })
         }
     }
@@ -1941,7 +1941,7 @@ pub(crate) fn summary(d: &Document) -> Value {
         "pages": d.info.pages.len(),
         "dirty": d.dirty,
         "editable": d.read_only_reason.is_none(),
-        "read_only_reason": d.read_only_reason,
+        "readOnlyReason": d.read_only_reason,
         "encrypted": d.info.encrypted,
         "undo": d.can_undo(),
         "redo": d.can_redo(),
@@ -1954,28 +1954,28 @@ fn info(d: &Document) -> Value {
     let page1 = |p: usize| p + 1;
     let mut security = security(d);
     if let Some(s) = d.security_summary() {
-        security["opened_as_owner"] = json!(s.owner);
+        security["openedAsOwner"] = json!(s.owner);
     }
     json!({
         "document": summary(d),
-        "pdf_version": i.pdf_version,
-        "file_size": i.file_size,
+        "pdfVersion": i.pdf_version,
+        "fileSize": i.file_size,
         "title": i.title, "author": i.author, "subject": i.subject, "keywords": i.keywords,
         "creator": i.creator, "producer": i.producer,
         "tagged": i.tagged,
-        "has_javascript": i.has_javascript,
+        "hasJavascript": i.has_javascript,
         // XFA forms: "static" (the PDF's own fields work; the XFA data is ignored) or "dynamic"
         // (laid out from the template by Kition PDF, see xfa_layout; placeholder pages when that failed).
         "xfa": i.xfa.map(|x| match x { kition_pdf_render::Xfa::Static => "static", kition_pdf_render::Xfa::Dynamic => "dynamic" }),
-        "xfa_layout": d.xfa.as_ref().map(|x| json!({ "pages": x.pages, "fields": x.fields, "warnings": x.warnings })),
+        "xfaLayout": d.xfa.as_ref().map(|x| json!({ "pages": x.pages, "fields": x.fields, "warnings": x.warnings })),
         // What was rewritten from, or could not be written to, the XFA data.
-        "xfa_warnings": d.xfa_warnings,
+        "xfaWarnings": d.xfa_warnings,
         "security": security,
         "pages": i.pages.iter().enumerate().map(|(n, p)| json!({
             "page": n + 1, "label": p.label, "width": p.width, "height": p.height, "rotation": p.rotation,
         })).collect::<Vec<_>>(),
         "outline": outline(&i.outline),
-        "outline_more": i.outline_more,
+        "outlineMore": i.outline_more,
         // Rectangles use the tools' convention (top-left of the displayed page, like
         // comment.list and link.list), not raw PDF user space, so they can be fed back to
         // geometry-taking tools.
@@ -1992,7 +1992,7 @@ fn info(d: &Document) -> Value {
                 ("contents", a.contents.clone().map(Value::String)),
                 ("modified", modified),
                 ("name", a.name.clone().map(Value::String)),
-                ("in_reply_to", a.in_reply_to.clone().map(Value::String)),
+                ("inReplyTo", a.in_reply_to.clone().map(Value::String)),
             ];
             for (key, value) in optional {
                 if let Some(value) = value {
@@ -2003,7 +2003,7 @@ fn info(d: &Document) -> Value {
         }).collect::<Vec<_>>(),
         "fields": i.fields.iter().map(|f| json!({
             "name": f.name, "kind": format!("{:?}", f.kind), "value": f.value, "page": f.page.map(page1),
-            "tooltip": f.tooltip, "has_actions": f.has_actions,
+            "tooltip": f.tooltip, "hasActions": f.has_actions,
         })).collect::<Vec<_>>(),
         "links": i.links.iter().map(|l| json!({
             "page": page1(l.page), "rect": view_rect(i, l.page, l.rect),
@@ -2019,7 +2019,7 @@ fn info(d: &Document) -> Value {
                             kition_pdf_render::LayerOp::Toggle => "toggle",
                         },
                     })).collect::<Vec<_>>(),
-                    "preserve_rb": preserve_rb,
+                    "preserveRadioButtons": preserve_rb,
                 }),
                 kition_pdf_render::LinkTarget::Other(o) => json!({ "other": o }),
             },

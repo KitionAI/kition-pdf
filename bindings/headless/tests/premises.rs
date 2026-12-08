@@ -176,7 +176,7 @@ async fn document_settings_hold_the_whole_document() {
     let f = Fixture::new(2);
     let mine = || step("file.setInitialView", json!({ "layout": "single" }));
     case(&f, &[("comment.add", json!({ "page": 2, "type": "note", "at": [300, 300], "body": "theirs" }))], mine(), Want::Applies).await;
-    case(&f, &[("file.setInitialView", json!({ "layout": "two_up" }))], mine(), CHANGED).await;
+    case(&f, &[("file.setInitialView", json!({ "layout": "twoUp" }))], mine(), CHANGED).await;
     case(&f, &[], mine(), Want::Applies).await;
     let protect = || step("file.protect", json!({ "openPassword": "secret" }));
     case(&f, &[("comment.add", json!({ "page": 1, "type": "note", "at": [300, 300], "body": "theirs" }))], protect(), CHANGED).await;
@@ -214,7 +214,7 @@ async fn page_move_holds_the_pages_either_side_of_where_its_pages_go() {
 #[tokio::test(flavor = "multi_thread")]
 async fn field_actions_hold_the_page_they_go_to() {
     let f = Fixture::new(3);
-    let mine = || step("form.setActions", json!({ "field": "F1", "actions": [{ "trigger": "mouse_up", "page": 2 }] }));
+    let mine = || step("form.setActions", json!({ "field": "F1", "actions": [{ "trigger": "mouseUp", "page": 2 }] }));
     case(&f, &[("page.rotate", json!({ "pages": [3], "degrees": 90 }))], mine(), Want::Applies).await;
     case(&f, &[("page.move", json!({ "pages": [2], "to": 3 }))], mine(), Want::Refused("relocated+relocated")).await;
     f.shutdown().await;

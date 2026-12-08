@@ -60,6 +60,7 @@ impl Kind {
 /// Distance and area conversion factors are relative to X (the rectilinear measure
 /// dictionary, ISO 32000-2 §12.9).
 #[derive(Clone, Debug, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct Scale {
     pub x: f64,
     pub y: f64,
@@ -213,6 +214,7 @@ pub fn distance(a: Point, b: Point) -> f64 {
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct Reading {
     pub kind: Kind,
     pub value: f64,

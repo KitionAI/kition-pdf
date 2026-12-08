@@ -53,7 +53,7 @@ const textOf = (value: unknown) => (value == null || typeof value === 'boolean' 
 
 /** The type size a text control shows its field's text in, in points: its own, else what the engine's auto size takes. */
 function pointSize(field: PageField, rect: Rect) {
-  const own = typeof field.font_size === 'number' && field.font_size > 0 ? field.font_size : 0
+  const own = typeof field.fontSize === 'number' && field.fontSize > 0 ? field.fontSize : 0
   if (own) return own
   const inner = rect[3] - rect[1] - 6
   return field.multiline ? 12 : Math.max(4, Math.min(12, inner / 1.15))
@@ -93,7 +93,7 @@ export function FormFields({ fields, pages, view, active, highlight, canFill, fi
   // A field Tab moves to: given the keyboard once it is drawn (after the view brought it in).
   const pending = useRef<{ key: string; select: boolean } | null>(null)
   const [, redraw] = useState(0)
-  const takes = (slot: FieldSlot) => canFill && !slot.field.read_only
+  const takes = (slot: FieldSlot) => canFill && !slot.field.readOnly
   const docRect = (slot: FieldSlot): Rect | null => {
     const area = pages[slot.page - 1]?.area
     return area ? documentRect(area, slot.rect) : null
@@ -363,7 +363,7 @@ function FieldControl({ slot, box, turn, zoom, takes, focused, label, noChoice, 
   }
 
   if (field.type === 'combo' && !field.editable || field.type === 'list') {
-    const many = field.type === 'list' && !!field.multi_select
+    const many = field.type === 'list' && !!field.multiSelect
     const chosen = Array.isArray(field.value) ? field.value.map(String) : text ? [text] : []
     const options = field.options ?? []
     return (
@@ -423,7 +423,7 @@ function FieldControl({ slot, box, turn, zoom, takes, focused, label, noChoice, 
   })
   if (field.multiline) {
     return (
-      <textarea {...common} ref={(element) => { input.current = element }} onFocus={beginText} defaultValue={text} maxLength={field.max_length || undefined} onBlur={(event) => { commit(event.currentTarget); release(); onBlur() }} onKeyDown={textKeys} />
+      <textarea {...common} ref={(element) => { input.current = element }} onFocus={beginText} defaultValue={text} maxLength={field.maxLength || undefined} onBlur={(event) => { commit(event.currentTarget); release(); onBlur() }} onKeyDown={textKeys} />
     )
   }
   return (
@@ -435,7 +435,7 @@ function FieldControl({ slot, box, turn, zoom, takes, focused, label, noChoice, 
         onFocus={beginText}
         defaultValue={text}
         list={listId}
-        maxLength={field.max_length || undefined}
+        maxLength={field.maxLength || undefined}
         autoComplete="off"
         spellCheck={false}
         onBlur={(event) => { commit(event.currentTarget); release(); onBlur() }}

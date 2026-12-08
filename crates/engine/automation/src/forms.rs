@@ -27,7 +27,7 @@ fn format_arg(v: &Value) -> Result<Format> {
             sep: num("separator", 0).min(4),
             neg: num("negative", 0).min(3),
             currency: s("currency").unwrap_or_default(),
-            prepend: !o.get("currency_after").and_then(Value::as_bool).unwrap_or(false),
+            prepend: !o.get("currencyAfter").and_then(Value::as_bool).unwrap_or(false),
         },
         "percent" => Format::Percent { decimals: num("decimals", 2), sep: num("separator", 0).min(4) },
         "date" => Format::Date(s("pattern").unwrap_or_else(|| "mm/dd/yyyy".into())),
@@ -41,13 +41,13 @@ fn format_arg(v: &Value) -> Result<Format> {
     })
 }
 
-/// `{"border": "#FF0000" | "none", "fill": …, "width": 1-3, "style": "solid"|…, "text_color": …,
+/// `{"border": "#FF0000" | "none", "fill": …, "width": 1-3, "style": "solid"|…, "textColor": …,
 /// "font": "helvetica"|"times"|"courier"}`, changing only what is given.
 fn look_arg(v: &Value) -> Result<kition_pdf_engine::FieldLookPatch> {
     use kition_pdf_engine::{BorderStyle, FieldFont, FieldLookPatch};
     let o = v.as_object().ok_or_else(|| bad("appearance must be an object"))?;
     for key in o.keys() {
-        if !["border", "fill", "text_color", "width", "style", "font"].contains(&key.as_str()) {
+        if !["border", "fill", "textColor", "width", "style", "font"].contains(&key.as_str()) {
             return Err(bad(format!("unknown appearance property {key:?}")));
         }
     }
@@ -64,7 +64,7 @@ fn look_arg(v: &Value) -> Result<kition_pdf_engine::FieldLookPatch> {
     Ok(FieldLookPatch {
         border: colour("border")?,
         fill: colour("fill")?,
-        text: colour("text_color")?.map(|c| c.unwrap_or([0.0; 3])),
+        text: colour("textColor")?.map(|c| c.unwrap_or([0.0; 3])),
         width: o
             .get("width")
             .map(|v| {
@@ -241,9 +241,9 @@ impl Automation {
                     "page": w.and_then(|w| w.page).map(|p| p + 1),
                     "rect": rect,
                     "rotation": w.map(|w| w.rotation).unwrap_or(0),
-                    "read_only": f.read_only(),
+                    "readOnly": f.read_only(),
                     "required": f.has(field_flags::REQUIRED),
-                    "font_size": da_size(&f.da),
+                    "fontSize": da_size(&f.da),
                     "widgets": widgets,
                 });
                 let mut more = serde_json::Map::new();
@@ -252,7 +252,7 @@ impl Automation {
                     o.insert("tooltip".into(), json!(t));
                 }
                 if let Some(s) = doc.field_check_style(&f.name) {
-                    o.insert("check_style".into(), json!(s.label().to_lowercase()));
+                    o.insert("checkStyle".into(), json!(s.label().to_lowercase()));
                 }
                 if f.actions.format != Format::None {
                     o.insert("format".into(), format_json(&f.actions.format));
@@ -271,7 +271,7 @@ impl Automation {
                     Calculate::None => {}
                 }
                 if !f.actions.unsupported.is_empty() {
-                    o.insert("unsupported_scripts".into(), json!(f.actions.unsupported));
+                    o.insert("unsupportedScripts".into(), json!(f.actions.unsupported));
                 }
                 match f.kind {
                     FormFieldKind::Radio => {
@@ -279,13 +279,13 @@ impl Automation {
                     }
                     FormFieldKind::Combo | FormFieldKind::List => {
                         o.insert("options".into(), f.options.iter().map(|(e, d)| json!({ "value": e, "label": d })).collect());
-                        o.insert("multi_select".into(), json!(f.has(field_flags::MULTI_SELECT)));
+                        o.insert("multiSelect".into(), json!(f.has(field_flags::MULTI_SELECT)));
                         o.insert("editable".into(), json!(f.has(field_flags::EDIT)));
                     }
                     FormFieldKind::Text => {
                         o.insert("multiline".into(), json!(f.has(field_flags::MULTILINE)));
                         if let Some(m) = f.max_len {
-                            o.insert("max_length".into(), json!(m));
+                            o.insert("maxLength".into(), json!(m));
                         }
                     }
                     _ => {}
@@ -477,16 +477,16 @@ impl Automation {
                         // inverse of their bits.
                         let (bit, inverted) = match k.as_str() {
                             "scroll" => (ff::DO_NOT_SCROLL, true),
-                            "rich_text" => (ff::RICH_TEXT, false),
+                            "richText" => (ff::RICH_TEXT, false),
                             "password" => (ff::PASSWORD, false),
-                            "file_select" => (ff::FILE_SELECT, false),
-                            "spell_check" => (ff::DO_NOT_SPELL_CHECK, true),
+                            "fileSelect" => (ff::FILE_SELECT, false),
+                            "spellCheck" => (ff::DO_NOT_SPELL_CHECK, true),
                             "comb" => (ff::COMB, false),
                             "sort" => (ff::SORT, false),
                             "editable" => (ff::EDIT, false),
-                            "multi_select" => (ff::MULTI_SELECT, false),
-                            "commit_immediately" => (ff::COMMIT_ON_SEL_CHANGE, false),
-                            "radios_in_unison" => (ff::RADIOS_IN_UNISON, false),
+                            "multiSelect" => (ff::MULTI_SELECT, false),
+                            "commitImmediately" => (ff::COMMIT_ON_SEL_CHANGE, false),
+                            "radiosInUnison" => (ff::RADIOS_IN_UNISON, false),
                             other => return Err(bad(format!("unknown flag {other:?}"))),
                         };
                         out.push((bit, on != inverted));
@@ -526,7 +526,7 @@ impl Automation {
                 m => return Err(bad(format!("move must be earlier or later, not {m:?}"))),
             };
             let mut out = self.apply(a, Edit::MoveInTabOrder { name: field.to_owned(), earlier })?;
-            out["tab_order"] = self.tab_sequence(a)?;
+            out["tabOrder"] = self.tab_sequence(a)?;
             return Ok(out);
         }
         let order = match a.str("order")? {
@@ -537,7 +537,7 @@ impl Automation {
             o => return Err(bad(format!("unknown order {o:?} (row, column, structure, annotations)"))),
         };
         let mut out = self.apply(a, Edit::SetTabOrder { pages, order })?;
-        out["tab_order"] = self.tab_sequence(a)?;
+        out["tabOrder"] = self.tab_sequence(a)?;
         Ok(out)
     }
 
@@ -586,7 +586,7 @@ impl Automation {
         let mut out = self.apply(a, Edit::ImportData { name, bytes: std::sync::Arc::new(bytes) })?;
         let doc = self.doc(a)?;
         out["comments"] = json!(doc.info.annotations.len() as i64 - before.0 as i64);
-        out["filled_fields"] = json!(doc.form.iter().filter(|f| !f.value.is_empty()).count());
+        out["filledFields"] = json!(doc.form.iter().filter(|f| !f.value.is_empty()).count());
         Ok(out)
     }
 }

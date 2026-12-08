@@ -30,7 +30,7 @@ impl Pattern {
         match self {
             Pattern::Phone => "phone",
             Pattern::Email => "email",
-            Pattern::CreditCard => "credit-card",
+            Pattern::CreditCard => "creditCard",
             Pattern::Ssn => "ssn",
             Pattern::Date => "date",
         }

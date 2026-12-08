@@ -196,7 +196,7 @@ impl Rule {
                 "Check that the tags read in the order a sighted reader would. Use the Reading Order tool or the Tags panel to correct it.",
             ),
             Rule::PrimaryLanguage => (
-                "primary-language",
+                "primaryLanguage",
                 C::Document,
                 "Primary language",
                 "Text language is specified",
@@ -238,7 +238,7 @@ impl Rule {
                 "Comments, links and fields must be in the tag tree to be announced. Tag the annotations.",
             ),
             Rule::TabOrder => (
-                "tab-order",
+                "tabOrder",
                 C::PageContent,
                 "Tab order",
                 "Tab order is consistent with structure order",

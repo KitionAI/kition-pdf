@@ -1504,9 +1504,9 @@ export function App({ host, phrase }: { host: HostConnection; phrase: Phrases })
     showMatch(answer.matches?.[(answer.current ?? 0) - 1] ?? answer.match ?? null, true)
   }
   const followLink = (link: PageLink) => {
-    if (typeof link.to_page === 'number') {
-      remember(link.to_page - 1)
-      goTo(link.to_page - 1)
+    if (typeof link.toPage === 'number') {
+      remember(link.toPage - 1)
+      goTo(link.toPage - 1)
     } else if (link.url) setLinkAsk(link.url)
     else toast('info', t('linkOther', { kind: link.other ?? '?' }))
   }

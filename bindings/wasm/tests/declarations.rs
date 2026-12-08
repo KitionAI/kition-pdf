@@ -228,7 +228,7 @@ fn writes() -> Vec<(&'static str, Value)> {
         ("page.addText", json!({ "page": 3, "at": [72, 200], "text": "t" })),
         ("form.addField", json!({ "page": 1, "type": "text", "rect": [72, 400, 300, 424], "name": "New" })),
         ("file.setInitialView", json!({ "layout": "single" })),
-        ("page.number", json!({ "from": 1, "to": 2, "style": "upper-roman" })),
+        ("page.number", json!({ "from": 1, "to": 2, "style": "upperRoman" })),
     ]
 }
 
@@ -427,12 +427,7 @@ fn expected() -> Vec<Expected> {
         ("page.insertBlank", json!({ "at": 2 }), &[("page:1", &["*", "width", "height"]), ("page:2", &["*"])], &[]),
         ("page.setBox", json!({ "pages": [2], "box": "crop", "margins": [10, 10, 10, 10] }), &[("page:2", G)], &[]),
         ("page.addText", json!({ "page": 3, "at": [72, 200], "text": "t" }), &[("page:3", G)], &[]),
-        (
-            "page.number",
-            json!({ "from": 1, "to": 2, "style": "upper-roman" }),
-            &[("page:1", &["*"]), ("page:2", &["*"]), ("page:3", &["label"])],
-            &[],
-        ),
+        ("page.number", json!({ "from": 1, "to": 2, "style": "upperRoman" }), &[("page:1", &["*"]), ("page:2", &["*"]), ("page:3", &["label"])], &[]),
         ("file.setWatermark", json!({ "text": "W", "pages": [1] }), &[("page:1", G)], &[]),
         ("file.setHeaderFooter", json!({ "headerLeft": "H" }), &[("page:1", G), ("page:2", G), ("page:3", G)], &[]),
         // content.rs / links.rs: items of a page by index, no id: the page and the entry.

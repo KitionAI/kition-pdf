@@ -22,11 +22,11 @@ type FieldItem = {
   page: number
   type: string
   value: unknown
-  read_only?: boolean
+  readOnly?: boolean
   required?: boolean
   tooltip?: string
   options?: FieldOption[]
-  multi_select?: boolean
+  multiSelect?: boolean
   editable?: boolean
   multiline?: boolean
 }
@@ -111,7 +111,7 @@ function Fields({ onPage }: { onPage: (index: number) => void }) {
   return (
     <div className="pdf-fields">
       {items.map((field) => {
-        const off = field.read_only || !canFill
+        const off = field.readOnly || !canFill
         const id = `pdf-field-${field.name}`
         const key = `${field.name}:${JSON.stringify(field.value ?? null)}`
         const text = field.value == null ? '' : String(field.value)
@@ -175,7 +175,7 @@ function Fields({ onPage }: { onPage: (index: number) => void }) {
             />
           )
         } else if (kind === 'combo' || kind === 'list') {
-          const many = kind === 'list' && field.multi_select
+          const many = kind === 'list' && field.multiSelect
           const chosen = Array.isArray(field.value) ? field.value.map(String) : text ? [text] : []
           control = (
             <Select

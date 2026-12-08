@@ -64,12 +64,12 @@ impl Hidden {
             Hidden::Metadata => "metadata",
             Hidden::Attachments => "attachments",
             Hidden::Comments => "comments",
-            Hidden::FormFields => "form-fields",
-            Hidden::HiddenText => "hidden-text",
-            Hidden::HiddenLayers => "hidden-layers",
+            Hidden::FormFields => "formFields",
+            Hidden::HiddenText => "hiddenText",
+            Hidden::HiddenLayers => "hiddenLayers",
             Hidden::Bookmarks => "bookmarks",
-            Hidden::LinksActionsScripts => "links-actions-scripts",
-            Hidden::PrivateData => "private-data",
+            Hidden::LinksActionsScripts => "linksActionsScripts",
+            Hidden::PrivateData => "privateData",
         }
     }
 

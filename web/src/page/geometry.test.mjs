@@ -11,7 +11,7 @@ const objects = {
     { id: 'locked', page: 2, index: 1, type: 'Square', rect: [10, 10, 50, 50], locked: true },
   ],
   fields: [{ name: 'city', page: 1, type: 'text', rect: [400, 50, 500, 70] }],
-  links: [{ page: 1, index: 1, rect: [300, 300, 400, 312], to_page: 2 }, { page: 1, index: 2, rect: [300, 400, 400, 412], url: 'https://example.org' }],
+  links: [{ page: 1, index: 1, rect: [300, 300, 400, 312], toPage: 2 }, { page: 1, index: 2, rect: [300, 400, 400, 412], url: 'https://example.org' }],
 }
 
 test('a document point finds its page and the page-local point; between pages none', () => {

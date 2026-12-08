@@ -69,7 +69,7 @@ impl Automation {
                 let rect = [v0[0].min(v1[0]), v0[1].min(v1[1]), v0[0].max(v1[0]), v0[1].max(v1[1])].map(|x| (x * 100.0).round() / 100.0);
                 let mut v = json!({ "page": l.page + 1, "index": l.index + 1, "rect": rect, "visible": l.style.visible });
                 match &l.action {
-                    LinkAction::Page(p) => v["to_page"] = json!(p + 1),
+                    LinkAction::Page(p) => v["toPage"] = json!(p + 1),
                     LinkAction::Uri(u) => v["url"] = json!(u),
                     LinkAction::Other(o) => v["other"] = json!(o),
                 }

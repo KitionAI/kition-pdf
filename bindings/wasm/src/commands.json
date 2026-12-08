@@ -89,7 +89,7 @@
        "step": {
         "type": "string"
        },
-       "takes_arg": {
+       "takesArg": {
         "type": "boolean"
        }
       },
@@ -304,7 +304,7 @@
       "path": {
        "type": "json"
       },
-      "read_only_reason": {
+      "readOnlyReason": {
        "type": "json"
       },
       "redo": {
@@ -334,13 +334,13 @@
     "fields": {
      "type": "array"
     },
-    "file_size": {
+    "fileSize": {
      "type": "number"
     },
     "fonts": {
      "type": "array"
     },
-    "has_javascript": {
+    "hasJavascript": {
      "type": "boolean"
     },
     "keywords": {
@@ -373,7 +373,7 @@
     "outline": {
      "type": "array"
     },
-    "outline_more": {
+    "outlineMore": {
      "type": "boolean"
     },
     "pages": {
@@ -400,7 +400,7 @@
      },
      "type": "array"
     },
-    "pdf_version": {
+    "pdfVersion": {
      "type": "string"
     },
     "producer": {
@@ -433,10 +433,10 @@
     "xfa": {
      "type": "json"
     },
-    "xfa_layout": {
+    "xfaLayout": {
      "type": "json"
     },
-    "xfa_warnings": {
+    "xfaWarnings": {
      "type": "array"
     }
    },
@@ -483,7 +483,7 @@
       "path": {
        "type": "json"
       },
-      "read_only_reason": {
+      "readOnlyReason": {
        "type": "json"
       },
       "redo": {
@@ -498,13 +498,13 @@
     "fields": {
      "type": "array"
     },
-    "file_size": {
+    "fileSize": {
      "type": "number"
     },
     "fonts": {
      "type": "array"
     },
-    "has_javascript": {
+    "hasJavascript": {
      "type": "boolean"
     },
     "keywords": {
@@ -519,7 +519,7 @@
     "outline": {
      "type": "array"
     },
-    "outline_more": {
+    "outlineMore": {
      "type": "boolean"
     },
     "pages": {
@@ -546,7 +546,7 @@
      },
      "type": "array"
     },
-    "pdf_version": {
+    "pdfVersion": {
      "type": "string"
     },
     "producer": {
@@ -579,10 +579,10 @@
     "xfa": {
      "type": "json"
     },
-    "xfa_layout": {
+    "xfaLayout": {
      "type": "json"
     },
-    "xfa_warnings": {
+    "xfaWarnings": {
      "type": "array"
     }
    },
@@ -648,10 +648,10 @@
       "area": {
        "type": "number"
       },
-      "delta_x": {
+      "deltaX": {
        "type": "number"
       },
-      "delta_y": {
+      "deltaY": {
        "type": "number"
       },
       "kind": {
@@ -675,13 +675,13 @@
     "scale": {
      "additionalProperties": true,
      "properties": {
-      "area_factor": {
+      "areaFactor": {
        "type": "number"
       },
-      "area_unit": {
+      "areaUnit": {
        "type": "string"
       },
-      "distance_factor": {
+      "distanceFactor": {
        "type": "number"
       },
       "precision": {
@@ -730,7 +730,7 @@
   "output": {
    "additionalProperties": true,
    "properties": {
-    "intersection_limited": {
+    "intersectionLimited": {
      "type": "boolean"
     },
     "segments": {
@@ -803,7 +803,7 @@
      },
      "type": "array"
     },
-    "search_dirs": {
+    "searchDirs": {
      "items": {
       "type": "string"
      },
@@ -860,7 +860,7 @@
     "declared": {
      "additionalProperties": true,
      "properties": {
-      "output_intents": {
+      "outputIntents": {
        "type": "array"
       },
       "pdfa": {
@@ -917,7 +917,7 @@
        "revision": {
         "type": "number"
        },
-       "signed_by": {
+       "signedBy": {
         "items": {
          "type": "string"
         },
@@ -928,7 +928,7 @@
      },
      "type": "array"
     },
-    "unsaved_changes": {
+    "unsavedChanges": {
      "type": "boolean"
     }
    },
@@ -959,7 +959,7 @@
   "output": {
    "additionalProperties": true,
    "properties": {
-    "all_valid": {
+    "allValid": {
      "type": "boolean"
     },
     "count": {

@@ -1353,7 +1353,7 @@ pub fn under(command: &str, params: &Value, objects: &Projection) -> Under {
             }
         }
         // `tab-order`: every page's `/Tabs`.
-        "accessibility.fix" if params.get("rule").and_then(Value::as_str) == Some("tab-order") => h.all_pages(&[]),
+        "accessibility.fix" if params.get("rule").and_then(Value::as_str) == Some("tabOrder") => h.all_pages(&[]),
         // The page the document opens at, by number.
         "file.setInitialView" => {
             for number in page("page") {
@@ -1555,7 +1555,7 @@ pub fn region(command: &str, params: &Value, objects: &Projection) -> Option<Val
         }
         "accessibility.fix" => match params.get("rule").and_then(Value::as_str) {
             Some("title") => vec![json!(["view"]), json!(["info"])],
-            Some("tab-order") => Vec::new(),
+            Some("tabOrder") => Vec::new(),
             _ => vec![json!(["view"])],
         },
         // ---- Writes that change nothing of the document: a view setting (`comment.hide`), a

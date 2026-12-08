@@ -34,7 +34,7 @@ pub const CODE_SETS: [CodeSet; 2] = [
         ],
     },
     CodeSet {
-        id: "privacy-act",
+        id: "privacyAct",
         name: "U.S. Privacy Act",
         codes: &["(d)(5)", "(j)(1)", "(j)(2)", "(k)(1)", "(k)(2)", "(k)(3)", "(k)(4)", "(k)(5)", "(k)(6)", "(k)(7)"],
     },

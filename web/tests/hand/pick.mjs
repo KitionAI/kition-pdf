@@ -81,7 +81,7 @@ try {
     await kit.getByTestId('command-dialog-run').click()
     await until(async () => (await dialog().count()) === 0, 40)
     const links = (await ask('link.list')).links ?? []
-    const made = links.find((link) => link.page === 1 && link.to_page === 3)
+    const made = links.find((link) => link.page === 1 && link.toPage === 3)
     await step('Run makes the link where the box was dragged', !!made && near(made.rect, rect, 0.6), JSON.stringify(links))
   })
 

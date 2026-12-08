@@ -75,7 +75,7 @@ fn a_button_caption_takes_its_text_colour() {
     let mut doc = form();
     let black_before = button_pixels(&doc, [0, 0, 0]);
     assert!(black_before > 20, "the caption draws in black at first ({black_before})");
-    run(&mut doc, "form.setProps", json!({ "field": "send", "appearance": { "fill": "#5645d4", "border": "none", "text_color": "#ffffff" } }));
+    run(&mut doc, "form.setProps", json!({ "field": "send", "appearance": { "fill": "#5645d4", "border": "none", "textColor": "#ffffff" } }));
     assert_eq!(button_pixels(&doc, [0, 0, 0]), 0, "no black caption is left");
     let white = button_pixels(&doc, [255, 255, 255]);
     assert!(white > 20, "the caption draws in white ({white})");

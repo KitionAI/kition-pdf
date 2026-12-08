@@ -17,9 +17,9 @@ fn status_id(s: Status) -> &'static str {
 fn category_id(c: Category) -> &'static str {
     match c {
         Category::Document => "document",
-        Category::PageContent => "page_content",
+        Category::PageContent => "pageContent",
         Category::Forms => "forms",
-        Category::AlternateText => "alternate_text",
+        Category::AlternateText => "alternateText",
         Category::Tables => "tables",
         Category::Lists => "lists",
         Category::Headings => "headings",
@@ -203,7 +203,7 @@ impl Automation {
         use kition_pdf_engine::ocr;
         let dirs: Vec<String> = ocr::Models::search_dirs().iter().map(|d| d.to_string_lossy().into_owned()).collect();
         let langs: Vec<Value> = ocr::LANGUAGES.iter().map(|(c, n)| json!({ "code": c, "name": n })).collect();
-        Ok(json!({ "available": ocr::available(), "search_dirs": dirs, "languages": langs }))
+        Ok(json!({ "available": ocr::available(), "searchDirs": dirs, "languages": langs }))
     }
 }
 
@@ -217,7 +217,7 @@ fn request_json(r: &kition_pdf_engine::js::Request) -> Value {
         R::Submit(u) => json!({ "submit": u }),
         R::Focus(f) => json!({ "focus": f }),
         R::Beep => json!({ "beep": true }),
-        R::SaveAs => json!({ "save_as": true }),
+        R::SaveAs => json!({ "saveAs": true }),
     }
 }
 
@@ -294,7 +294,7 @@ impl Automation {
             "level": level.label(),
             "compliant": issues.is_empty(),
             "issues": issues,
-            "declared": { "pdfa": d.pdfa.map(|(p, c)| format!("PDF/A-{p}{}", c.to_lowercase())), "pdfua": d.pdfua, "output_intents": d.output_intents },
+            "declared": { "pdfa": d.pdfa.map(|(p, c)| format!("PDF/A-{p}{}", c.to_lowercase())), "pdfua": d.pdfua, "outputIntents": d.output_intents },
         }))
     }
 
@@ -312,7 +312,7 @@ impl Automation {
             .iter()
             .map(|a| json!({ "name": a.name, "description": a.description, "steps": a.steps.iter().map(step_json).collect::<Vec<_>>() }))
             .collect();
-        let steps: Vec<Value> = Step::all().iter().map(|s| json!({ "step": s.id(), "label": s.label(), "takes_arg": s.arg().is_some() })).collect();
+        let steps: Vec<Value> = Step::all().iter().map(|s| json!({ "step": s.id(), "label": s.label(), "takesArg": s.arg().is_some() })).collect();
         Ok(json!({ "actions": actions, "steps": steps }))
     }
 
@@ -402,8 +402,8 @@ impl Automation {
             "replaced": c.count(Kind::Replaced),
             "inserted": c.count(Kind::Inserted),
             "deleted": c.count(Kind::Deleted),
-            "old_words": c.old_words,
-            "new_words": c.new_words,
+            "oldWords": c.old_words,
+            "newWords": c.new_words,
             "changes": list,
         }))
     }

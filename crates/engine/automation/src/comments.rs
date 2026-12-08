@@ -97,7 +97,50 @@ pub(crate) fn parse_color(s: &str) -> Result<Rgb> {
     Ok([c(0), c(2), c(4)])
 }
 
-const ENDING_NAMES: &str = "None, Square, Circle, Diamond, OpenArrow, ClosedArrow, Butt, ROpenArrow, RClosedArrow, Slash";
+const ENDING_NAMES: &str = "none, square, circle, diamond, openArrow, closedArrow, butt, reverseOpenArrow, reverseClosedArrow, slash";
+
+/// A line ending's word in the commands (the file's own name, `ROpenArrow`, is written only by the
+/// annotation code).
+pub(crate) fn ending_word(ending: LineEnding) -> &'static str {
+    match ending {
+        LineEnding::None => "none",
+        LineEnding::Square => "square",
+        LineEnding::Circle => "circle",
+        LineEnding::Diamond => "diamond",
+        LineEnding::OpenArrow => "openArrow",
+        LineEnding::ClosedArrow => "closedArrow",
+        LineEnding::Butt => "butt",
+        LineEnding::ROpenArrow => "reverseOpenArrow",
+        LineEnding::RClosedArrow => "reverseClosedArrow",
+        LineEnding::Slash => "slash",
+    }
+}
+
+/// The word a command gives for a PDF name: its first letter in lower case (`NewParagraph` ->
+/// `newParagraph`, `PushPin` -> `pushPin`).
+pub(crate) fn lower_first(name: &str) -> String {
+    let mut chars = name.chars();
+    chars.next().map(|first| first.to_ascii_lowercase().to_string() + chars.as_str()).unwrap_or_default()
+}
+
+/// A stamp's word in the commands: its label in lower camel case (`For Public Release` ->
+/// `forPublicRelease`).
+pub(crate) fn stamp_word(label: &str) -> String {
+    let mut out = String::new();
+    for (i, part) in label.split([' ', '-']).filter(|p| !p.is_empty()).enumerate() {
+        let mut chars = part.chars();
+        if let Some(first) = chars.next() {
+            if i == 0 {
+                out.push(first.to_ascii_lowercase());
+                out.extend(chars.map(|c| c.to_ascii_lowercase()));
+            } else {
+                out.push(first.to_ascii_uppercase());
+                out.extend(chars.map(|c| c.to_ascii_lowercase()));
+            }
+        }
+    }
+    out
+}
 
 fn line_endings(a: &Args) -> Result<Option<Vec<LineEnding>>> {
     let Some(v) = a.get("endings") else { return Ok(None) };
@@ -108,7 +151,10 @@ fn line_endings(a: &Args) -> Result<Option<Vec<LineEnding>>> {
     arr.iter()
         .map(|item| {
             let name = item.as_str().ok_or_else(|| ToolError::InvalidArgs("endings must be line-ending names".into()))?;
-            LineEnding::parse(name).ok_or_else(|| ToolError::InvalidArgs(format!("unknown line ending {name:?} ({ENDING_NAMES})")))
+            LineEnding::ALL
+                .into_iter()
+                .find(|ending| ending_word(*ending) == name)
+                .ok_or_else(|| ToolError::InvalidArgs(format!("endings: unknown line ending {name:?}; use one of {ENDING_NAMES}")))
         })
         .collect::<Result<Vec<_>>>()
         .map(Some)
@@ -200,7 +246,7 @@ impl Automation {
         };
         Ok(vec![
             Content::Json(json!({ "page": page + 1, "index": index + 1, "rect": rect_to_view(info, annotation.rect), "rotation": info.rotation,
-                "image_rotation": (i64::from(info.rotation) - preview.turn).rem_euclid(360),
+                "imageRotation": (i64::from(info.rotation) - preview.turn).rem_euclid(360),
                 "layer": layer, "opacity": preview.opacity, "dpi": dpi })),
             image,
         ])
@@ -422,18 +468,40 @@ impl Automation {
                 "note" => {
                     let [x, y] = at("a note")?;
                     let icon = match a.opt_str("icon")? {
-                        Some(n) => NoteIcon::from_name(n).ok_or_else(|| ToolError::InvalidArgs(format!("unknown icon {n:?}")))?,
+                        Some(n) => [
+                            NoteIcon::Comment,
+                            NoteIcon::Note,
+                            NoteIcon::Help,
+                            NoteIcon::Insert,
+                            NoteIcon::Key,
+                            NoteIcon::NewParagraph,
+                            NoteIcon::Paragraph,
+                        ]
+                        .into_iter()
+                        .find(|icon| lower_first(icon.name()) == n)
+                        .ok_or_else(|| {
+                            ToolError::InvalidArgs(format!(
+                                "icon: unknown note icon {n:?}; use one of comment, note, help, insert, key, newParagraph, paragraph"
+                            ))
+                        })?,
                         None => NoteIcon::Comment,
                     };
                     Shape::Note { at: icon_anchor(&info, x, y), icon }
                 }
                 "stamp" => {
-                    let want = a.opt_str("stamp")?.unwrap_or("approved").to_ascii_lowercase().replace([' ', '-', '_'], "");
+                    let want = a.opt_str("stamp")?.unwrap_or("approved");
                     let dynamic = a.opt_bool("dynamic")?.unwrap_or(false);
                     let stamp = StampKind::ALL
                         .into_iter()
-                        .find(|k| k.label().to_ascii_lowercase().replace(' ', "") == want && ((k.group() == StampGroup::Dynamic) == dynamic))
-                        .ok_or_else(|| ToolError::InvalidArgs(format!("unknown stamp {want:?} (see the tool description)")))?;
+                        .find(|k| stamp_word(k.label()) == want && ((k.group() == StampGroup::Dynamic) == dynamic))
+                        .ok_or_else(|| {
+                            let words: Vec<String> = StampKind::ALL
+                                .into_iter()
+                                .filter(|k| (k.group() == StampGroup::Dynamic) == dynamic)
+                                .map(|k| stamp_word(k.label()))
+                                .collect();
+                            ToolError::InvalidArgs(format!("stamp: unknown stamp {want:?}; use one of {}", words.join(", ")))
+                        })?;
                     let (w, h) = stamp.size();
                     let [x, y] = at("a stamp (its centre)")?;
                     let rect = rect_to_user(&info, [x - w / 2.0, y - h / 2.0, x + w / 2.0, y + h / 2.0]);
@@ -519,8 +587,9 @@ impl Automation {
                     let data = crate::read_file(&path)?;
                     let file = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
                     let icon = match a.opt_str("icon")? {
-                        Some(n) => kition_pdf_engine::AttachIcon::from_name(n)
-                            .ok_or_else(|| ToolError::InvalidArgs(format!("unknown icon {n:?} (PushPin, Paperclip, Graph, Tag)")))?,
+                        Some(n) => kition_pdf_engine::AttachIcon::ALL.into_iter().find(|icon| lower_first(icon.name()) == n).ok_or_else(|| {
+                            ToolError::InvalidArgs(format!("icon: unknown attachment icon {n:?}; use one of pushPin, paperclip, graph, tag"))
+                        })?,
                         None => kition_pdf_engine::AttachIcon::PushPin,
                     };
                     Shape::Attachment { at: icon_anchor(&info, x, y), icon, file, data }

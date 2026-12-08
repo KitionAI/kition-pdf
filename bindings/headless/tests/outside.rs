@@ -525,7 +525,7 @@ fn colleague2(f: &Fixture, kind: usize, id: &Value, other: &Value, link: &Value)
             f.colleague(&[("content.set", json!({ "page": 2, "index": 1, "text": "Theirs 2" }))]);
         }
         15 => {
-            f.colleague(&[("file.setInitialView", json!({ "layout": "two_up" }))]);
+            f.colleague(&[("file.setInitialView", json!({ "layout": "twoUp" }))]);
         }
         _ => {
             f.colleague(&kind_steps(kind, id, other));

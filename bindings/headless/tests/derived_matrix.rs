@@ -303,7 +303,7 @@ fn mine(bytes: &[u8], d: Derived) -> Value {
     let textbox = dictionary(&cos, annot(&cos, 2, "FreeText")).get(b"NM").unwrap().as_string().unwrap().to_text();
     match d {
         BlankSize => step("page.insertBlank", json!({"at":2})),
-        Labels => step("page.number", json!({"from":2,"to":2,"style":"upper-roman"})),
+        Labels => step("page.number", json!({"from":2,"to":2,"style":"upperRoman"})),
         HeaderTotal => step("file.setHeaderFooter", json!({"pages":[2],"footerCenter":"<<1>> of <<n>>"})),
         HeaderNumber => step("file.setHeaderFooter", json!({"pages":[2],"headerCenter":"<<1>>"})),
         Calculation => step("form.fill", json!({"values":{"F3":"15"}})),

@@ -24,10 +24,10 @@ pub(crate) fn cert_json(c: &Certificate) -> Value {
         "issuer": c.issuer.display(),
         "email": c.subject.email(),
         "serial": c.serial_hex(),
-        "valid_from": c.not_before.to_string(),
-        "valid_to": c.not_after.to_string(),
+        "validFrom": c.not_before.to_string(),
+        "validTo": c.not_after.to_string(),
         "key": c.public_key.describe(),
-        "self_signed": c.is_self_signed(),
+        "selfSigned": c.is_self_signed(),
         "sha256": c.fingerprint(),
     })
 }
@@ -64,10 +64,10 @@ impl Automation {
             "rect": rect,
             "visible": s.visible,
             "revision": s.revision,
-            "sub_filter": s.sub_filter,
+            "subFilter": s.sub_filter,
             "algorithm": s.algorithm,
             "timestamp": s.timestamp,
-            "timestamp_time": s.timestamp_time.map(|t| t.to_string()),
+            "timestampTime": s.timestamp_time.map(|t| t.to_string()),
             "modification": modification,
             "changes": changes,
             "details": s.details,
@@ -79,7 +79,7 @@ impl Automation {
         let list: Vec<Value> = doc.signatures.iter().map(|s| self.sig_json(a, s)).collect::<Result<_>>()?;
         let signed = doc.signatures.iter().filter(|s| s.signed).count();
         let all_valid = signed > 0 && doc.signatures.iter().filter(|s| s.signed).all(|s| s.status == SignatureStatus::Valid);
-        Ok(json!({ "count": list.len(), "signed": signed, "all_valid": all_valid, "signatures": list }))
+        Ok(json!({ "count": list.len(), "signed": signed, "allValid": all_valid, "signatures": list }))
     }
 
     pub(crate) fn sign_id_create(&mut self, a: &Args) -> Result<Value> {

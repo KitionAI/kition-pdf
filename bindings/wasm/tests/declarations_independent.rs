@@ -122,7 +122,7 @@ fn readings(doc: &mut PdfDocument) -> Vec<Row> {
         // page.number: the existing label ranges and the number page `to`+1 showed (labels.rs).
         row(
             "page.number",
-            json!({ "from": 1, "to": 2, "style": "upper-roman" }),
+            json!({ "from": 1, "to": 2, "style": "upperRoman" }),
             &[("page:1", STAR), ("page:2", STAR), ("page:3", &["label"])],
             &[("pdf", "pages")],
             &[],
@@ -270,7 +270,7 @@ fn readings(doc: &mut PdfDocument) -> Vec<Row> {
         // An action going to a page names it by number (forms set_field_actions). was: the field only.
         row(
             "form.setActions",
-            json!({ "field": "F1", "actions": [{ "trigger": "mouse_up", "page": 2 }] }),
+            json!({ "field": "F1", "actions": [{ "trigger": "mouseUp", "page": 2 }] }),
             &[("field:F1", &["actions", "name"]), ("page:2", STAR)],
             &[("pdf", "pages")],
             &[],
@@ -379,10 +379,10 @@ fn readings(doc: &mut PdfDocument) -> Vec<Row> {
         // not a place in the list. was: the n-th entry of the list.
         row("accessibility.setAlt", json!({ "figure": 1, "alt": "a" }), &[], &[], &["entry"]),
         // primary-language: /Lang, rewriting the whole initial view it reads. was: the whole document.
-        row("accessibility.fix", json!({ "rule": "primary-language", "value": "en" }), &[], &[], &["view"]),
+        row("accessibility.fix", json!({ "rule": "primaryLanguage", "value": "en" }), &[], &[], &["view"]),
         row("accessibility.fix", json!({ "rule": "title", "value": "T" }), &[], &[], &["view", "info"]),
         // tab-order: /Tabs on every page.
-        row("accessibility.fix", json!({ "rule": "tab-order" }), &pages(STAR), &[("pdf", "pages")], &[]),
+        row("accessibility.fix", json!({ "rule": "tabOrder" }), &pages(STAR), &[("pdf", "pages")], &[]),
         // ---- Document settings.
         // file.properties with set: the information dictionary it reads and rewrites.
         row("file.properties", json!({ "set": { "title": "T" } }), &[], &[], &["info"]),

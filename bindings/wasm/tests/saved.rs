@@ -66,7 +66,7 @@ fn writes() -> Vec<(&'static str, Value)> {
         ("link.add", json!({ "page": 1, "rect": [10.1, 10.2, 50.3, 30.4], "url": "https://example.com/x" })),
         ("page.setBox", json!({ "pages": [1], "box": "crop", "margins": [10.5, 10.5, 10.5, 10.5] })),
         ("content.set", json!({ "page": 1, "index": 1, "text": "updated" })),
-        ("page.number", json!({ "from": 1, "to": 1, "style": "upper-roman" })),
+        ("page.number", json!({ "from": 1, "to": 1, "style": "upperRoman" })),
     ]
 }
 

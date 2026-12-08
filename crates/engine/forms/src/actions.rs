@@ -33,12 +33,12 @@ impl Trigger {
     /// Snake-case id (agents).
     pub fn id(self) -> &'static str {
         match self {
-            Trigger::MouseUp => "mouse_up",
-            Trigger::MouseDown => "mouse_down",
-            Trigger::MouseEnter => "mouse_enter",
-            Trigger::MouseExit => "mouse_exit",
-            Trigger::OnFocus => "on_focus",
-            Trigger::OnBlur => "on_blur",
+            Trigger::MouseUp => "mouseUp",
+            Trigger::MouseDown => "mouseDown",
+            Trigger::MouseEnter => "mouseEnter",
+            Trigger::MouseExit => "mouseExit",
+            Trigger::OnFocus => "onFocus",
+            Trigger::OnBlur => "onBlur",
         }
     }
 
