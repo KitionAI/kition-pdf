@@ -91,7 +91,7 @@ does pages, links, fields and bookmarks:
   thread is a top-level comment annotation and every annotation under it (`/IRT`, through replies
   to replies); its comments are the annotation and the replies that are not state replies, in
   document order (by page, then by top edge, then by place in `/Annots`); it is `resolved` when its
-  last review state reply sets a state other than `None`. The anchor is `{ page, point, label }`
+  last review state reply sets a state other than `none`. The anchor is `{ page, point, label }`
   (KitCommon CM-C3): the page's number as text, the top-left of the annotation's rectangle in view
   space, and `Page <n>`. A comment's `author` is `/KitionAuthor`, else `/T`, else empty; `name` is
   `/T`; `body` is `/Contents`; `created` is `/M` as ISO 8601 UTC (empty when the file has none).
