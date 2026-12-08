@@ -454,7 +454,7 @@ pub fn tools() -> Vec<ToolDef> {
                 "appearance": { "type": "object", "description": "Appearance tab: border, fill, textColor ({\"rgb\": \"#RRGGBB\"} or \"none\"), width (0–12 points; 1 thin, 2 medium, 3 thick), style (solid, dashed, beveled, inset, underline), font (helvetica, times, courier)." },
                 "format": { "oneOf": [{ "type": "object" }, { "type": "string", "enum": ["none"] }], "description": "Format tab: {\"kind\": \"number\", \"decimals\": 2, \"currency\": \"$\", \"separator\": 0-4, \"negative\": 0-3}, {\"kind\": \"percent\"}, {\"kind\": \"date\"|\"time\", \"pattern\": \"mm/dd/yyyy\"}, {\"kind\": \"zip\"|\"zip4\"|\"phone\"|\"ssn\"}, {\"kind\": \"mask\", \"mask\": \"AA-9999\"}, or \"none\"." },
                 "validate": { "oneOf": [{ "type": "object" }, { "type": "string", "enum": ["none"] }], "description": "Validate tab: {\"min\": 0, \"max\": 100} (either may be left out) or \"none\"." },
-                "calculate": { "oneOf": [{ "type": "object" }, { "type": "string", "enum": ["none"] }], "description": "Calculate tab: {\"op\": \"sum\"|\"product\"|\"average\"|\"min\"|\"max\", \"fields\": [\"a\", \"b\"]}, {\"notation\": \"Price * Qty\"} (simplified field notation), or \"none\"." },
+                "calculate": { "oneOf": [{ "type": "object" }, { "type": "string", "enum": ["none"] }], "description": "Calculate tab: {\"operation\": \"sum\"|\"product\"|\"average\"|\"minimum\"|\"maximum\", \"fields\": [\"a\", \"b\"]}, {\"notation\": \"Price * Qty\"} (simplified field notation), or \"none\"." },
             }),
             &["doc"],
         );
@@ -598,7 +598,7 @@ pub fn tools() -> Vec<ToolDef> {
             json!({ "doc": doc(), "page": { "type": "integer", "minimum": 1 }, "path": { "type": "string" }, "frame": rect_param("Where the image goes.") }),
             &["doc", "page", "path"],
         )),
-        t("content.set", "Edit added content", "Move/resize (frame), retype (text) or restyle (fontFamily, fontSize, bold, italic, color, align) an added item (page, index from content.list). Images: rotation (0, 90, 180 or 270 degrees, clockwise, as content.list reads it), flipH / flipV (toggle), crop [left, bottom, right, top] as fractions trimmed, image (a file that replaces the picture). Undoable.")
+        t("content.set", "Edit added content", "Move/resize (frame), retype (text) or restyle (fontFamily, fontSize, bold, italic, color, align) an added item (page, index from content.list). Images: rotation (0, 90, 180 or 270 degrees, clockwise, as content.list reads it), flipH / flipV (whether it is mirrored, as content.list reads it), crop [left, bottom, right, top] as fractions trimmed, image (a file that replaces the picture). Undoable.")
             .with(schema(
                 json!({
                     "doc": doc(), "page": { "type": "integer", "minimum": 1 }, "index": { "type": "integer", "minimum": 1 },
@@ -606,7 +606,7 @@ pub fn tools() -> Vec<ToolDef> {
                     "fontFamily": { "type": "string", "description": "helvetica, times, courier, or a document font's family name." }, "fontSize": { "type": "number", "unit": "pt", "minimum": 1, "maximum": 500 },
                     "bold": { "type": "boolean" }, "italic": { "type": "boolean" }, "color": color(),
                     "align": { "type": "string", "enum": ["left", "center", "right", "justify"] },
-                    "rotation": { "type": "integer", "unit": "deg", "enum": [0, 90, 180, 270], "description": "How far the image is turned, clockwise, as content.list reads it." }, "flipH": { "type": "boolean", "description": "Mirror the image left to right (toggles)." }, "flipV": { "type": "boolean", "description": "Mirror the image top to bottom (toggles)." },
+                    "rotation": { "type": "integer", "unit": "deg", "enum": [0, 90, 180, 270], "description": "How far the image is turned, clockwise, as content.list reads it." }, "flipH": { "type": "boolean", "description": "Whether the image is mirrored left to right, as content.list reads it." }, "flipV": { "type": "boolean", "description": "Whether the image is mirrored top to bottom, as content.list reads it." },
                     "crop": { "type": "array", "items": { "type": "number", "minimum": 0, "maximum": 0.49 }, "unit": "ratio", "minItems": 4, "maxItems": 4 },
                     "image": { "type": "string", "description": "Replace the picture with this file." },
                 }),
@@ -979,7 +979,7 @@ pub fn tools() -> Vec<ToolDef> {
         t("script.set", "Edit a document JavaScript", "Add or replace the document-level JavaScript `name` with `script`, or delete it (script omitted). Undoable.")
             .cmd("tools.document_js")
             .with(schema(json!({ "doc": doc(), "name": { "type": "string", "minLength": 1 }, "script": { "type": "string" } }), &["doc", "name"])),
-        t("form.setScript", "Set a field's JavaScript", "Field Properties ▸ Run custom script: set field's JavaScript for event keystroke, format, validate or calculate (the field's actions; calculated fields join the calculation order) or mouse_up (a button's action). Omit script to remove it. The scripts use the Acrobat JavaScript object model (event.value, event.rc, getField, util.printf, …) and run when the field changes. Undoable.")
+        t("form.setScript", "Set a field's JavaScript", "Field Properties ▸ Run custom script: set field's JavaScript for event keystroke, format, validate or calculate (the field's actions; calculated fields join the calculation order) or mouseUp (a button's action). Omit script to remove it. The scripts use the Acrobat JavaScript object model (event.value, event.rc, getField, util.printf, …) and run when the field changes. Undoable.")
             .cmd("form.prepare")
             .with(schema(
                 json!({ "doc": doc(), "field": { "type": "string" }, "event": { "type": "string", "enum": ["keystroke", "format", "validate", "calculate", "mouseUp"] }, "script": { "type": "string" } }),
@@ -1023,11 +1023,11 @@ pub fn tools() -> Vec<ToolDef> {
         t("form.detectFields", "Detect form fields", "Prepare a form ▸ automatic field detection: find the blanks a printed form asks to be filled (underscore runs, lines, empty boxes, small squares for check boxes) and name each field from its label. With add (default true) the fields are created as one undoable step; otherwise they are only proposed. Returns page (1-based), kind, name and frame (points from the top-left of the displayed page, as form.addField takes it).")
             .cmd("form.detect")
             .with(schema(json!({ "doc": doc(), "pages": pages("to look at (default: all)"), "add": { "type": "boolean" } }), &["doc"])),
-        t("form.listActions", "Field actions", "Field Properties ▸ Actions: the field's action for each trigger (mouse_up, mouse_down, mouse_enter, mouse_exit, on_focus, on_blur).")
+        t("form.listActions", "Field actions", "Field Properties ▸ Actions: the field's action for each trigger (mouseUp, mouseDown, mouseEnter, mouseExit, onFocus, onBlur).")
             .ro()
             .cmd("form.prepare")
             .with(schema(json!({ "doc": doc(), "field": { "type": "string" } }), &["doc", "field"])),
-        t("form.setActions", "Set field actions", "Field Properties ▸ Actions: replace the field's actions. Each item: trigger (mouse_up, mouse_down, mouse_enter, mouse_exit, on_focus, on_blur) and one of javascript (source), url, reset (field names; [] for all), menu (Print, NextPage, PrevPage, FirstPage, LastPage), page (1-based), show / hide (field names), submit (URL). Triggers not listed lose their action. Undoable.")
+        t("form.setActions", "Set field actions", "Field Properties ▸ Actions: replace the field's actions. Each item: trigger (mouseUp, mouseDown, mouseEnter, mouseExit, onFocus, onBlur) and one of javascript (source), url, reset (field names; [] for all), menu (Print, NextPage, PrevPage, FirstPage, LastPage), page (1-based), show / hide (field names), submit (URL). Triggers not listed lose their action. Undoable.")
             .cmd("form.prepare")
             .with(schema(
                 json!({ "doc": doc(), "field": { "type": "string" }, "actions": { "type": "array", "items": { "type": "object", "properties": {

@@ -119,7 +119,7 @@ fn fixture() -> Vec<u8> {
     let mut doc = kition_pdf_kit::PdfDocument::open(FILE, &matrix::fixture()).unwrap();
     for (command, params) in [
         ("form.fill", json!({"values":{"F2":"10","F3":"2"}})),
-        ("form.setProps", json!({"field":"F4","calculate":{"op":"sum","fields":["F2","F3"]}})),
+        ("form.setProps", json!({"field":"F4","calculate":{"operation":"sum","fields":["F2","F3"]}})),
         ("form.setProps", json!({"field":"F2","format":{"kind":"number","decimals":2}})),
         ("form.addField", json!({"page":2,"kind":"radio","name":"R","frame": { "x": 320, "y": 600, "width": 18, "height": 18 }})),
         ("form.addField", json!({"page":2,"kind":"text","name":"S","frame": { "x": 350, "y": 600, "width": 50, "height": 18 }})),

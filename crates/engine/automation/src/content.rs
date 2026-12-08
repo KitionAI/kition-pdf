@@ -96,6 +96,8 @@ impl Automation {
                     AddedContent::Image(i) => {
                         v["kind"] = json!("image");
                         v["rotation"] = json!((360 - u32::from(i.rotation) * 90) % 360);
+                        v["flipH"] = json!(i.flip_h);
+                        v["flipV"] = json!(i.flip_v);
                     }
                 }
                 v
@@ -182,11 +184,12 @@ impl Automation {
                     }
                     i.rotation = ((360 - deg) % 360 / 90) as u8;
                 }
-                if a.opt_bool("flipH")? == Some(true) {
-                    i.flip_h = !i.flip_h;
+                // Whether the image is mirrored, as content.list reads it (a state, not a toggle).
+                if let Some(flip) = a.opt_bool("flipH")? {
+                    i.flip_h = flip;
                 }
-                if a.opt_bool("flipV")? == Some(true) {
-                    i.flip_v = !i.flip_v;
+                if let Some(flip) = a.opt_bool("flipV")? {
+                    i.flip_v = flip;
                 }
                 if let Some(c) = a.nums::<4>("crop")? {
                     if !c.iter().all(|v| (0.0..0.5).contains(v)) {

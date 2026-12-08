@@ -108,23 +108,29 @@ fn validate_arg(v: &Value) -> Result<Validate> {
     Ok(Validate::Range { min, max })
 }
 
-/// `{"op": "sum", "fields": ["a", "b"]}`, `{"notation": "Price * Qty"}` or `"none"`.
+/// A simple calculation's operation as form.setProps takes it and form.listFields reads it.
+const OPERATIONS: [(&str, CalcOp); 5] =
+    [("sum", CalcOp::Sum), ("product", CalcOp::Product), ("average", CalcOp::Average), ("minimum", CalcOp::Minimum), ("maximum", CalcOp::Maximum)];
+
+fn operation_word(op: CalcOp) -> &'static str {
+    OPERATIONS.iter().find(|(_, o)| *o == op).map_or("sum", |(word, _)| word)
+}
+
+/// `{"operation": "sum", "fields": ["a", "b"]}`, `{"notation": "Price * Qty"}` or `"none"`.
 fn calculate_arg(v: &Value) -> Result<Calculate> {
     if v.as_str() == Some("none") {
         return Ok(Calculate::None);
     }
-    let o = v.as_object().ok_or_else(|| bad("calculate must be {\"op\": …, \"fields\": […]}, {\"notation\": …} or \"none\""))?;
+    let o = v.as_object().ok_or_else(|| bad("calculate must be {\"operation\": …, \"fields\": […]}, {\"notation\": …} or \"none\""))?;
     if let Some(n) = o.get("notation").and_then(Value::as_str) {
         return Ok(Calculate::Notation(n.to_string()));
     }
-    let op = match o.get("op").and_then(Value::as_str).unwrap_or("") {
-        "sum" => CalcOp::Sum,
-        "product" => CalcOp::Product,
-        "average" => CalcOp::Average,
-        "min" | "minimum" => CalcOp::Minimum,
-        "max" | "maximum" => CalcOp::Maximum,
-        x => return Err(bad(format!("unknown op {x:?} (sum, product, average, min, max)"))),
-    };
+    let given = o.get("operation").and_then(Value::as_str).unwrap_or("");
+    let op = OPERATIONS
+        .iter()
+        .find(|(word, _)| *word == given)
+        .map(|(_, op)| *op)
+        .ok_or_else(|| bad(format!("calculate.operation: got {given:?}; use one of sum, product, average, minimum, maximum")))?;
     let fields: Vec<String> =
         o.get("fields").and_then(Value::as_array).map(|a| a.iter().filter_map(|x| x.as_str().map(str::to_owned)).collect()).unwrap_or_default();
     if fields.is_empty() {
@@ -264,7 +270,7 @@ impl Automation {
                 }
                 match &f.actions.calculate {
                     Calculate::Simple { op, fields } => {
-                        o.insert("calculate".into(), json!({ "op": op.code().to_lowercase(), "fields": fields }));
+                        o.insert("calculate".into(), json!({ "operation": operation_word(*op), "fields": fields }));
                     }
                     Calculate::Notation(n) => {
                         o.insert("calculate".into(), json!({ "notation": n }));
