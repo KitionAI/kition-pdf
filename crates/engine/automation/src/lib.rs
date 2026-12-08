@@ -836,41 +836,52 @@ impl Automation {
         let bad = |m: String| ToolError::InvalidArgs(m);
         let mut v = self.doc(a)?.initial_view();
         let before = v.clone();
+        // The words each setting takes, which the answer reads back.
+        let navigation =
+            [("page", N::PageOnly), ("bookmarks", N::Bookmarks), ("pages", N::Pages), ("attachments", N::Attachments), ("layers", N::Layers)];
+        let layout = [
+            ("default", L::Default),
+            ("single", L::SinglePage),
+            ("continuous", L::SinglePageContinuous),
+            ("twoUp", L::TwoUp),
+            ("twoUpContinuous", L::TwoUpContinuous),
+            ("twoUpCover", L::TwoUpCoverPage),
+            ("twoUpContinuousCover", L::TwoUpContinuousCoverPage),
+        ];
+        let magnification = [
+            ("default", M::Default),
+            ("actual", M::ActualSize),
+            ("fitPage", M::FitPage),
+            ("fitWidth", M::FitWidth),
+            ("fitHeight", M::FitHeight),
+            ("fitVisible", M::FitVisible),
+        ];
+        fn words<T>(list: &[(&str, T)]) -> String {
+            list.iter().map(|(word, _)| *word).collect::<Vec<_>>().join(", ")
+        }
         if let Some(n) = a.opt_str("navigation")? {
-            v.navigation = match n {
-                "page" => N::PageOnly,
-                "bookmarks" => N::Bookmarks,
-                "pages" => N::Pages,
-                "attachments" => N::Attachments,
-                "layers" => N::Layers,
-                o => return Err(bad(format!("unknown navigation {o:?}"))),
-            };
+            v.navigation = navigation
+                .iter()
+                .find(|(word, _)| *word == n)
+                .map(|(_, x)| *x)
+                .ok_or_else(|| bad(format!("navigation: got {n:?}; use one of {}", words(&navigation))))?;
         }
         if let Some(l) = a.opt_str("layout")? {
-            v.layout = match l {
-                "default" => L::Default,
-                "single" => L::SinglePage,
-                "continuous" => L::SinglePageContinuous,
-                "twoUp" => L::TwoUp,
-                "twoUpContinuous" => L::TwoUpContinuous,
-                "twoUpCover" => L::TwoUpCoverPage,
-                "twoUpContinuousCover" => L::TwoUpContinuousCoverPage,
-                o => return Err(bad(format!("unknown layout {o:?}"))),
-            };
+            v.layout = layout
+                .iter()
+                .find(|(word, _)| *word == l)
+                .map(|(_, x)| *x)
+                .ok_or_else(|| bad(format!("layout: got {l:?}; use one of {}", words(&layout))))?;
         }
         match a.get("magnification") {
             None => {}
             Some(Value::Number(p)) => v.magnification = M::Percent(p.as_f64().unwrap_or(100.0).clamp(1.0, 6400.0)),
             Some(Value::String(m)) => {
-                v.magnification = match m.as_str() {
-                    "default" => M::Default,
-                    "actual" => M::ActualSize,
-                    "fitPage" => M::FitPage,
-                    "fitWidth" => M::FitWidth,
-                    "fitHeight" => M::FitHeight,
-                    "fitVisible" => M::FitVisible,
-                    o => return Err(bad(format!("unknown magnification {o:?}"))),
-                }
+                v.magnification = magnification
+                    .iter()
+                    .find(|(word, _)| *word == m.as_str())
+                    .map(|(_, x)| *x)
+                    .ok_or_else(|| bad(format!("magnification: got {m:?}; use a percentage or one of {}", words(&magnification))))?;
             }
             Some(_) => return Err(bad("magnification is a name or a percentage".into())),
         }
@@ -902,9 +913,12 @@ impl Automation {
         }
         let mut out = if v != before { self.apply(a, Edit::SetInitialView(Box::new(v.clone())))? } else { json!({}) };
         out["initialView"] = json!({
-            "navigation": format!("{:?}", v.navigation),
-            "layout": format!("{:?}", v.layout),
-            "magnification": format!("{:?}", v.magnification),
+            "navigation": navigation.iter().find(|(_, x)| *x == v.navigation).map(|(word, _)| *word),
+            "layout": layout.iter().find(|(_, x)| *x == v.layout).map(|(word, _)| *word),
+            "magnification": match v.magnification {
+                M::Percent(p) => json!(p),
+                other => json!(magnification.iter().find(|(_, x)| *x == other).map(|(word, _)| *word)),
+            },
             "page": v.page + 1,
             "fitWindow": v.fit_window,
             "centerWindow": v.center_window,

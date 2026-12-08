@@ -73,7 +73,11 @@ impl Automation {
                     "back" => BookletSubset::BackOnly,
                     s => return Err(bad(format!("bookletSubset: got {s:?}; use one of both, front, back"))),
                 },
-                binding: if a.opt_str("binding")? == Some("right") { Binding::Right } else { Binding::Left },
+                binding: match a.opt_str("binding")?.unwrap_or("left") {
+                    "left" => Binding::Left,
+                    "right" => Binding::Right,
+                    b => return Err(bad(format!("binding: got {b:?}; use one of left, right"))),
+                },
             },
             "poster" => Layout::Poster {
                 scale: a.opt_num("scale")?.unwrap_or(200.0),

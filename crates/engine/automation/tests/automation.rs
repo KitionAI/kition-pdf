@@ -2992,14 +2992,14 @@ fn initial_view_through_tools() {
     let mut a = auto(&dir);
     let doc = ok(&mut a, "doc_open", json!({ "path": "a.pdf" }))["doc"].as_u64().unwrap();
     let r = ok(&mut a, "file.setInitialView", json!({ "doc": doc }));
-    assert_eq!((r["initialView"]["layout"].as_str(), r["initialView"]["page"].as_u64()), (Some("Default"), Some(1)));
+    assert_eq!((r["initialView"]["layout"].as_str(), r["initialView"]["page"].as_u64()), (Some("default"), Some(1)));
     let r = ok(
         &mut a,
         "file.setInitialView",
         json!({ "doc": doc, "navigation": "pages", "layout": "twoUp", "magnification": 150, "page": 2, "language": "en-GB", "binding": "right", "displayTitle": true }),
     );
     let v = &r["initialView"];
-    assert_eq!((v["navigation"].as_str(), v["magnification"].as_str(), v["page"].as_u64()), (Some("Pages"), Some("Percent(150.0)"), Some(2)));
+    assert_eq!((v["navigation"].as_str(), v["magnification"].as_f64(), v["page"].as_u64()), (Some("pages"), Some(150.0), Some(2)));
     assert_eq!((v["language"].as_str(), v["binding"].as_str()), (Some("en-GB"), Some("right")));
     assert_eq!(ok(&mut a, "edit_undo", json!({ "doc": doc }))["undone"], "Change initial view");
     assert!(matches!(a.call("file.setInitialView", &json!({ "doc": doc, "layout": "spiral" })), Err(ToolError::InvalidArgs(_))));
