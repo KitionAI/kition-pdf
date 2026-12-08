@@ -120,8 +120,8 @@ fn threads_hold_the_annotation_its_replies_and_the_last_review_state() {
     // The thread's state and check mark, and its rectangle in view space (the turned page's
     // rectangle turned with it).
     let thread = |id: &str| objects.thread(id).unwrap_or_else(|| panic!("no thread {id}"));
-    assert_eq!((thread("hl").status.as_deref(), thread("hl").marked), (Some("Accepted"), false));
-    assert_eq!((thread("n1").status.as_deref(), thread("n1").marked), (None, true));
+    assert_eq!((thread("hl").review_state.as_deref(), thread("hl").marked), (Some("Accepted"), false));
+    assert_eq!((thread("n1").review_state.as_deref(), thread("n1").marked), (None, true));
     assert_eq!(thread("hl").rect, [72.0, 72.0, 200.0, 92.0]);
     assert_eq!(thread("p2").rect, [50.0, 100.0, 70.0, 140.0]);
     // The object model's fields of each thread: its anchor, whether it is resolved, its annotation.
@@ -143,7 +143,7 @@ fn annotations_leave_out_what_they_do_not_have() {
         json!({
             "id": "hl", "kind": "highlight", "index": 1, "bodySet": true, "contents": "Check this", "author": "Ada",
             "modified": "2026-11-20T09:00:00Z", "pdfRect": [72, 700, 200, 720], "color": { "rgb": "#FFFF00" }, "opacity": 0.5,
-            "locked": false, "status": "accepted", "marked": false
+            "locked": false, "reviewState": "accepted", "marked": false
         })
     );
     assert_eq!(

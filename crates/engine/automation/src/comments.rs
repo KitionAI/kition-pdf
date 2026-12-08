@@ -359,7 +359,7 @@ impl Automation {
                 if let Some(fill) = props.as_ref().filter(|p| p.fillable).and_then(|p| p.fill).and_then(colour_json) {
                     entry["fill"] = fill;
                 }
-                if let Some(state) = thread.status.as_deref().and_then(ReviewState::from_name) {
+                if let Some(state) = thread.review_state.as_deref().and_then(ReviewState::from_name) {
                     entry["reviewState"] = json!(state.name().to_ascii_lowercase());
                 }
                 entry["marked"] = json!(thread.marked);

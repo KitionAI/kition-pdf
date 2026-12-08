@@ -101,7 +101,7 @@
         "locked": { "kind": "boolean", "label": "locked" },
         "replyTo": { "kind": "string", "optional": true, "label": "the annotation it replies to", "sample": false },
         "state": { "kind": "string", "optional": true, "label": "the state a status reply sets, a lower camel case word: accepted, rejected, cancelled, completed, none, marked or unmarked", "sample": false },
-        "status": { "kind": "string", "optional": true, "label": "review status, a lower camel case word: accepted, rejected, cancelled, completed or none" },
+        "reviewState": { "kind": "string", "optional": true, "label": "review state, a lower camel case word: accepted, rejected, cancelled, completed or none" },
         "marked": { "kind": "boolean", "label": "checked" }
       }
     },

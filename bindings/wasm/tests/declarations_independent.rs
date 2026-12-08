@@ -194,10 +194,16 @@ fn readings(doc: &mut PdfDocument) -> Vec<Row> {
         ),
         // annot reply: copies the comment's /Rect and /C. was: only that it is there.
         row("comment.reply", json!({ "id": c21, "body": "r" }), &[("comment:2/1", &["pdfRect", "color"])], &[], &[]),
-        row("comment.setReviewState", json!({ "id": c11, "reviewState": "accepted" }), &[("comment:1/1", &["status", "pdfRect", "color"])], &[], &[]),
+        row(
+            "comment.setReviewState",
+            json!({ "id": c11, "reviewState": "accepted" }),
+            &[("comment:1/1", &["reviewState", "pdfRect", "color"])],
+            &[],
+            &[],
+        ),
         // comment.resolve: reads the state the thread has, then writes a state reply like
         // comment.setReviewState.
-        row("comment.resolve", json!({ "id": c11 }), &[("comment:1/1", &["status", "pdfRect", "color"])], &[], &[]),
+        row("comment.resolve", json!({ "id": c11 }), &[("comment:1/1", &["reviewState", "pdfRect", "color"])], &[], &[]),
         // annot set_marked: copies /Rect.
         row("comment.mark", json!({ "id": c31, "marked": true }), &[("comment:3/1", &["marked", "pdfRect"])], &[], &[]),
         row("comment.lock", json!({ "id": c31, "locked": true }), &[("comment:3/1", &["locked"])], &[], &[]),

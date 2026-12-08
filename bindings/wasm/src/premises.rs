@@ -1262,7 +1262,7 @@ pub fn under(command: &str, params: &Value, objects: &Projection) -> Under {
         // A reply (state and check replies too) copies the comment's rectangle (and colour);
         // resolving reads the state it has.
         "comment.reply" => h.comment(params, &["pdfRect", "color"], false),
-        "comment.setReviewState" | "comment.resolve" => h.comment(params, &["status", "pdfRect", "color"], false),
+        "comment.setReviewState" | "comment.resolve" => h.comment(params, &["reviewState", "pdfRect", "color"], false),
         "comment.mark" => h.comment(params, &["marked", "pdfRect"], false),
         "comment.lock" => h.comment(params, &["locked"], false),
         "comment.delete" => h.comment(params, &[], false),

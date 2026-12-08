@@ -145,7 +145,7 @@ pub struct ThreadView {
     /// is its top-left corner.
     pub rect: [f32; 4],
     /// The state its last review state reply sets (`/State`, as the file writes it), if any.
-    pub status: Option<String>,
+    pub review_state: Option<String>,
     /// Whether its last check reply checks it (`/State /Marked`).
     pub marked: bool,
     /// The `CommentThread` object's fields: `anchor`, `resolved` and `annotation`.
@@ -876,7 +876,7 @@ fn state_word(state: &str) -> String {
 }
 
 /// The comment threads of `entries` (every comment annotation, in page and `/Annots` order), and
-/// each thread's review status and check mark on its annotation (`status`, `marked`). Document
+/// each thread's review state and check mark on its annotation (`reviewState`, `marked`). Document
 /// order is by page, then by the top edge (highest first), then by place in `/Annots`.
 fn threads(pages: &mut [PageView], mut entries: Vec<ThreadEntry>, parents: &HashMap<String, Option<String>>) -> Vec<ThreadView> {
     entries.sort_by(|a, b| a.page.cmp(&b.page).then(b.top.total_cmp(&a.top)));
@@ -903,10 +903,12 @@ fn threads(pages: &mut [PageView], mut entries: Vec<ThreadEntry>, parents: &Hash
     let mut threads = Vec::new();
     for entry in entries.iter().filter(|entry| entry.reply_to.is_none()) {
         let replies: Vec<&ThreadEntry> = under.get(&entry.id).into_iter().flatten().filter_map(|at| entries.get(*at)).collect();
-        let status = replies.iter().rev().filter_map(|reply| reply.state.as_deref()).find(|state| !is_mark(state)).map(str::to_owned);
+        let review_state = replies.iter().rev().filter_map(|reply| reply.state.as_deref()).find(|state| !is_mark(state)).map(str::to_owned);
         let marked = replies.iter().rev().filter_map(|reply| reply.state.as_deref()).find(|state| is_mark(state)) == Some("Marked");
-        let resolved =
-            status.as_deref().and_then(kition_pdf_annot::ReviewState::from_name).is_some_and(|state| state != kition_pdf_annot::ReviewState::None);
+        let resolved = review_state
+            .as_deref()
+            .and_then(kition_pdf_annot::ReviewState::from_name)
+            .is_some_and(|state| state != kition_pdf_annot::ReviewState::None);
         let mut comments = vec![ThreadComment { id: entry.id.clone(), fields: entry.comment.clone() }];
         comments.extend(
             replies.iter().filter(|reply| reply.state.is_none()).map(|reply| ThreadComment { id: reply.id.clone(), fields: reply.comment.clone() }),
@@ -922,15 +924,24 @@ fn threads(pages: &mut [PageView], mut entries: Vec<ThreadEntry>, parents: &Hash
         );
         fields.insert("resolved".into(), json!(resolved));
         fields.insert("annotation".into(), json!(entry.id));
-        threads.push(ThreadView { id: entry.id.clone(), page: entry.page, index: entry.index, rect: entry.rect, status, marked, fields, comments });
+        threads.push(ThreadView {
+            id: entry.id.clone(),
+            page: entry.page,
+            index: entry.index,
+            rect: entry.rect,
+            review_state,
+            marked,
+            fields,
+            comments,
+        });
     }
-    // The annotation of a thread holds its status and check mark; a reply holds neither.
+    // The annotation of a thread holds its review state and check mark; a reply holds neither.
     let by_id: HashMap<&str, &ThreadView> = threads.iter().map(|thread| (thread.id.as_str(), thread)).collect();
     for entry in &entries {
         let Some(comment) = pages.get_mut(entry.page).and_then(|page| page.comments.get_mut(entry.place)) else { continue };
         let thread = if entry.reply_to.is_none() { by_id.get(entry.id.as_str()).copied() } else { None };
-        if let Some(status) = thread.and_then(|thread| thread.status.as_ref()) {
-            comment.fields.insert("status".into(), json!(state_word(status)));
+        if let Some(state) = thread.and_then(|thread| thread.review_state.as_ref()) {
+            comment.fields.insert("reviewState".into(), json!(state_word(state)));
         }
         comment.fields.insert("marked".into(), json!(thread.is_some_and(|thread| thread.marked)));
     }

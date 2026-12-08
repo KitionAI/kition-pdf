@@ -397,7 +397,7 @@ fn expected() -> Vec<Expected> {
         (
             "comment.setReviewState",
             json!({ "id": "comment:1/1", "reviewState": "accepted" }),
-            &[("comment:1/1", &["status", "pdfRect", "color"])],
+            &[("comment:1/1", &["reviewState", "pdfRect", "color"])],
             &[],
         ),
         ("comment.mark", json!({ "id": "comment:3/1", "marked": true }), &[("comment:3/1", &["marked", "pdfRect"])], &[]),

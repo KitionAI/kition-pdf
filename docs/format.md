@@ -132,8 +132,10 @@ Every other member is regenerated: the `Page`, `Annotation`, `Link`, `Field`, `B
 written back. An annotation's and a field's `kind` is the word the kit's commands use
 (`comment.add`'s `rectangle`, `oval`, `textbox`, `arrow`, `cloud`; `form.addField`'s `checkbox`), not
 the PDF's subtype name (`Square`, `Circle`, `FreeText`), which stays in the code that reads and writes
-the file. Other members that name something of the file use the file's word for it: a review
-`status` and `state` (`Accepted`), a widget's appearance `state` and `onState` (`Yes`, `Off`); a
+the file. A comment's `reviewState` and a state reply's `state` are lower camel case words
+(`accepted`, `marked`), converted from the file's `/State` names (`Accepted`, `Marked`) where the
+file is read. Other members that name something of the file use the file's word for it: a widget's
+appearance `state` and `onState` (`Yes`, `Off`); a
 field's `flags` are the PDF's field flags and its `align` the PDF's quadding (0 left, 1 centred, 2
 right). A field's `actions` is a SHA-256 of its
 scripts and button action, so a change to them shows, not the scripts.

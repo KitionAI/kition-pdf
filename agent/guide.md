@@ -51,7 +51,7 @@ has no `pdf_export`.
 | Type | Tool id | Fields |
 |---|---|---|
 | `Page` (in the root's `pages`, in order) | `page:<id>` | `label` (only when the file labels its pages), `width`, `height` (displayed size in points), `rotation`, `boxes` (PDF user space), `annotations`, `links` |
-| `Annotation` (a comment's annotation, in its page's `annotations`) | its `/NM`, as `comment.list` gives it | `kind`, `contents`, `author` (the name), `modified`, `pdfRect`, `color`, `fill`, `opacity`, `width`, `locked`, `status`, `marked`, `replyTo`, `state`, `index` (its place among the page's annotations) |
+| `Annotation` (a comment's annotation, in its page's `annotations`) | its `/NM`, as `comment.list` gives it | `kind`, `contents`, `author` (the name), `modified`, `pdfRect`, `color`, `fill`, `opacity`, `width`, `locked`, `reviewState`, `marked`, `replyTo`, `state`, `index` (its place among the page's annotations) |
 | `CommentThread` (in the root's `comments`) | `thread:<id of its annotation>` | `anchor` (`page`, `point` and `label`, as `comment.list` gives them), `resolved`, `comments`, `annotation` (the id the comment commands take) |
 | `Comment` (in its thread's `comments`) | `comment:<id of its annotation>` | `author` (the person's identity, else the name), `name`, `body`, `created`, `annotation` |
 | `Link` (in its page's `links`) | its `/NM` | `index` (its place among the page's annotations, as `link.list` numbers it), `pdfRect`, one of `url`, `toPage` (the page's tool id) and `other` (another action), `border` (true draws the border), `color`, `width`, `highlight` |
@@ -71,7 +71,7 @@ colours of added text, `text.edit`, form appearances, headers and footers, water
 backgrounds take `{ "rgb": "#RRGGBB" }`. A bare `"#RRGGBB"`, a colour name, an `alpha` or another
 base of the shared colour type (a theme, Lab or spot colour) is refused; `opacity` is a separate
 fraction. A comment thread is a top-level comment
-annotation and its replies (`/IRT`, at any depth); state replies set `resolved` and `status` and
+annotation and its replies (`/IRT`, at any depth); state replies set `resolved` and `reviewState` and
 are not comments of the thread.
 
 The objects are read-only through `pdf_batch`: write with commands. Receipts (`changes`) and
@@ -121,7 +121,7 @@ value. A change to a different, unused field still merges.
 
 | Write | Rests on |
 |---|---|
-| Comment threads by `id`: `comment.edit`, `comment.move`, `comment.resolve`, `comment.setReviewState`, `comment.mark`, `comment.lock`, `comment.reply`, `comment.delete` | The thread's identity (and with `comment`, that reply's), written fields and consumed inputs (a `body` holds the old contents and subtype; new text in a text box also holds its `pdfRect` and `width`, which it refits), for `comment.move` and `frame` its page's geometry; a reply, review state, resolve or check also the `status` it reads and the `pdfRect` (and `color`) it copies |
+| Comment threads by `id`: `comment.edit`, `comment.move`, `comment.resolve`, `comment.setReviewState`, `comment.mark`, `comment.lock`, `comment.reply`, `comment.delete` | The thread's identity (and with `comment`, that reply's), written fields and consumed inputs (a `body` holds the old contents and subtype; new text in a text box also holds its `pdfRect` and `width`, which it refits), for `comment.move` and `frame` its page's geometry; a reply, review state, resolve or check also the `reviewState` it reads and the `pdfRect` (and `color`) it copies |
 | `comment.add`, `page.addText`, `fillSign.add`, `measure.setScale` | The page and its geometry (size, rotation, boxes); `comment.add` that finds text: the page's text; a highlight (or other mark of text) by quads: the content under them |
 | `measure.distance`, `measure.perimeter`, `measure.area` | The page, its geometry and its scales (`/VP`, which the reading uses) |
 | `redaction.mark` | By `frame`: the page, its geometry and **the content under the rectangle** (the text lines and images it touches). Finding text: the text of `pages` (every page without). `wholePages`: the pages' geometry |
