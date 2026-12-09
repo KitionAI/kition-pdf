@@ -5,7 +5,7 @@ exclude = ["vendor"]
 default-members = ["crates/*/*", "bindings/headless", "tools/xtask"]
 
 [workspace.package]
-version = "0.1.0"
+version = "0.2.0"
 edition = "2024"
 license = "Apache-2.0"
 rust-version = "1.95"
@@ -21,36 +21,36 @@ kition-kit-host = { git = "https://github.com/KitionAI/kition-sdk", rev = "6a8f1
 # The kits' MCP server's tools (kition-kits-mcp), for the headless kit's end-to-end guard tests.
 kition-kits = { git = "https://github.com/KitionAI/kition-sdk", rev = "6a8f19cee51da22a9e0c124523ce1367ca6b2262" }
 # internal
-kition-pdf-filters = { path = "crates/formats/filters", version = "0.1.0" }
-kition-pdf-cos = { path = "crates/engine/cos", version = "0.1.0" }
-kition-pdf-crypt = { path = "crates/formats/crypt", version = "0.1.0" }
-kition-pdf-organize = { path = "crates/engine/organize", version = "0.1.0" }
-kition-pdf-measure = { path = "crates/engine/measure", version = "0.1.0" }
-kition-pdf-annot = { path = "crates/engine/annot", version = "0.1.0" }
-kition-pdf-fonts = { path = "crates/support/fonts", version = "0.1.0" }
-kition-pdf-model = { path = "crates/engine/model", version = "0.1.0" }
-kition-pdf-content = { path = "crates/engine/content", version = "0.1.0" }
-kition-pdf-redact = { path = "crates/engine/redact", version = "0.1.0" }
-kition-pdf-print = { path = "crates/render/print", version = "0.1.0" }
-kition-pdf-xfdf = { path = "crates/formats/xfdf", version = "0.1.0" }
-kition-pdf-sign = { path = "crates/engine/sign", version = "0.1.0" }
-kition-pdf-optimize = { path = "crates/engine/optimize", version = "0.1.0" }
-kition-pdf-a11y = { path = "crates/engine/a11y", version = "0.1.0" }
-kition-pdf-ocr = { path = "crates/engine/ocr", version = "0.1.0" }
-kition-pdf-js = { path = "crates/engine/js", version = "0.1.0" }
-kition-pdf-compare = { path = "crates/engine/compare", version = "0.1.0" }
-kition-pdf-preflight = { path = "crates/engine/preflight", version = "0.1.0" }
-kition-pdf-export = { path = "crates/formats/export", version = "0.1.0" }
-kition-pdf-edit = { path = "crates/engine/edit", version = "0.1.0" }
-kition-pdf-create = { path = "crates/engine/create", version = "0.1.0" }
-kition-pdf-forms = { path = "crates/engine/forms", version = "0.1.0" }
-kition-pdf-xfa = { path = "crates/engine/xfa", version = "0.1.0" }
-kition-pdf-render = { path = "crates/render/render", version = "0.1.0" }
-kition-pdf-engine = { path = "crates/engine/engine", version = "0.1.0" }
+kition-pdf-filters = { path = "crates/formats/filters", version = "0.2.0" }
+kition-pdf-cos = { path = "crates/engine/cos", version = "0.2.0" }
+kition-pdf-crypt = { path = "crates/formats/crypt", version = "0.2.0" }
+kition-pdf-organize = { path = "crates/engine/organize", version = "0.2.0" }
+kition-pdf-measure = { path = "crates/engine/measure", version = "0.2.0" }
+kition-pdf-annot = { path = "crates/engine/annot", version = "0.2.0" }
+kition-pdf-fonts = { path = "crates/support/fonts", version = "0.2.0" }
+kition-pdf-model = { path = "crates/engine/model", version = "0.2.0" }
+kition-pdf-content = { path = "crates/engine/content", version = "0.2.0" }
+kition-pdf-redact = { path = "crates/engine/redact", version = "0.2.0" }
+kition-pdf-print = { path = "crates/render/print", version = "0.2.0" }
+kition-pdf-xfdf = { path = "crates/formats/xfdf", version = "0.2.0" }
+kition-pdf-sign = { path = "crates/engine/sign", version = "0.2.0" }
+kition-pdf-optimize = { path = "crates/engine/optimize", version = "0.2.0" }
+kition-pdf-a11y = { path = "crates/engine/a11y", version = "0.2.0" }
+kition-pdf-ocr = { path = "crates/engine/ocr", version = "0.2.0" }
+kition-pdf-js = { path = "crates/engine/js", version = "0.2.0" }
+kition-pdf-compare = { path = "crates/engine/compare", version = "0.2.0" }
+kition-pdf-preflight = { path = "crates/engine/preflight", version = "0.2.0" }
+kition-pdf-export = { path = "crates/formats/export", version = "0.2.0" }
+kition-pdf-edit = { path = "crates/engine/edit", version = "0.2.0" }
+kition-pdf-create = { path = "crates/engine/create", version = "0.2.0" }
+kition-pdf-forms = { path = "crates/engine/forms", version = "0.2.0" }
+kition-pdf-xfa = { path = "crates/engine/xfa", version = "0.2.0" }
+kition-pdf-render = { path = "crates/render/render", version = "0.2.0" }
+kition-pdf-engine = { path = "crates/engine/engine", version = "0.2.0" }
 # The `kit.pdf` KDM bridge (Kition's own, not published).
 kdm-model = { path = "crates/kdm/kdm-model" }
-kition-pdf-platform = { path = "crates/support/platform", version = "0.1.0" }
-kition-pdf-automation = { path = "crates/engine/automation", version = "0.1.0", default-features = false }
+kition-pdf-platform = { path = "crates/support/platform", version = "0.2.0" }
+kition-pdf-automation = { path = "crates/engine/automation", version = "0.2.0", default-features = false }
 
 # pdf
 hayro = "0.7.1"

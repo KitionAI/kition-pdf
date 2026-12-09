@@ -19,7 +19,7 @@ const alone = window.setTimeout(() => {
 // The upstream editor's translations of its English labels and command titles, and this editor's own.
 const UPSTREAM = import.meta.glob('./i18n/upstream/*.tsv', { query: '?raw', import: 'default' })
 
-void connectHost({ id: 'kit.pdf', version: '0.1.0', capabilities: ['ai', 'replica', 'lease', 'presence', 'history-authors'], brand: manifest.ui.brand, display: manifest.ui.display }).then(async (host) => {
+void connectHost({ id: 'kit.pdf', version: '0.2.0', capabilities: ['ai', 'replica', 'lease', 'presence', 'history-authors'], brand: manifest.ui.brand, display: manifest.ui.display }).then(async (host) => {
   window.clearTimeout(alone)
   // Comments are the PDF's annotations on every host, Kition One too (no `comment-anchors`).
   keepCommentsInFile(host)

@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Version 0.2.0: Kition's vocabulary unification is an incompatible change, so every Kition
+  package moves from 0.1.x to 0.2.0 together. Protocol and format versions stay 1.
 - The person's view (page and camera) is kept by the host (`view-state`), not in the browser's
   storage.
 - Comments are PDF annotations on every host; a comment written for a known person carries their

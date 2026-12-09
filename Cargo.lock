@@ -1611,7 +1611,7 @@ dependencies = [
 
 [[package]]
 name = "kdm-model"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "kition-kit",
  "kition-pdf-annot",
@@ -1736,7 +1736,7 @@ dependencies = [
 
 [[package]]
 name = "kition-pdf"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "kdm-model",
  "kition-headless",
@@ -1756,7 +1756,7 @@ dependencies = [
 
 [[package]]
 name = "kition-pdf-a11y"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "kition-pdf-content",
  "kition-pdf-cos",
@@ -1767,7 +1767,7 @@ dependencies = [
 
 [[package]]
 name = "kition-pdf-annot"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "hayro-syntax",
  "kition-pdf-cos",
@@ -1778,7 +1778,7 @@ dependencies = [
 
 [[package]]
 name = "kition-pdf-automation"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "base64",
  "image",
@@ -1797,18 +1797,18 @@ dependencies = [
 
 [[package]]
 name = "kition-pdf-compare"
-version = "0.1.0"
+version = "0.2.0"
 
 [[package]]
 name = "kition-pdf-content"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "kition-pdf-cos",
 ]
 
 [[package]]
 name = "kition-pdf-cos"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "hayro-syntax",
  "kition-pdf-crypt",
@@ -1820,7 +1820,7 @@ dependencies = [
 
 [[package]]
 name = "kition-pdf-create"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "encoding_rs",
  "hayro-syntax",
@@ -1835,7 +1835,7 @@ dependencies = [
 
 [[package]]
 name = "kition-pdf-crypt"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "aes",
  "md-5",
@@ -1847,7 +1847,7 @@ dependencies = [
 
 [[package]]
 name = "kition-pdf-edit"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "hayro-syntax",
  "kition-pdf-annot",
@@ -1863,7 +1863,7 @@ dependencies = [
 
 [[package]]
 name = "kition-pdf-engine"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "chrono",
  "getrandom 0.4.3",
@@ -1902,14 +1902,14 @@ dependencies = [
 
 [[package]]
 name = "kition-pdf-export"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "flate2",
 ]
 
 [[package]]
 name = "kition-pdf-filters"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "flate2",
  "proptest",
@@ -1919,7 +1919,7 @@ dependencies = [
 
 [[package]]
 name = "kition-pdf-fonts"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "harfrust",
  "kition-pdf-cos",
@@ -1928,7 +1928,7 @@ dependencies = [
 
 [[package]]
 name = "kition-pdf-forms"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "hayro-syntax",
  "kition-pdf-content",
@@ -1940,14 +1940,14 @@ dependencies = [
 
 [[package]]
 name = "kition-pdf-js"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "boa_engine",
 ]
 
 [[package]]
 name = "kition-pdf-kit"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "image",
  "kdm-model",
@@ -1968,7 +1968,7 @@ dependencies = [
 
 [[package]]
 name = "kition-pdf-measure"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "kition-pdf-annot",
  "kition-pdf-content",
@@ -1980,14 +1980,14 @@ dependencies = [
 
 [[package]]
 name = "kition-pdf-model"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "kition-pdf-cos",
 ]
 
 [[package]]
 name = "kition-pdf-ocr"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "kition-pdf-fonts",
  "ocrs",
@@ -1997,7 +1997,7 @@ dependencies = [
 
 [[package]]
 name = "kition-pdf-optimize"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "image",
  "kition-pdf-annot",
@@ -2010,7 +2010,7 @@ dependencies = [
 
 [[package]]
 name = "kition-pdf-organize"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "hayro-syntax",
  "kition-pdf-content",
@@ -2020,11 +2020,11 @@ dependencies = [
 
 [[package]]
 name = "kition-pdf-platform"
-version = "0.1.0"
+version = "0.2.0"
 
 [[package]]
 name = "kition-pdf-preflight"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "kition-pdf-cos",
  "kition-pdf-model",
@@ -2032,7 +2032,7 @@ dependencies = [
 
 [[package]]
 name = "kition-pdf-print"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "kition-pdf-content",
  "kition-pdf-cos",
@@ -2042,7 +2042,7 @@ dependencies = [
 
 [[package]]
 name = "kition-pdf-redact"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "kition-pdf-annot",
  "kition-pdf-content",
@@ -2056,7 +2056,7 @@ dependencies = [
 
 [[package]]
 name = "kition-pdf-render"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "bytemuck",
  "flate2",
@@ -2075,7 +2075,7 @@ dependencies = [
 
 [[package]]
 name = "kition-pdf-sign"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "aes",
  "aws-lc-rs",
@@ -2109,7 +2109,7 @@ dependencies = [
 
 [[package]]
 name = "kition-pdf-xfa"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "base64",
  "image",
@@ -2123,7 +2123,7 @@ dependencies = [
 
 [[package]]
 name = "kition-pdf-xfdf"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "kition-pdf-annot",
  "kition-pdf-cos",
