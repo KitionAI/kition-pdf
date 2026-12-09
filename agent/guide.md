@@ -102,6 +102,9 @@ file (an image to place, a PDF to insert, a file to attach) is not offered.
   `"image:<page>/<n>"` (`page.listImages`), `"content:<page>/<n>"` (text added with
   `page.addText`, `content.list`); `object.list` gives paragraphs, images and added content at once.
   Read the list again after the page changes; give `object.list`'s `generation` to `object.move`.
+- A command that deletes takes `ids`, one or several, as one undo step: `link.delete`,
+  `comment.delete` (a thread's id, or a reply's), `content.delete`, `image.delete`,
+  `bookmark.delete`, `form.deleteField`; every link is every id `link.list` gives.
 - A command that makes something answers its `id` (`ids` when it makes several): `comment.add`,
   `comment.reply`, `fillSign.add`, the `measure.*` that add one, `link.add`, `form.addField`,
   `bookmark.add`, `page.insertBlank`, `page.duplicate`, `page.addText`.
@@ -111,7 +114,7 @@ file (an image to place, a PDF to insert, a file to attach) is not offered.
 Look at `pdf_commands` for a command's parameters; it lists only what an agent uses. The editor's
 own views and pickers (`view.*`, `comment.goto`, `comment.next`, `edit.find`, `text.select`,
 `page.render`, `file.inspect`, `file.new`, `file.print`, …) are not offered; a search for one finds
-what to use instead.
+what to use instead. A new PDF is made with `pdf_create`.
 
 ## Coordinates and values
 
@@ -131,6 +134,18 @@ what to use instead.
   read goes back unchanged; added text, `text.edit`, form appearances, headers and footers,
   watermarks and backgrounds take `{"rgb": …}`. A bare `"#RRGGBB"` or a colour name is refused;
   `opacity` is a separate fraction.
+- **Words** are the vocabulary's: a comment's `kind` is `ellipse`, `strikethrough`, `textBox` (and
+  `note`, `highlight`, `rectangle`, …), a line's width `strokeWidth` (comments and links), as
+  `comment.list` and `link.list` read them. `comment.add`'s `find` marks every match.
+- **Images** read `rotation` (0, 90, 180, 270, clockwise), `flipH`, `flipV` and `frame` in
+  `page.listImages`, and `image.edit` takes the same; mirrored both ways reads as turned 180.
+- **Form fields:** `options` are `{"value", "label"}`, and a field's flags are its own booleans
+  (`form.setProps {"ids": [...], "comb": true}`), both as `form.listFields` reads them; a check
+  box's value and `default` are `true` or `false`. A date field is a text field with a date
+  `format` (`form.setProps`). `comment.resolve` resolves and reopens; `measure.getInfo` reads a
+  scale.
+- **Date patterns** (`fillSign.setDateFormat`, `fillSign.add`'s `format`) use Unicode's letters:
+  `M/d/yyyy`, `EEEE, MMMM d, yyyy`.
 - **None** is `null` where a value can be removed (`comment.edit`'s `fill`, `form.setProps`'
   `format`, `validate`, `calculate` and appearance colours); leaving a member out changes nothing.
 - **Shares** are fractions from 0 to 1 (`opacity`, `file.auditSpace`'s `share`).
@@ -210,7 +225,6 @@ value. A change to a different, unused field still merges.
 | Links by `id`: `link.edit`, `link.delete` | The page, the link's identity, the fields replaced (a URL or destination replaces the action), the annotations before it; geometry conversion for `frame` holds the page geometry; `toPage`: that page |
 | `link.add` | The page and its geometry; `toPage`: that page |
 | `link.addFromUrls` | The URL candidates and rectangles it will link and existing link rectangles; a blank appended page with no new candidates merges |
-| `link.removeAll` | Nothing: it removes every link there is |
 | Bookmarks: `bookmark.add` | The target page, the bookmarks along `parent` and the siblings either side of `position` (one put before them refuses `relocated`; one put after does not) |
 | Form fields by id: `form.fill`, `form.reset`, `form.setProps`, `form.deleteField`, `form.setScript`, `form.setActions` | The field and written or consumed inputs: a fill its replaced `value`, `kind`, relevant flag bits, `maxLength`, relevant choice `options`, `actions` and widget appearance inputs; a reset `value`, `default` and widgets (no `ids`: every field); fills and resets also the calculated fields, their definitions, unwritten source values, formats and calculation order; the properties set (a new `frame` also the page's geometry, a new `name` free); an action going to a page that page |
 | `form.addField` | The page and its geometry; a `name` free; no name: every field's name (the new one is made free of them); a radio `group`: that field's identity and type |
@@ -226,7 +240,7 @@ value. A change to a different, unused field still merges.
 | `redaction.apply` | The selected marks, their pages' geometry and the content and annotations covered by them; no `pages`: all marks, including marks added by others |
 | `file.flatten` | The selected comments and/or widgets, their order, emitted placement and normal appearances (stored widget values or border settings do not replace an existing `/AP`); unrelated page content, document properties and field tooltips merge |
 | `bookmark.addFromStructure` | The tagged headings' levels, titles and destination pages |
-| `redaction.clear`, `file.protect`, `file.unprotect`, `file.removeHidden`, `pdfa.convert`, `file.compareMark`, `edit.undo`, `edit.redo` | `redaction.clear`: every redaction mark. The rest: the whole document; any change by others refuses |
+| `file.protect`, `file.unprotect`, `file.removeHidden`, `pdfa.convert`, `file.compareMark`, `edit.undo`, `edit.redo` | The whole document; any change by others refuses |
 
 Where the guard is blind or coarse:
 
