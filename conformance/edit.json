@@ -1,5 +1,5 @@
 {
   "steps": [
-    { "command": "page.rotate", "params": { "pages": [1], "degrees": 90 } }
+    { "command": "page.rotate", "params": { "pages": ["page:p3"], "degrees": 90 } }
   ]
 }

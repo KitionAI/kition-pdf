@@ -12,6 +12,7 @@
 #![forbid(unsafe_code)]
 #![deny(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::unimplemented, clippy::todo, clippy::unreachable)]
 
+mod agent;
 mod check;
 mod collab;
 mod describe;
@@ -37,6 +38,7 @@ use kition_pdf_engine::{DocId, Document};
 use kition_pdf_render::{PageRenderer, RenderConfig, RenderRequest, RenderedPage, RequestKind, Tile};
 use serde_json::{Map, Value, json};
 
+pub use agent::{WITHHELD, serve_agents_only};
 use page_cache::{PageCache, PageImage};
 use tile_cache::TileCache;
 
@@ -698,7 +700,7 @@ impl KitDocument for PdfDocument {
 
     /// What is wrong with the PDF (KHP A21): see [`check`].
     fn check(&self) -> Vec<kition_kit::diagnostics::Diagnostic> {
-        self.doc().map(|doc| check::check(doc.bytes.clone(), doc.password.as_deref(), &doc.form)).unwrap_or_default()
+        self.doc().map(|doc| check::check(doc.bytes.clone(), doc.password.as_deref(), &doc.form, doc.projection().as_ref())).unwrap_or_default()
     }
 
     /// The words of every page in reading order, one part per page (`Page N`), for hosts that
@@ -870,7 +872,7 @@ impl KitDocument for PdfDocument {
                 json!({ "index": index, "label": page.label, "row": rows.get(index).copied().unwrap_or(index), "area": { "x": area.x, "y": area.y, "width": area.w, "height": area.h } })
             })
             .collect();
-        Ok(json!({
+        let inspected = json!({
             "name": doc.display_name(),
             "pages": pages,
             "editable": doc.editable(),
@@ -882,7 +884,9 @@ impl KitDocument for PdfDocument {
             "viewRotation": u32::from(self.view_turns()) * 90,
             "layout": self.layout_answer(),
             "text": self.inspect_text(doc),
-        }))
+        });
+        // An agent reads each page by its id ([`agent::inspected`]).
+        Ok(if agent::agents_only() { agent::inspected(inspected, &self.objects()) } else { inspected })
     }
 
     fn commands(&self) -> Vec<KitCommand> {
@@ -922,6 +926,9 @@ impl KitDocument for PdfDocument {
         for command in &mut commands {
             mark_addresses(command);
         }
+        if agent::agents_only() {
+            agent::offer(&mut commands);
+        }
         commands
     }
 
@@ -934,6 +941,7 @@ impl KitDocument for PdfDocument {
                 _ => !self.enabled(tool),
             })
             .map(|tool| command_id(tool.name).to_owned())
+            .filter(|id| !agent::agents_only() || agent::withheld(id).is_none())
             .collect()
     }
 
@@ -1066,6 +1074,19 @@ impl PdfDocument {
             name => REWRITES_IN_FULL.contains(&name),
         };
         if rewrites { WHOLE_DOCUMENT.to_owned() } else { String::new() }
+    }
+
+    /// Runs `command` for an agent ([`agent`]): refused when the editor keeps it for the person;
+    /// the ids the agent names turned into what the tool reads, and the tool's answer naming
+    /// every object by its id, with the ids of what the command made.
+    pub(crate) fn execute_for_agent(&mut self, command: &str, params: Value) -> Result<Value, String> {
+        agent::refuse_withheld(command)?;
+        let objects = self.objects();
+        let tool_params = agent::params(command, params, &objects).map_err(|error| format!("{command}: {error}"))?;
+        let before = agent::makes(command).then(|| agent::Made::of(&objects));
+        let mutates = self.tools().find(|tool| tool.name == tool_name(command)).is_some_and(|tool| !tool.read_only);
+        let answer = self.execute(command, tool_params.clone())?;
+        Ok(agent::answer(command, answer, &tool_params, before.as_ref(), &self.objects(), mutates))
     }
 
     /// The canvas around the pages in `#rrggbb` (the editor's canvas color).

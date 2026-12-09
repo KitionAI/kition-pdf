@@ -75,7 +75,10 @@ fn a_reread_keeps_the_sessions_undo_and_the_files_edit() {
 fn an_agents_undo_after_a_reread_keeps_the_other_programs_fill() {
     let mut live = PdfDocument::open(NAME, &fixture()).unwrap();
     let agent = Origin::agent("agent:test");
-    live.execute_as("comment.add", json!({ "page": 2, "kind": "note", "at": [10, 10], "body": "agent" }), &agent).unwrap();
+    // An agent names the page by its id and places a note by its anchor.
+    let page = kition_pdf_engine::projection::page_tool_id(&live.objects().pages[1].id);
+    let anchor = json!({ "page": page, "point": { "x": 10, "y": 10 } });
+    live.execute_as("comment.add", json!({ "anchor": anchor, "kind": "note", "body": "agent" }), &agent).unwrap();
     let saved = live.save(None).unwrap();
     live.mark_saved();
     let (_, fresh) = reread(&saved, |other| {

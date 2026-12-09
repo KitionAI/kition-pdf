@@ -4,9 +4,11 @@
 //! destinations the file lacks, annotations outside their page, form fields that are required but
 //! empty, hold a choice their list does not offer, or exceed their length, tagged figures without
 //! alternative text, permissions an encrypted file withholds, and actions and streams that name
-//! another file, which the kit never opens, runs or reads. Targets name the page (from 1)
-//! and, for annotations and fields, a path: `annot:<page>/<index in the page's /Annots>`,
-//! `field:<fully qualified name>`, `font:<name>`, `object:<number> <generation>`.
+//! another file, which the kit never opens, runs or reads. A target names its object by the id
+//! the reads answer for it (`objectId`): a comment's or a link's annotation id, a form field's
+//! `field:<id>`, else the page's `page:<id>`; and the page it is on (from 1). What has no id an
+//! agent can name has a path: `figure:<number> <generation>` (a tagged figure),
+//! `object:<number> <generation>` (an object naming another file).
 //!
 //! Codes: `pdf.unreadable`, `pdf.page-count-mismatch`, `pdf.missing-content`,
 //! `pdf.damaged-content`, `pdf.font-not-embedded`, `pdf.broken-link`, `pdf.annotation-off-page`,
@@ -16,8 +18,9 @@
 
 use std::collections::{BTreeMap, BTreeSet, HashSet};
 
-use kition_kit::diagnostics::{Diagnostic, Severity, Target};
+use kition_kit::diagnostics::{Diagnostic, ObjectRef, Severity, Target};
 use kition_pdf_cos::{Dict, Document, ObjRef, Object};
+use kition_pdf_engine::projection::{self, Projection};
 use kition_pdf_engine::{FormField, FormFieldKind, field_flags};
 
 /// At most this many diagnostics of one code; the rest are counted in one `pdf.truncated`.
@@ -45,17 +48,28 @@ const STANDARD_14: [&str; 14] = [
 ];
 
 /// Everything worth fixing in the PDF `bytes` (opened with `password`), errors first. `form` is
-/// the engine's reading of the form fields.
-pub fn check(bytes: std::sync::Arc<Vec<u8>>, password: Option<&str>, form: &[FormField]) -> Vec<Diagnostic> {
+/// the engine's reading of the form fields; `objects` the document's typed objects, whose ids the
+/// targets give (read from `bytes` when not given).
+pub fn check(bytes: std::sync::Arc<Vec<u8>>, password: Option<&str>, form: &[FormField], objects: Option<&Projection>) -> Vec<Diagnostic> {
     match Document::open_with_password(bytes, password) {
-        Ok(doc) => check_document(&doc, form),
+        Ok(doc) => {
+            let own;
+            let objects = match objects {
+                Some(objects) => objects,
+                None => {
+                    own = projection::project(&doc);
+                    &own
+                }
+            };
+            check_document(&doc, form, objects)
+        }
         Err(error) => vec![Diagnostic::new("pdf.unreadable", Severity::Error, format!("The file cannot be read as a PDF: {error}."))],
     }
 }
 
 /// [`check`] on a parsed document.
-pub fn check_document(doc: &Document, form: &[FormField]) -> Vec<Diagnostic> {
-    let mut found = Found::default();
+pub fn check_document(doc: &Document, form: &[FormField], objects: &Projection) -> Vec<Diagnostic> {
+    let mut found = Found { objects, list: Vec::new(), counts: BTreeMap::new() };
     let pages = kition_pdf_model::pages(doc);
     let refs: Vec<ObjRef> = pages.iter().map(|page| page.obj).collect();
 
@@ -75,13 +89,14 @@ pub fn check_document(doc: &Document, form: &[FormField]) -> Vec<Diagnostic> {
     found.finish()
 }
 
-#[derive(Default)]
-struct Found {
+struct Found<'a> {
+    /// Whose ids the targets give.
+    objects: &'a Projection,
     list: Vec<Diagnostic>,
     counts: BTreeMap<String, usize>,
 }
 
-impl Found {
+impl Found<'_> {
     fn push(&mut self, diagnostic: Diagnostic) {
         let count = self.counts.entry(diagnostic.code.clone()).or_default();
         *count += 1;
@@ -105,10 +120,19 @@ impl Found {
     }
 }
 
-fn on_page(index: usize) -> Target {
-    Target { page: u32::try_from(index + 1).ok(), ..Target::default() }
+impl Found<'_> {
+    /// The page at `index` (from 0), by its id.
+    fn on_page(&self, index: usize) -> Target {
+        self.on(Some(index), self.objects.pages.get(index).map(|view| projection::page_tool_id(&view.id)))
+    }
+
+    /// The object with id `id` on the page at `index` (from 0).
+    fn on(&self, index: Option<usize>, id: Option<String>) -> Target {
+        Target { page: index.and_then(|i| u32::try_from(i + 1).ok()), object_id: id.map(ObjectRef::Text), ..Target::default() }
+    }
 }
 
+/// A target without an id an agent can name: the page (from 0) and a path.
 fn at(index: Option<usize>, path: String) -> Target {
     Target { page: index.and_then(|i| u32::try_from(i + 1).ok()), path: Some(path), ..Target::default() }
 }
@@ -150,7 +174,7 @@ fn content(doc: &Document, index: usize, page: &Dict, found: &mut Found) {
                             Severity::Warning,
                             format!("Page {} has damaged content ({error}): part of it may not show.", index + 1),
                         )
-                        .on(on_page(index)),
+                        .on(found.on_page(index)),
                     );
                 }
             }
@@ -160,7 +184,7 @@ fn content(doc: &Document, index: usize, page: &Dict, found: &mut Found) {
                     Severity::Error,
                     format!("Page {} names content the file does not hold: the page shows blank or partly blank.", index + 1),
                 )
-                .on(on_page(index)),
+                .on(found.on_page(index)),
             ),
         }
     }
@@ -194,7 +218,8 @@ fn fonts(doc: &Document, pages: &[kition_pdf_model::Page], found: &mut Found) {
                     } else {
                         (Severity::Warning, format!("The font {name} is not embedded: viewers without it draw its text with another font."))
                     };
-                    found.push(Diagnostic::new("pdf.font-not-embedded", severity, message).on(at(Some(index), format!("font:{name}"))));
+                    let target = found.on_page(index);
+                    found.push(Diagnostic::new("pdf.font-not-embedded", severity, message).on(target));
                 }
             }
             if depth >= MAX_DEPTH {
@@ -301,14 +326,19 @@ fn annotations(doc: &Document, index: usize, page: &kition_pdf_model::Page, page
     let Some(annots) = page.dict.get(b"Annots").map(|a| doc.resolve(a)) else { return };
     let Some(annots) = annots.as_array() else { return };
     let crop = page.crop(doc);
-    // The 1-based number `link.list` gives each link of the page, for the fix's `link.delete`.
-    let mut link = 0;
+    let objects = found.objects;
+    let view = objects.pages.get(index);
     for (k, annot) in annots.iter().enumerate() {
         let Some(annot) = doc.dict(annot) else { continue };
-        let path = format!("annot:{}/{k}", index + 1);
+        // The annotation's id: a link's or a comment's, by its place in `/Annots` (from 1).
+        let place = k + 1;
+        let id = view.and_then(|view| {
+            let link = view.links.iter().find(|link| link.index == place).map(|link| link.id.clone());
+            link.or_else(|| view.comments.iter().find(|comment| comment.index == place).map(|comment| comment.id.clone()))
+        });
+        let target = found.on(Some(index), id.clone().or_else(|| view.map(|view| projection::page_tool_id(&view.id))));
         let subtype = annot.name(b"Subtype").unwrap_or_default();
         if subtype == b"Link" {
-            link += 1;
             let dest = annot.get(b"Dest").cloned().or_else(|| {
                 let action = annot.get(b"A").and_then(|a| doc.dict(a))?;
                 (action.name(b"S") == Some(b"GoTo")).then(|| action.get(b"D").cloned()).flatten()
@@ -316,11 +346,12 @@ fn annotations(doc: &Document, index: usize, page: &kition_pdf_model::Page, page
             if let Some(dest) = dest
                 && let Some(why) = dead_destination(doc, &dest, pages, named)
             {
-                found.push(
-                    Diagnostic::new("pdf.broken-link", Severity::Error, format!("A link on page {} goes to {why}.", index + 1))
-                        .on(at(Some(index), path.clone()))
-                        .fix("link.delete", Some(serde_json::json!({ "page": index + 1, "index": link }))),
-                );
+                let diagnostic =
+                    Diagnostic::new("pdf.broken-link", Severity::Error, format!("A link on page {} goes to {why}.", index + 1)).on(target.clone());
+                found.push(match &id {
+                    Some(id) => diagnostic.fix("link.delete", Some(serde_json::json!({ "id": id }))),
+                    None => diagnostic,
+                });
             }
         }
         if subtype == b"Popup" {
@@ -342,7 +373,7 @@ fn annotations(doc: &Document, index: usize, page: &kition_pdf_model::Page, page
                         Severity::Warning,
                         format!("A {kind} annotation on page {} lies outside the page: nobody sees it.", index + 1),
                     )
-                    .on(at(Some(index), path)),
+                    .on(target),
                 );
             }
         }
@@ -353,7 +384,11 @@ fn annotations(doc: &Document, index: usize, page: &kition_pdf_model::Page, page
 fn fields(form: &[FormField], found: &mut Found) {
     for field in form {
         let page = field.widgets.iter().find_map(|w| w.page);
-        let target = || at(page, format!("field:{}", field.name));
+        let objects = found.objects;
+        // A field without a stored id is named by its name (`kdm_model::projection`).
+        let id = objects.field(&field.name).map_or_else(|| projection::field_tool_id(&field.name), |view| projection::field_tool_id(&view.id));
+        let target = found.on(page, Some(id));
+        let target = || target.clone();
         let empty = field.value.iter().all(|value| value.trim().is_empty());
         if field.has(field_flags::REQUIRED) && empty && !matches!(field.kind, FormFieldKind::PushButton | FormFieldKind::Signature) {
             found.push(
@@ -583,7 +618,7 @@ mod tests {
     }
 
     fn run(bytes: Arc<Vec<u8>>) -> Vec<Diagnostic> {
-        let found = check(bytes, None, &[]);
+        let found = check(bytes, None, &[], None);
         check_diagnostics(&found).expect("valid diagnostics");
         found
     }
@@ -645,7 +680,8 @@ mod tests {
         let found = run(bytes);
         assert_eq!(codes(&found), ["pdf.font-not-embedded", "pdf.font-not-embedded"]);
         assert_eq!(found[0].severity, Severity::Warning);
-        assert_eq!(found[0].target.path.as_deref(), Some("font:CorporateSans"));
+        assert_eq!(found[0].target.object_id, Some(ObjectRef::Text("page:p3".into())));
+        assert!(found[0].message.contains("CorporateSans"));
         assert_eq!(found[1].severity, Severity::Info);
         assert!(found[1].message.contains("Helvetica"));
     }
@@ -677,7 +713,11 @@ mod tests {
         let found = run(bytes);
         assert_eq!(codes(&found), ["pdf.broken-link", "pdf.broken-link"]);
         assert!(found[0].message.contains("\"missing\""));
-        assert_eq!(found[0].target.path.as_deref(), Some("annot:1/2"));
+        assert_eq!(found[0].target.object_id, Some(ObjectRef::Text("a6".into())));
+        assert_eq!(
+            found[0].fix.as_ref().map(|fix| (fix.command.as_str(), fix.params.clone())),
+            Some(("link.delete", Some(serde_json::json!({ "id": "a6" }))))
+        );
         assert!(found[1].message.contains("page 8 of 1"));
     }
 
@@ -705,7 +745,7 @@ mod tests {
         );
         let found = run(bytes);
         assert_eq!(codes(&found), ["pdf.annotation-off-page"]);
-        assert_eq!(found[0].target.path.as_deref(), Some("annot:1/0"));
+        assert_eq!(found[0].target.object_id, Some(ObjectRef::Text("a5".into())));
     }
 
     fn field(name: &str, kind: FormFieldKind, value: &[&str], flags: u32) -> FormField {
@@ -742,10 +782,10 @@ mod tests {
             editable,
             code,
         ];
-        let found = check(one_page("", &[]), None, &form);
+        let found = check(one_page("", &[]), None, &form, None);
         check_diagnostics(&found).expect("valid diagnostics");
         assert_eq!(codes(&found), ["pdf.required-field-empty", "pdf.invalid-choice", "pdf.text-too-long"]);
-        assert_eq!(found[0].target.path.as_deref(), Some("field:name"));
+        assert_eq!(found[0].target.object_id, Some(ObjectRef::Text("field:name".into())));
     }
 
     #[test]

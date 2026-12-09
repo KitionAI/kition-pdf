@@ -115,6 +115,13 @@ impl Fixture {
 
     pub async fn call(&self, action: &str, mut input: Value) -> Result<Value, Value> {
         input["path"] = json!(FILE);
+        // The steps as an agent writes them, naming what the file holds now by id.
+        if action == "run"
+            && let Some(Value::Array(steps)) = input.get("steps").cloned()
+        {
+            let doc = on_disk(&self.file());
+            input["steps"] = Value::Array(steps.iter().map(|step| as_agent(&doc, step)).collect());
+        }
         match tools::call_as(&self.kits, &format!("pdf_{action}"), &input, self.options, ME).await {
             Some(Ok(output)) => Ok(output.output),
             Some(Err(error)) => Err(error.structured()),
@@ -125,6 +132,12 @@ impl Fixture {
     /// A call by another agent of the same server (`other`), as a second MCP connection makes it.
     pub async fn call_by(&self, other: &str, action: &str, mut input: Value) -> Value {
         input["path"] = json!(FILE);
+        if action == "run"
+            && let Some(Value::Array(steps)) = input.get("steps").cloned()
+        {
+            let doc = on_disk(&self.file());
+            input["steps"] = Value::Array(steps.iter().map(|step| as_agent(&doc, step)).collect());
+        }
         match tools::call_as(&self.kits, &format!("pdf_{action}"), &input, self.options, other).await {
             Some(Ok(output)) => output.output,
             Some(Err(error)) => panic!("{other}'s pdf_{action}: {}", error.structured()),
@@ -168,6 +181,148 @@ pub fn step(command: &str, params: Value) -> Value {
     json!({ "command": command, "params": params })
 }
 
+/// `step` as an agent writes it: the agent names every page and object by the id a read answered
+/// (`kition_pdf_kit`'s agent interface), so each page number, link place, field name, bookmark
+/// path and place of page content the step names in the editor's form is turned into the id of
+/// what is there in `doc` (the document the agent observed).
+pub fn as_agent(doc: &PdfDocument, step: &Value) -> Value {
+    let objects = doc.objects();
+    let page_id = |n: &Value| -> Value {
+        let n = n.as_u64().unwrap_or_else(|| panic!("a page number: {n}"));
+        json!(format!("page:{}", objects.pages[n as usize - 1].id))
+    };
+    let field_id = |name: &Value| -> Value {
+        let name = name.as_str().unwrap_or_else(|| panic!("a field name: {name}"));
+        let field = objects.field(name).unwrap_or_else(|| panic!("no field {name}"));
+        json!(format!("field:{}", field.id))
+    };
+    let bookmark_id = |path: &Value| -> Value {
+        let path: Vec<u64> = path.as_array().unwrap().iter().map(|step| step.as_u64().unwrap()).collect();
+        json!(format!("bookmark:{}", objects.bookmark_at(&path).unwrap_or_else(|| panic!("no bookmark at {path:?}")).id))
+    };
+    let item = |kind: &str, page: &Value, n: &Value| -> Value {
+        json!(format!("{kind}:{}/{}", objects.pages[page.as_u64().unwrap() as usize - 1].id, n.as_u64().unwrap()))
+    };
+    let command = step["command"].as_str().unwrap_or_default().to_owned();
+    let mut out = step.clone();
+    let Some(params) = out.get_mut("params").and_then(Value::as_object_mut) else { return out };
+    match command.as_str() {
+        "link.edit" | "link.delete" if params.contains_key("index") => {
+            let (page, index) = (params.remove("page").unwrap(), params.remove("index").unwrap());
+            let link = objects.link_at(page.as_u64().unwrap(), index.as_u64().unwrap()).unwrap_or_else(|| panic!("no link {page}/{index}")).1;
+            params.insert("id".into(), json!(link.id));
+        }
+        "bookmark.rename" | "bookmark.delete" | "bookmark.setPage" | "bookmark.move" | "bookmark.add" => {
+            if let Some(path) = params.remove("path") {
+                params.insert("id".into(), bookmark_id(&path));
+            }
+            if let Some(parent) = params.get("parent").filter(|parent| parent.is_array()).cloned() {
+                params.insert("parent".into(), bookmark_id(&parent));
+            }
+        }
+        "form.fill" if params["values"].as_object().is_some_and(|values| values.keys().all(|key| !key.starts_with("field:"))) => {
+            let values = params["values"]
+                .as_object()
+                .unwrap()
+                .iter()
+                .map(|(name, value)| (field_id(&json!(name)).as_str().unwrap().to_owned(), value.clone()))
+                .collect();
+            params.insert("values".into(), Value::Object(values));
+        }
+        "form.reset" => {
+            if let Some(Value::Array(names)) = params.remove("fields") {
+                params.insert("ids".into(), Value::Array(names.iter().map(field_id).collect()));
+            }
+        }
+        "form.setProps" if params.contains_key("field") || params.contains_key("fields") => {
+            let names: Vec<Value> = match (params.remove("field"), params.remove("fields")) {
+                (Some(one), _) => vec![one],
+                (None, Some(Value::Array(many))) => many,
+                _ => Vec::new(),
+            };
+            params.insert("ids".into(), Value::Array(names.iter().map(field_id).collect()));
+        }
+        "form.deleteField" | "form.setScript" | "form.listActions" | "form.setTabOrder" | "script.run" | "form.setActions" => {
+            if let Some(name) = params.remove("field") {
+                params.insert("id".into(), field_id(&name));
+            }
+            if let Some(Value::Array(actions)) = params.get_mut("actions") {
+                for action in actions.iter_mut().filter_map(Value::as_object_mut) {
+                    if let Some(page) = action.get("page").cloned() {
+                        action.insert("page".into(), page_id(&page));
+                    }
+                    for key in ["reset", "show", "hide"] {
+                        if let Some(Value::Array(names)) = action.get(key).cloned() {
+                            action.insert(key.into(), Value::Array(names.iter().map(field_id).collect()));
+                        }
+                    }
+                }
+            }
+        }
+        "object.move" if params.contains_key("objects") => {
+            let page = params.remove("page").unwrap();
+            let objects_named = params.remove("objects").unwrap();
+            let ids: Vec<Value> = objects_named
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|object| {
+                    let kind = match object["kind"].as_str().unwrap() {
+                        "text" => "paragraph",
+                        "added" => "content",
+                        _ => "image",
+                    };
+                    item(kind, &page, &object["index"])
+                })
+                .collect();
+            params.insert("ids".into(), Value::Array(ids));
+        }
+        "content.set" | "content.delete" if params.contains_key("index") => {
+            let (page, index) = (params.remove("page").unwrap(), params.remove("index").unwrap());
+            params.insert("id".into(), item("content", &page, &index));
+        }
+        "image.edit" if params.contains_key("image") => {
+            let (page, n) = (params.remove("page").unwrap(), params.remove("image").unwrap());
+            params.insert("id".into(), item("image", &page, &n));
+        }
+        "text.edit" if params.contains_key("paragraph") || params.contains_key("line") => {
+            let page = params.remove("page").unwrap();
+            let (kind, n) = match params.remove("paragraph") {
+                Some(n) => ("paragraph", n),
+                None => ("line", params.remove("line").unwrap()),
+            };
+            params.insert("id".into(), item(kind, &page, &n));
+        }
+        "comment.add" if params.get("kind").and_then(Value::as_str).is_none_or(|kind| kind == "note") && params.contains_key("at") => {
+            let (page, at) = (params.remove("page").unwrap(), params.remove("at").unwrap());
+            params.insert("anchor".into(), json!({ "page": page_id(&page), "point": { "x": at[0], "y": at[1] } }));
+        }
+        "page.number" if params.get("from").is_some_and(Value::is_u64) => {
+            for key in ["from", "to"] {
+                let n = params[key].clone();
+                params.insert(key.into(), page_id(&n));
+            }
+        }
+        _ => {}
+    }
+    if let Some(anchor) = params.get_mut("anchor").and_then(Value::as_object_mut)
+        && let Some(n) = anchor.get("page").and_then(Value::as_str).and_then(|n| n.parse::<u64>().ok())
+    {
+        anchor.insert("page".into(), page_id(&json!(n)));
+    }
+    for key in ["page", "toPage"] {
+        if let Some(n) = params.get(key).filter(|n| n.is_u64()).cloned() {
+            params.insert(key.into(), page_id(&n));
+        }
+    }
+    if let Some(Value::Array(pages)) = params.get("pages").cloned()
+        && pages.iter().all(Value::is_u64)
+    {
+        params.insert("pages".into(), Value::Array(pages.iter().map(page_id).collect()));
+    }
+    out
+}
+
 /// What one case wants of the agent's write: applied, or refused with this reason.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Want {
@@ -180,6 +335,8 @@ pub enum Want {
 /// returns the answer (or the refusal).
 pub async fn case(f: &Fixture, theirs: &[(&str, Value)], mine: Value, want: Want) -> Value {
     let (_, basis) = f.inspect().await;
+    // The agent names what it observed: its ids are read before the colleague's change.
+    let mine = as_agent(&on_disk(&f.file()), &mine);
     if !theirs.is_empty() {
         f.colleague(theirs);
     }

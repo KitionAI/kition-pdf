@@ -51,14 +51,15 @@ fn bytes_that_do_not_parse_do_not_open() {
     assert!(PdfDocument::open("broken.pdf", b"not a pdf at all").is_err());
 }
 
-/// The fix of `pdf.broken-link` (`link.delete` with the link's page and number) takes the dead link
-/// away and leaves the page's other links.
+/// The fix of `pdf.broken-link` (`link.delete` with the link's id, as an agent runs it) takes the
+/// dead link away and leaves the page's other links.
 #[test]
 fn the_broken_link_fix_deletes_the_dead_link() {
     let bytes = std::fs::read(repo().join("conformance/check-broken-link.pdf")).unwrap();
     let mut doc = PdfDocument::open("check-broken-link.pdf", &bytes).unwrap();
     let found = doc.check();
     let fix = found.iter().find(|d| d.code == "pdf.broken-link").and_then(|d| d.fix.clone()).expect("a fix");
-    doc.execute(&fix.command, fix.params.clone().unwrap_or_default()).unwrap();
+    let agent = kition_pdf_engine::Origin::agent("agent:check");
+    doc.execute_as(&fix.command, fix.params.clone().unwrap_or_default(), &agent).unwrap();
     assert!(!doc.check().iter().any(|d| d.code == "pdf.broken-link"), "{:?}", doc.check());
 }

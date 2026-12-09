@@ -134,10 +134,12 @@ impl PdfDocument {
 
     /// Runs a command as `origin` (a person, an agent): the replica records it as theirs, and it
     /// undoes as this replica's own step. Contract 1's [`PdfDocument::execute`](kition_kit::KitDocument::execute)
-    /// is this with the local person.
+    /// is this with the local person. An agent's call names objects by the ids the reads answer
+    /// ([`crate::agent`]).
     pub fn execute_as(&mut self, command: &str, params: Value, origin: &Origin) -> Result<Value, String> {
         let previous = self.auto.session_mut().set_origin(Some(origin.clone()));
-        let result = self.execute(command, params);
+        let agent = origin.kind == kition_kit::kdm::OriginKind::Agent || crate::agent::agents_only();
+        let result = if agent { self.execute_for_agent(command, params) } else { self.execute(command, params) };
         self.auto.session_mut().set_origin(previous);
         result
     }
@@ -429,7 +431,10 @@ mod tests {
     fn execute_as_records_the_given_origin() {
         let mut doc = PdfDocument::open("Report.pdf", &fixture()).unwrap();
         let agent = Origin::agent("agent:test");
-        doc.execute_as("comment.add", json!({ "page": 1, "kind": "note", "at": [10, 10], "body": "agent" }), &agent).unwrap();
+        // An agent names the page by its id and places a note by its anchor (`crate::agent`).
+        let page = kition_pdf_engine::projection::page_tool_id(&doc.objects().pages[0].id);
+        let anchor = json!({ "page": page, "point": { "x": 10, "y": 10 } });
+        doc.execute_as("comment.add", json!({ "anchor": anchor, "kind": "note", "body": "agent" }), &agent).unwrap();
         assert_eq!(comment_count(&mut doc), 1);
         // Engine rule E14a: canUndo is the person's, who has no step; the agent's undo takes it back.
         assert!(!doc.can_undo());

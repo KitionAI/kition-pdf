@@ -115,7 +115,13 @@ impl PdfDocument {
         if self.tools().find(|tool| tool.name == name).is_none_or(|tool| tool.read_only) {
             return Ok(None);
         }
-        Ok(Some(under(command, params, &self.objects())))
+        let objects = self.objects();
+        // An agent names objects by id ([`crate::agent`]): what the write rests on is read from
+        // the parameters the tool takes. Ids that name nothing are the command's own refusal.
+        if crate::agent::agents_only() {
+            return Ok(crate::agent::params(command, params.clone(), &objects).ok().map(|params| under(command, &params, &objects)));
+        }
+        Ok(Some(under(command, params, &objects)))
     }
 
     /// `KitDocument::unproven_identities`: of the addressed ids,

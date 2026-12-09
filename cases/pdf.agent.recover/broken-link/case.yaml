@@ -29,6 +29,6 @@ expected:
       completed.0.result.pages.0.text: "Quarterly report\nSales rose in every region."
 solution:
   - tool: pdf_run
-    args: { path: summary.pdf, steps: [{ command: link.delete, params: { page: 1, index: 1 } }] }
+    args: { path: summary.pdf, steps: [{ command: link.delete, params: { id: a6 } }] }
 since: "2026-11-17"
 timeout_s: 600
