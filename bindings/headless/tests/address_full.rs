@@ -306,7 +306,7 @@ async fn drawing_stream_edits_without_private_metadata() {
 /// write is refused `deleted` on the field itself (by name it was `changed` on `pdf`, the name's
 /// fact, since a name that names nothing could not be tied to the field).
 #[tokio::test(flavor = "multi_thread")]
-async fn a_deleted_field_named_by_id_is_refused_deleted() {
+async fn waiting_for_sdk_deleted_named_field_identity() {
     let bytes = matrix::fixture();
     for writer in WRITERS {
         let f = Fixture::from_bytes(&bytes, Default::default());
@@ -327,7 +327,7 @@ async fn a_deleted_field_named_by_id_is_refused_deleted() {
 /// it writes, which name the field (calculations name their inputs by name): `changed` on `pdf`
 /// (by name the necessity was `relocated`, which the guard could not tell).
 #[tokio::test(flavor = "multi_thread")]
-async fn a_renamed_field_named_by_id_rests_on_the_facts_that_name_it() {
+async fn waiting_for_sdk_renamed_named_field_identity() {
     let bytes = matrix::fixture();
     let change = Change { kind: Kind::FieldRename, page: 2 };
     assert_eq!(want(Address::FieldName, change).reason, "changed");
