@@ -105,10 +105,9 @@ fn reads(doc: &mut kition_pdf_kit::PdfDocument) -> Value {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn annotation_slots_include_popups_and_widgets() {
-    // A positional index names its observed occupant. Adding/removing before it must refuse
-    // relocated; adding/removing after it must apply and preserve the complete saved merge.
-    // A comment thread is named by its id (it has no positional address since `KitCommon 1.0`):
-    // it follows its comment, so its write applies, before or after, with the same saved merge.
+    // An agent names a link, like a comment thread, by its id: adding or removing an annotation
+    // before it or after it moves it in /Annots, not out of the write, so the write applies to
+    // that same link (the saved merge is the step run by id on the colleague's file).
     let mut failures = Vec::new();
     let mut cells = 0;
     for writer in [Writer::Engine, Writer::Lopdf] {
@@ -137,17 +136,13 @@ async fn annotation_slots_include_popups_and_widgets() {
                         let got = f.call("run", json!({"basis": basis, "steps": [mine.clone()]})).await;
                         let label = format!("{writer:?}/{subtype}/link={link}/before={before}/remove={remove}");
                         cells += 1;
-                        if before && link {
-                            match got {
-                                Err(refused) if reasons(&refused).split('+').all(|r| r == "relocated") && !reasons(&refused).is_empty() => {}
-                                other => failures.push(format!("{label}: expected relocated, got {other:?}")),
-                            }
-                            assert_eq!(std::fs::read(f.file()).unwrap(), theirs, "{label}: refusal preserves bytes");
-                        } else if let Err(error) = got {
+                        if let Err(error) = got {
                             failures.push(format!("{label}: false refusal/command error {error}"));
                         } else {
+                            // The same step on the colleague's file, naming by id what the agent observed.
+                            let agent_step = as_agent(&kition_pdf_kit::PdfDocument::open(FILE, &initial).unwrap(), &mine);
                             let mut expected = kition_pdf_kit::PdfDocument::open(FILE, &theirs).unwrap();
-                            expected.execute(mine["command"].as_str().unwrap(), mine["params"].clone()).unwrap();
+                            expected.execute_for_agent(mine["command"].as_str().unwrap(), agent_step["params"].clone()).unwrap();
                             let mut expected = kition_pdf_kit::PdfDocument::open(FILE, &expected.save(None).unwrap()).unwrap();
                             assert_eq!(reads(&mut on_disk(&f.file())), reads(&mut expected), "{label}: saved merge");
                             let slots = |bytes: Vec<u8>| {

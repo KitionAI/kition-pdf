@@ -11,6 +11,65 @@ fn bad(m: impl Into<String>) -> ToolError {
     ToolError::InvalidArgs(m.into())
 }
 
+/// A field's flags as form.setProps takes them: the ones its kind has, each a boolean.
+fn flags_json(f: &kition_pdf_engine::FormField) -> Value {
+    use kition_pdf_engine::field_flags as ff;
+    let on = |bit: u32| f.has(bit);
+    let mut flags = serde_json::Map::new();
+    match f.kind {
+        FormFieldKind::Text => {
+            for (name, value) in [
+                ("scroll", !on(ff::DO_NOT_SCROLL)),
+                ("richText", on(ff::RICH_TEXT)),
+                ("password", on(ff::PASSWORD)),
+                ("fileSelect", on(ff::FILE_SELECT)),
+                ("spellCheck", !on(ff::DO_NOT_SPELL_CHECK)),
+                ("comb", on(ff::COMB)),
+            ] {
+                flags.insert(name.into(), json!(value));
+            }
+        }
+        FormFieldKind::Combo | FormFieldKind::List => {
+            for (name, value) in [
+                ("sort", on(ff::SORT)),
+                ("editable", on(ff::EDIT)),
+                ("multiSelect", on(ff::MULTI_SELECT)),
+                ("spellCheck", !on(ff::DO_NOT_SPELL_CHECK)),
+                ("commitImmediately", on(ff::COMMIT_ON_SEL_CHANGE)),
+            ] {
+                flags.insert(name.into(), json!(value));
+            }
+        }
+        FormFieldKind::Radio => {
+            flags.insert("radiosInUnison".into(), json!(on(ff::RADIOS_IN_UNISON)));
+        }
+        _ => {}
+    }
+    Value::Object(flags)
+}
+
+/// Choice options: each `{"value", "label"}` (the export value and the text shown), as
+/// form.listFields reads them, or a text that is both (the editor's lists).
+fn options_arg(v: Option<&Value>) -> Result<Option<Vec<(String, String)>>> {
+    let Some(v) = v else { return Ok(None) };
+    let list = v.as_array().ok_or_else(|| bad("options is a list of {\"value\", \"label\"}"))?;
+    list.iter()
+        .map(|item| match item {
+            Value::String(text) => Ok((text.clone(), text.clone())),
+            Value::Object(option) => {
+                let text = |key: &str| option.get(key).and_then(Value::as_str).map(str::to_owned);
+                let value = text("value").ok_or_else(|| bad("each option has a value (a string)"))?;
+                if option.keys().any(|key| key != "value" && key != "label") {
+                    return Err(bad("an option has value and label only"));
+                }
+                Ok((value.clone(), text("label").unwrap_or(value)))
+            }
+            _ => Err(bad("options is a list of {\"value\", \"label\"}")),
+        })
+        .collect::<Result<Vec<_>>>()
+        .map(Some)
+}
+
 /// `{"kind": "number", "decimals": 2, "currency": "$"}`, `{"kind": "date", "pattern": "mm/dd/yyyy"}`,
 /// `{"kind": "phone"}`, `{"kind": "mask", "mask": "AA-9999"}`; `null` removes the format.
 fn format_arg(v: &Value) -> Result<Format> {
@@ -263,6 +322,12 @@ impl Automation {
                 if let Some(t) = &f.tooltip {
                     o.insert("tooltip".into(), json!(t));
                 }
+                // The field's flags as form.setProps writes them (`flags`), each a boolean.
+                if let Value::Object(flags) = flags_json(f)
+                    && !flags.is_empty()
+                {
+                    o.insert("flags".into(), Value::Object(flags));
+                }
                 if let Some(s) = doc.field_check_style(&f.name) {
                     o.insert("checkStyle".into(), json!(s.label().to_lowercase()));
                 }
@@ -340,9 +405,7 @@ impl Automation {
     pub(crate) fn form_add_field(&mut self, a: &Args) -> Result<Value> {
         let page = self.page(a)?;
         let doc = self.doc(a)?;
-        let options = || -> Result<Vec<String>> {
-            Ok(a.get("options").map(|_| a.strs("options")).transpose()?.unwrap_or_default().into_iter().map(str::to_owned).collect())
-        };
+        let options = || -> Result<Vec<(String, String)>> { Ok(options_arg(a.get("options"))?.unwrap_or_default()) };
         let kind = match a.str("kind")? {
             "text" => NewField::Text { multiline: a.opt_bool("multiline")?.unwrap_or(false) },
             "date" => NewField::Date,
@@ -462,7 +525,7 @@ impl Automation {
                 Some(n) if n > 0 => Some(Some(n as usize)),
                 Some(_) => return Err(ToolError::InvalidArgs("maxLength must be 0 (no limit) or more".into())),
             },
-            options: a.get("options").map(|_| a.strs("options")).transpose()?.map(|v| v.into_iter().map(str::to_owned).collect()),
+            options: options_arg(a.get("options"))?,
             font_size: a.opt_num("fontSize")?,
             look: None,
             appearance: a.get("appearance").map(look_arg).transpose()?.filter(|p| *p != kition_pdf_engine::FieldLookPatch::default()),

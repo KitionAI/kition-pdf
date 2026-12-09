@@ -1505,24 +1505,72 @@ fn editing_page_images_through_tools() {
     let made = ok(&mut a, "file.new", json!({ "from": "images", "paths": ["src/a_page_1.png"] }))["doc"].as_u64().unwrap();
     let list = ok(&mut a, "page.listImages", json!({ "doc": made, "page": 1 }));
     assert_eq!(list["count"], 1);
-    let r = ok(
-        &mut a,
-        "image.edit",
-        json!({ "doc": made, "page": 1, "image": 1, "action": "move", "frame": { "x": 5, "y": 5, "width": 20, "height": 30 } }),
-    );
-    assert_eq!(r["undo"], "Move image");
+    let r = ok(&mut a, "image.edit", json!({ "doc": made, "page": 1, "image": 1, "frame": { "x": 5, "y": 5, "width": 20, "height": 30 } }));
+    assert_eq!(r["undo"], "Edit image");
     let moved = ok(&mut a, "page.listImages", json!({ "doc": made, "page": 1 }))["images"][0]["frame"].clone();
     assert_eq!(moved, json!({ "x": 5.0, "y": 5.0, "width": 20.0, "height": 30.0 }));
-    ok(&mut a, "image.edit", json!({ "doc": made, "page": 1, "image": 1, "action": "rotate" }));
-    ok(&mut a, "image.edit", json!({ "doc": made, "page": 1, "image": 1, "action": "flipHorizontal" }));
+    // Turned and mirrored as page.listImages reads it back, the frame kept where it was.
+    let read = |a: &mut Automation| ok(a, "page.listImages", json!({ "doc": made, "page": 1 }))["images"][0].clone();
+    assert_eq!(
+        (read(&mut a)["rotation"].clone(), read(&mut a)["flipH"].clone(), read(&mut a)["flipV"].clone()),
+        (json!(0), json!(false), json!(false))
+    );
+    ok(&mut a, "image.edit", json!({ "doc": made, "page": 1, "image": 1, "rotation": 90 }));
+    assert_eq!(read(&mut a)["rotation"], 90);
+    ok(&mut a, "image.edit", json!({ "doc": made, "page": 1, "image": 1, "flipH": true }));
+    let turned = read(&mut a);
+    assert_eq!((turned["rotation"].clone(), turned["flipH"].clone()), (json!(90), json!(true)), "{turned}");
+    // Mirrored both ways is turned half round: written so, it reads back so.
+    ok(&mut a, "image.edit", json!({ "doc": made, "page": 1, "image": 1, "rotation": 0, "flipH": true, "flipV": true }));
+    let both = read(&mut a);
+    assert_eq!((both["rotation"].clone(), both["flipH"].clone(), both["flipV"].clone()), (json!(180), json!(false), json!(false)), "{both}");
+    ok(&mut a, "image.edit", json!({ "doc": made, "page": 1, "image": 1, "rotation": both["rotation"].clone(), "flipH": false, "flipV": false }));
+    assert_eq!(read(&mut a)["frame"], both["frame"], "a value read goes back unchanged");
+    assert!(matches!(a.call("image.edit", &json!({ "doc": made, "page": 1, "image": 1, "rotation": 45 })), Err(ToolError::InvalidArgs(_))));
+    assert!(matches!(a.call("image.edit", &json!({ "doc": made, "page": 1, "image": 1, "action": "rotate" })), Err(ToolError::InvalidArgs(_))));
     let saved = ok(&mut a, "image_save", json!({ "doc": made, "page": 1, "image": 1, "path": "out/picture" }));
     assert_eq!(saved["format"], "png");
     assert!(std::fs::read(dir.join("out/picture.png")).unwrap().starts_with(b"\x89PNG"));
-    ok(&mut a, "image.edit", json!({ "doc": made, "page": 1, "image": 1, "action": "replace", "path": "src/a_page_2.png" }));
+    ok(&mut a, "image.edit", json!({ "doc": made, "page": 1, "image": 1, "path": "src/a_page_2.png" }));
     assert_eq!(ok(&mut a, "page.listImages", json!({ "doc": made, "page": 1 }))["count"], 1);
-    ok(&mut a, "image.edit", json!({ "doc": made, "page": 1, "image": 1, "action": "delete" }));
+    ok(&mut a, "image.delete", json!({ "doc": made, "page": 1, "image": 1 }));
     assert_eq!(ok(&mut a, "page.listImages", json!({ "doc": made, "page": 1 }))["count"], 0);
-    assert!(matches!(a.call("image.edit", &json!({ "doc": made, "page": 1, "image": 1, "action": "delete" })), Err(ToolError::InvalidArgs(_))));
+    assert!(matches!(a.call("image.delete", &json!({ "doc": made, "page": 1, "image": 1 })), Err(ToolError::InvalidArgs(_))));
+}
+
+/// Pages the kit's own writer makes from pictures: `object.list` numbers a page's images as
+/// `page.listImages` does, with the same frames, before and after `image.edit` turns one, and
+/// `page.listImages` reads the orientation back in the one spelling it writes.
+#[test]
+fn object_list_numbers_images_as_page_list_images_does() {
+    let dir = workdir("image-numbers");
+    let mut a = auto(&dir);
+    let doc = ok(&mut a, "doc_open", json!({ "path": "a.pdf" }))["doc"].as_u64().unwrap();
+    ok(&mut a, "doc_export_images", json!({ "doc": doc, "folder": "src", "dpi": 18, "pages": [1, 2] }));
+    let made = ok(&mut a, "file.new", json!({ "from": "images", "paths": ["src/a_page_1.png", "src/a_page_2.png"] }))["doc"].as_u64().unwrap();
+    // Two pages, one picture each.
+    for page in [1, 2] {
+        let images = ok(&mut a, "page.listImages", json!({ "doc": made, "page": page }));
+        let objects = ok(&mut a, "object.list", json!({ "doc": made, "page": page }));
+        let listed: Vec<(u64, Value)> =
+            images["images"].as_array().unwrap().iter().map(|i| (i["image"].as_u64().unwrap(), i["frame"].clone())).collect();
+        let found: Vec<(u64, Value)> = objects["objects"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|o| o["kind"] == "image")
+            .map(|o| (o["index"].as_u64().unwrap(), o["area"].clone()))
+            .collect();
+        assert_eq!(listed.len(), 1, "{images}");
+        assert_eq!(found, listed, "page {page}: object.list's images are page.listImages' numbers and frames");
+    }
+    ok(&mut a, "image.edit", json!({ "doc": made, "page": 2, "image": 1, "rotation": 270, "flipV": true }));
+    let turned = ok(&mut a, "page.listImages", json!({ "doc": made, "page": 2 }))["images"][0].clone();
+    // Turned 270 and mirrored top to bottom is turned 90 and mirrored left to right.
+    assert_eq!((turned["rotation"].clone(), turned["flipH"].clone(), turned["flipV"].clone()), (json!(90), json!(true), json!(false)), "{turned}");
+    let objects = ok(&mut a, "object.list", json!({ "doc": made, "page": 2 }));
+    let image = objects["objects"].as_array().unwrap().iter().find(|o| o["kind"] == "image").unwrap().clone();
+    assert_eq!(image["area"], turned["frame"], "{objects}");
 }
 
 #[test]
@@ -1554,7 +1602,7 @@ fn editing_form_artwork_through_tools() {
     assert_eq!(before["frame"], json!({ "x": 20.0, "y": 20.0, "width": 80.0, "height": 40.0 }));
     let rendered_before = a.call("page.render", &json!({"doc": doc, "page": 1, "dpi": 72})).unwrap();
     assert!(a.call("image_save", &json!({"doc": doc, "page": 1, "image": 1, "path": "out/figure"})).is_err());
-    ok(&mut a, "image.edit", json!({"doc": doc, "page": 1, "image": 1, "action": "move", "frame": { "x": 40, "y": 50, "width": 80, "height": 40 }}));
+    ok(&mut a, "image.edit", json!({"doc": doc, "page": 1, "image": 1, "frame": { "x": 40, "y": 50, "width": 80, "height": 40 }}));
     assert_eq!(
         ok(&mut a, "page.listImages", json!({"doc": doc, "page": 1}))["images"][0]["frame"],
         json!({ "x": 40.0, "y": 50.0, "width": 80.0, "height": 40.0 })
@@ -1567,7 +1615,7 @@ fn editing_form_artwork_through_tools() {
         ok(&mut a, "page.listImages", json!({"doc": re, "page": 1}))["images"][0]["frame"],
         json!({ "x": 40.0, "y": 50.0, "width": 80.0, "height": 40.0 })
     );
-    ok(&mut a, "image.edit", json!({"doc": re, "page": 1, "image": 1, "action": "delete"}));
+    ok(&mut a, "image.delete", json!({"doc": re, "page": 1, "image": 1}));
     assert_eq!(ok(&mut a, "page.listImages", json!({"doc": re, "page": 1}))["count"], 0);
     ok(&mut a, "edit_undo", json!({"doc": re}));
     assert_eq!(ok(&mut a, "page.listImages", json!({"doc": re, "page": 1}))["count"], 1);
@@ -3834,7 +3882,7 @@ fn a_deleted_image_is_not_kept_by_reduce_or_optimize() {
     std::fs::write(dir.join("photo.png"), photo).unwrap();
     let mut a = auto(&dir);
     let doc = ok(&mut a, "file.new", json!({ "from": "images", "paths": ["photo.png"] }))["doc"].as_u64().unwrap();
-    ok(&mut a, "image.edit", json!({ "doc": doc, "page": 1, "image": 1, "action": "delete" }));
+    ok(&mut a, "image.delete", json!({ "doc": doc, "page": 1, "image": 1 }));
     assert_eq!(ok(&mut a, "page.listImages", json!({ "doc": doc, "page": 1 }))["count"], 0);
     // The page is blank, so the copies are tiny: the picture's data is not carried along.
     let r = ok(&mut a, "doc_optimize", json!({ "doc": doc, "path": "optimized.pdf" }));

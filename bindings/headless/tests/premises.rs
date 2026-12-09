@@ -30,15 +30,19 @@ async fn comments_by_index_hold_the_comment_there_and_the_members_set() {
     case(&f, &[("comment.edit", json!({ "id": two, "color": { "rgb": "#0078D6" } }))], mine("b"), Want::Applies).await;
     // The same comment's text: refused.
     case(&f, &[("comment.edit", json!({ "id": two, "body": "theirs" }))], mine("c"), CHANGED).await;
-    // A page put before: page 2 is another page now. Two pages are listed: the one pushed out of
-    // the place the write names and the one that moved into it.
+    // A page put before: the page the write names by id is the third now, and the note goes on
+    // it (by page number it was refused `relocated`).
+    let page2 = format!("page:{}", on_disk(&f.file()).objects().pages[1].id);
     case(
         &f,
         &[("page.insertBlank", json!({ "at": 1 }))],
         step("comment.add", json!({ "page": 2, "kind": "note", "at": [200, 200], "body": "d" })),
-        Want::Refused("relocated+relocated"),
+        Want::Applies,
     )
     .await;
+    assert_eq!(format!("page:{}", on_disk(&f.file()).objects().pages[2].id), page2);
+    let on_third = read_on_disk(&f.file(), "comment.list", json!({ "page": 3 }));
+    assert!(on_third["threads"].as_array().unwrap().iter().any(|t| t["comments"][0]["body"] == "d"), "{on_third}");
     // A page put after: applies.
     case(&f, &[("page.insertBlank", json!({ "at": 5 }))], step("comment.edit", json!({ "id": three, "body": "e" })), Want::Applies).await;
     f.shutdown().await;
@@ -76,13 +80,19 @@ async fn page_writes_hold_the_page_the_index_names() {
     case(&f, &[("page.rotate", json!({ "pages": [3], "degrees": 90 }))], rotate(2), Want::Applies).await;
     case(&f, &[("page.insertBlank", json!({ "at": 5 }))], rotate(2), Want::Applies).await;
     case(&f, &[("page.rotate", json!({ "pages": [2], "degrees": 180 }))], rotate(2), CHANGED).await;
-    // Page 1 deleted: the page that was second moved out of the place the write names and the
-    // page that was third moved into it; both are listed.
-    case(&f, &[("page.delete", json!({ "pages": [1] }))], rotate(2), Want::Refused("relocated+relocated")).await;
-    // Page 4 moved to the front: the page that was second moved into the place the write names
-    // and the page that was third was pushed out of it; both are listed.
-    case(&f, &[("page.move", json!({ "pages": [4], "to": 1 }))], step("page.delete", json!({ "pages": [3] })), Want::Refused("relocated+relocated"))
-        .await;
+    // Page 1 deleted: the page the write names by id (the second) is the first now, and it is the
+    // one turned (by page number it was refused `relocated`).
+    let second = format!("page:{}", on_disk(&f.file()).objects().pages[1].id);
+    let turned = on_disk(&f.file()).objects().pages[1].fields["rotation"].as_i64().unwrap();
+    case(&f, &[("page.delete", json!({ "pages": [1] }))], rotate(2), Want::Applies).await;
+    let now = on_disk(&f.file()).objects();
+    assert_eq!(format!("page:{}", now.pages[0].id), second);
+    assert_eq!(now.pages[0].fields["rotation"].as_i64().unwrap(), (turned + 90) % 360, "the page the agent named turned");
+    // Page 4 moved to the front: the page the write names by id (the third) is the fourth now,
+    // and it is the one deleted (by page number it was refused `relocated`).
+    let third = format!("page:{}", on_disk(&f.file()).objects().pages[2].id);
+    case(&f, &[("page.move", json!({ "pages": [4], "to": 1 }))], step("page.delete", json!({ "pages": [3] })), Want::Applies).await;
+    assert!(on_disk(&f.file()).objects().pages.iter().all(|view| format!("page:{}", view.id) != third), "the page the agent named is gone");
     case(
         &f,
         &[("comment.add", json!({ "page": 1, "kind": "note", "at": [300, 300], "body": "theirs" }))],
@@ -108,7 +118,14 @@ async fn writes_at_a_point_hold_the_page_and_its_geometry() {
     .await;
     case(&f, &[("page.rotate", json!({ "pages": [2], "degrees": 90 }))], mine(), CHANGED).await;
     // Page 2 moved away and page 3 moved into its place: both are listed.
-    case(&f, &[("page.move", json!({ "pages": [2], "to": 4 }))], mine(), Want::Refused("relocated+relocated")).await;
+    // Page 2 moved to the end: the note goes on that page, named by id (by page number it was
+    // refused `relocated`).
+    let page2 = format!("page:{}", on_disk(&f.file()).objects().pages[1].id);
+    case(&f, &[("page.move", json!({ "pages": [2], "to": 4 }))], mine(), Want::Applies).await;
+    let last = on_disk(&f.file()).objects().pages.len();
+    assert_eq!(format!("page:{}", on_disk(&f.file()).objects().pages[last - 1].id), page2);
+    let on_last = read_on_disk(&f.file(), "comment.list", json!({ "page": last }));
+    assert!(on_last["threads"].as_array().unwrap().iter().any(|t| t["comments"][0]["body"] == "mine"), "{on_last}");
     case(&f, &[("page.rotate", json!({ "pages": [1], "degrees": 90 }))], mine(), Want::Applies).await;
     f.shutdown().await;
 }
@@ -217,14 +234,19 @@ async fn page_move_holds_the_pages_either_side_of_where_its_pages_go() {
     f.shutdown().await;
 }
 
-/// A value naming another object: an action that goes to page 2 names the page there. Moving page
-/// 2 away is refused, listing it and the page that moved into its place.
+/// A value naming another object: an action that goes to page 2 names that page by id. Moving page
+/// 2 away leaves the action going to it (by page number it was refused `relocated`).
 #[tokio::test(flavor = "multi_thread")]
 async fn field_actions_hold_the_page_they_go_to() {
     let f = Fixture::new(3);
     let mine = || step("form.setActions", json!({ "field": "F1", "actions": [{ "trigger": "mouseUp", "page": 2 }] }));
     case(&f, &[("page.rotate", json!({ "pages": [3], "degrees": 90 }))], mine(), Want::Applies).await;
-    case(&f, &[("page.move", json!({ "pages": [2], "to": 3 }))], mine(), Want::Refused("relocated+relocated")).await;
+    let page2 = format!("page:{}", on_disk(&f.file()).objects().pages[1].id);
+    case(&f, &[("page.move", json!({ "pages": [2], "to": 3 }))], mine(), Want::Applies).await;
+    let actions = read_on_disk(&f.file(), "form.listActions", json!({ "field": "F1" }));
+    let third = format!("page:{}", on_disk(&f.file()).objects().pages[2].id);
+    assert_eq!(third, page2, "page 2 is the third now");
+    assert!(actions.to_string().contains("\"page\":3"), "the action goes to the page the agent named, the third now: {actions}");
     f.shutdown().await;
 }
 

@@ -119,7 +119,41 @@ impl PdfDocument {
         // An agent names objects by id ([`crate::agent`]): what the write rests on is read from
         // the parameters the tool takes. Ids that name nothing are the command's own refusal.
         if crate::agent::agents_only() {
-            return Ok(crate::agent::params(command, params.clone(), &objects).ok().map(|params| under(command, &params, &objects)));
+            // Several deleted at once: what each deletion rests on.
+            if let Some(Ok(batch)) = crate::agent::deletions(command, params, &objects) {
+                let mut all = Under::default();
+                for step in batch["steps"].as_array().into_iter().flatten() {
+                    let one = &step["params"];
+                    let under = match crate::agent::params(command, one.clone(), &objects) {
+                        Ok(tool) => by_id(command, under(command, &tool, &objects), &crate::agent::named_ids(command, one), &objects),
+                        Err(_) => Under {
+                            premises: crate::agent::named_ids(command, one)
+                                .into_iter()
+                                .map(|id| Premise { id: json!(id), ..Default::default() })
+                                .collect(),
+                            ..Default::default()
+                        },
+                    };
+                    all.objects.extend(under.objects);
+                    all.within.extend(under.within);
+                    all.orders.extend(under.orders);
+                    all.premises.extend(under.premises);
+                    all.content.extend(under.content);
+                }
+                return Ok(Some(all));
+            }
+            return Ok(Some(match crate::agent::params(command, params.clone(), &objects) {
+                Ok(tool) => by_id(command, under(command, &tool, &objects), &crate::agent::named_ids(command, params), &objects),
+                // An id that names nothing now: the write rests on that object, which the guard
+                // finds gone since the basis (`deleted`), or the command refuses the id.
+                Err(_) => Under {
+                    premises: crate::agent::named_ids(command, params)
+                        .into_iter()
+                        .map(|id| kition_kit::Premise { id: json!(id), ..Default::default() })
+                        .collect(),
+                    ..Default::default()
+                },
+            }));
         }
         Ok(Some(under(command, params, &objects)))
     }
@@ -311,6 +345,24 @@ impl Reader {
         let answer = self.doc.execute(command, params.clone())?;
         self.answers.push((command.to_owned(), params.clone(), answer.clone()));
         Ok(answer)
+    }
+
+    /// Fields named by name or, as an agent's write names a field the file stores an id for, by
+    /// its tool id ([`by_id`]): each as its name in this state (a field gone keeps its id, which
+    /// names nothing here).
+    fn field_names(&self, named: &[String]) -> Vec<String> {
+        if !named.iter().any(|name| name.starts_with(projection::FIELD_PREFIX)) {
+            return named.to_vec();
+        }
+        let objects = projection::project(&self.cos);
+        named
+            .iter()
+            .map(|name| {
+                name.strip_prefix(projection::FIELD_PREFIX)
+                    .and_then(|id| objects.fields.iter().find(|field| field.stored && field.id == id))
+                    .map_or_else(|| name.clone(), |field| field.name.clone())
+            })
+            .collect()
     }
 
     /// Page `page` (from 1): its object number, `null` past the last page.
@@ -575,8 +627,14 @@ impl Reader {
                 order.sort();
                 json!({"page":self.page(page as u64 + 1),"slots":slots,"widgets":order.into_iter().map(|(_, name, widgets)| (name,widgets)).collect::<Vec<_>>()})
             }
-            "calculations" => self.calculation_inputs(&names(&json!({"fields":fact.get(1)}), "fields")),
-            "fill-inputs" => self.fill_inputs(&names(&json!({"fields":fact.get(1)}), "fields")),
+            "calculations" => {
+                let names = self.field_names(&names(&json!({"fields":fact.get(1)}), "fields"));
+                self.calculation_inputs(&names)
+            }
+            "fill-inputs" => {
+                let names = self.field_names(&names(&json!({"fields":fact.get(1)}), "fields"));
+                self.fill_inputs(&names)
+            }
             "urls" => json!(self.doc.auto.session().find_urls(self.doc.id)),
             "text-overlap" => self.overlapping_text(int(1), fact.get(2).unwrap_or(&Value::Null)),
             "headings" => self.heading_inputs(),
@@ -1231,7 +1289,7 @@ pub fn under(command: &str, params: &Value, objects: &Projection) -> Under {
             }
         }
         // The offset turns into page space through the page's rotation (lib.rs `view_vector`).
-        "object.move" | "image.edit" => {
+        "object.move" | "image.edit" | "image.delete" => {
             for number in page("page") {
                 h.page(number, GEOMETRY);
             }
@@ -1386,6 +1444,93 @@ pub fn under(command: &str, params: &Value, objects: &Projection) -> Under {
     under
 }
 
+/// What an agent's write rests on, the agent naming a form field by id ([`crate::agent`]): a field
+/// the file stores an id for is the same field after a rename, so its premise does not hold its
+/// `name`, and the facts about the fields a fill or reset writes name it by its id, read as the
+/// field's name in each state ([`Reader::field_names`]). A field without a stored id is named by
+/// its name, which stays its identity.
+///
+/// The pages, links and bookmarks the agent names by id are those objects wherever they are now:
+/// the write rests on them, not on the places the tool reads them at (the one-slot windows, the
+/// positions, the annotations before a link). Where a page goes (`page.move`, `page.insertBlank`)
+/// and where a bookmark goes (`bookmark.add`, `bookmark.move`) stay places.
+pub(crate) fn by_id(command: &str, mut under: Under, named: &[String], objects: &Projection) -> Under {
+    // A page named by id is that page wherever it is; only where pages go is a place.
+    let names_pages = named.iter().any(|id| id.starts_with(projection::PAGE_PREFIX));
+    if !matches!(command, "page.move" | "page.insertBlank") {
+        under.within.retain(|window| {
+            !(window.parent == json!(ROOT) && window.field == "pages" && (names_pages || window.to.saturating_sub(window.from) == 1))
+        });
+        under.objects.retain(|id| id.as_str().is_none_or(|id| !id.starts_with(projection::PAGE_PREFIX)));
+        for premise in &mut under.premises {
+            if premise.id.as_str().is_some_and(|id| id.starts_with(projection::PAGE_PREFIX)) {
+                premise.positions = Some(Vec::new());
+            }
+        }
+    }
+    // A parent bookmark named by id is that bookmark wherever it is (its id is its titles): only
+    // the gap among its children where the bookmark goes is a place.
+    if matches!(command, "bookmark.add" | "bookmark.move")
+        && let Some(parent) = named.iter().find_map(|id| id.strip_prefix(projection::BOOKMARK_PREFIX))
+    {
+        let gap = under.within.pop();
+        under.within.retain(|window| window.field != "bookmarks" && window.field != "children");
+        under.within.extend(gap);
+        let on_path = |id: &str| parent == id || parent.starts_with(&format!("{id}/"));
+        under.objects.retain(|id| id.as_str().and_then(|id| id.strip_prefix(projection::BOOKMARK_PREFIX)).is_none_or(|id| !on_path(id)));
+        for premise in &mut under.premises {
+            let Some(id) = premise.id.as_str().and_then(|id| id.strip_prefix(projection::BOOKMARK_PREFIX)) else { continue };
+            // The parent (and its parents) need only be there: the bookmark goes under it.
+            if on_path(id) {
+                premise.positions = Some(Vec::new());
+                premise.fields = Some(Vec::new());
+            }
+        }
+    }
+    if !matches!(command, "page.move" | "page.insertBlank" | "bookmark.add" | "bookmark.move" | "object.move")
+        && !matches!(command, "content.set" | "content.delete" | "image.edit" | "image.delete" | "text.edit")
+    {
+        under.within.retain(|window| window.to.saturating_sub(window.from) != 1 || window.time.is_some());
+        under.objects.retain(|id| id.as_str().is_none_or(|id| !named.iter().any(|name| name == id)));
+        let link = matches!(command, "link.edit" | "link.delete");
+        under.premises.retain(|premise| {
+            // The annotations before a link only kept its index.
+            !(link && premise.fields.as_ref().is_some_and(Vec::is_empty) && premise.positions.as_deref() == Some(&["index".to_owned()][..]))
+        });
+        // What the named objects hold (a link's page, a bookmark's parents) is where it is too.
+        if !named.is_empty() {
+            for premise in &mut under.premises {
+                premise.positions = Some(Vec::new());
+            }
+        }
+    }
+    let stored = |name: &str| objects.field(name).filter(|view| view.stored).map(|view| projection::field_tool_id(&view.id));
+    for premise in &mut under.premises {
+        let Some(id) = premise.id.as_str().and_then(|id| id.strip_prefix(projection::FIELD_PREFIX)) else { continue };
+        if objects.fields.iter().any(|view| view.stored && view.id == id)
+            && let Some(fields) = premise.fields.as_mut()
+        {
+            fields.retain(|field| field != "name");
+        }
+    }
+    for content in &mut under.content {
+        for fact in content.region.get_mut("facts").and_then(Value::as_array_mut).into_iter().flatten() {
+            let Some(parts) = fact.as_array_mut() else { continue };
+            if !matches!(parts.first().and_then(Value::as_str), Some("calculations" | "fill-inputs")) {
+                continue;
+            }
+            if let Some(Value::Array(names)) = parts.get_mut(1) {
+                for name in names.iter_mut() {
+                    if let Some(id) = name.as_str().and_then(stored) {
+                        *name = json!(id);
+                    }
+                }
+            }
+        }
+    }
+    under
+}
+
 /// The facts no object carries that the write `command` with `params` rests on, as the region of
 /// its content premise (`{ "facts": [...] }`); `None` when its objects carry everything.
 pub fn region(command: &str, params: &Value, objects: &Projection) -> Option<Value> {
@@ -1497,7 +1642,7 @@ pub fn region(command: &str, params: &Value, objects: &Projection) -> Option<Val
                 json!(["entry", "content.list", {}, "items", { "page": at("page"), "index": at("index") }, ["kind", "text", "fontFamily", "fontSize", "bold", "italic", "rotation", "$content"]]),
             ]
         }
-        "image.edit" => vec![json!(["entry", "page.listImages", { "page": at("page") }, "images", at("image")])],
+        "image.edit" | "image.delete" => vec![json!(["entry", "page.listImages", { "page": at("page") }, "images", at("image")])],
         // The selected entry and text removed along with it, including coincident copies.
         "text.edit" => {
             let item = match (params.get("paragraph").and_then(Value::as_u64), params.get("line").and_then(Value::as_u64)) {

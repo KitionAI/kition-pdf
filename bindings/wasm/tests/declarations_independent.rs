@@ -420,7 +420,8 @@ fn readings(doc: &mut PdfDocument) -> Vec<Row> {
             &[("pdf", "pages")],
             &["entry"],
         ),
-        row("image.edit", json!({ "page": 1, "image": 1, "action": "rotate" }), &[("page:1", G)], &[("pdf", "pages")], &["entry"]),
+        row("image.edit", json!({ "page": 1, "image": 1, "rotation": 90 }), &[("page:1", G)], &[("pdf", "pages")], &["entry"]),
+        row("image.delete", json!({ "page": 1, "image": 1 }), &[("page:1", G)], &[("pdf", "pages")], &["entry"]),
         // text.edit: the line, and the text overlapping it, which the edit takes out
         // (coincident_ops). was: the line only.
         row("text.edit", json!({ "page": 1, "line": 1, "text": "z" }), &[("page:1", STAR)], &[("pdf", "pages")], &["entry", "text-overlap"]),

@@ -55,10 +55,14 @@ async fn an_unrelated_change_applies_and_others_names_the_document() {
     // The comment the colleague changed, by its id, the thread's comment it is (KitModel M23,
     // `comment:<id>`), and the document object (its base and epoch, and `~state`: see
     // `waiting_for_sdk_a_private_content_fact_holds_after_an_outside_reread`).
-    let changed: Vec<&str> = others["changed"].as_array().unwrap().iter().map(|c| c["id"].as_str().unwrap()).collect();
+    // `others` lists them in the order of their ids, and a comment's id is random.
+    let mut changed: Vec<&str> = others["changed"].as_array().unwrap().iter().map(|c| c["id"].as_str().unwrap()).collect();
     let theirs = read_on_disk(&f.file(), "comment.list", json!({ "page": 3 }))["threads"][0]["id"].clone();
     let thread_comment = format!("comment:{}", theirs.as_str().unwrap());
-    assert_eq!(changed, [theirs.as_str().unwrap(), thread_comment.as_str(), "pdf"], "{others}");
+    let mut want = vec![theirs.as_str().unwrap(), thread_comment.as_str(), "pdf"];
+    changed.sort_unstable();
+    want.sort_unstable();
+    assert_eq!(changed, want, "{others}");
     // Its text (and its modification date, when the clock moved on a second).
     assert!(others["changed"][0]["fields"].as_array().unwrap().contains(&json!("contents")), "{others}");
     println!("s1: others for one unrelated comment edit: {} bytes", others.to_string().len());
@@ -90,15 +94,29 @@ async fn a_deleted_target_refuses_the_write_by_id() {
     f.shutdown().await;
 }
 
-/// 4. A page inserted before the page a write names by its number (a comment at a point of it):
-/// refused; 5. after it: applies. The refusal lists two pages: the new page that moved into the
-/// place the write names and the page that was there, pushed out of it. (Comment threads are named
-/// by id only; a write that names a page by its number is a new comment on it.)
+/// The comments' texts on the page with id `page` in the file now.
+fn notes_on(f: &Fixture, page: &str) -> Vec<String> {
+    let mut doc = on_disk(&f.file());
+    let number = doc.objects().pages.iter().position(|view| format!("page:{}", view.id) == page).unwrap() + 1;
+    let listed = doc.execute("comment.list", json!({ "page": number })).unwrap();
+    listed["threads"].as_array().unwrap().iter().filter_map(|thread| thread["comments"][0]["body"].as_str().map(str::to_owned)).collect()
+}
+
+/// The id of page `n` (from 1) in the file now.
+fn page_id(f: &Fixture, n: usize) -> String {
+    format!("page:{}", on_disk(&f.file()).objects().pages[n - 1].id)
+}
+
+/// 4. A page inserted before the page a write names (a comment at a point of it), 5. or after it:
+/// the write names the page by its id, so it applies to that page wherever it is now. (By page
+/// number the first was refused `relocated`.)
 #[tokio::test(flavor = "multi_thread")]
-async fn a_page_inserted_before_refuses_and_after_applies() {
+async fn a_page_inserted_before_or_after_applies_on_the_named_page() {
     let f = Fixture::new(3);
     let mine = step("comment.add", json!({ "page": 2, "kind": "note", "at": [200, 200], "body": "mine" }));
-    case(&f, &[("page.insertBlank", json!({ "at": 2 }))], mine.clone(), Want::Refused("relocated+relocated")).await;
+    let page2 = page_id(&f, 2);
+    case(&f, &[("page.insertBlank", json!({ "at": 2 }))], mine.clone(), Want::Applies).await;
+    assert!(notes_on(&f, &page2).contains(&"mine".to_owned()), "the note is on the page the agent named, now the third");
     case(
         &f,
         &[("page.insertBlank", json!({ "at": 4 }))],
@@ -110,8 +128,8 @@ async fn a_page_inserted_before_refuses_and_after_applies() {
 }
 
 /// 6. The target comment moved: a write by id that sets its text applies (it does not rest on
-/// where the comment is); a write at a point of a page that moved is refused, listing two pages:
-/// the page that moved away and the one that moved into its place.
+/// where the comment is); a write at a point of a page that moved applies too, on that page (by
+/// page number it was refused `relocated`).
 #[tokio::test(flavor = "multi_thread")]
 async fn a_moved_comment_and_a_write_by_point() {
     let f = Fixture::new(3);
@@ -124,14 +142,15 @@ async fn a_moved_comment_and_a_write_by_point() {
     .await;
     let at = step("comment.add", json!({ "page": 2, "kind": "note", "at": [200, 200], "body": "at a point" }));
     case(&f, &[("comment.move", move_by(&f, 2, 200.0, 200.0))], at.clone(), Want::Applies).await;
-    case(&f, &[("page.move", json!({ "pages": [2], "to": 3 }))], at, Want::Refused("relocated+relocated")).await;
+    let page2 = page_id(&f, 2);
+    case(&f, &[("page.move", json!({ "pages": [2], "to": 3 }))], at, Want::Applies).await;
+    assert_eq!(notes_on(&f, &page2).iter().filter(|body| *body == "at a point").count(), 2, "both notes are on the page the agent named");
     f.shutdown().await;
 }
 
-/// 7. The page holding the target moved ("parent moved"): by id the write follows the comment;
-/// a write naming the page by its number (a comment at a point of it) is refused, listing two
-/// pages: the one that moved into the place the write names and the one that was there, pushed
-/// out of it.
+/// 7. The page holding the target moved ("parent moved"): by id the write follows the comment,
+/// and a comment at a point of a page follows the page it names by id (by page number it was
+/// refused `relocated`).
 #[tokio::test(flavor = "multi_thread")]
 async fn the_page_holding_the_target_moved() {
     let f = Fixture::new(3);
@@ -139,13 +158,15 @@ async fn the_page_holding_the_target_moved() {
     case(&f, &[("page.move", json!({ "pages": [2], "to": 3 }))], step("comment.edit", json!({ "id": id, "body": "by id" })), Want::Applies).await;
     let id3 = comment_id(&f, 3);
     assert_eq!(id3, id, "the comment is on page 3 now");
+    let page2 = page_id(&f, 2);
     case(
         &f,
         &[("page.move", json!({ "pages": [3], "to": 1 }))],
         step("comment.add", json!({ "page": 2, "kind": "note", "at": [200, 200], "body": "by page" })),
-        Want::Refused("relocated+relocated"),
+        Want::Applies,
     )
     .await;
+    assert!(notes_on(&f, &page2).contains(&"by page".to_owned()), "the note is on the page the agent named, now the third");
     f.shutdown().await;
 }
 
@@ -204,11 +225,14 @@ async fn a_renumbering_rewrite_refuses_unknown() {
     let f = Fixture::new(3);
     let id = comment_id(&f, 2);
     let (_, basis) = f.inspect().await;
+    let page1 = format!("page:{}", on_disk(&f.file()).objects().pages[0].id);
     renumber(&f.file());
     let before = std::fs::read(f.file()).unwrap();
     let on_page_1 = step("comment.add", json!({ "page": 1, "kind": "note", "at": [200, 200], "body": "mine" }));
     let refused = f.refused("run", json!({ "basis": basis, "steps": [on_page_1.clone()] })).await;
+    // The agent names page 1 by the id it observed, its object number: unprovable now.
     assert_eq!(reasons(&refused), "unknown", "{refused}");
+    assert!(refused["conflicts"].as_array().unwrap().iter().all(|c| c["id"] == json!(page1)), "{refused}");
     assert_eq!(std::fs::read(f.file()).unwrap(), before);
     f.ok("run", json!({ "basis": basis, "steps": [step("comment.edit", json!({ "id": id, "body": "mine" }))] })).await;
     assert_eq!(comment_id(&f, 2), id, "the same comment");
@@ -314,7 +338,7 @@ fn kind_steps(kind: usize, id: &Value, other: &Value) -> Vec<(&'static str, Valu
 /// - W5 structural, `page.delete {pages: [2]}`: page 2 names another page. Not what is
 ///   on the page.
 const FORMS: &[(&str, &[usize])] =
-    &[("W1 by id", &[0, 8]), ("W2 by name", &[2, 10]), ("W3 by id, as read", &[0, 8]), ("W4 by point", &[4, 6, 9]), ("W5 structural", &[4, 9])];
+    &[("W1 by id", &[0, 8]), ("W2 by name", &[2, 10]), ("W3 by id, as read", &[0, 8]), ("W4 by point", &[6]), ("W5 structural", &[])];
 
 fn form_step(form: usize, id: &Value) -> Value {
     match form {
@@ -384,16 +408,16 @@ async fn table_mixed_seeded() {
 ///   fact: see `a_rename_by_another_program_refuses_by_tool_id`).
 /// - W3 by id, as read (`comment.edit {id}`, the id of page 2's first comment; it was by index,
 ///   `{page: 2, index: 1}`, which comment threads no longer take): as W1.
-/// - W4 by point (`comment.add {page: 2, at}`): a page put before or page 2 moved
-///   `relocated`; page 2 rotated `changed`.
-/// - W5 structural (`page.delete {pages: [2]}`): a page put before or page 2 moved
-///   `relocated`.
+/// - W4 by point (`comment.add` on page 2, named by its id): page 2 rotated `changed`; a page
+///   put before it or page 2 moved applies on page 2 (it was `relocated` by page number).
+/// - W5 structural (`page.delete` of page 2, by its id): a page put before it or page 2 moved
+///   applies to page 2 (it was `relocated` by page number).
 const FULL: [[&str; 12]; 5] = [
     ["changed", "A", "A", "A", "A", "A", "A", "A", "deleted", "A", "A", "A"],
     ["A", "A", "changed", "A", "A", "A", "A", "A", "A", "A", "changed", "A"],
     ["changed", "A", "A", "A", "A", "A", "A", "A", "deleted", "A", "A", "A"],
-    ["A", "A", "A", "A", "relocated", "A", "changed", "A", "A", "relocated", "A", "A"],
-    ["A", "A", "A", "A", "relocated", "A", "A", "A", "A", "relocated", "A", "A"],
+    ["A", "A", "A", "A", "A", "A", "changed", "A", "A", "A", "A", "A"],
+    ["A", "A", "A", "A", "A", "A", "A", "A", "A", "A", "A", "A"],
 ];
 
 /// Every form x kind of the mixed table once (60 cells), deterministic: the seeded table never
@@ -483,12 +507,12 @@ const FORMS2: &[(&str, &[usize])] = &[
     ("W1 by id", &[0, 8]),
     ("W2 by name", &[2, 10]),
     ("W3 by id, as read", &[0, 8]),
-    ("W4 by point", &[4, 6, 9]),
-    ("W5 structural", &[4, 9]),
-    ("W6 bookmark by index", &[4, 9, 13]),
-    ("W7 link by index", &[4, 8, 9, 12]),
-    ("W8 content item by index", &[4, 9, 14]),
-    ("W9 rectangle over content", &[4, 6, 9, 14]),
+    ("W4 by point", &[6]),
+    ("W5 structural", &[]),
+    ("W6 bookmark under B2, by ids", &[]),
+    ("W7 link by id", &[12]),
+    ("W8 content item by its id", &[14]),
+    ("W9 rectangle over content", &[6, 14]),
     ("W10 document setting", &[15]),
 ];
 
@@ -550,18 +574,20 @@ fn form_step2(form: usize, id: &Value, link: &Value) -> Value {
 
 /// What each cell of the extended table must answer, written down before its first run:
 /// `A` applies, else the refusal's reasons (as a set). Rows W1-W10, columns C1-C16.
-/// W8/W9 x C5/C10 require only relocated; replacement-page
-/// content after displacement is not an in-place change to the observed content.
+/// Pages, links, bookmarks and the page of a content item are named by id: a page put before
+/// page 2 (C5), page 2 moved (C10), the comment before the link deleted (C9) or bookmark B2 moved
+/// (C14) leave the named objects what they were, so those writes apply (they were `relocated`
+/// when named by number, index or path).
 const FULL2: [[&str; 16]; 10] = [
     ["changed", "A", "A", "A", "A", "A", "A", "A", "deleted", "A", "A", "A", "A", "A", "A", "A"],
     ["A", "A", "changed", "A", "A", "A", "A", "A", "A", "A", "changed", "A", "A", "A", "A", "A"],
     ["changed", "A", "A", "A", "A", "A", "A", "A", "deleted", "A", "A", "A", "A", "A", "A", "A"],
-    ["A", "A", "A", "A", "relocated", "A", "changed", "A", "A", "relocated", "A", "A", "A", "A", "A", "A"],
-    ["A", "A", "A", "A", "relocated", "A", "A", "A", "A", "relocated", "A", "A", "A", "A", "A", "A"],
-    ["A", "A", "A", "A", "relocated", "A", "A", "A", "A", "relocated", "A", "A", "A", "relocated", "A", "A"],
-    ["A", "A", "A", "A", "relocated", "A", "A", "A", "relocated", "relocated", "A", "A", "changed", "A", "A", "A"],
-    ["A", "A", "A", "A", "relocated", "A", "A", "A", "A", "relocated", "A", "A", "A", "A", "changed", "A"],
-    ["A", "A", "A", "A", "relocated", "A", "changed", "A", "A", "relocated", "A", "A", "A", "A", "changed", "A"],
+    ["A", "A", "A", "A", "A", "A", "changed", "A", "A", "A", "A", "A", "A", "A", "A", "A"],
+    ["A", "A", "A", "A", "A", "A", "A", "A", "A", "A", "A", "A", "A", "A", "A", "A"],
+    ["A", "A", "A", "A", "A", "A", "A", "A", "A", "A", "A", "A", "A", "A", "A", "A"],
+    ["A", "A", "A", "A", "A", "A", "A", "A", "A", "A", "A", "A", "changed", "A", "A", "A"],
+    ["A", "A", "A", "A", "A", "A", "A", "A", "A", "A", "A", "A", "A", "A", "changed", "A"],
+    ["A", "A", "A", "A", "A", "A", "changed", "A", "A", "A", "A", "A", "A", "A", "changed", "A"],
     ["A", "A", "A", "A", "A", "A", "A", "A", "A", "A", "A", "A", "A", "A", "A", "changed"],
 ];
 
@@ -696,10 +722,11 @@ async fn a_rename_by_another_program_refuses_by_tool_id() {
 
 /// a field the kit made has an id stored in its dictionary (`KitionPDF_Id`), which
 /// another program that writes the file anew keeps (lopdf, renumbering every object): its rename
-/// is told as the same field (`field:<id>`) whose `name` changed. A write by the old name is
-/// refused: `unknown`, as the name's fact cannot be read across a rewrite (a write names a field
-/// by its name, which the kit resolves in the file as it is now: `F2` names no field there, and
-/// only the fact holds it). By the new name, after inspecting again, it applies to the same field.
+/// is told as the same field (`field:<id>`) whose `name` changed. The agent's write names the
+/// field by the id it observed, which the field keeps: it is refused only by the facts it
+/// writes, which name the field (`changed` on `pdf`; by the old name it was `unknown`, as the
+/// name's fact could not be read across a rewrite). After inspecting again it applies to the
+/// same field.
 #[tokio::test(flavor = "multi_thread")]
 async fn independent_writer_rename_keeps_the_fields_id() {
     let f = Fixture::new(3);
@@ -724,7 +751,8 @@ async fn independent_writer_rename_keeps_the_fields_id() {
     std::fs::File::options().write(true).open(f.file()).unwrap().set_modified(at - std::time::Duration::from_secs(3600)).unwrap();
     assert_eq!(id_of("G2"), Some((id.clone(), true)), "lopdf kept the field's id");
     let refused = f.refused("run", json!({ "basis": basis, "steps": [step("form.fill", json!({ "values": { "F2": "mine" } }))] })).await;
-    assert_eq!(reasons(&refused), "unknown", "{refused}");
+    assert_eq!(reasons(&refused), "changed", "{refused}");
+    assert!(refused["conflicts"].as_array().unwrap().iter().all(|c| c["id"] == "pdf"), "{refused}");
     let renamed = refused["others"]["changed"].as_array().unwrap().iter().find(|c| c["type"] == "Field").unwrap().clone();
     assert_eq!(renamed["id"], json!(format!("field:{id}")), "{renamed}");
     let (_, basis) = f.inspect().await;
@@ -743,6 +771,7 @@ async fn independent_writer_reuses_a_pages_number() {
     use lopdf::{Dictionary, Object, Stream};
     let f = Fixture::new(3);
     let (_, basis) = f.inspect().await;
+    let page1 = format!("page:{}", on_disk(&f.file()).objects().pages[0].id);
     let at = std::fs::metadata(f.file()).unwrap().modified().unwrap();
     let before = std::fs::read(f.file()).unwrap();
     let prev = lopdf::Document::load_mem(&before).unwrap();
@@ -764,7 +793,9 @@ async fn independent_writer_reuses_a_pages_number() {
     let pages = read_on_disk(&f.file(), "file.inspect", json!({}))["pages"].clone();
     assert_eq!(pages[0]["width"], json!(595.0), "page 1 is another page now: {pages}");
     let refused = f.refused("run", json!({ "basis": basis, "steps": [step("page.rotate", json!({ "pages": [1], "degrees": 90 }))] })).await;
+    // The agent names page 1 by the id it observed, its object number: unprovable now.
     assert_eq!(reasons(&refused), "unknown", "{refused}");
+    assert!(refused["conflicts"].as_array().unwrap().iter().all(|c| c["id"] == json!(page1)), "{refused}");
     assert_eq!(std::fs::read(f.file()).unwrap(), bytes, "a refused write wrote nothing");
     f.ok("run", json!({ "basis": basis, "steps": [step("page.rotate", json!({ "pages": [2], "degrees": 90 }))] })).await;
     f.shutdown().await;
@@ -782,6 +813,7 @@ async fn independent_writer_full_rewrite_renumbering() {
     let f = Fixture::new(3);
     let id = comment_id(&f, 2);
     let (_, basis) = f.inspect().await;
+    let page1 = format!("page:{}", on_disk(&f.file()).objects().pages[0].id);
     let at = std::fs::metadata(f.file()).unwrap().modified().unwrap();
     let mut doc = lopdf::Document::load_mem(&std::fs::read(f.file()).unwrap()).unwrap();
     doc.renumber_objects_with(100);
@@ -791,7 +823,9 @@ async fn independent_writer_full_rewrite_renumbering() {
     std::fs::File::options().write(true).open(f.file()).unwrap().set_modified(at - std::time::Duration::from_secs(3600)).unwrap();
     let on_page_1 = step("comment.add", json!({ "page": 1, "kind": "note", "at": [200, 200], "body": "mine" }));
     let refused = f.refused("run", json!({ "basis": basis, "steps": [on_page_1] })).await;
+    // The agent names page 1 by the id it observed, its object number: unprovable now.
     assert_eq!(reasons(&refused), "unknown", "{refused}");
+    assert!(refused["conflicts"].as_array().unwrap().iter().all(|c| c["id"] == json!(page1)), "{refused}");
     assert_eq!(std::fs::read(f.file()).unwrap(), bytes, "a refused write wrote nothing");
     let ran = f.ok("run", json!({ "basis": basis, "steps": [step("comment.edit", json!({ "id": id, "body": "mine" }))] })).await;
     println!("independent rewrite: others {}", ran["others"]);

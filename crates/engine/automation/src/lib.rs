@@ -22,6 +22,7 @@ mod forms;
 pub mod lent;
 mod links;
 mod measure;
+mod orientation;
 mod printing;
 mod redact;
 mod signing;
@@ -430,12 +431,13 @@ impl Automation {
                     .enumerate()
                     .map(|(i, im)| {
                         let (u, v) = (info.user_to_view(im.rect[0] as f32, im.rect[1] as f32), info.user_to_view(im.rect[2] as f32, im.rect[3] as f32));
-                        json!({ "image": i + 1, "frame": xywh_f32([u[0].min(v[0]), u[1].min(v[1]), u[0].max(v[0]), u[1].max(v[1])]), "pixelWidth": im.width, "pixelHeight": im.height, "name": im.name, "kind": if im.is_form { "form" } else { "image" } })
+                        let (rotation, flip_h, flip_v) = orientation::read(im.matrix, i64::from(info.rotation));
+                        json!({ "image": i + 1, "frame": xywh_f32([u[0].min(v[0]), u[1].min(v[1]), u[0].max(v[0]), u[1].max(v[1])]), "rotation": rotation, "flipH": flip_h, "flipV": flip_v, "pixelWidth": im.width, "pixelHeight": im.height, "name": im.name, "kind": if im.is_form { "form" } else { "image" } })
                     })
                     .collect();
                 json!({ "page": page + 1, "count": list.len(), "images": list })
             }
-            "image.edit" | "image_save" => {
+            "image.edit" | "image.delete" | "image_save" => {
                 let page = self.page(&a)?;
                 let n = self.doc(&a)?.page_images(page).len();
                 let k = a.int("image")?;
@@ -456,31 +458,10 @@ impl Automation {
                     }
                     write_atomic(&path, &bytes)?;
                     json!({ "path": path.to_string_lossy(), "format": ext, "bytes": bytes.len() })
+                } else if name == "image.delete" {
+                    self.apply(&a, Edit::EditPageImage { page, index, change: kition_pdf_engine::ImageEdit::Delete })?
                 } else {
-                    use kition_pdf_engine::ImageEdit;
-                    let change = match a.str("action")? {
-                        "move" => {
-                            let r = a.need_frame("frame", "move")?;
-                            // Top-left-origin points → user space.
-                            let info = &self.doc(&a)?.info.pages[page];
-                            let (u0, u1) = (info.view_to_user(r[0] as f32, r[1] as f32), info.view_to_user(r[2] as f32, r[3] as f32));
-                            ImageEdit::Move([u0[0].min(u1[0]) as f64, u0[1].min(u1[1]) as f64, u0[0].max(u1[0]) as f64, u0[1].max(u1[1]) as f64])
-                        }
-                        "rotate" => ImageEdit::Rotate(a.opt_int("quarters")?.unwrap_or(1) as i32),
-                        "flipHorizontal" => ImageEdit::Flip { horizontal: true },
-                        "flipVertical" => ImageEdit::Flip { horizontal: false },
-                        "delete" => ImageEdit::Delete,
-                        "replace" => {
-                            let path = self.resolve(a.str("path")?, false)?;
-                            let bytes = crate::read_file(&path)?;
-                            ImageEdit::Replace {
-                                name: path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default(),
-                                bytes: Arc::new(bytes),
-                            }
-                        }
-                        other => return Err(ToolError::InvalidArgs(format!("unknown action {other:?}"))),
-                    };
-                    self.apply(&a, Edit::EditPageImage { page, index, change })?
+                    self.image_edit(&a, page, index)?
                 }
             }
             "text.listParagraphs" => {
@@ -556,6 +537,14 @@ impl Automation {
                 out
             }
             "text.edit" => {
+                // A line's text is replaced in place, keeping its look: formatting is a paragraph's.
+                let styled =
+                    ["fontFamily", "bold", "italic", "fontSize", "color", "align", "underline", "lineSpacing", "width", "charSpacing", "scale"];
+                if let Some(key) = styled.iter().find(|key| a.get(key).is_some()) {
+                    return Err(ToolError::InvalidArgs(format!(
+                        "text.edit: `{key}` formats a paragraph; a line's text is replaced keeping its look (name the paragraph to format it)"
+                    )));
+                }
                 let page = self.page(&a)?;
                 let n = self.doc(&a)?.text_lines(page).len();
                 let line = a.int("line")?;
@@ -1023,6 +1012,63 @@ impl Automation {
             bytes: Arc::new(bytes),
             page,
         }))
+    }
+
+    /// `image.edit`: the image shows as `rotation`, `flipH` and `flipV` say (what page.listImages
+    /// reads; the ones not given stay), then sits in `frame`; or, with `path`, another picture
+    /// replaces it. One undo step.
+    fn image_edit(&mut self, a: &Args, page: usize, index: usize) -> Result<Value> {
+        use kition_pdf_engine::ImageEdit;
+        let (rotation, flip_h, flip_v, frame) = (a.opt_int("rotation")?, a.opt_bool("flipH")?, a.opt_bool("flipV")?, a.frame("frame")?);
+        if let Some(path) = a.opt_str("path")? {
+            if rotation.is_some() || flip_h.is_some() || flip_v.is_some() || frame.is_some() {
+                return Err(ToolError::InvalidArgs("path replaces the picture: give it alone, then turn or move the new one".into()));
+            }
+            let path = self.resolve(path, false)?;
+            let bytes = crate::read_file(&path)?;
+            let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+            return self.apply(a, Edit::EditPageImage { page, index, change: ImageEdit::Replace { name, bytes: Arc::new(bytes) } });
+        }
+        if rotation.is_some_and(|r| !matches!(r, 0 | 90 | 180 | 270)) {
+            return Err(ToolError::InvalidArgs("rotation is 0, 90, 180 or 270 (degrees, clockwise)".into()));
+        }
+        if rotation.is_none() && flip_h.is_none() && flip_v.is_none() && frame.is_none() {
+            return Err(ToolError::InvalidArgs("give rotation, flipH, flipV or frame (or path to replace the picture)".into()));
+        }
+        let id = self.doc(a)?.id;
+        let page_rotation = i64::from(self.doc(a)?.info.pages[page].rotation);
+        let image = self.doc(a)?.page_images(page).get(index).cloned().ok_or_else(|| failed("the image is gone"))?;
+        let (now_rotation, now_h, now_v) = orientation::read(image.matrix, page_rotation);
+        let mut changes = Vec::new();
+        if let Some((quarters, mirrored)) =
+            orientation::change(image.matrix, page_rotation, rotation.unwrap_or(now_rotation), flip_h.unwrap_or(now_h), flip_v.unwrap_or(now_v))
+        {
+            // Turned, then mirrored (`orientation`'s order): each edit acts on the placement so far.
+            if quarters != 0 {
+                changes.push(ImageEdit::Rotate(quarters));
+            }
+            if mirrored {
+                changes.push(ImageEdit::Flip { horizontal: true });
+            }
+        }
+        if let Some(r) = frame {
+            // Top-left-origin points → user space.
+            let info = &self.doc(a)?.info.pages[page];
+            let (u0, u1) = (info.view_to_user(r[0] as f32, r[1] as f32), info.view_to_user(r[2] as f32, r[3] as f32));
+            changes.push(ImageEdit::Move([u0[0].min(u1[0]) as f64, u0[1].min(u1[1]) as f64, u0[0].max(u1[0]) as f64, u0[1].max(u1[1]) as f64]));
+        }
+        if changes.is_empty() {
+            return Ok(summary(self.doc(a)?));
+        }
+        let start = self.session.begin_step(id).map_err(failed)?;
+        for change in changes {
+            if let Err(error) = self.session.apply(id, Edit::EditPageImage { page, index, change }) {
+                self.session.abandon_step(start).map_err(failed)?;
+                return Err(failed(error));
+            }
+        }
+        self.session.end_step(&start, Some("Edit image")).map_err(failed)?;
+        Ok(summary(self.doc(a)?))
     }
 
     fn apply(&mut self, a: &Args, edit: Edit) -> Result<Value> {

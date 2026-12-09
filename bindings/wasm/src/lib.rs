@@ -1079,9 +1079,14 @@ impl PdfDocument {
     /// Runs `command` for an agent ([`agent`]): refused when the editor keeps it for the person;
     /// the ids the agent names turned into what the tool reads, and the tool's answer naming
     /// every object by its id, with the ids of what the command made.
-    pub(crate) fn execute_for_agent(&mut self, command: &str, params: Value) -> Result<Value, String> {
+    pub fn execute_for_agent(&mut self, command: &str, params: Value) -> Result<Value, String> {
         agent::refuse_withheld(command)?;
         let objects = self.objects();
+        // Several deleted at once: one step of each, as one undo step.
+        if let Some(batch) = agent::deletions(command, &params, &objects) {
+            let batch = batch?;
+            return self.execute_for_agent("edit.batch", batch);
+        }
         let tool_params = agent::params(command, params, &objects).map_err(|error| format!("{command}: {error}"))?;
         let before = agent::makes(command).then(|| agent::Made::of(&objects));
         let mutates = self.tools().find(|tool| tool.name == tool_name(command)).is_some_and(|tool| !tool.read_only);

@@ -10,6 +10,18 @@ use kition_pdf_fonts::literal;
 
 use crate::{Field, FieldKind, FormError, Widget, appearance, fields, flags, page_refs};
 
+/// A choice option: its export value, and the text it shows (the same when they are equal).
+pub type ChoiceOption = (String, String);
+
+/// A choice option as `/Opt` holds it: the text alone when it is the export value, else the pair.
+fn option_object((export, shown): &ChoiceOption) -> Object {
+    if export == shown {
+        Object::String(PdfString::text(shown))
+    } else {
+        Object::Array(vec![Object::String(PdfString::text(export)), Object::String(PdfString::text(shown))])
+    }
+}
+
 /// The kind of field to add.
 #[derive(Clone, Debug, PartialEq)]
 pub enum NewField {
@@ -26,11 +38,11 @@ pub enum NewField {
         export: String,
     },
     Combo {
-        options: Vec<String>,
+        options: Vec<ChoiceOption>,
         editable: bool,
     },
     List {
-        options: Vec<String>,
+        options: Vec<ChoiceOption>,
         multi: bool,
     },
     Button {
@@ -66,8 +78,8 @@ pub struct FieldProps {
     pub required: Option<bool>,
     pub multiline: Option<bool>,
     pub max_len: Option<Option<usize>>,
-    /// Choice options (display texts; export values equal them).
-    pub options: Option<Vec<String>>,
+    /// Choice options: each its export value and the text it shows.
+    pub options: Option<Vec<ChoiceOption>>,
     /// Font size (0 = auto).
     pub font_size: Option<f64>,
     /// Position: move or resize one widget (its index in [`Field::widgets`]) to a new rect in
@@ -591,7 +603,7 @@ pub fn add_field(doc: &mut Document, page: usize, rect: [f64; 4], kind: &NewFiel
                 ff |= flags::MULTI_SELECT;
             }
             w.set(b"Ff".to_vec(), Object::Int(ff as i64));
-            w.set(b"Opt".to_vec(), Object::Array(options.iter().map(|o| Object::String(PdfString::text(o))).collect()));
+            w.set(b"Opt".to_vec(), Object::Array(options.iter().map(option_object).collect()));
         }
         NewField::Button { caption } => {
             w.set(b"FT".to_vec(), Object::name("Btn"));
@@ -957,25 +969,16 @@ pub fn set_props(doc: &mut Document, name: &str, props: &FieldProps) -> Result<S
             }
         }
         if let Some(opts) = &props.options {
-            d.set(b"Opt".to_vec(), Object::Array(opts.iter().map(|o| Object::String(PdfString::text(o))).collect()));
+            d.set(b"Opt".to_vec(), Object::Array(opts.iter().map(option_object).collect()));
         }
         // "Sort items": the list itself is kept in order (export values stay with their items).
         if ff & flags::SORT != 0 && matches!(f.kind, FieldKind::Combo | FieldKind::List) {
             let mut items: Vec<(String, String)> = match &props.options {
-                Some(o) => o.iter().map(|x| (x.clone(), x.clone())).collect(),
+                Some(o) => o.clone(),
                 None => f.options.clone(),
             };
             items.sort_by_key(|(_, display)| display.to_lowercase());
-            let opt = items
-                .iter()
-                .map(|(e, disp)| {
-                    if e == disp {
-                        Object::String(PdfString::text(disp))
-                    } else {
-                        Object::Array(vec![Object::String(PdfString::text(e)), Object::String(PdfString::text(disp))])
-                    }
-                })
-                .collect();
+            let opt = items.iter().map(option_object).collect();
             d.set(b"Opt".to_vec(), Object::Array(opt));
         }
         if let Some(q) = props.quadding {

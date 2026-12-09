@@ -164,7 +164,10 @@ fn links_and_text_edits_survive_save_and_reopen() {
     let mut doc = new_doc();
     run(&mut doc, "page.insertBlank", json!({ "at": 2 }));
     run(&mut doc, "page.addText", json!({ "page": 1, "text": "Kition PDF text", "at": [20, 40], "fontSize": 16 }));
-    run(&mut doc, "text.edit", json!({ "page": 1, "line": 1, "text": "Kition PDF edited", "bold": true, "color": { "rgb": "#aa2200" } }));
+    // A line's text is replaced keeping its look (formatting is a paragraph's; the line edit took
+    // `bold` and `color` and drew without them, and now refuses them).
+    run(&mut doc, "text.edit", json!({ "page": 1, "line": 1, "text": "Kition PDF edited" }));
+    assert!(doc.execute("text.edit", json!({ "page": 1, "line": 1, "text": "x", "bold": true })).is_err());
     run(&mut doc, "link.add", json!({ "page": 1, "frame": { "x": 20, "y": 60, "width": 100, "height": 20 }, "url": "https://kition.ai" }));
     run(&mut doc, "link.add", json!({ "page": 1, "frame": { "x": 20, "y": 90, "width": 100, "height": 20 }, "toPage": 2 }));
     let text = run(&mut doc, "text.extract", json!({ "pages": [1] }));

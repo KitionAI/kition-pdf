@@ -91,6 +91,9 @@ pub struct Fixture {
     pub kits: KitManager,
     pub options: CallOptions,
     pub workspace: PathBuf,
+    /// The file as the agent last saw it (an inspect, or the answer of its own run): the ids its
+    /// steps name are read there, not in a file another program changed since.
+    pub observed: std::sync::Mutex<Option<Vec<u8>>>,
 }
 
 impl Fixture {
@@ -102,11 +105,19 @@ impl Fixture {
         let workspace = workspace();
         std::fs::write(workspace.join(FILE), bytes).unwrap();
         let kits = KitManager::new(Some(workspace.clone()), vec![(kit(), Some(PathBuf::from(env!("CARGO_BIN_EXE_kition-pdf"))))]);
-        Self { kits, options, workspace }
+        Self { kits, options, workspace, observed: std::sync::Mutex::new(None) }
     }
 
     pub fn file(&self) -> PathBuf {
         self.workspace.join(FILE)
+    }
+
+    /// The document the agent last observed ([`Fixture::observed`]), else the file now.
+    pub fn observed_doc(&self) -> PdfDocument {
+        match self.observed.lock().unwrap().as_ref() {
+            Some(bytes) => PdfDocument::open(FILE, bytes).unwrap(),
+            None => on_disk(&self.file()),
+        }
     }
 
     pub fn colleague(&self, steps: &[(&str, Value)]) -> Vec<Value> {
@@ -119,11 +130,17 @@ impl Fixture {
         if action == "run"
             && let Some(Value::Array(steps)) = input.get("steps").cloned()
         {
-            let doc = on_disk(&self.file());
+            let doc = self.observed_doc();
             input["steps"] = Value::Array(steps.iter().map(|step| as_agent(&doc, step)).collect());
         }
         match tools::call_as(&self.kits, &format!("pdf_{action}"), &input, self.options, ME).await {
-            Some(Ok(output)) => Ok(output.output),
+            Some(Ok(output)) => {
+                if action == "run" {
+                    // The agent reads what its run made from the answer: it has seen the file now.
+                    *self.observed.lock().unwrap() = Some(std::fs::read(self.file()).unwrap());
+                }
+                Ok(output.output)
+            }
             Some(Err(error)) => Err(error.structured()),
             None => panic!("pdf_{action} is no tool"),
         }
@@ -159,6 +176,7 @@ impl Fixture {
     /// The document as the agent inspects it (`details`), and the answer's `revision`.
     pub async fn inspect(&self) -> (Value, String) {
         let seen = self.ok("inspect", json!({})).await;
+        *self.observed.lock().unwrap() = Some(std::fs::read(self.file()).unwrap());
         (seen["details"].clone(), revision(&seen))
     }
 
@@ -212,6 +230,11 @@ pub fn as_agent(doc: &PdfDocument, step: &Value) -> Value {
             let link = objects.link_at(page.as_u64().unwrap(), index.as_u64().unwrap()).unwrap_or_else(|| panic!("no link {page}/{index}")).1;
             params.insert("id".into(), json!(link.id));
         }
+        "comment.delete" if params.contains_key("id") => {
+            let id = params.remove("id").unwrap();
+            let one = params.remove("comment").unwrap_or(id);
+            params.insert("ids".into(), json!([one]));
+        }
         "bookmark.rename" | "bookmark.delete" | "bookmark.setPage" | "bookmark.move" | "bookmark.add" => {
             if let Some(path) = params.remove("path") {
                 params.insert("id".into(), bookmark_id(&path));
@@ -248,11 +271,15 @@ pub fn as_agent(doc: &PdfDocument, step: &Value) -> Value {
             }
             if let Some(Value::Array(actions)) = params.get_mut("actions") {
                 for action in actions.iter_mut().filter_map(Value::as_object_mut) {
-                    if let Some(page) = action.get("page").cloned() {
+                    if let Some(page) = action.get("page").filter(|page| page.is_u64()).cloned() {
                         action.insert("page".into(), page_id(&page));
                     }
                     for key in ["reset", "show", "hide"] {
-                        if let Some(Value::Array(names)) = action.get(key).cloned() {
+                        if let Some(Value::Array(names)) = action.get(key).cloned().filter(|names| {
+                            names
+                                .as_array()
+                                .is_some_and(|names| names.iter().all(|name| name.as_str().is_some_and(|name| !name.starts_with("field:"))))
+                        }) {
                             action.insert(key.into(), Value::Array(names.iter().map(field_id).collect()));
                         }
                     }
@@ -305,6 +332,41 @@ pub fn as_agent(doc: &PdfDocument, step: &Value) -> Value {
         }
         _ => {}
     }
+    // Several deleted at once, by `ids`; a stroke's width is `strokeWidth`; kinds are the
+    // vocabulary's words; a field's flags are its own members; options are {value, label}.
+    if matches!(command.as_str(), "link.delete" | "content.delete" | "image.delete" | "bookmark.delete" | "form.deleteField")
+        && let Some(id) = params.remove("id")
+    {
+        params.insert("ids".into(), json!([id]));
+    }
+    if matches!(command.as_str(), "comment.add" | "comment.edit" | "link.add" | "link.edit")
+        && let Some(width) = params.remove("width")
+    {
+        params.insert("strokeWidth".into(), width);
+    }
+    if command == "comment.add" {
+        params.remove("all");
+        let word = match params.get("kind").and_then(Value::as_str) {
+            Some("oval") => Some("ellipse"),
+            Some("strikeout") => Some("strikethrough"),
+            Some("textbox") => Some("textBox"),
+            _ => None,
+        };
+        if let Some(word) = word {
+            params.insert("kind".into(), json!(word));
+        }
+    }
+    if command == "form.setProps"
+        && let Some(Value::Object(flags)) = params.remove("flags")
+    {
+        params.extend(flags);
+    }
+    if matches!(command.as_str(), "form.setProps" | "form.addField")
+        && let Some(Value::Array(options)) = params.get("options").cloned()
+    {
+        let objects: Vec<Value> = options.iter().map(|option| if option.is_string() { json!({ "value": option }) } else { option.clone() }).collect();
+        params.insert("options".into(), Value::Array(objects));
+    }
     if let Some(anchor) = params.get_mut("anchor").and_then(Value::as_object_mut)
         && let Some(n) = anchor.get("page").and_then(Value::as_str).and_then(|n| n.parse::<u64>().ok())
     {
@@ -336,7 +398,7 @@ pub enum Want {
 pub async fn case(f: &Fixture, theirs: &[(&str, Value)], mine: Value, want: Want) -> Value {
     let (_, basis) = f.inspect().await;
     // The agent names what it observed: its ids are read before the colleague's change.
-    let mine = as_agent(&on_disk(&f.file()), &mine);
+    let mine = as_agent(&f.observed_doc(), &mine);
     if !theirs.is_empty() {
         f.colleague(theirs);
     }

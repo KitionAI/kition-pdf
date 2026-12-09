@@ -668,7 +668,7 @@ pub async fn cell(bytes: &[u8], theirs: &[u8], mine: Value, want: Expected, labe
     if let Some(class) = fail {
         let actual = match &got {
             Ok(_) => "A".to_owned(),
-            Err(e) if e["error"]["code"] == "conflict" => reasons(e),
+            Err(e) if e["error"]["code"] == "conflict" => format!("{} {}", reasons(e), e["conflicts"]),
             Err(e) => e["error"].to_string(),
         };
         println!("DIFF {label}: {class}; expected {}; got {actual}", want.reason);
@@ -677,8 +677,11 @@ pub async fn cell(bytes: &[u8], theirs: &[u8], mine: Value, want: Expected, labe
         assert_eq!(std::fs::read(f.file()).unwrap(), theirs, "{label}: refusal preserves bytes");
     }
     if got.is_ok() {
+        // The same step on the colleague's file, naming what the agent observed by id: the write
+        // applied to the objects the agent named, wherever they are now.
+        let agent_step = as_agent(&PdfDocument::open(FILE, bytes).unwrap(), &mine);
         let mut expected = PdfDocument::open(FILE, theirs).unwrap();
-        match expected.execute(mine["command"].as_str().unwrap(), mine["params"].clone()) {
+        match expected.execute_for_agent(mine["command"].as_str().unwrap(), agent_step["params"].clone()) {
             Err(e) => {
                 totals.merge += 1;
                 println!("DIFF {label}: sequential command failed {e}");

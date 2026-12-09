@@ -49,7 +49,9 @@ pub(crate) fn agents_only() -> bool {
 /// answer. One list, so it can move to a shared declaration of the SDK unchanged.
 pub const WITHHELD: &[(&str, &str)] = &[
     ("file.inspect", "the pdf_inspect tool for the document, file.properties for its facts and metadata"),
-    ("file.new", "the pdf_create tool"),
+    // No command makes a new file: a search for file.new finds file.properties, whose description
+    // says so first.
+    ("file.new", "the pdf_create tool, which file.properties names"),
     ("file.print", "nothing: printing is the host's; file.render shows a page"),
     ("page.render", "file.render {page, maxSize}"),
     ("comment.previewImage", "file.render {page, maxSize}"),
@@ -62,6 +64,8 @@ pub const WITHHELD: &[(&str, &str)] = &[
     ("view.comments", "nothing: it shows the editor's comments panel and changes no file"),
     ("view.rotate", "page.rotate {pages, degrees}, which turns the pages in the file"),
     ("view.setLayout", "nothing: it lays out the editor's view and changes no file"),
+    ("link.removeAll", "link.delete {ids} with every id link.list gives"),
+    ("redaction.clear", "comment.delete {ids} with the ids comment.list gives for kind redaction"),
     ("measure.setSnap", "measure.distance, measure.perimeter or measure.area with the points themselves"),
     (
         "accessibility.fix",
@@ -165,12 +169,9 @@ fn field_name(objects: &Projection, value: &Value, param: &str) -> Result<String
     let bare = id
         .strip_prefix(projection::FIELD_PREFIX)
         .ok_or_else(|| format!("`{param}`: {id:?} is no field's id; a field's id starts with \"field:\" (form.listFields gives it)"))?;
-    objects
-        .fields
-        .iter()
-        .find(|field| field.id == bare)
-        .map(|field| field.name.clone())
-        .ok_or_else(|| format!("`{param}`: no form field has the id {id:?}; form.listFields gives each field's id"))
+    // A field the file stores no id for is named by its fully qualified name (`field:<name>`): its
+    // name is its identity, so the tool resolves it, and a field renamed since is no longer there.
+    Ok(objects.fields.iter().find(|field| field.id == bare).map_or_else(|| bare.to_owned(), |field| field.name.clone()))
 }
 
 fn field_names(objects: &Projection, value: &Value, param: &str) -> Result<Value, String> {
@@ -243,6 +244,7 @@ pub(crate) fn params(command: &str, params: Value, objects: &Projection) -> Resu
                 map.insert("page".into(), json!(page));
                 map.insert("index".into(), json!(index));
             }
+            convert(&mut map, "strokeWidth", "width", |value| Ok(value.clone()))?;
         }
         "bookmark.rename" | "bookmark.delete" | "bookmark.setPage" | "bookmark.move" => {
             convert(&mut map, "id", "path", |value| bookmark_path(objects, value, "id"))?;
@@ -260,6 +262,22 @@ pub(crate) fn params(command: &str, params: Value, objects: &Projection) -> Resu
         }
         "form.reset" => convert(&mut map, "ids", "fields", |value| field_names(objects, value, "ids"))?,
         "form.setProps" => {
+            let mut flags = Map::new();
+            for key in FLAGS {
+                if let Some(value) = map.remove(*key) {
+                    flags.insert((*key).to_owned(), value);
+                }
+            }
+            if !flags.is_empty() {
+                map.insert("flags".into(), Value::Object(flags));
+            }
+            // A check box's default is whether it is on, as form.listFields reads its value.
+            if let Some(on) = map.get("default").and_then(Value::as_bool) {
+                let ids = map.get("ids").and_then(Value::as_array).cloned().unwrap_or_default();
+                let state =
+                    ids.first().and_then(|id| on_state(objects, id)).ok_or("a default of true or false is a check box's: name check boxes")?;
+                map.insert("default".into(), json!(if on { state } else { String::new() }));
+            }
             if let Some(ids) = map.remove("ids") {
                 let names = field_names(objects, &ids, "ids")?;
                 match names.as_array().map(Vec::as_slice) {
@@ -313,7 +331,7 @@ pub(crate) fn params(command: &str, params: Value, objects: &Projection) -> Resu
                 map.insert("index".into(), json!(n));
             }
         }
-        "image.edit" => {
+        "image.edit" | "image.delete" => {
             if let Some(id) = map.remove("id") {
                 let (_, page, n) = item_at(objects, &id, "id", &[IMAGE])?;
                 map.insert("page".into(), json!(page));
@@ -333,8 +351,55 @@ pub(crate) fn params(command: &str, params: Value, objects: &Projection) -> Resu
                 return Err("a note's place is `anchor: {page, point}` (the page's id and a point {x, y}), as comment.list reads it back; `page` and `at` place the other kinds".into());
             }
             anchor_page(&mut map, objects)?;
+            if let Some(kind) = map.get("kind").and_then(Value::as_str).map(tool_kind) {
+                map.insert("kind".into(), json!(kind));
+            }
+            // Text found is marked wherever it is, as redaction.mark marks it.
+            if map.contains_key("find") {
+                map.insert("all".into(), json!(true));
+            }
+            convert(&mut map, "strokeWidth", "width", |value| Ok(value.clone()))?;
         }
         "comment.move" => anchor_page(&mut map, objects)?,
+        "comment.edit" => {
+            convert(&mut map, "strokeWidth", "width", |value| Ok(value.clone()))?;
+            // comment.move moves a comment; its frame here resizes it where it is.
+            if let (Some(frame), Some(thread)) = (map.get("frame"), map.get("id").and_then(Value::as_str).and_then(|id| objects.thread(id))) {
+                let at = |key: &str| frame.get(key).and_then(Value::as_f64).unwrap_or(f64::NAN);
+                let [left, top, _, _] = thread.rect;
+                if (at("x") - f64::from(left)).abs() > 0.01 || (at("y") - f64::from(top)).abs() > 0.01 {
+                    return Err(format!(
+                        "frame resizes a comment where it is: its x and y stay {left} and {top}, as comment.list reads them; comment.move moves it"
+                    ));
+                }
+            }
+        }
+        "link.add" => convert(&mut map, "strokeWidth", "width", |value| Ok(value.clone()))?,
+        "comment.setReviewState" => {
+            if let Some(state) = map.get("reviewState").and_then(Value::as_str).filter(|state| matches!(*state, "completed" | "none")) {
+                let resolved = state == "completed";
+                return Err(format!(
+                    "comment.resolve {{\"resolved\": {resolved}}} {} a thread; comment.setReviewState sets accepted, rejected or cancelled",
+                    if resolved { "resolves" } else { "reopens" }
+                ));
+            }
+        }
+        "measure.setScale" => {
+            if !["unitsPerPoint", "points", "distance", "frame", "name", "unit", "precision"].iter().any(|key| map.contains_key(*key)) {
+                return Err(
+                    "measure.setScale sets a scale (unitsPerPoint, or points with distance); measure.getInfo reads the scale at a point".into()
+                );
+            }
+        }
+        "fillSign.setDateFormat" | "fillSign.add" => {
+            convert(&mut map, "format", "format", |value| {
+                value
+                    .as_str()
+                    .ok_or_else(|| "`format` is a date pattern such as \"M/d/yyyy\"".to_owned())
+                    .and_then(kit_date_pattern)
+                    .map(Value::String)
+            })?;
+        }
         "edit.batch" => {
             if let Some(Value::Array(steps)) = map.get_mut("steps") {
                 for step in steps.iter_mut().filter_map(Value::as_object_mut) {
@@ -348,6 +413,166 @@ pub(crate) fn params(command: &str, params: Value, objects: &Projection) -> Resu
         _ => {}
     }
     Ok(Value::Object(map))
+}
+
+/// The field flags form.setProps takes as members of their own (form.listFields reads them in
+/// `flags`).
+const FLAGS: &[&str] =
+    &["scroll", "richText", "password", "fileSelect", "spellCheck", "comb", "sort", "editable", "multiSelect", "commitImmediately", "radiosInUnison"];
+
+/// The state a check box shows when on, by its id.
+fn on_state(objects: &Projection, id: &Value) -> Option<String> {
+    let name = field_name(objects, id, "ids").ok()?;
+    let field = objects.field(&name)?;
+    field.fields.get("widgets")?.as_array()?.iter().find_map(|widget| widget.get("onState")?.as_str().map(str::to_owned))
+}
+
+/// Comment kinds in the vocabulary's words, and the words the tools take for them.
+const KINDS: &[(&str, &str)] = &[("ellipse", "oval"), ("strikethrough", "strikeout"), ("textBox", "textbox")];
+
+fn tool_kind(kind: &str) -> &str {
+    KINDS.iter().find(|(word, _)| *word == kind).map_or(kind, |(_, tool)| tool)
+}
+
+fn agent_kind(kind: &str) -> &str {
+    KINDS.iter().find(|(_, tool)| *tool == kind).map_or(kind, |(word, _)| word)
+}
+
+/// A date pattern in Unicode's letters (`M/d/yyyy`, `EEEE, MMMM d`) as Fill & Sign writes it
+/// (`m/d/yyyy`, `dddd, mmmm d`). Text in `\` stays as it is.
+fn kit_date_pattern(pattern: &str) -> Result<String, String> {
+    let mut out = String::new();
+    let mut chars = pattern.chars().peekable();
+    while let Some(c) = chars.next() {
+        if c == '\\' {
+            out.push(c);
+            if let Some(next) = chars.next() {
+                out.push(next);
+            }
+            continue;
+        }
+        let mut run = 1;
+        while chars.peek() == Some(&c) {
+            chars.next();
+            run += 1;
+        }
+        let letter = match c {
+            'M' => 'm',
+            'E' if run >= 3 => 'd',
+            'd' if run <= 2 => 'd',
+            'y' => 'y',
+            'm' | 'h' | 'H' | 's' | 'a' | 'E' | 'd' => {
+                return Err(format!(
+                    "`format`: `{}` is no date letter here; dates take y, M, d and EEE or EEEE (the weekday)",
+                    c.to_string().repeat(run)
+                ));
+            }
+            other => {
+                out.extend(std::iter::repeat_n(other, run));
+                continue;
+            }
+        };
+        out.extend(std::iter::repeat_n(letter, run));
+    }
+    Ok(out)
+}
+
+/// A Fill & Sign date pattern (`m/d/yyyy`) in Unicode's letters (`M/d/yyyy`).
+fn unicode_date_pattern(pattern: &str) -> String {
+    let mut out = String::new();
+    let mut chars = pattern.chars().peekable();
+    while let Some(c) = chars.next() {
+        if c == '\\' {
+            out.push(c);
+            if let Some(next) = chars.next() {
+                out.push(next);
+            }
+            continue;
+        }
+        let mut run = 1;
+        while chars.peek() == Some(&c) {
+            chars.next();
+            run += 1;
+        }
+        let letter = match c {
+            'm' => 'M',
+            'd' if run >= 3 => 'E',
+            other => other,
+        };
+        out.extend(std::iter::repeat_n(letter, run));
+    }
+    out
+}
+
+/// The commands that delete objects named by id, and take several: what the tool deletes one at a
+/// time, run as one step ([`deletions`]).
+pub(crate) const DELETES: &[&str] = &["link.delete", "comment.delete", "content.delete", "image.delete", "bookmark.delete", "form.deleteField"];
+
+/// An agent's `command {ids}` deleting several objects as the steps of one `edit.batch`, each
+/// naming one by `id` (a reply of a thread by its thread and `comment`). `None` for another call.
+pub(crate) fn deletions(command: &str, params: &Value, objects: &Projection) -> Option<Result<Value, String>> {
+    if !DELETES.contains(&command) {
+        return None;
+    }
+    let ids = params.get("ids")?.as_array()?.clone();
+    if ids.is_empty() {
+        return Some(Err(format!("{command}: `ids` names at least one")));
+    }
+    let steps: Vec<Value> = ids
+        .iter()
+        .map(|id| {
+            let mut one = json!({ "id": id });
+            if command == "comment.delete"
+                && let Some(reply) = id.as_str()
+                && objects.thread(reply).is_none()
+                && let Some(thread) = objects.threads.iter().find(|thread| thread.comments.iter().any(|comment| comment.id == reply))
+            {
+                one = json!({ "id": thread.id, "comment": reply });
+            }
+            json!({ "command": command, "params": one })
+        })
+        .collect();
+    Some(Ok(json!({ "steps": steps })))
+}
+
+/// The ids of model objects (pages, comments, links, fields, bookmarks) an agent's parameters of
+/// `command` name, whether or not they name anything now: what a write rests on when an id no
+/// longer resolves, so that the guard says the object was `deleted` since the agent's basis.
+pub(crate) fn named_ids(command: &str, params: &Value) -> Vec<String> {
+    let mut ids = Vec::new();
+    let mut push = |value: &Value| {
+        if let Some(id) = value.as_str() {
+            ids.push(id.to_owned());
+        }
+    };
+    for key in ["page", "toPage", "parent", "from", "to"] {
+        if let Some(value) = params.get(key) {
+            push(value);
+        }
+    }
+    for key in ["pages", "ids"] {
+        params.get(key).and_then(Value::as_array).into_iter().flatten().for_each(&mut push);
+    }
+    if let Some(value) = params.get("id") {
+        push(value);
+    }
+    if let Some(value) = params.get("anchor").and_then(|anchor| anchor.get("page")) {
+        push(value);
+    }
+    if command == "form.fill"
+        && let Some(values) = params.get("values").and_then(Value::as_object)
+    {
+        ids.extend(values.keys().cloned());
+    }
+    // Page content is no object of the model: its id names its page, which the write rests on.
+    let pages: Vec<String> = ids
+        .iter()
+        .filter_map(|id| id.split_once(':').filter(|(kind, _)| [PARAGRAPH, LINE, IMAGE, CONTENT].contains(kind)))
+        .filter_map(|(_, rest)| rest.rsplit_once('/').map(|(page, _)| format!("{}{page}", projection::PAGE_PREFIX)))
+        .collect();
+    ids.retain(|id| ![PARAGRAPH, LINE, IMAGE, CONTENT].iter().any(|kind| id.starts_with(&format!("{kind}:"))));
+    ids.extend(pages);
+    ids
 }
 
 /// [`params`] of a step of `edit.batch`.
@@ -469,17 +694,55 @@ pub(crate) fn answer(command: &str, answer: Value, asked: &Value, before: Option
         }
     }
     let page_of = |map: &Map<String, Value>| map.get("page").and_then(Value::as_u64);
+    // A batch's steps answer as their commands do.
+    if command == "edit.batch" {
+        for step in map.get_mut("steps").and_then(Value::as_array_mut).into_iter().flatten().filter_map(Value::as_object_mut) {
+            for key in SUMMARY {
+                step.remove(*key);
+            }
+            if step.get("pages").is_some_and(Value::is_number) {
+                step.remove("pages");
+            }
+        }
+    }
     match command {
         "comment.list" => {
             for thread in map.get_mut("threads").and_then(Value::as_array_mut).into_iter().flatten().filter_map(Value::as_object_mut) {
                 thread.remove("page");
                 thread.remove("index");
+                if let Some(kind) = thread.get("kind").and_then(Value::as_str).map(agent_kind) {
+                    thread.insert("kind".into(), json!(kind));
+                }
+                if let Some(width) = thread.remove("width") {
+                    thread.insert("strokeWidth".into(), width);
+                }
+            }
+        }
+        "fillSign.setDateFormat" => {
+            if let Some(format) = map.get("format").and_then(Value::as_str).map(unicode_date_pattern) {
+                map.insert("format".into(), json!(format));
+            }
+            if let Some(presets) = map.get_mut("presets").and_then(Value::as_array_mut) {
+                for preset in presets.iter_mut() {
+                    match preset {
+                        Value::String(pattern) => *pattern = unicode_date_pattern(pattern),
+                        Value::Object(entry) => {
+                            if let Some(pattern) = entry.get("format").and_then(Value::as_str).map(unicode_date_pattern) {
+                                entry.insert("format".into(), json!(pattern));
+                            }
+                        }
+                        _ => {}
+                    }
+                }
             }
         }
         "link.list" => {
             for link in map.get_mut("links").and_then(Value::as_array_mut).into_iter().flatten().filter_map(Value::as_object_mut) {
                 let id = page_of(link).zip(link.get("index").and_then(Value::as_u64)).and_then(|(page, index)| link_id_at(objects, page, index));
                 link.remove("index");
+                if let Some(width) = link.remove("width") {
+                    link.insert("strokeWidth".into(), width);
+                }
                 prepend_id(link, id);
             }
         }
@@ -701,6 +964,15 @@ fn ids_node(what: &str, required: bool) -> Value {
     node
 }
 
+/// Choice options as form.listFields reads them.
+fn options_node() -> Value {
+    json!({
+        "type": "array",
+        "items": { "type": "object", "additionalProperties": false, "properties": { "value": { "type": "string", "required": true }, "label": { "type": "string" } } },
+        "description": "Combo box / list box items: each {value, label}, its export value and the text it shows (label left out: the value), as form.listFields reads them.",
+    })
+}
+
 const FIELD_ID: &str = "The form field's id (\"field:…\"), as form.listFields gives it.";
 const BOOKMARK_ID: &str = "The bookmark's id (\"bookmark:…\"), as bookmark.list gives it.";
 
@@ -712,22 +984,57 @@ fn agent_schema(command: &str, schema: &mut Map<String, Value>) {
         schema.insert(key.to_owned(), node);
     };
     match command {
-        // An attachment needs a file, which an agent names none of.
+        // An attachment needs a file, which an agent names none of; kinds are the vocabulary's
+        // words; text found is marked wherever it is (no `all`).
         "comment.add" => {
             if let Some(kinds) = schema.get_mut("kind").and_then(|node| node.get_mut("enum")).and_then(Value::as_array_mut) {
                 kinds.retain(|kind| kind != "attachment");
+                for kind in kinds.iter_mut() {
+                    if let Some(word) = kind.as_str().map(agent_kind) {
+                        *kind = json!(word);
+                    }
+                }
             }
+            schema.remove("all");
+            if let Some(find) = schema.get_mut("find") {
+                find["description"] = json!("Text on the page to mark up (case-insensitive): every match is marked.");
+            }
+        }
+        "comment.setReviewState" => {
+            if let Some(states) = schema.get_mut("reviewState").and_then(|node| node.get_mut("enum")).and_then(Value::as_array_mut) {
+                states.retain(|state| state != "completed" && state != "none");
+            }
+        }
+        "measure.setScale" => {
+            schema.remove("at");
+        }
+        "form.addField" => {
+            // A date field is a text field with a date format (form.setProps); an image field
+            // shows a picture an agent names no file for.
+            if let Some(kinds) = schema.get_mut("kind").and_then(|node| node.get_mut("enum")).and_then(Value::as_array_mut) {
+                kinds.retain(|kind| kind != "date" && kind != "image");
+            }
+            set(schema, "options", options_node());
         }
         "page.number" => {
             set(schema, "from", page_node("The first page labelled", true));
             set(schema, "to", page_node("The last page labelled", true));
         }
-        "link.edit" | "link.delete" => {
+        "link.edit" => {
             schema.remove("index");
             schema.remove("page");
             set(schema, "id", id_node("The link's id, as link.list gives it."));
         }
-        "bookmark.rename" | "bookmark.delete" | "bookmark.setPage" | "bookmark.move" => {
+        "link.delete" => {
+            schema.remove("index");
+            schema.remove("page");
+            set(schema, "ids", ids_node("The links to delete, by the ids link.list gives.", true));
+        }
+        "bookmark.delete" => {
+            schema.remove("path");
+            set(schema, "ids", ids_node("The bookmarks to delete (with the ones under them), by the ids bookmark.list gives.", true));
+        }
+        "bookmark.rename" | "bookmark.setPage" | "bookmark.move" => {
             schema.remove("path");
             set(schema, "id", id_node(BOOKMARK_ID));
             if schema.contains_key("parent") {
@@ -749,9 +1056,23 @@ fn agent_schema(command: &str, schema: &mut Map<String, Value>) {
         "form.setProps" => {
             schema.remove("field");
             schema.remove("fields");
+            schema.remove("flags");
+            for key in FLAGS {
+                set(schema, key, json!({ "type": "boolean", "description": "A field flag, as form.listFields reads it in `flags`." }));
+            }
+            set(schema, "options", options_node());
+            set(
+                schema,
+                "default",
+                json!({ "oneOf": [{ "type": "string" }, { "type": "boolean" }], "description": "Clear form's value: a check box's whether it is on (as form.listFields reads its value), another field's text or option." }),
+            );
             set(schema, "ids", ids_node("The fields to change, by id (\"field:…\"), 1 to 1000; name, frame and rotation change one field.", true));
         }
-        "form.deleteField" | "form.setScript" | "form.listActions" | "form.setActions" => {
+        "form.deleteField" => {
+            schema.remove("field");
+            set(schema, "ids", ids_node("The fields to delete, by the ids form.listFields gives.", true));
+        }
+        "form.setScript" | "form.listActions" | "form.setActions" => {
             schema.remove("field");
             set(schema, "id", id_node(FIELD_ID));
         }
@@ -769,10 +1090,25 @@ fn agent_schema(command: &str, schema: &mut Map<String, Value>) {
                 ids_node("The items to move, by the ids object.list gives (\"paragraph:…\", \"image:…\", \"content:…\"), all on one page.", true),
             );
         }
-        "content.set" | "content.delete" => {
+        "content.set" => {
             schema.remove("page");
             schema.remove("index");
             set(schema, "id", id_node("The added item's id (\"content:…\"), as content.list gives it."));
+        }
+        "content.delete" => {
+            schema.remove("page");
+            schema.remove("index");
+            set(schema, "ids", ids_node("The added items to delete, by the ids content.list gives (\"content:…\").", true));
+        }
+        "image.delete" => {
+            schema.remove("page");
+            schema.remove("image");
+            set(schema, "ids", ids_node("The images to delete, by the ids page.listImages gives (\"image:…\").", true));
+        }
+        "comment.delete" => {
+            schema.remove("comment");
+            set(schema, "ids", ids_node("The threads, or replies, to delete, by the ids comment.list gives.", true));
+            schema.remove("id");
         }
         "image.edit" => {
             schema.remove("page");
@@ -786,6 +1122,11 @@ fn agent_schema(command: &str, schema: &mut Map<String, Value>) {
             set(schema, "id", id_node("A paragraph's id (\"paragraph:…\", from text.listParagraphs) or a line's (\"line:…\", from text.listLines)."));
         }
         _ => {}
+    }
+    if matches!(command, "comment.add" | "comment.edit" | "link.add" | "link.edit")
+        && let Some(width) = schema.remove("width")
+    {
+        schema.insert("strokeWidth".into(), width);
     }
     if let Some(node) = schema.get_mut("anchor").and_then(Value::as_object_mut) {
         node.insert("description".into(), json!("Where the thread is: page (the page's id, \"page:…\") and point {x, y} (points from the top-left of the displayed page), as comment.list reads it back."));
@@ -825,6 +1166,10 @@ fn agent_schema(command: &str, schema: &mut Map<String, Value>) {
 /// text names the page numbers, places, paths and names the editor writes.
 const DESCRIPTIONS: &[(&str, &str)] = &[
     (
+        "file.properties",
+        "The file's facts and metadata; a new PDF file is made with the pdf_create tool, not a command. Without set, answers facts (file size, PDF version, pages, page size, tagged, security, producer, creator and what the document holds), metadata (title, author, subject and keywords) and the document's details; with set, changes the metadata it names as one undo step and answers the new properties.",
+    ),
+    (
         "comment.add",
         "Start a comment thread; answers its id. kind (default note) picks the markup. A note: anchor {page (the page's id), point {x, y}} and body, as comment.list reads it back. Every other kind: page (the page's id) and its geometry, in points from the top-left of the displayed page, y down. stamp: at [x, y] (its centre) and stamp (approved, completed, confidential, draft, final, forComment, forPublicRelease, informationOnly, notApproved, notForPublicRelease, preliminaryResults, void, accepted, initialHere, rejected, signHere, witness), dynamic for a By … at … line. highlight, underline, strikeout, squiggly, replace: find (text on the page; every match with all: true) or quads; replace also body, the new text. rectangle, oval, textbox: frame. line, arrow: from, to, optional endings [start, end]. ink: strokes [[[x, y], …], …]. polygon, cloud, polyline: points [[x, y], …]. callout: frame (its text box), to, optional knee. caret: at, the insertion point. Style: color, fill, opacity, width, fontSize, icon (a note's: comment, note, help, insert, key, newParagraph, paragraph). Undoable.",
     ),
@@ -838,8 +1183,9 @@ const DESCRIPTIONS: &[(&str, &str)] = &[
     ),
     (
         "image.edit",
-        "Change one of a page's images (its id from page.listImages): action move (frame: its new {x, y, width, height} in top-left-origin points), rotate (quarters clockwise, default 1), flipHorizontal, flipVertical or delete. Undoable.",
+        "Turn, mirror, move or resize one of a page's images (its id from page.listImages), as page.listImages reads them: rotation (0, 90, 180 or 270 degrees, clockwise), flipH and flipV, on the page as it is displayed, and frame ({x, y, width, height} in top-left-origin points). Only the given ones change; one undo step.",
     ),
+    ("image.delete", "Delete images of pages, named by the ids page.listImages gives, as one undo step."),
     (
         "fillSign.add",
         "Fill in a form that has no fields, on page (a page's id): type text (text, 10 pt), place a check, cross, dot or line, today's date (in the date format of fillSign.setDateFormat, or format), or a signature or initials drawn from text in a script font. at [x, y] is in points from the top-left of the page: text's top-left, a mark's centre, a signature's left edge centred vertically. Answers the new annotation's id; comment.list lists it. Undoable.",
@@ -864,7 +1210,14 @@ const DESCRIPTIONS: &[(&str, &str)] = &[
         "link.edit",
         "Change a link's frame, destination (url, or toPage: a page's id) or appearance; the link is named by its id from link.list. Undoable.",
     ),
-    ("link.delete", "Delete one link, named by its id from link.list. Undoable."),
+    ("link.delete", "Delete links, named by the ids link.list gives (every link: every id), as one undo step."),
+    ("content.delete", "Delete added items, named by the ids content.list gives, as one undo step."),
+    (
+        "comment.delete",
+        "Delete comment threads with their pop-ups and replies, or single replies, named by the ids comment.list gives (a redaction mark is a thread of kind redaction), as one undo step.",
+    ),
+    ("bookmark.delete", "Delete bookmarks and the bookmarks under them, named by the ids bookmark.list gives, as one undo step."),
+    ("form.deleteField", "Delete form fields and all their widgets, named by the ids form.listFields gives, as one undo step."),
     (
         "link.addFromUrls",
         "Find web addresses (http://, https://, www.) in the text of every page and make them clickable links; answers the URLs and the new links' ids. Undoable.",
@@ -937,6 +1290,28 @@ const DESCRIPTIONS: &[(&str, &str)] = &[
     ),
 ];
 
+/// What a writing command answers an agent ([`answer`]): the id or ids of what it makes, and for
+/// a deletion of several the steps it ran. Other writes answer what their tool says of them.
+fn output_of(command: &str) -> Option<Value> {
+    let id = json!({ "type": "string", "description": "The id of what the command made." });
+    let ids = json!({ "type": "array", "items": { "type": "string" }, "description": "The ids of what the command made." });
+    match command {
+        "page.duplicate" | "link.addFromUrls" | "form.detectFields" | "bookmark.addFromStructure" => {
+            Some(json!({ "type": "object", "additionalProperties": true, "properties": { "ids": ids } }))
+        }
+        "comment.add" => Some(json!({ "type": "object", "additionalProperties": true, "properties": { "id": id, "ids": ids } })),
+        _ if makes(command) || command == "page.addText" => {
+            Some(json!({ "type": "object", "additionalProperties": true, "properties": { "id": id } }))
+        }
+        _ if DELETES.contains(&command) => Some(json!({
+            "type": "object",
+            "additionalProperties": true,
+            "properties": { "steps": { "type": "array", "items": { "type": "object", "additionalProperties": true }, "description": "What each deletion answered, in the order of ids." } },
+        })),
+        _ => None,
+    }
+}
+
 /// The catalogue as an agent is offered it: without [`WITHHELD`], each command's parameters in
 /// the form an agent writes them, and each kept command found by the ids it replaces (`keywords`),
 /// so a search for an editor's command finds the one to use.
@@ -955,9 +1330,16 @@ pub(crate) fn offer(commands: &mut Vec<KitCommand>) {
             "page.insertBlank" => &["at"],
             _ => &[],
         };
-        if matches!(command.id.as_str(), "link.edit" | "link.delete") {
+        if command.id == "link.edit" {
             command.targets = Some("id");
             command.object_types = &[("id", &["Link"])];
+        }
+        if command.id == "link.delete" {
+            command.targets = Some("ids");
+            command.object_types = &[("ids", &["Link"])];
+        }
+        if let Some(output) = output_of(&command.id) {
+            command.output_schema = Some(output);
         }
         for (old, instead) in WITHHELD {
             if kept_command(instead) == Some(command.id.as_str()) && !command.keywords.iter().any(|keyword| keyword == old) {
@@ -979,6 +1361,17 @@ mod tests {
             assert!(refused.contains(instead), "{refused}");
         }
         assert!(refuse_withheld("comment.list").is_ok());
+    }
+
+    #[test]
+    fn date_patterns_are_unicodes_letters() {
+        assert_eq!(kit_date_pattern("M/d/yyyy").as_deref(), Ok("m/d/yyyy"));
+        assert_eq!(kit_date_pattern("EEEE, MMMM d, yyyy").as_deref(), Ok("dddd, mmmm d, yyyy"));
+        assert_eq!(kit_date_pattern("dd.MM.yy \\M").as_deref(), Ok("dd.mm.yy \\M"), "a letter after \\ stays");
+        assert!(kit_date_pattern("d/m/yyyy").is_err(), "m is a minute");
+        for pattern in ["M/d/yyyy", "EEEE, MMMM d, yyyy", "dd.MM.yy", "EEE d MMM"] {
+            assert_eq!(unicode_date_pattern(&kit_date_pattern(pattern).unwrap_or_default()), pattern);
+        }
     }
 
     #[test]

@@ -5,7 +5,6 @@
 use std::path::PathBuf;
 
 use kition_headless::{Headless, HostFolder, KitInfo};
-use kition_kit::KitDocument;
 use kition_kit_server::protocol::Origin;
 use kition_kit_server::{ErrorReason, KitBackend, OpenRequest};
 use kition_pdf_kit::PdfDocument;
@@ -83,10 +82,8 @@ fn a_viewer_reads_the_pages_text_from_inspect() {
     assert_eq!(page(1), "Budget for 2026\nSpending stays within the plan.", "{text}");
     assert_eq!(text["truncated"], json!(false), "{text}");
 
-    // An agent names the page by its id.
-    let second = format!("page:{}", PdfDocument::open("report.pdf", REPORT).unwrap().objects().pages[1].id);
     let extracted = kit
-        .execute(&id, "text.extract", params(json!({ "pages": [second] })), Origin::Agent)
+        .execute(&id, "text.extract", params(json!({ "pages": [2] })), Origin::Agent)
         .unwrap_or_else(|error| panic!("a viewer extracts the text: {error}"))
         .result
         .unwrap_or(Value::Null);

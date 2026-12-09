@@ -434,7 +434,7 @@ pub fn tools() -> Vec<ToolDef> {
                 "multiline": { "type": "boolean" },
                 "group": { "type": "string", "description": "Radio group to join." },
                 "export": { "type": "string", "description": "Radio button export value (default Choice1)." },
-                "options": { "type": "array", "items": { "type": "string" }, "description": "Combo box / list box items." },
+                "options": { "type": "array", "items": { "oneOf": [{ "type": "string" }, { "type": "object", "properties": { "value": { "type": "string" }, "label": { "type": "string" } }, "required": ["value"], "additionalProperties": false }] }, "description": "Combo box / list box items: each {value, label} (its export value and the text it shows, as form.listFields reads them), or a text that is both." },
                 "editable": { "type": "boolean", "description": "Combo box accepts typed text." },
                 "multiSelect": { "type": "boolean" },
                 "caption": { "type": "string", "description": "Button label." },
@@ -474,7 +474,7 @@ pub fn tools() -> Vec<ToolDef> {
                 "required": { "type": "boolean" },
                 "multiline": { "type": "boolean" },
                 "maxLength": { "type": "integer", "minimum": 0 },
-                "options": { "type": "array", "items": { "type": "string" } },
+                "options": { "type": "array", "items": { "oneOf": [{ "type": "string" }, { "type": "object", "properties": { "value": { "type": "string" }, "label": { "type": "string" } }, "required": ["value"], "additionalProperties": false }] }, "description": "Combo box / list box items: each {value, label} (its export value and the text it shows, as form.listFields reads them), or a text that is both." },
                 "align": { "type": "string", "enum": ["left", "center", "right"] },
                 "locked": { "type": "boolean", "description": "Lock the field's properties (only unlocking is accepted while locked)." },
                 "default": { "type": "string" },
@@ -1184,24 +1184,29 @@ pub fn tools() -> Vec<ToolDef> {
             .ro()
             .cmd("edit.edit_text")
             .with(schema(json!({ "doc": doc(), "page": { "type": "integer", "minimum": 1 } }), &["doc", "page"])),
-        t("page.listImages", "List page images", "The raster images and grouped Form artwork a page draws (Edit a PDF): number, frame ({x, y, width, height}, top-left-origin points; image.edit move takes it), kind (image/form), pixelWidth and pixelHeight (the bitmap's size in px; 0 for forms) and resource name. Forms include nested graphics and are edited as a whole. Numbers count forms and images together in drawing order, so a page with forms numbers its images differently than before forms were listed: always take numbers from a fresh page.listImages call.")
+        t("page.listImages", "List page images", "The raster images and grouped Form artwork a page draws (Edit a PDF): number, frame ({x, y, width, height}, top-left-origin points), rotation, flipH and flipV (as image.edit takes them), kind (image/form), pixelWidth and pixelHeight (the bitmap's size in px; 0 for forms) and resource name. Forms include nested graphics and are edited as a whole. Numbers count forms and images together in drawing order, so a page with forms numbers its images differently than before forms were listed: always take numbers from a fresh page.listImages call.")
             .ro()
             .cmd("edit.edit_text")
             .with(schema(json!({ "doc": doc(), "page": { "type": "integer", "minimum": 1 } }), &["doc", "page"])),
-        t("image.edit", "Edit an image", "Change one of a page's images (number from page.listImages): action move (frame: the new {x, y, width, height} in top-left-origin points), rotate (quarters clockwise, default 1), flipHorizontal, flipVertical, replace (path: an image file, drawn in the same place) or delete. Undoable. Form artwork supports move/resize/rotate/flip/delete as a group; replace and image_save only support raster images.")
+        t("image.edit", "Edit an image", "Turn, mirror, move or resize one of a page's images (number from page.listImages), as page.listImages reads them: rotation (0, 90, 180 or 270 degrees, clockwise), flipH and flipV (mirrored left to right, top to bottom), on the page as it is displayed, and frame (its {x, y, width, height} in top-left-origin points). Only the given ones change; one undo step. path replaces the picture with an image file, drawn in the same place. Form artwork turns, mirrors and moves as a group; only raster images are replaced.")
             .cmd("edit.edit_text")
             .with(schema(
                 json!({
                     "doc": doc(),
                     "page": { "type": "integer", "minimum": 1 },
                     "image": { "type": "integer", "minimum": 1 },
-                    "action": { "type": "string", "enum": ["move", "rotate", "flipHorizontal", "flipVertical", "replace", "delete"] },
-                    "frame": rect_param("move: the image's new frame."),
-                    "quarters": { "type": "integer" },
+                    "rotation": { "type": "integer", "unit": "deg", "enum": [0, 90, 180, 270], "description": "How far the image is turned, clockwise, as page.listImages reads it." },
+                    "flipH": { "type": "boolean", "description": "Whether the image is mirrored left to right, as page.listImages reads it." },
+                    "flipV": { "type": "boolean", "description": "Whether the image is mirrored top to bottom, as page.listImages reads it." },
+                    "frame": rect_param("The image's frame."),
                     "path": { "type": "string" },
                 }),
-                &["doc", "page", "image", "action"],
+                &["doc", "page", "image"],
             )),
+        t("image.delete", "Delete an image", "Delete one of a page's images (number from page.listImages) from the page content. Undoable.")
+            .destructive()
+            .cmd("edit.edit_text")
+            .with(schema(json!({ "doc": doc(), "page": { "type": "integer", "minimum": 1 }, "image": { "type": "integer", "minimum": 1 } }), &["doc", "page", "image"])),
         t("image_save", "Save image as", "Write one of a page's raster images (number from page.listImages; forms are refused) to path: JPEG images unchanged, others as PNG (the extension is added when missing).")
             .destructive()
             .cmd("edit.edit_text")

@@ -29,7 +29,7 @@ fn blank() -> Document {
         &mut doc,
         1,
         [50.0, 600.0, 250.0, 660.0],
-        &NewField::List { options: vec!["A".into(), "B".into(), "C".into()], multi: true },
+        &NewField::List { options: vec![("A".into(), "A".into()), ("B".into(), "B".into()), ("C".into(), "C".into())], multi: true },
         Some("Pick"),
     )
     .unwrap();

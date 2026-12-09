@@ -50,7 +50,7 @@ fn mine(bytes: &[u8], address: Address) -> Value {
         BookmarkPath => step("bookmark.add", json!({"page":2,"parent":[2],"title":"Mine"})),
         BookmarkIndex => step("bookmark.add", json!({"page":2,"position":2,"title":"Mine"})),
         ContentIndex => step("content.set", json!({"page":2,"index":1,"text":"Mine"})),
-        ImageIndex => step("image.edit", json!({"page":2,"image":1,"action":"rotate"})),
+        ImageIndex => step("image.edit", json!({"page":2,"image":1,"rotation":90})),
         ParagraphIndex => step("text.edit", json!({"page":2,"paragraph":1,"text":"Mine"})),
         FigureNumber => step("accessibility.setAlt", json!({"figure":figure(&cos,2).num,"alt":"Mine"})),
         Point => step("comment.add", json!({"page":2,"kind":"note","at":[220,180],"body":"mine"})),
@@ -59,10 +59,14 @@ fn mine(bytes: &[u8], address: Address) -> Value {
     }
 }
 
-// A number, index, point or rectangle names its observed occupant. A named comment follows
-// its stored identity. A field name must still resolve to that field. Unheld members merge.
-// Content without stored identity holds the complete listed item; paragraph editing also
-// removes overlapping text. Figure numbers are PDF object numbers, not ordinal list indexes.
+// An agent names every page, link, field and bookmark by id ([`kition_pdf_kit`]'s agent
+// interface): the object it observed, wherever it is now. A page moved, inserted or deleted
+// before it does not displace it; it is refused only when it is gone (`deleted`) or a member it
+// rests on changed. Page content is named by its page's id and its place in the page's list; a
+// point or rectangle by its page's id. A bookmark's `position` among its siblings stays a place.
+// Unheld members merge. Content without stored identity holds the complete listed item;
+// paragraph editing also removes overlapping text. Figure numbers are PDF object numbers, not
+// ordinal list indexes.
 fn want(a: Address, c: Change) -> Expected {
     use Address::*;
     use Kind::*;
@@ -78,22 +82,15 @@ fn want(a: Address, c: Change) -> Expected {
     }
     let page_address = !matches!(a, CommentNm | CommentIndex | FieldName | FigureNumber);
     let target = n == 2 || (a == PageRange && n == 3);
-    if page_address {
-        let displaced = match c.kind {
-            InsertPage => n <= if a == PageRange { 3 } else { 2 },
-            DeletePage => n < if a == PageRange { 3 } else { 2 },
-            MovePage => n <= if a == PageRange { 3 } else { 2 } || n == 4,
-            _ => false,
+    if page_address && c.kind == DeletePage && target {
+        // The page the agent named is gone. Refusing a range, the guard also lists its other
+        // page, which moved up the list (by number that page was `relocated` too).
+        // Under B2, which went to that page, the parent changed too (it goes to none now).
+        return match a {
+            PageRange if n == 2 => Expected { reason: "deleted+relocated" },
+            BookmarkPath => Expected { reason: "changed+deleted" },
+            _ => D,
         };
-        if c.kind == DeletePage && target {
-            // The old page is gone and this slot has a different
-            // occupant. Content on that replacement is not an in-place edit of
-            // the deleted page's held content.
-            return Expected { reason: "deleted+relocated" };
-        }
-        if displaced {
-            return R;
-        }
     }
     if matches!(a, CommentNm | CommentIndex) && c.kind == DeletePage && n == 2 {
         return D;
@@ -115,23 +112,29 @@ fn want(a: Address, c: Change) -> Expected {
             DeleteComment => D,
             _ => A,
         },
-        FieldName if n == 2 && c.kind == FieldRename => R,
+        // The field keeps its stored id; its name is in the facts the fill writes (calculations
+        // name their inputs by name), which the rename changes.
+        FieldName if n == 2 && c.kind == FieldRename => C,
         FieldName if n == 2 && c.kind == FieldType => C,
         FieldName if n == 2 && c.kind == FieldValue => C, // same-field rule
         // F2 is plain text: choice options and the Required bit (2) are neither
         // replaced nor consumed by assigning its value.
         FieldName if n == 2 && matches!(c.kind, FieldOptions | FieldFlags) => A,
         FieldName if n == 2 && c.kind == DeleteField => D,
+        // The link is named by id: an annotation added or removed before it moves it in
+        // /Annots, not out of the write.
         LinkIndex if n == 2 => match c.kind {
             LinkTarget => C, // same-field rule: action is replaced
             DeleteLink => D,
-            Slot { before: true, .. } | DeleteComment | MoveComment | DeleteField => R,
             _ => A,
         },
+        // The parent is named by id: moving a bookmark does not change which one it is; a
+        // bookmark's id is its titles, so renaming the parent leaves no bookmark with that id.
         BookmarkPath => match c.kind {
-            BookmarkMove if n != 3 => R,
+            BookmarkRename if n == 2 => R,
             _ => A,
         },
+        // `position` is a place among the siblings.
         BookmarkIndex => match c.kind {
             BookmarkMove if n != 3 => R,
             _ => A,
@@ -156,10 +159,6 @@ async fn family(addresses: &[Address]) {
         let mut totals = Totals::default();
         for writer in WRITERS {
             for &change in &columns {
-                // Exercised below with the pinned SDK refusal; necessity D/R stays in want.
-                if a == Address::FieldName && matches!(change.kind, Kind::DeleteField | Kind::FieldRename) && change.page == 2 {
-                    continue;
-                }
                 let bytes = initial(&base, change);
                 let theirs = mutate(&bytes, writer, change);
                 cell(&bytes, &theirs, mine(&bytes, a), want(a, change), &format!("address/{a:?}/{writer:?}/{change:?}"), &mut totals).await;
@@ -303,34 +302,35 @@ async fn drawing_stream_edits_without_private_metadata() {
     assert!(totals.clean(), "{totals:?}");
 }
 
-/// With only the current file available to `under`, a deleted name can no longer resolve to
-/// its former stored id. The pinned SDK checks the name content fact (`changed` on pdf), not
-/// deletion of that Field. Keep this limitation explicit until name-based targeting can hold
-/// the object resolved at the observation. This test must change when that starts working.
+/// The agent names the field by the id it observed: the colleague deleted that field, so the
+/// write is refused `deleted` on the field itself (by name it was `changed` on `pdf`, the name's
+/// fact, since a name that names nothing could not be tied to the field).
 #[tokio::test(flavor = "multi_thread")]
-async fn waiting_for_sdk_deleted_named_field_identity() {
+async fn a_deleted_field_named_by_id_is_refused_deleted() {
     let bytes = matrix::fixture();
     for writer in WRITERS {
         let f = Fixture::from_bytes(&bytes, Default::default());
         let (_, basis) = f.inspect().await;
+        let field = format!("field:{}", kition_pdf_kit::PdfDocument::open(FILE, &bytes).unwrap().objects().field("F2").unwrap().id);
         let theirs = mutate(&bytes, writer, Change { kind: Kind::DeleteField, page: 2 });
         std::fs::write(f.file(), &theirs).unwrap();
         let refused = f.refused("run", json!({"basis":basis,"steps":[mine(&bytes,Address::FieldName)]})).await;
-        assert_eq!(reasons(&refused), "changed");
-        assert!(refused["conflicts"].as_array().unwrap().iter().all(|c| c["id"] == "pdf"));
+        assert_eq!(reasons(&refused), "deleted", "{refused}");
+        assert!(refused["conflicts"].as_array().unwrap().iter().all(|c| c["id"] == json!(field)), "{refused}");
         assert_eq!(std::fs::read(f.file()).unwrap(), theirs);
         f.shutdown().await;
     }
-    println!("waiting_for_sdk: 2 cells; necessity deleted, current name fact changed");
 }
 
-/// `under` sees only today's file, so the old name cannot resolve to the stored identity
-/// that survives under Renamed2. content_at can report only changed/unknown, not relocated.
+/// The agent names the field by the id it observed, which the field keeps when the colleague
+/// renames it: the write rests on the field, not on its name, and is refused only by the facts
+/// it writes, which name the field (calculations name their inputs by name): `changed` on `pdf`
+/// (by name the necessity was `relocated`, which the guard could not tell).
 #[tokio::test(flavor = "multi_thread")]
-async fn waiting_for_sdk_renamed_named_field_identity() {
+async fn a_renamed_field_named_by_id_rests_on_the_facts_that_name_it() {
     let bytes = matrix::fixture();
     let change = Change { kind: Kind::FieldRename, page: 2 };
-    assert_eq!(want(Address::FieldName, change).reason, "relocated");
+    assert_eq!(want(Address::FieldName, change).reason, "changed");
     for writer in WRITERS {
         let f = Fixture::from_bytes(&bytes, Default::default());
         let (_, basis) = f.inspect().await;
@@ -342,7 +342,6 @@ async fn waiting_for_sdk_renamed_named_field_identity() {
         assert_eq!(std::fs::read(f.file()).unwrap(), theirs);
         f.shutdown().await;
     }
-    println!("waiting_for_sdk: 2 cells; necessity relocated, current name fact changed");
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -351,10 +350,20 @@ async fn unavailable_stored_id_addresses_are_rejected() {
     let doc = kition_pdf_kit::PdfDocument::open(FILE, &bytes).unwrap();
     let objects = doc.objects();
     let p = &objects.pages[1];
+    // A link is named by its id, and `link.edit` takes it as its target (`on`): the step edits
+    // that link (by page and index it took no `on`, and was refused like the others).
+    let link = p.links[0].id.clone();
+    let f = Fixture::from_bytes(&bytes, Default::default());
+    let (_, basis) = f.inspect().await;
+    f.ok("run", json!({"basis":basis,"steps":[{"command":"link.edit","params":{"url":"https://example.org/mine"},"on":[link]}]})).await;
+    let links = read_on_disk(&f.file(), "link.list", json!({}));
+    let edited = links["links"].as_array().unwrap().iter().filter(|l| l["url"] == "https://example.org/mine").count();
+    assert_eq!(edited, 1, "{links}");
+    assert_eq!(on_disk(&f.file()).objects().pages[1].links[0].fields["url"], "https://example.org/mine", "the link named by `on`");
+    f.shutdown().await;
     for (command, params, id) in [
         ("page.rotate", json!({"degrees":90}), format!("page:{}", p.id)),
         ("form.setProps", json!({"tooltip":"mine"}), format!("field:{}", objects.fields[1].id)),
-        ("link.edit", json!({"url":"https://example.org/mine"}), p.links[0].id.clone()),
         ("bookmark.add", json!({"page":2,"title":"Mine"}), "bookmark:B2".into()),
     ] {
         let f = Fixture::from_bytes(&bytes, Default::default());

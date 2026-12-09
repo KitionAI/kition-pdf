@@ -132,16 +132,12 @@ fn a_pdf_opens_from_its_exported_replica_with_its_base() {
     file.execute("form.addField", json!({ "page": 1, "kind": "text", "frame": { "x": 72, "y": 600, "width": 228, "height": 24 }, "name": "Name" }))
         .unwrap();
     std::fs::write(root.join("Report.pdf"), file.save(None).unwrap()).unwrap();
-    // An agent names a page by its id and places a note by its anchor.
-    let pages: Vec<String> = file.objects().pages.iter().map(|page| format!("page:{}", page.id)).collect();
-    let agent_note =
-        |page: usize, text: &str| json!({ "anchor": { "page": pages[page - 1], "point": { "x": 100, "y": 100 } }, "kind": "note", "body": text });
 
     let mut kit = kit();
     let folder = HostFolder::new(&root).unwrap();
     kit.set_host(folder.host());
     let opened = kit.open(OpenRequest { file: &folder.file("Report.pdf").unwrap(), read_only: false, create: None }).unwrap().id;
-    kit.execute(&opened, "comment.add", params(agent_note(1, "from the agent")), Origin::Agent).unwrap();
+    kit.execute(&opened, "comment.add", params(note(1, "from the agent")), Origin::Agent).unwrap();
 
     let exported = kit.model("model.export", json!({ "documentId": opened })).unwrap();
     assert!(exported["blobs"].is_string(), "the base PDF travels with the changes: {exported}");
@@ -167,7 +163,7 @@ fn a_pdf_opens_from_its_exported_replica_with_its_base() {
     );
 
     // The replica takes edits of its own and leaves the file's document alone.
-    kit.execute(&replica, "comment.add", params(agent_note(2, "in the draft")), Origin::Agent).unwrap();
+    kit.execute(&replica, "comment.add", params(note(2, "in the draft")), Origin::Agent).unwrap();
     let mut draft = notes(&mut saved(&mut kit, &replica));
     draft.sort();
     assert_eq!(draft, ["from the agent", "in the draft"]);

@@ -51,10 +51,11 @@ fn bytes_that_do_not_parse_do_not_open() {
     assert!(PdfDocument::open("broken.pdf", b"not a pdf at all").is_err());
 }
 
-/// The fix of `pdf.broken-link` (`link.delete` with the link's id, as an agent runs it) takes the
-/// dead link away and leaves the page's other links.
+/// The fix of `pdf.broken-link` (`link.delete` with the link's id, as an agent runs it where the
+/// kit serves agents) takes the dead link away and leaves the page's other links.
 #[test]
 fn the_broken_link_fix_deletes_the_dead_link() {
+    kition_pdf_kit::serve_agents_only();
     let bytes = std::fs::read(repo().join("conformance/check-broken-link.pdf")).unwrap();
     let mut doc = PdfDocument::open("check-broken-link.pdf", &bytes).unwrap();
     let found = doc.check();

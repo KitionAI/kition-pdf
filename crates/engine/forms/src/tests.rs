@@ -422,8 +422,11 @@ fn every_field_type_can_be_added_named_and_drawn() {
         (NewField::Date, r(560.0)),
         (NewField::CheckBox, [50.0, 520.0, 64.0, 534.0]),
         (NewField::Radio { group: None, export: "Small".into() }, [50.0, 480.0, 64.0, 494.0]),
-        (NewField::Combo { options: vec!["Red".into(), "Blue".into()], editable: false }, r(440.0)),
-        (NewField::List { options: vec!["A".into(), "B".into(), "C".into()], multi: true }, [50.0, 340.0, 250.0, 420.0]),
+        (NewField::Combo { options: vec![("Red".into(), "Red".into()), ("Blue".into(), "Blue".into())], editable: false }, r(440.0)),
+        (
+            NewField::List { options: vec![("A".into(), "A".into()), ("B".into(), "B".into()), ("C".into(), "C".into())], multi: true },
+            [50.0, 340.0, 250.0, 420.0],
+        ),
         (NewField::Button { caption: "Submit".into() }, r(300.0)),
         (NewField::Signature, [50.0, 220.0, 250.0, 270.0]),
     ]
@@ -484,7 +487,7 @@ fn properties_rename_and_delete() {
     assert!(ap(&doc, &f.widgets[0]).contains("/Helv 9 Tf"), "redrawn with the new size");
     let nested = set_props(&mut doc, "address.city", &FieldProps { name: Some("town".into()), ..FieldProps::default() }).unwrap();
     assert_eq!(nested, "address.town", "only the last part changes");
-    set_props(&mut doc, "country", &FieldProps { options: Some(vec!["Japan".into()]), ..FieldProps::default() }).unwrap();
+    set_props(&mut doc, "country", &FieldProps { options: Some(vec![("Japan".into(), "Japan".into())]), ..FieldProps::default() }).unwrap();
     assert_eq!(field(&fields(&doc), "country").options, [("Japan".to_string(), "Japan".to_string())]);
     assert!(set_props(&mut doc, "zip", &FieldProps { name: Some("pin".into()), ..FieldProps::default() }).is_err(), "taken");
     set_props(&mut doc, "full_name", &FieldProps { rect: Some((0, [10.0, 10.0, 110.0, 30.0])), ..FieldProps::default() }).unwrap();
@@ -679,7 +682,10 @@ fn options_tab_flags_alignment_and_defaults() {
         &mut doc,
         0,
         [50.0, 600.0, 250.0, 620.0],
-        &NewField::Combo { options: vec!["Pear".into(), "apple".into(), "Fig".into()], editable: false },
+        &NewField::Combo {
+            options: vec![("Pear".into(), "Pear".into()), ("apple".into(), "apple".into()), ("Fig".into(), "Fig".into())],
+            editable: false,
+        },
         None,
     )
     .unwrap();

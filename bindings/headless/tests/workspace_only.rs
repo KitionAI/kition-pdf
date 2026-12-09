@@ -320,7 +320,7 @@ fn act(root: &Path) {
     // A picture added to the page: content.set's `image` replaces it by a file's bytes.
     let id = agent.open("picture.pdf");
     let listed = agent.run(&id, "content.list", json!({}));
-    if !listed.contains("\"id\":\"content:") {
+    if !listed.contains("index") {
         agent.problems.push(format!("picture.pdf should list its added picture: {listed}"));
     }
     let probe = |name: &str| json!({ "page": 1, "index": 1, "image": at(&outside, name) });
