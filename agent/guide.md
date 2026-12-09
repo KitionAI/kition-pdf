@@ -16,7 +16,7 @@ parameters, `pdf_query {"path": …, "describe": "Field"}` a type's members.
 
 1. `pdf_inspect {"path": …}`: each page's `id` and size, and the first pages' text.
 2. Read what you change: `form.listFields`, `comment.list`, `link.list`, `bookmark.list`, `object.list {page}`.
-3. `pdf_run` with the last `revision` as `basis`; steps name their pages (no `target`).
+3. `pdf_run` with the last `revision` as `basis`; steps name their pages in their parameters.
    `"as": "x"` names a step's answer, and a later step writes `"$x"` for its `id`.
 4. Look: `pdf_inspect {"path": …, "preview": true}`.
 5. `pdf_check`, then fix: `target.objectId` is the object, a `fix` is a step to run as it is.
@@ -49,7 +49,7 @@ A step that makes something answers its `id`: the comment's, the new page's `pag
 | … is no field's id | keys of `form.fill`'s `values` are ids from `form.listFields` |
 | … is no id this command takes | ids of page content are places: read the page's list again |
 | no command `X`; did you mean `Y`? | use `Y` (the editor's own commands are not offered) |
-| cannot go to that part … (no page.go) | leave `target` out |
+| cannot set its current part | leave `target` out; steps name pages |
 | `color`: expected an object | `{"rgb": "#1F6F54"}`, `{"gray": 0.5}` or `{"cmyk": [0, 0.5, 1, 0]}`, never `"#hex"` |
 | `margins`: expected an object | `{"left": 36, "top": 36, "right": 36, "bottom": 36}` |
 | expected … a null, got a string "none" | `null` removes a fill, format, validation or calculation |
@@ -72,7 +72,6 @@ The kit's prefix is `pdf`. Its tools are:
 | `pdf_query` | Reads objects of the file's object model by id, or by following fields from the root |
 | `pdf_commands` | Finds commands by keywords, each with its parameter schema |
 | `pdf_run` | Runs a list of command steps |
-| `pdf_batch` | Runs one batch of object-model operations (the objects are read-only: write with commands) |
 | `pdf_check` | What is wrong with the file, as diagnostics |
 | `pdf_create` | Makes a new `.pdf` file |
 | `pdf_draft_ready`, `pdf_draft_reopen` | Asks the person to review your draft, or takes it back to edit |
@@ -110,11 +109,14 @@ file (an image to place, a PDF to insert, a file to attach) is not offered.
   `comment.reply`, `fillSign.add`, the `measure.*` that add one, `link.add`, `form.addField`,
   `bookmark.add`, `page.insertBlank`, `page.duplicate`, `page.addText`. A write whose own answer
   says nothing more answers `changed`: the ids it named (`pdf` for a write over the whole document).
-  The run's `changes` lists every object it changed.
+  The run's `changes` says what it changed: `"summary"` (the default), `"all"` (every object and
+  value) or `"none"`.
 - A `set…` command only sets. `file.properties` reads the document's settings with its facts:
   `initialView`, in the words `file.setInitialView` takes.
 - Diagnostics name the object in `target.objectId` (a comment's `comment:…`, a link's `link:…`, a
-  field's `field:…`, else the page's id) and the page it is on (`target.page`, from 1).
+  field's `field:…`, else the page's id) and the page it is on by its id (`target.part`).
+- `pdf_run` and `pdf_inspect` take no `target` and a step no `at.part`: the kit has no current page,
+  and every command names its pages in its parameters. A page number there is refused.
 
 Look at `pdf_commands` for a command's parameters; it lists only what an agent uses. The editor's
 own views and pickers (`view.*`, `comment.goto`, `comment.next`, `edit.find`, `text.select`,
@@ -305,7 +307,7 @@ Where the guard is blind or coarse:
 `pdf_check` on `link.pdf` answers
 
 ```json
-{ "code": "pdf.broken-link", "severity": "error", "target": { "objectId": "link:a6", "page": 1 },
+{ "code": "pdf.broken-link", "severity": "error", "target": { "objectId": "link:a6", "part": "page:p1" },
   "fix": { "command": "link.delete", "params": { "ids": ["link:a6"] } } }
 ```
 
@@ -331,7 +333,7 @@ pdf_run { "path": "link.pdf", "steps": [{ "command": "link.delete", "params": { 
 ## Checks
 
 `pdf_check` lists what is wrong with the file. Each diagnostic has a stable `code`, a `severity`
-(`error`, `warning` or `info`), a `message`, a `target` (`objectId` and `page`, see above) and, for
+(`error`, `warning` or `info`), a `message`, a `target` (`objectId` and `part`, see above) and, for
 some, a `fix`: a command step to run as it is. Act on the code, not on the message. A `fix` is a
 suggestion: run it only when it is what the person asked for. Every code the kit reports is on the
 [checks page](/kits/pdf/checks/).

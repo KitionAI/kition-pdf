@@ -128,13 +128,19 @@ impl Found<'_> {
 
     /// The object with id `id` on the page at `index` (from 0).
     fn on(&self, index: Option<usize>, id: Option<String>) -> Target {
-        Target { page: index.and_then(|i| u32::try_from(i + 1).ok()), object_id: id.map(ObjectRef::Text), ..Target::default() }
+        Target { part: self.part(index), object_id: id.map(ObjectRef::Text), ..Target::default() }
+    }
+
+    /// The page at `index` (from 0) as a diagnostic names it (`agent.partIds`): its id,
+    /// `page:<id>`, never its place.
+    fn part(&self, index: Option<usize>) -> Option<String> {
+        index.and_then(|index| self.objects.pages.get(index)).map(|view| projection::page_tool_id(&view.id))
     }
 }
 
-/// A target without an id an agent can name: the page (from 0) and a path.
-fn at(index: Option<usize>, path: String) -> Target {
-    Target { page: index.and_then(|i| u32::try_from(i + 1).ok()), path: Some(path), ..Target::default() }
+/// A target without an id an agent can name: a path, on no page.
+fn at(path: String) -> Target {
+    Target { path: Some(path), ..Target::default() }
 }
 
 /// The page tree's `/Count` against the pages it holds.
@@ -433,7 +439,7 @@ fn figures(doc: &Document, found: &mut Found) {
     for figure in kition_pdf_engine::a11y::figures(doc) {
         if figure.alt.as_deref().is_none_or(|alt| alt.trim().is_empty()) {
             let target = Target {
-                page: figure.page.and_then(|i| u32::try_from(i + 1).ok()),
+                part: found.part(figure.page),
                 path: Some(format!("figure:{} {}", figure.obj.num, figure.obj.generation)),
                 ..Target::default()
             };
@@ -457,7 +463,7 @@ fn figures(doc: &Document, found: &mut Found) {
 /// inside it, to [`MAX_DEPTH`].
 fn external_references(doc: &Document, found: &mut Found) {
     for (r, object) in doc.scan_objects() {
-        let target = || at(None, format!("object:{} {}", r.num, r.generation));
+        let target = || at(format!("object:{} {}", r.num, r.generation));
         if let Object::Stream(stream) = &*object
             && stream.dict.get(b"F").is_some()
         {
@@ -659,8 +665,8 @@ mod tests {
         ]);
         let found = run(bytes);
         assert_eq!(codes(&found), ["pdf.missing-content", "pdf.damaged-content"]);
-        assert_eq!(found[0].target.page, Some(1));
-        assert_eq!(found[1].target.page, Some(2));
+        assert_eq!(found[0].target.part.as_deref(), Some("page:p3"));
+        assert_eq!(found[1].target.part.as_deref(), Some("page:p4"));
     }
 
     #[test]
@@ -801,7 +807,7 @@ mod tests {
         ]);
         let found = run(bytes);
         assert_eq!(codes(&found), ["pdf.missing-alt-text"]);
-        assert_eq!(found[0].target.page, Some(1));
+        assert_eq!(found[0].target.part.as_deref(), Some("page:p3"));
     }
 
     #[test]

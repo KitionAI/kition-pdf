@@ -23,6 +23,7 @@ pub mod hosting;
 mod layout;
 pub mod lent;
 mod page_cache;
+mod part;
 pub mod premises;
 mod rendering;
 mod tile_cache;
@@ -696,6 +697,11 @@ impl KitDocument for PdfDocument {
     /// Whether a fact a write rests on changed since the agent's basis ([`premises`]).
     fn content_at(&self, ask: &kition_kit::ContentAsk, _history: &dyn kition_kit::HistoricalBlobs) -> Result<Option<bool>, String> {
         self.content_changed(ask)
+    }
+
+    /// A call's part, a page by its id alone, checked and kept nowhere ([`part`]).
+    fn set_context(&mut self, context: &kition_kit::CallContext) -> Result<(), String> {
+        self.check_part(context)
     }
 
     /// What is wrong with the PDF (KHP A21): see [`check`].

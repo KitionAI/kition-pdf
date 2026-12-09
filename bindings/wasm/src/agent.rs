@@ -50,13 +50,34 @@ pub(crate) fn agents_only() -> bool {
 /// answer. Declared once, in `kit.json`'s `agent.editorOnly`: Kition's tools neither list them to
 /// an agent nor run them for one. The kit refuses them only where that declaration does not reach:
 /// a step of `edit.batch`, whose steps the tools do not see ([`params`]).
-pub static EDITOR_ONLY: LazyLock<Vec<(String, String)>> = LazyLock::new(|| {
+pub static EDITOR_ONLY: LazyLock<Vec<(String, String)>> = LazyLock::new(|| declared(false));
+
+/// The parameters the editor keeps for the person (`agent.editorOnly` keys
+/// `<command>#<parameter>`: the editor's page numbers and places, where an agent names the object
+/// by its id), each as `(command, parameter, what an agent gives instead)`. Kition's tools leave
+/// them out of the catalogue and refuse a step that gives one; the kit refuses them in a step of
+/// `edit.batch` ([`params`]).
+pub static EDITOR_ONLY_PARAMS: LazyLock<Vec<(String, String, String)>> = LazyLock::new(|| {
+    declared(true)
+        .into_iter()
+        .filter_map(|(key, instead)| key.split_once('#').map(|(command, param)| (command.to_owned(), param.to_owned(), instead.clone())))
+        .collect()
+});
+
+/// `kit.json`'s `agent.editorOnly`: its commands, or (`params`) its `<command>#<parameter>` keys.
+fn declared(params: bool) -> Vec<(String, String)> {
     let manifest: Value = serde_json::from_str(include_str!("../../../kit.json")).unwrap_or_default();
     manifest["agent"]["editorOnly"]
         .as_object()
-        .map(|declared| declared.iter().map(|(id, instead)| (id.clone(), instead.as_str().unwrap_or_default().to_owned())).collect())
+        .map(|declared| {
+            declared
+                .iter()
+                .filter(|(key, _)| key.contains('#') == params)
+                .map(|(key, instead)| (key.clone(), instead.as_str().unwrap_or_default().to_owned()))
+                .collect()
+        })
         .unwrap_or_default()
-});
+}
 
 /// The first command `instead` names (`file.render {page, maxSize}`: `file.render`), which a
 /// search for the withheld command finds.
@@ -77,6 +98,15 @@ pub(crate) fn withheld(command: &str) -> Option<&'static str> {
 pub(crate) fn refuse_withheld(command: &str) -> Result<(), String> {
     match withheld(command) {
         Some(instead) => Err(format!("{command} is the editor's and is not offered to agents; an agent uses {instead}")),
+        None => Ok(()),
+    }
+}
+
+/// A parameter of `command` in `params` that the editor keeps for the person, refused naming what
+/// an agent gives instead ([`EDITOR_ONLY_PARAMS`]).
+fn refuse_withheld_params(command: &str, params: &Value) -> Result<(), String> {
+    match EDITOR_ONLY_PARAMS.iter().find(|(owner, param, _)| owner == command && params.get(param).is_some()) {
+        Some((_, param, instead)) => Err(format!("`{param}` of {command} is the editor's, not an agent's parameter: use {instead}")),
         None => Ok(()),
     }
 }
@@ -418,6 +448,7 @@ pub(crate) fn params(command: &str, params: Value, objects: &Projection) -> Resu
                     let Some(id) = step.get("command").and_then(Value::as_str).map(str::to_owned) else { continue };
                     refuse_withheld(&id)?;
                     let inner = step.remove("params").unwrap_or(Value::Null);
+                    refuse_withheld_params(&id, &inner)?;
                     step.insert("params".into(), params_of(&id, inner, objects)?);
                 }
             }
@@ -1443,6 +1474,22 @@ mod tests {
             assert!(refused.contains(instead.as_str()), "{refused}");
         }
         assert!(refuse_withheld("comment.list").is_ok());
+    }
+
+    #[test]
+    fn a_withheld_parameter_names_what_an_agent_gives() {
+        assert!(!EDITOR_ONLY_PARAMS.is_empty(), "kit.json declares the editor's own parameters");
+        assert!(EDITOR_ONLY.iter().all(|(id, _)| !id.contains('#')), "a parameter is no command");
+        for (command, param, instead) in EDITOR_ONLY_PARAMS.iter() {
+            let given = Value::Object(Map::from_iter([(param.clone(), json!(1))]));
+            let refused = refuse_withheld_params(command, &given).err().unwrap_or_default();
+            assert!(refused.contains(instead.as_str()) && refused.contains(param.as_str()), "{refused}");
+        }
+        assert!(refuse_withheld_params("link.edit", &json!({ "id": "link:a1", "url": "https://example.com" })).is_ok());
+        let objects = Projection::default();
+        let batch = json!({ "steps": [{ "command": "link.edit", "params": { "page": "page:p1", "index": 1, "url": "https://example.com" } }] });
+        let refused = params("edit.batch", batch, &objects).err().unwrap_or_default();
+        assert!(refused.contains("`page` of link.edit") || refused.contains("`index` of link.edit"), "{refused}");
     }
 
     #[test]
