@@ -41,11 +41,11 @@
           "label": "page boxes (media, crop, bleed, trim, art), each a frame: points from the top-left corner of the page, y down",
           "sample": false,
           "members": {
-            "media": { "type": "Frame", "description": "The media box." },
-            "crop": { "type": "Frame", "description": "The crop box (the media box when the file gives none)." },
-            "bleed": { "type": "Frame", "description": "The bleed box (the crop box when the file gives none)." },
-            "trim": { "type": "Frame", "description": "The trim box (the crop box when the file gives none)." },
-            "art": { "type": "Frame", "description": "The art box (the crop box when the file gives none)." }
+            "media": { "type": "office.Frame", "description": "The media box." },
+            "crop": { "type": "office.Frame", "description": "The crop box (the media box when the file gives none)." },
+            "bleed": { "type": "office.Frame", "description": "The bleed box (the crop box when the file gives none)." },
+            "trim": { "type": "office.Frame", "description": "The trim box (the crop box when the file gives none)." },
+            "art": { "type": "office.Frame", "description": "The art box (the crop box when the file gives none)." }
           }
         },
         "annotations": { "kind": "list", "of": "Annotation", "label": "annotations" },
@@ -57,7 +57,7 @@
       "toolId": { "field": "id", "prefix": "link:" },
       "fields": {
         "id": { "kind": "string", "readOnly": true },
-        "frame": { "kind": "json", "type": "Frame", "label": "position and size on its page: {x, y, width, height}, points from the top-left corner of the page, y down", "optional": true },
+        "frame": { "kind": "json", "type": "office.Frame", "label": "position and size on its page: {x, y, width, height}, points from the top-left corner of the page, y down", "optional": true },
         "url": { "kind": "string", "optional": true, "label": "web address (a link has one of url, toPage and other)" },
         "toPage": { "kind": "string", "optional": true, "label": "the page it goes to" },
         "other": { "kind": "string", "optional": true, "label": "another action", "sample": false },
@@ -90,7 +90,7 @@
         "author": { "kind": "string", "optional": true, "label": "author: the person's identity, else the name" },
         "name": { "kind": "string", "optional": true, "label": "author's name" },
         "modified": { "kind": "string", "optional": true, "label": "modification date, ISO 8601 UTC", "sample": false },
-        "frame": { "kind": "json", "type": "Frame", "label": "position and size on its page: {x, y, width, height}, points from the top-left corner of the page, y down", "optional": true },
+        "frame": { "kind": "json", "type": "office.Frame", "label": "position and size on its page: {x, y, width, height}, points from the top-left corner of the page, y down", "optional": true },
         "color": { "kind": "json", "type": "kdm.Color", "optional": true, "label": "colour: {rgb: \"#RRGGBB\"}, {gray: g} or {cmyk: [c, m, y, k]} (fractions 0 to 1)" },
         "fill": { "kind": "json", "type": "kdm.Color", "optional": true, "label": "fill colour: {rgb: \"#RRGGBB\"}, {gray: g} or {cmyk: [c, m, y, k]} (fractions 0 to 1)" },
         "opacity": { "kind": "number", "optional": true, "label": "opacity (a fraction)", "minimum": 0, "maximum": 1 },
@@ -180,20 +180,11 @@
     }
   },
   "definitions": {
-    "Frame": {
-      "description": "A rectangle on a page: `x` and `y` its top-left corner in points from the top-left corner of the page (its media box), y down, before the page's rotation and after its user unit, and its `width` and `height`, rounded to 0.01 point. On a page that is neither turned nor cropped this is the `frame` every command takes; it does not move when the page is turned or cropped.",
-      "members": {
-        "x": { "kind": "number", "unit": "pt" },
-        "y": { "kind": "number", "unit": "pt" },
-        "width": { "kind": "number", "unit": "pt", "minimum": 0 },
-        "height": { "kind": "number", "unit": "pt", "minimum": 0 }
-      }
-    },
     "Widget": {
       "description": "One place a form field shows (a widget annotation).",
       "members": {
         "page": { "kind": "string", "optional": true, "description": "The page it is on, by tool id (`page:<id>`); left out when it is on none." },
-        "frame": { "type": "Frame", "optional": true, "description": "Its position and size on its page." },
+        "frame": { "type": "office.Frame", "optional": true, "description": "Its position and size on its page." },
         "state": { "kind": "string", "optional": true, "description": "A check box's or radio button's current appearance state (`/AS`), as the file names it." },
         "onState": { "kind": "string", "optional": true, "description": "The appearance state that shows it on, as the file names it." },
         "locked": { "kind": "boolean", "description": "Its properties cannot be changed." },

@@ -24,6 +24,7 @@
 //! editor's own commands ([`WITHHELD`]), naming what an agent uses instead.
 
 use std::collections::BTreeSet;
+use std::sync::LazyLock;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use kition_kit::KitCommand;
@@ -46,32 +47,16 @@ pub(crate) fn agents_only() -> bool {
 
 /// The commands the editor keeps for the person, each with what an agent uses instead: views of
 /// the editor, its find bar, its pickers and previews, and the reads the agent tools already
-/// answer. One list, so it can move to a shared declaration of the SDK unchanged.
-pub const WITHHELD: &[(&str, &str)] = &[
-    ("file.inspect", "the pdf_inspect tool for the document, file.properties for its facts and metadata"),
-    // No command makes a new file: a search for file.new finds file.properties, whose description
-    // says so first.
-    ("file.new", "the pdf_create tool, which file.properties names"),
-    ("file.print", "nothing: printing is the host's; file.render shows a page"),
-    ("page.render", "file.render {page, maxSize}"),
-    ("comment.previewImage", "file.render {page, maxSize}"),
-    ("text.select", "text.extract {pages, area}"),
-    ("edit.find", "text.find {text, matchCase, wholeWord}"),
-    ("comment.goto", "comment.list"),
-    ("comment.next", "comment.list"),
-    ("comment.previous", "comment.list"),
-    ("comment.hide", "nothing: it hides comments in the editor's view and changes no file"),
-    ("view.comments", "nothing: it shows the editor's comments panel and changes no file"),
-    ("view.rotate", "page.rotate {pages, degrees}, which turns the pages in the file"),
-    ("view.setLayout", "nothing: it lays out the editor's view and changes no file"),
-    ("link.removeAll", "link.delete {ids} with every id link.list gives"),
-    ("redaction.clear", "comment.delete {ids} with the ids comment.list gives for kind redaction"),
-    ("measure.setSnap", "measure.distance, measure.perimeter or measure.area with the points themselves"),
-    (
-        "accessibility.fix",
-        "file.properties {set: {title}} with file.setInitialView {displayTitle: true}; file.setInitialView {language}; form.setTabOrder {order: \"structure\"}",
-    ),
-];
+/// answer. Declared once, in `kit.json`'s `agent.editorOnly`: Kition's tools neither list them to
+/// an agent nor run them for one. The kit refuses them only where that declaration does not reach:
+/// a step of `edit.batch`, whose steps the tools do not see ([`params`]).
+pub static EDITOR_ONLY: LazyLock<Vec<(String, String)>> = LazyLock::new(|| {
+    let manifest: Value = serde_json::from_str(include_str!("../../../kit.json")).unwrap_or_default();
+    manifest["agent"]["editorOnly"]
+        .as_object()
+        .map(|declared| declared.iter().map(|(id, instead)| (id.clone(), instead.as_str().unwrap_or_default().to_owned())).collect())
+        .unwrap_or_default()
+});
 
 /// The first command `instead` names (`file.render {page, maxSize}`: `file.render`), which a
 /// search for the withheld command finds.
@@ -85,7 +70,7 @@ fn kept_command(instead: &str) -> Option<&str> {
 
 /// What an agent uses instead of `command`, when the editor keeps `command` for the person.
 pub(crate) fn withheld(command: &str) -> Option<&'static str> {
-    WITHHELD.iter().find(|(id, _)| *id == command).map(|(_, instead)| *instead)
+    EDITOR_ONLY.iter().find(|(id, _)| id == command).map(|(_, instead)| instead.as_str())
 }
 
 /// `command` refused to an agent when the editor keeps it, naming what it uses instead.
@@ -1170,6 +1155,7 @@ fn agent_schema(command: &str, schema: &mut Map<String, Value>) {
         schema.insert("strokeWidth".into(), width);
     }
     if let Some(node) = schema.get_mut("anchor").and_then(Value::as_object_mut) {
+        node.insert("x-khp-type".into(), json!("kdm.CommentAnchor"));
         node.insert("description".into(), json!("Where the thread is: page (the page's id, \"page:…\") and point {x, y} (points from the top-left of the displayed page), as comment.list reads it back."));
         if let Some(page) = node.get_mut("properties").and_then(|properties| properties.get_mut("page")) {
             *page = json!({ "type": "string", "description": "The page's id (\"page:…\")." });
@@ -1353,11 +1339,11 @@ fn output_of(command: &str) -> Option<Value> {
     }
 }
 
-/// The catalogue as an agent is offered it: without [`WITHHELD`], each command's parameters in
-/// the form an agent writes them, and each kept command found by the ids it replaces (`keywords`),
-/// so a search for an editor's command finds the one to use.
-pub(crate) fn offer(commands: &mut Vec<KitCommand>) {
-    commands.retain(|command| withheld(&command.id).is_none());
+/// The catalogue as an agent is offered it: each command's parameters in the form an agent writes
+/// them, and each kept command found by the ids of the editor's commands it replaces (`keywords`),
+/// so a search for an editor's command finds the one to use. The editor's own commands stay in the
+/// catalogue for Kition's tools, which keep them from agents ([`EDITOR_ONLY`]).
+pub(crate) fn offer(commands: &mut [KitCommand]) {
     for command in commands.iter_mut() {
         if let Some(Value::Object(schema)) = command.schema.as_mut() {
             agent_schema(&command.id, schema);
@@ -1382,9 +1368,9 @@ pub(crate) fn offer(commands: &mut Vec<KitCommand>) {
         if let Some(output) = output_of(&command.id) {
             command.output_schema = Some(output);
         }
-        for (old, instead) in WITHHELD {
+        for (old, instead) in EDITOR_ONLY.iter() {
             if kept_command(instead) == Some(command.id.as_str()) && !command.keywords.iter().any(|keyword| keyword == old) {
-                command.keywords.push((*old).to_owned());
+                command.keywords.push(old.clone());
             }
         }
     }
@@ -1396,10 +1382,11 @@ mod tests {
 
     #[test]
     fn every_withheld_command_names_what_an_agent_uses() {
-        for (id, instead) in WITHHELD {
+        assert_eq!(EDITOR_ONLY.len(), 18, "kit.json declares the editor's own commands");
+        for (id, instead) in EDITOR_ONLY.iter() {
             assert!(!instead.is_empty(), "{id}");
             let refused = refuse_withheld(id).err().unwrap_or_default();
-            assert!(refused.contains(instead), "{refused}");
+            assert!(refused.contains(instead.as_str()), "{refused}");
         }
         assert!(refuse_withheld("comment.list").is_ok());
     }

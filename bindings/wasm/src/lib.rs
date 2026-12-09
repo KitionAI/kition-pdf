@@ -38,7 +38,7 @@ use kition_pdf_engine::{DocId, Document};
 use kition_pdf_render::{PageRenderer, RenderConfig, RenderRequest, RenderedPage, RequestKind, Tile};
 use serde_json::{Map, Value, json};
 
-pub use agent::{WITHHELD, serve_agents_only};
+pub use agent::{EDITOR_ONLY, serve_agents_only};
 use page_cache::{PageCache, PageImage};
 use tile_cache::TileCache;
 
@@ -941,7 +941,6 @@ impl KitDocument for PdfDocument {
                 _ => !self.enabled(tool),
             })
             .map(|tool| command_id(tool.name).to_owned())
-            .filter(|id| !agent::agents_only() || agent::withheld(id).is_none())
             .collect()
     }
 
@@ -1076,11 +1075,11 @@ impl PdfDocument {
         if rewrites { WHOLE_DOCUMENT.to_owned() } else { String::new() }
     }
 
-    /// Runs `command` for an agent ([`agent`]): refused when the editor keeps it for the person;
-    /// the ids the agent names turned into what the tool reads, and the tool's answer naming
-    /// every object by its id, with the ids of what the command made.
+    /// Runs `command` for an agent ([`agent`]): the ids the agent names turned into what the tool
+    /// reads, and the tool's answer naming every object by its id, with the ids of what the
+    /// command made. Kition's tools keep the editor's own commands from agents (`kit.json`'s
+    /// `agent.editorOnly`).
     pub fn execute_for_agent(&mut self, command: &str, params: Value) -> Result<Value, String> {
-        agent::refuse_withheld(command)?;
         let objects = self.objects();
         // Several deleted at once: one step of each, as one undo step.
         if let Some(batch) = agent::deletions(command, &params, &objects) {

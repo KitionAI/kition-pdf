@@ -146,12 +146,16 @@ fn sides(what: &str, unit: &str, minimum: f64, maximum: Option<f64>) -> Value {
     if let Some(maximum) = maximum {
         n["maximum"] = json!(maximum);
     }
+    // The shared type of four sides by name: points (`office.Sides`), or shares of a picture
+    // (`office.Crop`).
+    let shared = if unit == "ratio" { "office.Crop" } else { "office.Sides" };
     json!({
         "type": "object",
         "properties": { "left": n.clone(), "top": n.clone(), "right": n.clone(), "bottom": n },
         "required": ["left", "top", "right", "bottom"],
         "additionalProperties": false,
         "description": what,
+        "x-khp-type": shared,
     })
 }
 

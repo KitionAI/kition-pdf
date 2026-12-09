@@ -195,7 +195,7 @@ read-only (kept as read); tool id `comment:` + `id`.
 | `body` | text | plain text | "text" |
 | `color` | json | [`kdm.Color`](https://github.com/KitionAI/kition-sdk/blob/main/docs/platform/shared-types.md#kdmcolor) | optional, "colour: {rgb: "#RRGGBB"}, {gray: g} or {cmyk: [c, m, y, k]} (fractions 0 to 1)" |
 | `fill` | json | [`kdm.Color`](https://github.com/KitionAI/kition-sdk/blob/main/docs/platform/shared-types.md#kdmcolor) | optional, "fill colour: {rgb: "#RRGGBB"}, {gray: g} or {cmyk: [c, m, y, k]} (fractions 0 to 1)" |
-| `frame` | json | [`Frame`](#frame) | optional, "position and size on its page: {x, y, width, height}, points from the top-left corner of the page, y down" |
+| `frame` | json | [`office.Frame`](https://github.com/KitionAI/kition-sdk/blob/main/docs/platform/shared-types.md#officeframe) | optional, "position and size on its page: {x, y, width, height}, points from the top-left corner of the page, y down" |
 | `id` | string |  | read-only |
 | `kind` | string |  | optional, "annotation kind: the word comment.add takes (note, highlight, underline, strikethrough, squiggly, replace, rectangle, ellipse, line, arrow, ink, textBox, callout, stamp, polygon, cloud, polyline, caret, attachment), else redaction, sound or another lower camel case word" |
 | `locked` | boolean |  | "locked" |
@@ -292,7 +292,7 @@ read-only (kept as read); tool id `link:` + `id`.
 | --- | --- | --- | --- |
 | `border` | boolean |  | "draws its border rectangle" |
 | `color` | json | [`kdm.Color`](https://github.com/KitionAI/kition-sdk/blob/main/docs/platform/shared-types.md#kdmcolor) | optional, "border colour: {rgb: "#RRGGBB"}, {gray: g} or {cmyk: [c, m, y, k]} (fractions 0 to 1)" |
-| `frame` | json | [`Frame`](#frame) | optional, "position and size on its page: {x, y, width, height}, points from the top-left corner of the page, y down" |
+| `frame` | json | [`office.Frame`](https://github.com/KitionAI/kition-sdk/blob/main/docs/platform/shared-types.md#officeframe) | optional, "position and size on its page: {x, y, width, height}, points from the top-left corner of the page, y down" |
 | `highlight` | enum | one of `none`, `invert`, `outline`, `inset` | "how it shows when clicked" |
 | `id` | string |  | read-only |
 | `other` | string |  | optional, "another action" |
@@ -319,11 +319,11 @@ read-only (kept as read); tool id `page:` + `id`.
 
 | Member | Value | Unit | Default | Meaning |
 | --- | --- | --- | --- | --- |
-| `media` | [`Frame`](#frame) |  | required | The media box. |
-| `crop` | [`Frame`](#frame) |  | required | The crop box (the media box when the file gives none). |
-| `bleed` | [`Frame`](#frame) |  | required | The bleed box (the crop box when the file gives none). |
-| `trim` | [`Frame`](#frame) |  | required | The trim box (the crop box when the file gives none). |
-| `art` | [`Frame`](#frame) |  | required | The art box (the crop box when the file gives none). |
+| `media` | [`office.Frame`](https://github.com/KitionAI/kition-sdk/blob/main/docs/platform/shared-types.md#officeframe) |  | required | The media box. |
+| `crop` | [`office.Frame`](https://github.com/KitionAI/kition-sdk/blob/main/docs/platform/shared-types.md#officeframe) |  | required | The crop box (the media box when the file gives none). |
+| `bleed` | [`office.Frame`](https://github.com/KitionAI/kition-sdk/blob/main/docs/platform/shared-types.md#officeframe) |  | required | The bleed box (the crop box when the file gives none). |
+| `trim` | [`office.Frame`](https://github.com/KitionAI/kition-sdk/blob/main/docs/platform/shared-types.md#officeframe) |  | required | The trim box (the crop box when the file gives none). |
+| `art` | [`office.Frame`](https://github.com/KitionAI/kition-sdk/blob/main/docs/platform/shared-types.md#officeframe) |  | required | The art box (the crop box when the file gives none). |
 
 ## Definitions
 
@@ -348,17 +348,6 @@ A PDF object, losslessly: a boolean, an integer within ±2^53 or an array as its
 
 Value: boolean, or integer, or array of [`CosObject`](#cosobject), or object that is one of `null`, `int`, `real`, `realBits`, `str`, `bin`, `name`, `nameBin`, `dict`, `stream`, `ref`.
 
-### `Frame`
-
-A rectangle on a page: `x` and `y` its top-left corner in points from the top-left corner of the page (its media box), y down, before the page's rotation and after its user unit, and its `width` and `height`, rounded to 0.01 point. On a page that is neither turned nor cropped this is the `frame` every command takes; it does not move when the page is turned or cropped.
-
-| Member | Value | Unit | Default | Meaning |
-| --- | --- | --- | --- | --- |
-| `x` | number | points | required |  |
-| `y` | number | points | required |  |
-| `width` | number (≥ 0) | points | required |  |
-| `height` | number (≥ 0) | points | required |  |
-
 ### `OverlayEntry`
 
 One edited PDF object of the overlay, or the trailer: the object as the edit left it, or freed.
@@ -381,7 +370,7 @@ One place a form field shows (a widget annotation).
 | Member | Value | Unit | Default | Meaning |
 | --- | --- | --- | --- | --- |
 | `page` | string |  |  | The page it is on, by tool id (`page:<id>`); left out when it is on none. |
-| `frame` | [`Frame`](#frame) |  |  | Its position and size on its page. |
+| `frame` | [`office.Frame`](https://github.com/KitionAI/kition-sdk/blob/main/docs/platform/shared-types.md#officeframe) |  |  | Its position and size on its page. |
 | `state` | string |  |  | A check box's or radio button's current appearance state (`/AS`), as the file names it. |
 | `onState` | string |  |  | The appearance state that shows it on, as the file names it. |
 | `locked` | boolean |  | required | Its properties cannot be changed. |
@@ -395,6 +384,7 @@ The shared types this format stores, defined in kition-sdk:
 - [`kdm.AssetRef`](https://github.com/KitionAI/kition-sdk/blob/main/docs/platform/shared-types.md#kdmassetref)
 - [`kdm.Color`](https://github.com/KitionAI/kition-sdk/blob/main/docs/platform/shared-types.md#kdmcolor)
 - [`kdm.CommentAnchor`](https://github.com/KitionAI/kition-sdk/blob/main/docs/platform/shared-types.md#kdmcommentanchor)
+- [`office.Frame`](https://github.com/KitionAI/kition-sdk/blob/main/docs/platform/shared-types.md#officeframe)
 
 ## Not yet described
 

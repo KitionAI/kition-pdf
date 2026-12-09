@@ -96,6 +96,33 @@
     "drafts": true,
     "objectModel": true,
     "layout": true,
+    "values": {
+      "kdm.Color": [
+        "rgb",
+        "gray",
+        "cmyk"
+      ]
+    },
+    "editorOnly": {
+      "file.inspect": "the pdf_inspect tool for the document, file.properties for its facts and metadata",
+      "file.new": "the pdf_create tool, which file.properties names",
+      "file.print": "nothing: printing is the host's; file.render shows a page",
+      "page.render": "file.render {page, maxSize}",
+      "comment.previewImage": "file.render {page, maxSize}",
+      "text.select": "text.extract {pages, area}",
+      "edit.find": "text.find {text, matchCase, wholeWord}",
+      "comment.goto": "comment.list",
+      "comment.next": "comment.list",
+      "comment.previous": "comment.list",
+      "comment.hide": "nothing: it hides comments in the editor's view and changes no file",
+      "view.comments": "nothing: it shows the editor's comments panel and changes no file",
+      "view.rotate": "page.rotate {pages, degrees}, which turns the pages in the file",
+      "view.setLayout": "nothing: it lays out the editor's view and changes no file",
+      "link.removeAll": "link.delete {ids} with every id link.list gives",
+      "redaction.clear": "comment.delete {ids} with the ids comment.list gives for kind redaction",
+      "measure.setSnap": "measure.distance, measure.perimeter or measure.area with the points themselves",
+      "accessibility.fix": "file.properties {set: {title}} with file.setInitialView {displayTitle: true}; file.setInitialView {language}; form.setTabOrder {order: \"structure\"}"
+    },
     "describe": {
       "noun": "PDF",
       "fileTypes": ".pdf",
