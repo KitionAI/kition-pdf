@@ -51,12 +51,17 @@ apart by its one member; components are fractions:
 { "cmyk": [0, 0, 0, 1] }
 ```
 
-A **rectangle** (`pdfRect`, a widget's `pdfRect`, each of a page's `boxes`), in PDF user space,
-`[left, bottom, right, top]`, y up, from the origin of the page before its rotation:
+A **frame** (an annotation's, a link's and a widget's `frame`, each of a page's `boxes`):
+`{x, y, width, height}` in points, `x` and `y` the top-left corner from the top-left corner of the
+page's media box, y down, before the page's rotation and after its user unit, rounded to 0.01
+point. On a page that is neither turned nor cropped it is the `frame` every command takes (they
+take the displayed page's); it does not move when the page is turned or cropped. A page's boxes,
+of a page whose crop box is the media box less 10 points at each side:
 
 ```json
-{ "media": [0, 0, 612, 792], "crop": [10, 10, 602, 782.5], "bleed": [10, 10, 602, 782.5],
-  "trim": [10, 10, 602, 782.5], "art": [10, 10, 602, 782.5] }
+{ "media": { "x": 0, "y": 0, "width": 612, "height": 792 },
+  "crop": { "x": 10, "y": 10, "width": 592, "height": 772 }, "bleed": { "x": 10, "y": 10, "width": 592, "height": 772 },
+  "trim": { "x": 10, "y": 10, "width": 592, "height": 772 }, "art": { "x": 10, "y": 10, "width": 592, "height": 772 } }
 ```
 
 A form field's **value**, **default**, **choices** and **widgets**:
@@ -64,15 +69,15 @@ A form field's **value**, **default**, **choices** and **widgets**:
 ```json
 "value":   ["L"]
 "options": [{ "value": "S", "label": "Small" }, { "value": "L", "label": "Large" }]
-"widgets": [{ "page": "page:p3", "pdfRect": [72, 500, 200, 520], "locked": false, "hidden": false, "rotation": 270 }]
+"widgets": [{ "page": "page:p3", "frame": { "x": 72, "y": 272, "width": 128, "height": 20 }, "locked": false, "hidden": false, "rotation": 270 }]
 ```
 
-A comment thread's **anchor** is the shared `kdm.CommentAnchor`: the page's number from 1 as text,
-the top-left corner of the annotation's rectangle in view space (points from the top-left corner
-of the displayed page, y down, after its rotation) and a label:
+A comment thread's **anchor** is the shared `kdm.CommentAnchor`: the page's id, the top-left
+corner of the annotation in view space (points from the top-left corner of the displayed page, y
+down, after its rotation) and a label:
 
 ```json
-{ "page": "1", "point": { "x": 72, "y": 72 }, "label": "Page 1" }
+{ "page": "page:p3", "point": { "x": 72, "y": 72 }, "label": "Page 1" }
 ```
 
 An **overlay entry** (`Pdf.overlay`), keyed by the object's number in the base (`"12"`), by
@@ -107,14 +112,12 @@ once never take the same key, and each replica numbers added objects itself when
 
 ## Units
 
-The `KitModel` M29 units: a page's `width` and `height`, a border `width` and every number of view
-space (a thread anchor's point) are points; an angle (a page's and a widget's `rotation`) is in
-degrees clockwise, a multiple of 90; a colour component and an `opacity` are fractions from 0 to 1;
-a date (`modified`, `created`) is an ISO 8601 UTC string. The kit's own other units:
+The `KitModel` M29 units: a page's `width` and `height`, a `strokeWidth` and every number of view
+space (a thread anchor's point) and of a frame are points, after the page's `/UserUnit`; an angle (a
+page's and a widget's `rotation`) is in degrees clockwise, a multiple of 90; a colour component and
+an `opacity` are fractions from 0 to 1; a date (`modified`, `created`) is an ISO 8601 UTC string,
+left out when the file gives none. The kit's own other units:
 
-- a rectangle the file stores (`pdfRect`, `boxes`) is in PDF user space units, rounded to 0.001:
-  points, unless the page sets `/UserUnit`, which makes one unit that many points (a page's `width`
-  and `height` are after it);
 - a PDF object in the overlay holds the numbers the file holds, in the file's own units and
   spelling: it is the file's object, kept losslessly (see "Kept members").
 
@@ -130,23 +133,25 @@ Members the kit keeps for the file and writes back unchanged:
 Every other member is regenerated: the `Page`, `Annotation`, `Link`, `Field`, `Bookmark`,
 `CommentThread` and `Comment` objects are derived from the document after each change and never
 written back. An annotation's and a field's `kind` is the word the kit's commands use
-(`comment.add`'s `rectangle`, `oval`, `textbox`, `arrow`, `cloud`; `form.addField`'s `checkbox`), not
-the PDF's subtype name (`Square`, `Circle`, `FreeText`), which stays in the code that reads and writes
-the file. A comment's `reviewState` and a state reply's `state` are lower camel case words
+(`comment.add`'s `rectangle`, `ellipse`, `textBox`, `strikethrough`, `arrow`, `cloud`;
+`form.addField`'s `checkbox`), not the PDF's subtype name (`Square`, `Circle`, `FreeText`), which
+stays in the code that reads and writes the file. Rectangles are frames of the page; the file's
+`/Rect` (`[left, bottom, right, top]` in PDF user space, y up) stays in that code too. A comment's `reviewState` and a state reply's `state` are lower camel case words
 (`accepted`, `marked`), converted from the file's `/State` names (`Accepted`, `Marked`) where the
 file is read. Other members that name something of the file use the file's word for it: a widget's
-appearance `state` and `onState` (`Yes`, `Off`); a
-field's `flags` are the PDF's field flags and its `align` the PDF's quadding (0 left, 1 centred, 2
-right). A field's `actions` is a SHA-256 of its
+appearance `state` and `onState` (`Yes`, `Off`) and a field's `appearance` (its `/DA` string). A
+field's flags are booleans of their own in the words `form.listFields` reads (`readOnly`,
+`required`, a text field's `multiline`, `comb`, …), and its `align` is `left`, `center` or
+`right`. A field's `actions` is a SHA-256 of its
 scripts and button action, so a change to them shows, not the scripts.
 
 ## What can be linked to
 
 The kit declares no `view` members of its own yet: a link names the document. Its diagnostics name
 a page by its number counted from 1 (`page`), and the objects its tools name by tool id are pages
-(`page:<id>`), form fields (`field:<id>`), bookmarks (`bookmark:<id>`), comment threads and
-comments (`thread:<id>`, `comment:<id>`), and annotations and links (their `id`, the annotation's
-`/NM`).
+(`page:<id>`), form fields (`field:<id>`), bookmarks (`bookmark:<id>`), comments (their
+annotation, `comment:<id>`, the annotation's `/NM`), comment threads (`thread:<id>`; a thread's
+`Comment` objects are parts of it) and links (`link:<id>`).
 
 ## Round trip
 
@@ -182,28 +187,26 @@ Generated from the kit's `model/schema.json` (`kit.pdf`, schema version 1). The 
 
 ### `Annotation`
 
-read-only (kept as read); tool id `` + `id`.
+read-only (kept as read); tool id `comment:` + `id`.
 
 | Field | Kind | Value | Notes |
 | --- | --- | --- | --- |
-| `author` | string |  | optional, "author's name" |
-| `body` | text | plain text |  |
-| `bodySet` | boolean |  | optional |
+| `author` | string |  | optional, "author: the person's identity, else the name" |
+| `body` | text | plain text | "text" |
 | `color` | json | [`kdm.Color`](https://github.com/KitionAI/kition-sdk/blob/main/docs/platform/shared-types.md#kdmcolor) | optional, "colour: {rgb: "#RRGGBB"}, {gray: g} or {cmyk: [c, m, y, k]} (fractions 0 to 1)" |
-| `contents` | string |  | optional, "text" |
 | `fill` | json | [`kdm.Color`](https://github.com/KitionAI/kition-sdk/blob/main/docs/platform/shared-types.md#kdmcolor) | optional, "fill colour: {rgb: "#RRGGBB"}, {gray: g} or {cmyk: [c, m, y, k]} (fractions 0 to 1)" |
+| `frame` | json | [`Frame`](#frame) | optional, "position and size on its page: {x, y, width, height}, points from the top-left corner of the page, y down" |
 | `id` | string |  | read-only |
-| `index` | integer |  | position, "place among the page's annotations", ≥ 1 |
-| `kind` | string |  | optional, "annotation kind: the word comment.add takes (note, highlight, underline, strikeout, squiggly, replace, rectangle, oval, line, arrow, ink, textbox, callout, stamp, polygon, cloud, polyline, caret, attachment), else redaction, sound or another lower camel case word" |
+| `kind` | string |  | optional, "annotation kind: the word comment.add takes (note, highlight, underline, strikethrough, squiggly, replace, rectangle, ellipse, line, arrow, ink, textBox, callout, stamp, polygon, cloud, polyline, caret, attachment), else redaction, sound or another lower camel case word" |
 | `locked` | boolean |  | "locked" |
 | `marked` | boolean |  | "checked" |
 | `modified` | string |  | optional, "modification date, ISO 8601 UTC" |
+| `name` | string |  | optional, "author's name" |
 | `opacity` | number |  | optional, "opacity (a fraction)", ≥ 0, ≤ 1 |
-| `pdfRect` | json | [`Rect`](#rect) | optional, "rectangle in PDF user space: [left, bottom, right, top] in points from the unrotated page's origin, y up" |
-| `replyTo` | string |  | optional, "the annotation it replies to" |
+| `replyTo` | string |  | optional, "the annotation it replies to, by id (`comment:…`)" |
 | `reviewState` | string |  | optional, "review state, a lower camel case word: accepted, rejected, cancelled, completed or none" |
 | `state` | string |  | optional, "the state a status reply sets, a lower camel case word: accepted, rejected, cancelled, completed, none, marked or unmarked" |
-| `width` | number |  | optional, "border width in points", ≥ 0 |
+| `strokeWidth` | number |  | optional, "border width in points", ≥ 0 |
 
 ### `Bookmark`
 
@@ -212,32 +215,33 @@ read-only (kept as read); tool id `bookmark:` + `id`.
 | Field | Kind | Value | Notes |
 | --- | --- | --- | --- |
 | `children` | list | `Bookmark` | "children" |
+| `expanded` | boolean |  | "shown expanded" |
 | `id` | string |  | read-only |
-| `open` | boolean |  | "shown expanded" |
 | `page` | string |  | optional, "the page it goes to" |
 | `title` | string |  | "title" |
 
 ### `Comment`
 
-read-only (kept as read); tool id `comment:` + `annotation`.
+read-only (kept as read).
 
 | Field | Kind | Value | Notes |
 | --- | --- | --- | --- |
-| `annotation` | string |  | optional, read-only, "the id of its annotation" |
-| `author` | string |  | "author" |
+| `annotation` | string |  | optional, read-only, "its annotation's id (`comment:…`), which the comment commands take" |
+| `author` | string |  | optional, "author: the person's identity, else the name (left out when the file names none)" |
 | `body` | text | plain text | "text" |
-| `created` | string |  | "date, ISO 8601 UTC (empty when the file gives none)" |
+| `created` | string |  | optional, "date, ISO 8601 UTC (left out when the file gives none)" |
 | `name` | string |  | optional, "author's name" |
 
 ### `CommentThread`
 
-read-only (kept as read); tool id `thread:` + `annotation`.
+read-only (kept as read); tool id `thread:` + `id`.
 
 | Field | Kind | Value | Notes |
 | --- | --- | --- | --- |
-| `anchor` | json | [`kdm.CommentAnchor`](https://github.com/KitionAI/kition-sdk/blob/main/docs/platform/shared-types.md#kdmcommentanchor) | "where it is: page (its number), point (view space: points from the top-left of the displayed page, y down) and label", `page` is the page's number from 1 as text, `point` the top-left corner of the annotation's rectangle in view space (points from the top-left corner of the displayed page, y down, after the page's rotation), `label` `Page <number>`. |
-| `annotation` | string |  | optional, read-only, "the id of its annotation, which the comment commands take" |
+| `anchor` | json | [`kdm.CommentAnchor`](https://github.com/KitionAI/kition-sdk/blob/main/docs/platform/shared-types.md#kdmcommentanchor) | "where it is: page (its id), point (view space: points from the top-left of the displayed page, y down) and label", `page` is the page's id (`page:…`), `point` the top-left corner of the annotation's frame in view space (points from the top-left corner of the displayed page, y down, after the page's rotation), `label` `Page <number>`. |
+| `annotation` | string |  | optional, read-only, "its annotation's id (`comment:…`), which the comment commands take" |
 | `comments` | list | `Comment` | "comments" |
+| `id` | string |  | optional, read-only |
 | `resolved` | boolean |  | optional, "resolved" |
 
 ### `Field`
@@ -249,13 +253,26 @@ read-only (kept as read); tool id `field:` + `id`.
 | `actions` | string |  | "actions" |
 | `align` | enum | one of `left`, `center`, `right` | "alignment" |
 | `appearance` | string |  | "default appearance" |
+| `comb` | boolean |  | optional, "a text field spreads its characters over equal boxes" |
+| `commitImmediately` | boolean |  | optional, "a choice field's value is set as soon as one is picked" |
 | `default` | json | array of string | "default value", The value a reset gives back, as `value` holds one. |
-| `flags` | integer |  | "field flags", ≥ 0 |
+| `editable` | boolean |  | optional, "a combo box takes text of its own" |
+| `fileSelect` | boolean |  | optional, "a text field takes a file's path" |
 | `id` | string |  | read-only |
 | `kind` | string |  | "field kind: text, checkbox, radio, combo, list, button or signature" |
 | `maxLength` | integer |  | optional, "maximum length", ≥ 0 |
+| `multiSelect` | boolean |  | optional, "a list box takes several options" |
+| `multiline` | boolean |  | optional, "a text field's text wraps onto several lines" |
 | `name` | string |  | read-only |
 | `options` | json | array of object: `value`, `label` | "choices", A choice field's choices, and a check box's or radio group's export values, in the file's order. |
+| `password` | boolean |  | optional, "a text field hides what is typed" |
+| `radiosInUnison` | boolean |  | optional, "radio buttons of the same export value turn on together" |
+| `readOnly` | boolean |  | "read-only" |
+| `required` | boolean |  | "required" |
+| `richText` | boolean |  | optional, "a text field holds rich text" |
+| `scroll` | boolean |  | optional, "a text field scrolls to take more text than it shows" |
+| `sort` | boolean |  | optional, "a choice field's options are sorted" |
+| `spellCheck` | boolean |  | optional, "a text or choice field's text is spell-checked" |
 | `tooltip` | string |  | optional, "tooltip" |
 | `value` | json | array of string | "value", A text field's text; a check box's or radio group's selected appearance state (none when off); a choice field's selected export values. |
 | `widgets` | json | array of [`Widget`](#widget) | "widgets", Where the field shows, one widget after another. |
@@ -269,20 +286,19 @@ read-only (kept as read); tool id `field:` + `id`.
 
 ### `Link`
 
-read-only (kept as read); tool id `` + `id`.
+read-only (kept as read); tool id `link:` + `id`.
 
 | Field | Kind | Value | Notes |
 | --- | --- | --- | --- |
 | `border` | boolean |  | "draws its border rectangle" |
 | `color` | json | [`kdm.Color`](https://github.com/KitionAI/kition-sdk/blob/main/docs/platform/shared-types.md#kdmcolor) | optional, "border colour: {rgb: "#RRGGBB"}, {gray: g} or {cmyk: [c, m, y, k]} (fractions 0 to 1)" |
-| `highlight` | string |  | "highlight" |
+| `frame` | json | [`Frame`](#frame) | optional, "position and size on its page: {x, y, width, height}, points from the top-left corner of the page, y down" |
+| `highlight` | enum | one of `none`, `invert`, `outline`, `inset` | "how it shows when clicked" |
 | `id` | string |  | read-only |
-| `index` | integer |  | position, "place among the page's annotations", ≥ 1 |
 | `other` | string |  | optional, "another action" |
-| `pdfRect` | json | [`Rect`](#rect) | optional, "rectangle in PDF user space: [left, bottom, right, top] in points from the unrotated page's origin, y up" |
+| `strokeWidth` | number |  | optional, "border width in points", ≥ 0 |
 | `toPage` | string |  | optional, "the page it goes to" |
 | `url` | string |  | optional, "web address (a link has one of url, toPage and other)" |
-| `width` | number |  | optional, "border width in points", ≥ 0 |
 
 ### `Page`
 
@@ -291,7 +307,7 @@ read-only (kept as read); tool id `page:` + `id`.
 | Field | Kind | Value | Notes |
 | --- | --- | --- | --- |
 | `annotations` | list | `Annotation` | "annotations" |
-| `boxes` | json | members `media`, `crop`, `bleed`, `trim`, `art` | "page boxes (media, crop, bleed, trim, art) in PDF user space: [left, bottom, right, top] in points from the unrotated page's origin, y up" |
+| `boxes` | json | members `media`, `crop`, `bleed`, `trim`, `art` | "page boxes (media, crop, bleed, trim, art), each a frame: points from the top-left corner of the page, y down" |
 | `height` | number |  | "displayed height in points (after rotation and the page's user unit)", ≥ 0 |
 | `id` | string |  | read-only |
 | `label` | string |  | optional, "page label" |
@@ -303,11 +319,11 @@ read-only (kept as read); tool id `page:` + `id`.
 
 | Member | Value | Unit | Default | Meaning |
 | --- | --- | --- | --- | --- |
-| `media` | [`Rect`](#rect) |  | required | The media box. |
-| `crop` | [`Rect`](#rect) |  | required | The crop box (the media box when the file gives none). |
-| `bleed` | [`Rect`](#rect) |  | required | The bleed box (the crop box when the file gives none). |
-| `trim` | [`Rect`](#rect) |  | required | The trim box (the crop box when the file gives none). |
-| `art` | [`Rect`](#rect) |  | required | The art box (the crop box when the file gives none). |
+| `media` | [`Frame`](#frame) |  | required | The media box. |
+| `crop` | [`Frame`](#frame) |  | required | The crop box (the media box when the file gives none). |
+| `bleed` | [`Frame`](#frame) |  | required | The bleed box (the crop box when the file gives none). |
+| `trim` | [`Frame`](#frame) |  | required | The trim box (the crop box when the file gives none). |
+| `art` | [`Frame`](#frame) |  | required | The art box (the crop box when the file gives none). |
 
 ## Definitions
 
@@ -332,6 +348,17 @@ A PDF object, losslessly: a boolean, an integer within ±2^53 or an array as its
 
 Value: boolean, or integer, or array of [`CosObject`](#cosobject), or object that is one of `null`, `int`, `real`, `realBits`, `str`, `bin`, `name`, `nameBin`, `dict`, `stream`, `ref`.
 
+### `Frame`
+
+A rectangle on a page: `x` and `y` its top-left corner in points from the top-left corner of the page (its media box), y down, before the page's rotation and after its user unit, and its `width` and `height`, rounded to 0.01 point. On a page that is neither turned nor cropped this is the `frame` every command takes; it does not move when the page is turned or cropped.
+
+| Member | Value | Unit | Default | Meaning |
+| --- | --- | --- | --- | --- |
+| `x` | number | points | required |  |
+| `y` | number | points | required |  |
+| `width` | number (≥ 0) | points | required |  |
+| `height` | number (≥ 0) | points | required |  |
+
 ### `OverlayEntry`
 
 One edited PDF object of the overlay, or the trailer: the object as the edit left it, or freed.
@@ -347,12 +374,6 @@ Told apart by the one member it holds:
 - `object`: `object`: [`CosObject`](#cosobject)
 - `freed`: `freed`: `true`
 
-### `Rect`
-
-A rectangle in PDF user space, `[left, bottom, right, top]`: points from the origin of the unrotated page, y up, before the page's `/Rotate` and `/UserUnit`, rounded to 0.001 point.
-
-Value: [number, number, number, number].
-
 ### `Widget`
 
 One place a form field shows (a widget annotation).
@@ -360,7 +381,7 @@ One place a form field shows (a widget annotation).
 | Member | Value | Unit | Default | Meaning |
 | --- | --- | --- | --- | --- |
 | `page` | string |  |  | The page it is on, by tool id (`page:<id>`); left out when it is on none. |
-| `pdfRect` | [`Rect`](#rect) |  |  | Its rectangle. |
+| `frame` | [`Frame`](#frame) |  |  | Its position and size on its page. |
 | `state` | string |  |  | A check box's or radio button's current appearance state (`/AS`), as the file names it. |
 | `onState` | string |  |  | The appearance state that shows it on, as the file names it. |
 | `locked` | boolean |  | required | Its properties cannot be changed. |
@@ -397,11 +418,11 @@ minted ids aside):
     "01a24ac7-4311-744f-a524-f1bcddfa752f": {
       "$type": "Page",
       "boxes": {
-        "art": [0, 0, 612, 792],
-        "bleed": [0, 0, 612, 792],
-        "crop": [0, 0, 612, 792],
-        "media": [0, 0, 612, 792],
-        "trim": [0, 0, 612, 792]
+        "art": { "height": 792, "width": 612, "x": 0, "y": 0 },
+        "bleed": { "height": 792, "width": 612, "x": 0, "y": 0 },
+        "crop": { "height": 792, "width": 612, "x": 0, "y": 0 },
+        "media": { "height": 792, "width": 612, "x": 0, "y": 0 },
+        "trim": { "height": 792, "width": 612, "x": 0, "y": 0 }
       },
       "height": 792,
       "id": "p3",

@@ -52,19 +52,19 @@ async fn an_unrelated_change_applies_and_others_names_the_document() {
     .await;
     let others = &ran["others"];
     assert_eq!(others["by"], json!(["outside"]), "{ran}");
-    // The comment the colleague changed, by its id, the thread's comment it is (KitModel M23,
-    // `comment:<id>`), and the document object (its base and epoch, and `~state`: see
+    // The comment the colleague changed, by its id (`comment:<id>`), the thread it starts, whose
+    // comment it is (KitModel M23, `thread:<id>`), and the document object (its base and epoch, and `~state`: see
     // `waiting_for_sdk_a_private_content_fact_holds_after_an_outside_reread`).
     // `others` lists them in the order of their ids, and a comment's id is random.
     let mut changed: Vec<&str> = others["changed"].as_array().unwrap().iter().map(|c| c["id"].as_str().unwrap()).collect();
     let theirs = read_on_disk(&f.file(), "comment.list", json!({ "page": 3 }))["threads"][0]["id"].clone();
-    let thread_comment = format!("comment:{}", theirs.as_str().unwrap());
-    let mut want = vec![theirs.as_str().unwrap(), thread_comment.as_str(), "pdf"];
+    let (annotation, thread) = (format!("comment:{}", theirs.as_str().unwrap()), format!("thread:{}", theirs.as_str().unwrap()));
+    let mut want = vec![annotation.as_str(), thread.as_str(), "pdf"];
     changed.sort_unstable();
     want.sort_unstable();
     assert_eq!(changed, want, "{others}");
     // Its text (and its modification date, when the clock moved on a second).
-    assert!(others["changed"][0]["fields"].as_array().unwrap().contains(&json!("contents")), "{others}");
+    assert!(others["changed"][0]["fields"].as_array().unwrap().contains(&json!("body")), "{others}");
     println!("s1: others for one unrelated comment edit: {} bytes", others.to_string().len());
     assert_eq!(contents_on_disk(&f, 1), json!("mine"));
     assert_eq!(contents_on_disk(&f, 3), json!("theirs"));
@@ -869,7 +869,7 @@ async fn independent_writer_incremental_comment() {
     let others = &ran["others"];
     let created: Vec<&str> = others["created"].as_array().unwrap().iter().map(|c| c["id"].as_str().unwrap()).collect();
     // The annotation, and the comment thread it starts with its comment (KitModel M23).
-    assert_eq!(created, [format!("a{}", note.0), format!("comment:a{}", note.0), format!("thread:a{}", note.0)], "{others}");
+    assert_eq!(created, [format!("comment:a{}", note.0), format!("thread:a{}", note.0)], "{others}");
     let changed: Vec<&str> = others["changed"].as_array().unwrap().iter().map(|c| c["id"].as_str().unwrap()).collect();
     assert_eq!(changed, ["pdf"], "{others}");
     assert!(others["deleted"].as_array().unwrap().is_empty(), "{others}");

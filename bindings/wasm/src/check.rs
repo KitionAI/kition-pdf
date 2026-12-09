@@ -5,8 +5,8 @@
 //! empty, hold a choice their list does not offer, or exceed their length, tagged figures without
 //! alternative text, permissions an encrypted file withholds, and actions and streams that name
 //! another file, which the kit never opens, runs or reads. A target names its object by the id
-//! the reads answer for it (`objectId`): a comment's or a link's annotation id, a form field's
-//! `field:<id>`, else the page's `page:<id>`; and the page it is on (from 1). What has no id an
+//! the reads answer for it (`objectId`): a comment's `comment:<id>`, a link's `link:<id>`, a form
+//! field's `field:<id>`, else the page's `page:<id>`; and the page it is on (from 1). What has no id an
 //! agent can name has a path: `figure:<number> <generation>` (a tagged figure),
 //! `object:<number> <generation>` (an object naming another file).
 //!
@@ -333,8 +333,8 @@ fn annotations(doc: &Document, index: usize, page: &kition_pdf_model::Page, page
         // The annotation's id: a link's or a comment's, by its place in `/Annots` (from 1).
         let place = k + 1;
         let id = view.and_then(|view| {
-            let link = view.links.iter().find(|link| link.index == place).map(|link| link.id.clone());
-            link.or_else(|| view.comments.iter().find(|comment| comment.index == place).map(|comment| comment.id.clone()))
+            let link = view.links.iter().find(|link| link.index == place).map(|link| projection::link_tool_id(&link.id));
+            link.or_else(|| view.comments.iter().find(|comment| comment.index == place).map(|comment| projection::comment_tool_id(&comment.id)))
         });
         let target = found.on(Some(index), id.clone().or_else(|| view.map(|view| projection::page_tool_id(&view.id))));
         let subtype = annot.name(b"Subtype").unwrap_or_default();
@@ -349,7 +349,7 @@ fn annotations(doc: &Document, index: usize, page: &kition_pdf_model::Page, page
                 let diagnostic =
                     Diagnostic::new("pdf.broken-link", Severity::Error, format!("A link on page {} goes to {why}.", index + 1)).on(target.clone());
                 found.push(match &id {
-                    Some(id) => diagnostic.fix("link.delete", Some(serde_json::json!({ "id": id }))),
+                    Some(id) => diagnostic.fix("link.delete", Some(serde_json::json!({ "ids": [id] }))),
                     None => diagnostic,
                 });
             }
@@ -713,10 +713,10 @@ mod tests {
         let found = run(bytes);
         assert_eq!(codes(&found), ["pdf.broken-link", "pdf.broken-link"]);
         assert!(found[0].message.contains("\"missing\""));
-        assert_eq!(found[0].target.object_id, Some(ObjectRef::Text("a6".into())));
+        assert_eq!(found[0].target.object_id, Some(ObjectRef::Text("link:a6".into())));
         assert_eq!(
             found[0].fix.as_ref().map(|fix| (fix.command.as_str(), fix.params.clone())),
-            Some(("link.delete", Some(serde_json::json!({ "id": "a6" }))))
+            Some(("link.delete", Some(serde_json::json!({ "ids": ["link:a6"] }))))
         );
         assert!(found[1].message.contains("page 8 of 1"));
     }
@@ -745,7 +745,7 @@ mod tests {
         );
         let found = run(bytes);
         assert_eq!(codes(&found), ["pdf.annotation-off-page"]);
-        assert_eq!(found[0].target.object_id, Some(ObjectRef::Text("a5".into())));
+        assert_eq!(found[0].target.object_id, Some(ObjectRef::Text("comment:a5".into())));
     }
 
     fn field(name: &str, kind: FormFieldKind, value: &[&str], flags: u32) -> FormField {

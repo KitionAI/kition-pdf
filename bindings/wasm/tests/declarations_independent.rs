@@ -59,7 +59,7 @@ fn link(doc: &mut PdfDocument, page: u64) -> u64 {
 
 /// The place in `/Annots` (from 1) of page 3's text box.
 fn text_box(doc: &PdfDocument) -> u64 {
-    doc.objects().pages[2].comments.iter().find(|c| c.fields["kind"] == "textbox").unwrap().index as u64
+    doc.objects().pages[2].comments.iter().find(|c| c.fields["kind"] == "textBox").unwrap().index as u64
 }
 
 /// One row: the command, its parameters, the objects held with their fields, the windows held
@@ -199,27 +199,27 @@ fn readings(doc: &mut PdfDocument) -> Vec<Row> {
             &["covered"],
         ),
         // annot reply: copies the comment's /Rect and /C. was: only that it is there.
-        row("comment.reply", json!({ "id": c21, "body": "r" }), &[("comment:2/1", &["pdfRect", "color"])], &[], &[]),
+        row("comment.reply", json!({ "id": c21, "body": "r" }), &[("comment:2/1", &["frame", "color"])], &[], &[]),
         row(
             "comment.setReviewState",
             json!({ "id": c11, "reviewState": "accepted" }),
-            &[("comment:1/1", &["reviewState", "pdfRect", "color"])],
+            &[("comment:1/1", &["reviewState", "frame", "color"])],
             &[],
             &[],
         ),
         // comment.resolve: reads the state the thread has, then writes a state reply like
         // comment.setReviewState.
-        row("comment.resolve", json!({ "id": c11 }), &[("comment:1/1", &["reviewState", "pdfRect", "color"])], &[], &[]),
+        row("comment.resolve", json!({ "id": c11 }), &[("comment:1/1", &["reviewState", "frame", "color"])], &[], &[]),
         // annot set_marked: copies /Rect.
-        row("comment.mark", json!({ "id": c31, "marked": true }), &[("comment:3/1", &["marked", "pdfRect"])], &[], &[]),
+        row("comment.mark", json!({ "id": c31, "marked": true }), &[("comment:3/1", &["marked", "frame"])], &[], &[]),
         row("comment.lock", json!({ "id": c31, "locked": true }), &[("comment:3/1", &["locked"])], &[], &[]),
-        row("comment.edit", json!({ "id": c21, "body": "x" }), &[("comment:2/1", &["contents", "kind"])], &[], &[]),
+        row("comment.edit", json!({ "id": c21, "body": "x" }), &[("comment:2/1", &["body", "kind"])], &[], &[]),
         // New text in a text box refits the box (annot set_contents fitted_box: /Rect, /BS).
         // was: the text only.
         row(
             "comment.edit",
             json!({ "id": ctb, "body": "longer text" }),
-            &[(&format!("comment:3/{tb}"), &["contents", "kind", "pdfRect", "width"])],
+            &[(&format!("comment:3/{tb}"), &["body", "kind", "frame", "strokeWidth"])],
             &[],
             &[],
         ),
@@ -228,7 +228,7 @@ fn readings(doc: &mut PdfDocument) -> Vec<Row> {
         row(
             "comment.move",
             json!({ "id": c21, "anchor": { "point": { "x": 105, "y": 105 } } }),
-            &[("page:2", G), ("comment:2/1", &["pdfRect"])],
+            &[("page:2", G), ("comment:2/1", &["frame"])],
             &[],
             &[],
         ),
@@ -287,7 +287,7 @@ fn readings(doc: &mut PdfDocument) -> Vec<Row> {
         // No `fields`: every field. was: the whole document.
         row("form.reset", json!({}), &fields3(&["value", "default", "widgets", "name"]), &[("pdf", "fields")], &["calculations"]),
         row("form.setProps", json!({ "field": "F3", "tooltip": "t" }), &[("field:F3", &["tooltip", "name"])], &[], &[]),
-        row("form.setProps", json!({ "field": "F1", "required": true }), &[("field:F1", &["flags", "name"])], &[], &[]),
+        row("form.setProps", json!({ "field": "F1", "required": true }), &[("field:F1", &["required", "name"])], &[], &[]),
         row("form.setProps", json!({ "field": "F2", "maxLength": 5 }), &[("field:F2", &["maxLength", "name"])], &[], &[]),
         // `frame`: in the coordinates of the page of the field's first widget.
         row(
@@ -375,7 +375,7 @@ fn readings(doc: &mut PdfDocument) -> Vec<Row> {
         row(
             "link.edit",
             json!({ "page": 2, "index": l2, "color": { "rgb": "#E32222" } }),
-            &[("page:2", STAR), (&format!("link:2/{l2}"), &["border", "color", "width", "highlight"]), ("comment:2/1", STAR)],
+            &[("page:2", STAR), (&format!("link:2/{l2}"), &["border", "color", "strokeWidth", "highlight"]), ("comment:2/1", STAR)],
             &[("pdf", "pages"), ("page:2", "links")],
             &[],
         ),
@@ -383,7 +383,7 @@ fn readings(doc: &mut PdfDocument) -> Vec<Row> {
         row(
             "link.edit",
             json!({ "page": 1, "index": l1, "frame": { "x": 10, "y": 10, "width": 50, "height": 20 } }),
-            &[("page:1", G), (&format!("link:1/{l1}"), &["pdfRect"]), ("comment:1/1", STAR)],
+            &[("page:1", G), (&format!("link:1/{l1}"), &["frame"]), ("comment:1/1", STAR)],
             &[("pdf", "pages"), ("page:1", "links")],
             &[],
         ),
@@ -481,10 +481,10 @@ fn as_row(held: &Under, objects: &Projection) -> Holds {
             if page_tool_id(&page.id) == id {
                 return format!("page:{}", number + 1);
             }
-            if let Some(comment) = page.comments.iter().find(|comment| comment.id == id) {
+            if let Some(comment) = page.comments.iter().find(|comment| kition_pdf_engine::projection::comment_tool_id(&comment.id) == id) {
                 return format!("comment:{}/{}", number + 1, comment.index);
             }
-            if let Some(link) = page.links.iter().find(|link| link.id == id) {
+            if let Some(link) = page.links.iter().find(|link| kition_pdf_engine::projection::link_tool_id(&link.id) == id) {
                 return format!("link:{}/{}", number + 1, link.index);
             }
         }

@@ -38,14 +38,14 @@
         "rotation": { "kind": "integer", "label": "rotation in degrees, clockwise", "minimum": 0, "maximum": 270, "multipleOf": 90 },
         "boxes": {
           "kind": "json",
-          "label": "page boxes (media, crop, bleed, trim, art) in PDF user space: [left, bottom, right, top] in points from the unrotated page's origin, y up",
+          "label": "page boxes (media, crop, bleed, trim, art), each a frame: points from the top-left corner of the page, y down",
           "sample": false,
           "members": {
-            "media": { "type": "Rect", "description": "The media box." },
-            "crop": { "type": "Rect", "description": "The crop box (the media box when the file gives none)." },
-            "bleed": { "type": "Rect", "description": "The bleed box (the crop box when the file gives none)." },
-            "trim": { "type": "Rect", "description": "The trim box (the crop box when the file gives none)." },
-            "art": { "type": "Rect", "description": "The art box (the crop box when the file gives none)." }
+            "media": { "type": "Frame", "description": "The media box." },
+            "crop": { "type": "Frame", "description": "The crop box (the media box when the file gives none)." },
+            "bleed": { "type": "Frame", "description": "The bleed box (the crop box when the file gives none)." },
+            "trim": { "type": "Frame", "description": "The trim box (the crop box when the file gives none)." },
+            "art": { "type": "Frame", "description": "The art box (the crop box when the file gives none)." }
           }
         },
         "annotations": { "kind": "list", "of": "Annotation", "label": "annotations" },
@@ -54,18 +54,17 @@
     },
     "Link": {
       "readOnly": true,
-      "toolId": { "field": "id" },
+      "toolId": { "field": "id", "prefix": "link:" },
       "fields": {
         "id": { "kind": "string", "readOnly": true },
-        "index": { "kind": "integer", "position": true, "label": "place among the page's annotations", "minimum": 1, "sample": false },
-        "pdfRect": { "kind": "json", "type": "Rect", "label": "rectangle in PDF user space: [left, bottom, right, top] in points from the unrotated page's origin, y up", "optional": true },
+        "frame": { "kind": "json", "type": "Frame", "label": "position and size on its page: {x, y, width, height}, points from the top-left corner of the page, y down", "optional": true },
         "url": { "kind": "string", "optional": true, "label": "web address (a link has one of url, toPage and other)" },
         "toPage": { "kind": "string", "optional": true, "label": "the page it goes to" },
         "other": { "kind": "string", "optional": true, "label": "another action", "sample": false },
         "border": { "kind": "boolean", "label": "draws its border rectangle" },
         "color": { "kind": "json", "type": "kdm.Color", "optional": true, "label": "border colour: {rgb: \"#RRGGBB\"}, {gray: g} or {cmyk: [c, m, y, k]} (fractions 0 to 1)" },
-        "width": { "kind": "number", "optional": true, "label": "border width in points", "minimum": 0 },
-        "highlight": { "kind": "string", "label": "highlight", "sample": false }
+        "strokeWidth": { "kind": "number", "optional": true, "label": "border width in points", "minimum": 0 },
+        "highlight": { "kind": "enum", "values": ["none", "invert", "outline", "inset"], "label": "how it shows when clicked", "sample": false }
       }
     },
     "Bookmark": {
@@ -76,30 +75,28 @@
         "id": { "kind": "string", "readOnly": true },
         "title": { "kind": "string", "label": "title" },
         "page": { "kind": "string", "optional": true, "label": "the page it goes to" },
-        "open": { "kind": "boolean", "label": "shown expanded", "sample": false },
+        "expanded": { "kind": "boolean", "label": "shown expanded", "sample": false },
         "children": { "kind": "list", "of": "Bookmark", "label": "children" }
       }
     },
     "Annotation": {
       "readOnly": true,
-      "toolId": { "field": "id" },
-      "text": "contents",
+      "toolId": { "field": "id", "prefix": "comment:" },
+      "text": "body",
       "fields": {
         "id": { "kind": "string", "readOnly": true },
-        "kind": { "kind": "string", "optional": true, "label": "annotation kind: the word comment.add takes (note, highlight, underline, strikeout, squiggly, replace, rectangle, oval, line, arrow, ink, textbox, callout, stamp, polygon, cloud, polyline, caret, attachment), else redaction, sound or another lower camel case word", "sample": false },
-        "index": { "kind": "integer", "position": true, "label": "place among the page's annotations", "minimum": 1, "sample": false },
-        "body": { "kind": "text", "sample": false },
-        "bodySet": { "kind": "boolean", "optional": true, "sample": false },
-        "contents": { "kind": "string", "optional": true, "label": "text" },
-        "author": { "kind": "string", "optional": true, "label": "author's name" },
+        "kind": { "kind": "string", "optional": true, "label": "annotation kind: the word comment.add takes (note, highlight, underline, strikethrough, squiggly, replace, rectangle, ellipse, line, arrow, ink, textBox, callout, stamp, polygon, cloud, polyline, caret, attachment), else redaction, sound or another lower camel case word", "sample": false },
+        "body": { "kind": "text", "label": "text" },
+        "author": { "kind": "string", "optional": true, "label": "author: the person's identity, else the name" },
+        "name": { "kind": "string", "optional": true, "label": "author's name" },
         "modified": { "kind": "string", "optional": true, "label": "modification date, ISO 8601 UTC", "sample": false },
-        "pdfRect": { "kind": "json", "type": "Rect", "label": "rectangle in PDF user space: [left, bottom, right, top] in points from the unrotated page's origin, y up", "optional": true },
+        "frame": { "kind": "json", "type": "Frame", "label": "position and size on its page: {x, y, width, height}, points from the top-left corner of the page, y down", "optional": true },
         "color": { "kind": "json", "type": "kdm.Color", "optional": true, "label": "colour: {rgb: \"#RRGGBB\"}, {gray: g} or {cmyk: [c, m, y, k]} (fractions 0 to 1)" },
         "fill": { "kind": "json", "type": "kdm.Color", "optional": true, "label": "fill colour: {rgb: \"#RRGGBB\"}, {gray: g} or {cmyk: [c, m, y, k]} (fractions 0 to 1)" },
         "opacity": { "kind": "number", "optional": true, "label": "opacity (a fraction)", "minimum": 0, "maximum": 1 },
-        "width": { "kind": "number", "optional": true, "label": "border width in points", "minimum": 0 },
+        "strokeWidth": { "kind": "number", "optional": true, "label": "border width in points", "minimum": 0 },
         "locked": { "kind": "boolean", "label": "locked" },
-        "replyTo": { "kind": "string", "optional": true, "label": "the annotation it replies to", "sample": false },
+        "replyTo": { "kind": "string", "optional": true, "label": "the annotation it replies to, by id (`comment:…`)", "sample": false },
         "state": { "kind": "string", "optional": true, "label": "the state a status reply sets, a lower camel case word: accepted, rejected, cancelled, completed, none, marked or unmarked", "sample": false },
         "reviewState": { "kind": "string", "optional": true, "label": "review state, a lower camel case word: accepted, rejected, cancelled, completed or none" },
         "marked": { "kind": "boolean", "label": "checked" }
@@ -107,30 +104,30 @@
     },
     "CommentThread": {
       "readOnly": true,
-      "toolId": { "field": "annotation", "prefix": "thread:" },
+      "toolId": { "field": "id", "prefix": "thread:" },
       "fields": {
+        "id": { "kind": "string", "optional": true, "readOnly": true, "sample": false },
         "anchor": {
           "kind": "json",
           "type": "kdm.CommentAnchor",
-          "label": "where it is: page (its number), point (view space: points from the top-left of the displayed page, y down) and label",
-          "description": "`page` is the page's number from 1 as text, `point` the top-left corner of the annotation's rectangle in view space (points from the top-left corner of the displayed page, y down, after the page's rotation), `label` `Page <number>`."
+          "label": "where it is: page (its id), point (view space: points from the top-left of the displayed page, y down) and label",
+          "description": "`page` is the page's id (`page:…`), `point` the top-left corner of the annotation's frame in view space (points from the top-left corner of the displayed page, y down, after the page's rotation), `label` `Page <number>`."
         },
         "resolved": { "kind": "boolean", "optional": true, "label": "resolved" },
         "comments": { "kind": "list", "of": "Comment", "label": "comments" },
-        "annotation": { "kind": "string", "optional": true, "readOnly": true, "label": "the id of its annotation, which the comment commands take", "sample": false }
+        "annotation": { "kind": "string", "optional": true, "readOnly": true, "label": "its annotation's id (`comment:…`), which the comment commands take", "sample": false }
       }
     },
     "Comment": {
       "readOnly": true,
-      "toolId": { "field": "annotation", "prefix": "comment:" },
       "label": "name",
       "text": "body",
       "fields": {
-        "author": { "kind": "string", "label": "author" },
+        "author": { "kind": "string", "optional": true, "label": "author: the person's identity, else the name (left out when the file names none)" },
         "name": { "kind": "string", "optional": true, "label": "author's name" },
         "body": { "kind": "text", "label": "text" },
-        "created": { "kind": "string", "label": "date, ISO 8601 UTC (empty when the file gives none)" },
-        "annotation": { "kind": "string", "optional": true, "readOnly": true, "label": "the id of its annotation", "sample": false }
+        "created": { "kind": "string", "optional": true, "label": "date, ISO 8601 UTC (left out when the file gives none)" },
+        "annotation": { "kind": "string", "optional": true, "readOnly": true, "label": "its annotation's id (`comment:…`), which the comment commands take", "sample": false }
       }
     },
     "Field": {
@@ -148,7 +145,20 @@
           "description": "A text field's text; a check box's or radio group's selected appearance state (none when off); a choice field's selected export values."
         },
         "default": { "kind": "json", "label": "default value", "items": { "kind": "string" }, "description": "The value a reset gives back, as `value` holds one." },
-        "flags": { "kind": "integer", "label": "field flags", "minimum": 0, "sample": false },
+        "readOnly": { "kind": "boolean", "label": "read-only" },
+        "required": { "kind": "boolean", "label": "required" },
+        "multiline": { "kind": "boolean", "optional": true, "label": "a text field's text wraps onto several lines" },
+        "scroll": { "kind": "boolean", "optional": true, "label": "a text field scrolls to take more text than it shows", "sample": false },
+        "richText": { "kind": "boolean", "optional": true, "label": "a text field holds rich text", "sample": false },
+        "password": { "kind": "boolean", "optional": true, "label": "a text field hides what is typed", "sample": false },
+        "fileSelect": { "kind": "boolean", "optional": true, "label": "a text field takes a file's path", "sample": false },
+        "spellCheck": { "kind": "boolean", "optional": true, "label": "a text or choice field's text is spell-checked", "sample": false },
+        "comb": { "kind": "boolean", "optional": true, "label": "a text field spreads its characters over equal boxes", "sample": false },
+        "sort": { "kind": "boolean", "optional": true, "label": "a choice field's options are sorted", "sample": false },
+        "editable": { "kind": "boolean", "optional": true, "label": "a combo box takes text of its own", "sample": false },
+        "multiSelect": { "kind": "boolean", "optional": true, "label": "a list box takes several options", "sample": false },
+        "commitImmediately": { "kind": "boolean", "optional": true, "label": "a choice field's value is set as soon as one is picked", "sample": false },
+        "radiosInUnison": { "kind": "boolean", "optional": true, "label": "radio buttons of the same export value turn on together", "sample": false },
         "maxLength": { "kind": "integer", "optional": true, "label": "maximum length", "minimum": 0 },
         "options": {
           "kind": "json",
@@ -170,20 +180,20 @@
     }
   },
   "definitions": {
-    "Rect": {
-      "description": "A rectangle in PDF user space, `[left, bottom, right, top]`: points from the origin of the unrotated page, y up, before the page's `/Rotate` and `/UserUnit`, rounded to 0.001 point.",
-      "tuple": [
-        { "unit": "pt", "description": "Left." },
-        { "unit": "pt", "description": "Bottom." },
-        { "unit": "pt", "description": "Right." },
-        { "unit": "pt", "description": "Top." }
-      ]
+    "Frame": {
+      "description": "A rectangle on a page: `x` and `y` its top-left corner in points from the top-left corner of the page (its media box), y down, before the page's rotation and after its user unit, and its `width` and `height`, rounded to 0.01 point. On a page that is neither turned nor cropped this is the `frame` every command takes; it does not move when the page is turned or cropped.",
+      "members": {
+        "x": { "kind": "number", "unit": "pt" },
+        "y": { "kind": "number", "unit": "pt" },
+        "width": { "kind": "number", "unit": "pt", "minimum": 0 },
+        "height": { "kind": "number", "unit": "pt", "minimum": 0 }
+      }
     },
     "Widget": {
       "description": "One place a form field shows (a widget annotation).",
       "members": {
         "page": { "kind": "string", "optional": true, "description": "The page it is on, by tool id (`page:<id>`); left out when it is on none." },
-        "pdfRect": { "type": "Rect", "optional": true, "description": "Its rectangle." },
+        "frame": { "type": "Frame", "optional": true, "description": "Its position and size on its page." },
         "state": { "kind": "string", "optional": true, "description": "A check box's or radio button's current appearance state (`/AS`), as the file names it." },
         "onState": { "kind": "string", "optional": true, "description": "The appearance state that shows it on, as the file names it." },
         "locked": { "kind": "boolean", "description": "Its properties cannot be changed." },

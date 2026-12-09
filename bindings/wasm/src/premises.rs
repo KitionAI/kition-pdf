@@ -178,11 +178,8 @@ impl PdfDocument {
             })
             .cloned()
             .collect();
-        let derived: Vec<Value> = objects
-            .iter()
-            .filter(|id| id.as_str().is_some_and(|id| projection::derived(id.strip_prefix(projection::PAGE_PREFIX).unwrap_or(id))))
-            .cloned()
-            .collect();
+        let derived: Vec<Value> =
+            objects.iter().filter(|id| id.as_str().is_some_and(|id| projection::derived(projection::bare_id(id)))).cloned().collect();
         if derived.is_empty() {
             return Ok(ambiguous);
         }
@@ -202,8 +199,11 @@ impl PdfDocument {
                 None => view
                     .pages
                     .iter()
-                    .flat_map(|page| page.comments.iter().map(|c| (&c.id, c.obj)).chain(page.links.iter().map(|l| (&l.id, l.obj))))
-                    .find(|(cid, _)| *cid == name)
+                    .flat_map(|page| {
+                        let comments = page.comments.iter().map(|c| (projection::comment_tool_id(&c.id), c.obj));
+                        comments.chain(page.links.iter().map(|l| (projection::link_tool_id(&l.id), l.obj)))
+                    })
+                    .find(|(cid, _)| cid == name)
                     .and_then(|(_, obj)| obj),
             };
             if obj.is_some_and(|obj| reused(&then, &now, obj.num)) {
@@ -822,7 +822,7 @@ pub const GEOMETRY: &[&str] = &["width", "height", "rotation", "boxes"];
 
 /// What a link's style edit starts from: `link.edit` merges the parameters given over the style it
 /// reads (links.rs `link_style`).
-const LINK_STYLE: &[&str] = &["border", "color", "width", "highlight"];
+const LINK_STYLE: &[&str] = &["border", "color", "strokeWidth", "highlight"];
 /// A link action replaces its URL, page destination or other action as a unit.
 const LINK_ACTION: &[&str] = &["url", "toPage", "other"];
 
@@ -932,17 +932,17 @@ impl Holds<'_> {
         };
         self.within(json!(holder), list, at, at + 1);
         // The index counts every annotation before it: the comments and links there now must be
-        // where they are (one before it gone or come moves the one at the index), the ones after
-        // it may come and go.
-        let before: Vec<String> = view
+        // where they are in their lists (one before it gone or come moves the one at the index),
+        // the ones after it may come and go.
+        let before: Vec<(String, &str)> = view
             .comments
             .iter()
             .filter(|comment| (comment.index as u64) < index)
-            .map(|comment| comment.id.clone())
-            .chain(view.links.iter().filter(|link| (link.index as u64) < index).map(|link| link.id.clone()))
+            .map(|comment| (projection::comment_tool_id(&comment.id), "annotations"))
+            .chain(view.links.iter().filter(|link| (link.index as u64) < index).map(|link| (projection::link_tool_id(&link.id), "links")))
             .collect();
-        for id in before {
-            self.premise(id, &[], &["index"]);
+        for (id, list) in before {
+            self.premise(id, &[], &[list]);
         }
         Some(page)
     }
@@ -955,10 +955,10 @@ impl Holds<'_> {
         let target = params.get("comment").and_then(Value::as_str).filter(|comment| *comment != id);
         match target {
             Some(comment) => {
-                self.premise(id.to_owned(), &[], &[]);
-                self.premise(comment.to_owned(), fields, &[]);
+                self.premise(projection::comment_tool_id(id), &[], &[]);
+                self.premise(projection::comment_tool_id(comment), fields, &[]);
             }
-            None => self.premise(id.to_owned(), fields, &[]),
+            None => self.premise(projection::comment_tool_id(id), fields, &[]),
         }
         if geometry && let Some((page, _, _)) = self.objects.comment(target.unwrap_or(id)) {
             let page = self.objects.pages.get(page).map(|page| projection::page_tool_id(&page.id));
@@ -974,9 +974,9 @@ impl Holds<'_> {
         let Some(page) = self.annotation_place(params, "links", geometry) else { return };
         let index = params.get("index").and_then(Value::as_u64).unwrap_or(0);
         if let Some((_, link)) = self.objects.link_at(page, index) {
-            let id = link.id.clone();
+            let id = projection::link_tool_id(&link.id);
             self.under.objects.push(json!(id));
-            self.premise(id, fields, &["index", "links"]);
+            self.premise(id, fields, &["links"]);
         }
     }
 
@@ -1055,20 +1055,20 @@ impl Holds<'_> {
 fn comment_edit_fields(params: &Value, free_text: bool) -> Vec<&'static str> {
     let mut fields = Vec::new();
     for (param, field) in [
-        ("body", "contents"),
+        ("body", "body"),
         ("body", "kind"),
         ("color", "color"),
         ("opacity", "opacity"),
-        ("width", "width"),
+        ("width", "strokeWidth"),
         ("fill", "fill"),
-        ("frame", "pdfRect"),
+        ("frame", "frame"),
     ] {
         if params.get(param).is_some() && !fields.contains(&field) {
             fields.push(field);
         }
     }
     if free_text && params.get("body").is_some() {
-        for field in ["pdfRect", "width"] {
+        for field in ["frame", "strokeWidth"] {
             if !fields.contains(&field) {
                 fields.push(field);
             }
@@ -1090,10 +1090,9 @@ fn field_props(params: &Value) -> Vec<&'static str> {
         ("validate", "actions"),
         ("checkStyle", "widgets"),
         ("default", "default"),
-        ("flags", "flags"),
-        ("readOnly", "flags"),
-        ("required", "flags"),
-        ("multiline", "flags"),
+        ("readOnly", "readOnly"),
+        ("required", "required"),
+        ("multiline", "multiline"),
         ("locked", "widgets"),
         ("fontSize", "appearance"),
         ("maxLength", "maxLength"),
@@ -1107,14 +1106,26 @@ fn field_props(params: &Value) -> Vec<&'static str> {
             fields.push(field);
         }
     }
+    // `flags` sets the flags it names, each a field of its own.
+    for (word, _) in params.get("flags").and_then(Value::as_object).into_iter().flatten() {
+        if let Some(field) = FLAG_FIELDS.iter().find(|field| **field == word.as_str())
+            && !fields.contains(field)
+        {
+            fields.push(field);
+        }
+    }
     fields
 }
+
+/// The field flags a `Field` holds as booleans of their own (`projection::flag_words`).
+const FLAG_FIELDS: &[&str] =
+    &["scroll", "richText", "password", "fileSelect", "spellCheck", "comb", "sort", "editable", "multiSelect", "commitImmediately", "radiosInUnison"];
 
 /// The fields of a link `link.edit` reads or replaces (links.rs `link.edit`, annot `links::set`).
 fn link_edit_fields(params: &Value) -> Vec<&'static str> {
     let mut fields = Vec::new();
     if params.get("frame").is_some() {
-        fields.push("pdfRect");
+        fields.push("frame");
     }
     if params.get("url").is_some() || params.get("toPage").is_some() {
         fields.extend(LINK_ACTION);
@@ -1317,17 +1328,17 @@ pub fn under(command: &str, params: &Value, objects: &Projection) -> Under {
         "comment.edit" => {
             let target = params.get("comment").or_else(|| params.get("id")).and_then(Value::as_str);
             let free_text = target.is_some_and(|id| {
-                objects.comment(id).is_some_and(|(_, _, c)| matches!(c.fields.get("kind").and_then(Value::as_str), Some("textbox" | "callout")))
+                objects.comment(id).is_some_and(|(_, _, c)| matches!(c.fields.get("kind").and_then(Value::as_str), Some("textBox" | "callout")))
             });
             let fields = comment_edit_fields(params, free_text);
             h.comment(params, &fields, params.get("frame").is_some());
         }
-        "comment.move" => h.comment(params, &["pdfRect"], true),
+        "comment.move" => h.comment(params, &["frame"], true),
         // A reply (state and check replies too) copies the comment's rectangle (and colour);
         // resolving reads the state it has.
-        "comment.reply" => h.comment(params, &["pdfRect", "color"], false),
-        "comment.setReviewState" | "comment.resolve" => h.comment(params, &["reviewState", "pdfRect", "color"], false),
-        "comment.mark" => h.comment(params, &["marked", "pdfRect"], false),
+        "comment.reply" => h.comment(params, &["frame", "color"], false),
+        "comment.setReviewState" | "comment.resolve" => h.comment(params, &["reviewState", "frame", "color"], false),
+        "comment.mark" => h.comment(params, &["marked", "frame"], false),
         "comment.lock" => h.comment(params, &["locked"], false),
         "comment.delete" => h.comment(params, &[], false),
         // ---- Form fields, by their fully qualified names.
@@ -1495,7 +1506,10 @@ pub(crate) fn by_id(command: &str, mut under: Under, named: &[String], objects: 
         let link = matches!(command, "link.edit" | "link.delete");
         under.premises.retain(|premise| {
             // The annotations before a link only kept its index.
-            !(link && premise.fields.as_ref().is_some_and(Vec::is_empty) && premise.positions.as_deref() == Some(&["index".to_owned()][..]))
+            let before = premise.id.as_str().is_some_and(|id| !named.iter().any(|name| name == id))
+                && premise.fields.as_ref().is_some_and(Vec::is_empty)
+                && matches!(premise.positions.as_deref(), Some([list]) if list == "annotations" || list == "links");
+            !(link && before)
         });
         // What the named objects hold (a link's page, a bookmark's parents) is where it is too.
         if !named.is_empty() {

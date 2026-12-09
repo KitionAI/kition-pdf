@@ -168,11 +168,9 @@ pub fn read_document(
     // annotation keeps its modification date (`/M`) as the file writes it.
     let mut bodies = std::collections::HashMap::new();
     for id in replica.objects_of_type("Annotation") {
-        if replica.get(&id, "bodySet")? == true {
-            let key = replica.get(&id, "id")?;
-            if let Some(key) = key.as_str() {
-                bodies.insert(key.to_string(), replica.text(&id, "body")?);
-            }
+        let key = replica.get(&id, "id")?;
+        if let Some(key) = key.as_str() {
+            bodies.insert(key.to_string(), replica.text(&id, "body")?);
         }
     }
     if !bodies.is_empty() {
@@ -180,7 +178,7 @@ pub fn read_document(
         for (page, view) in projection.pages.iter().enumerate() {
             for comment in &view.comments {
                 if let Some(body) = bodies.get(&comment.id)
-                    && comment.fields.get("contents").and_then(Value::as_str).unwrap_or_default() != body
+                    && comment.fields.get("body").and_then(Value::as_str).unwrap_or_default() != body
                 {
                     let meta = kition_pdf_annot::Meta { date: None, id: String::new(), author_id: None };
                     kition_pdf_annot::set_contents(&mut doc, page, comment.index - 1, body, &meta).map_err(kdm_err)?;

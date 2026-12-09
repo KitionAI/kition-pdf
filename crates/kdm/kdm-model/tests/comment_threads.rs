@@ -1,6 +1,6 @@
 //! Comment threads (KitModel M23) read from a PDF's annotations, and the values the object model
-//! writes (KitModel M28, M29): no `null`, ISO 8601 dates, colours, and rectangles in PDF user space
-//! (`pdfRect`) beside the view space of the thread anchors.
+//! writes (KitModel M28, M29): no `null`, ISO 8601 dates, colours, and frames in the view space
+//! of the thread anchors.
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
 
 mod common;
@@ -83,7 +83,7 @@ fn threads_hold_the_annotation_its_replies_and_the_last_review_state() {
         json!([
             {
                 "id": "hl",
-                "anchor": { "page": "1", "point": { "x": 72, "y": 72 }, "label": "Page 1" },
+                "anchor": { "page": "page:p3", "point": { "x": 72, "y": 72 }, "label": "Page 1" },
                 "resolved": true,
                 "comments": [
                     { "id": "hl", "author": "user:ada", "name": "Ada", "body": "Check this", "created": "2026-11-20T09:00:00Z" },
@@ -93,7 +93,7 @@ fn threads_hold_the_annotation_its_replies_and_the_last_review_state() {
             },
             {
                 "id": "n1",
-                "anchor": { "page": "1", "point": { "x": 300, "y": 272 }, "label": "Page 1" },
+                "anchor": { "page": "page:p3", "point": { "x": 300, "y": 272 }, "label": "Page 1" },
                 "resolved": false,
                 "comments": [
                     { "id": "n1", "author": "Cy", "name": "Cy", "body": "A note", "created": "2026-11-21T13:30:00Z" }
@@ -101,18 +101,18 @@ fn threads_hold_the_annotation_its_replies_and_the_last_review_state() {
             },
             {
                 "id": "a16",
-                "anchor": { "page": "1", "point": { "x": 100, "y": 642 }, "label": "Page 1" },
+                "anchor": { "page": "page:p3", "point": { "x": 100, "y": 642 }, "label": "Page 1" },
                 "resolved": false,
                 "comments": [
-                    { "id": "a16", "author": "", "body": "", "created": "" }
+                    { "id": "a16", "body": "" }
                 ]
             },
             {
                 "id": "p2",
-                "anchor": { "page": "2", "point": { "x": 50, "y": 100 }, "label": "Page 2" },
+                "anchor": { "page": "page:p4", "point": { "x": 50, "y": 100 }, "label": "Page 2" },
                 "resolved": false,
                 "comments": [
-                    { "id": "p2", "author": "", "body": "Turned", "created": "2026-01-01T00:00:00Z" }
+                    { "id": "p2", "body": "Turned", "created": "2026-01-01T00:00:00Z" }
                 ]
             }
         ])
@@ -127,11 +127,11 @@ fn threads_hold_the_annotation_its_replies_and_the_last_review_state() {
     // The object model's fields of each thread: its anchor, whether it is resolved, its annotation.
     assert_eq!(
         Value::Object(thread("hl").fields.clone()),
-        json!({ "anchor": { "page": "1", "point": { "x": 72, "y": 72 }, "label": "Page 1" }, "resolved": true, "annotation": "hl" })
+        json!({ "anchor": { "page": "page:p3", "point": { "x": 72, "y": 72 }, "label": "Page 1" }, "resolved": true, "annotation": "comment:hl", "id": "hl" })
     );
     assert_eq!(
         Value::Object(thread("hl").comments[1].fields.clone()),
-        json!({ "author": "Bob", "name": "Bob", "body": "Agreed", "created": "2026-11-20T11:30:00Z", "annotation": "r1" })
+        json!({ "author": "Bob", "name": "Bob", "body": "Agreed", "created": "2026-11-20T11:30:00Z", "annotation": "comment:r1" })
     );
 }
 
@@ -141,41 +141,41 @@ fn annotations_leave_out_what_they_do_not_have() {
     assert_eq!(
         annotation(&objects, "hl"),
         json!({
-            "id": "hl", "kind": "highlight", "index": 1, "bodySet": true, "contents": "Check this", "author": "Ada",
-            "modified": "2026-11-20T09:00:00Z", "pdfRect": [72, 700, 200, 720], "color": { "rgb": "#FFFF00" }, "opacity": 0.5,
+            "id": "hl", "kind": "highlight", "body": "Check this", "author": "user:ada", "name": "Ada",
+            "modified": "2026-11-20T09:00:00Z", "frame": { "x": 72, "y": 72, "width": 128, "height": 20 }, "color": { "rgb": "#FFFF00" }, "opacity": 0.5,
             "locked": false, "reviewState": "accepted", "marked": false
         })
     );
     assert_eq!(
         annotation(&objects, "s1"),
         json!({
-            "id": "s1", "kind": "note", "index": 3, "bodySet": true, "contents": "Accepted set by Bob", "author": "Bob",
-            "modified": "2026-11-20T11:35:00Z", "pdfRect": [72, 700, 92, 720], "locked": false, "replyTo": "hl", "state": "accepted",
+            "id": "s1", "kind": "note", "body": "Accepted set by Bob", "author": "Bob", "name": "Bob",
+            "modified": "2026-11-20T11:35:00Z", "frame": { "x": 72, "y": 72, "width": 20, "height": 20 }, "locked": false, "replyTo": "comment:hl", "state": "accepted",
             "marked": false
         })
     );
     assert_eq!(
         annotation(&objects, "n1"),
         json!({
-            "id": "n1", "kind": "note", "index": 5, "bodySet": true, "contents": "A note", "author": "Cy",
-            "modified": "2026-11-21T13:30:00Z", "pdfRect": [300, 500, 320, 520], "color": { "gray": 0.5 }, "locked": false, "marked": true
+            "id": "n1", "kind": "note", "body": "A note", "author": "Cy", "name": "Cy",
+            "modified": "2026-11-21T13:30:00Z", "frame": { "x": 300, "y": 272, "width": 20, "height": 20 }, "color": { "gray": 0.5 }, "locked": false, "marked": true
         })
     );
     assert_eq!(
         annotation(&objects, "a16"),
         json!({
-            "id": "a16", "kind": "rectangle", "index": 7, "pdfRect": [100, 100, 200, 150], "color": { "cmyk": [0, 0, 0, 1] },
-            "fill": { "rgb": "#00FF00" }, "width": 2, "locked": true, "marked": false
+            "id": "a16", "kind": "rectangle", "body": "", "frame": { "x": 100, "y": 642, "width": 100, "height": 50 }, "color": { "cmyk": [0, 0, 0, 1] },
+            "fill": { "rgb": "#00FF00" }, "strokeWidth": 2, "locked": true, "marked": false
         })
     );
     let page = &objects.pages[0];
     let link = &page.links[0].fields;
     assert_eq!((link["url"].clone(), link.get("toPage"), link.get("other")), (json!("https://example.com"), None, None));
     assert_eq!(link["color"], json!({ "gray": 0.25 }));
-    assert_eq!(link["pdfRect"], json!([10, 10, 50, 30]));
+    assert_eq!(link["frame"], json!({ "x": 10, "y": 762, "width": 40, "height": 20 }));
     assert!(page.fields.get("label").is_none(), "a file without page labels gives no label: {:?}", page.fields);
     let widget = &objects.field("Name").unwrap().fields["widgets"][0];
-    assert_eq!(widget["pdfRect"], json!([72, 600, 300, 624]));
+    assert_eq!(widget["frame"], json!({ "x": 72, "y": 168, "width": 228, "height": 24 }));
     assert!(widget.get("state").is_none() && widget.get("onState").is_none(), "{widget}");
     let field = &objects.field("Name").unwrap().fields;
     assert!(field.get("maxLength").is_none() && field.get("tooltip").is_none(), "{field:?}");
@@ -251,17 +251,17 @@ fn the_replica_holds_the_threads_the_shared_reader_reads() {
         read(&session),
         [
             json!({
-                "anchor": { "page": "1", "point": { "x": 100, "y": 642 }, "label": "Page 1" },
+                "anchor": { "page": "page:p3", "point": { "x": 100, "y": 642 }, "label": "Page 1" },
                 "resolved": false,
-                "comments": [{ "author": "", "name": null, "body": "", "created": "" }]
+                "comments": [{ "author": "", "name": null, "body": "", "created": null }]
             }),
             json!({
-                "anchor": { "page": "2", "point": { "x": 50, "y": 100 }, "label": "Page 2" },
+                "anchor": { "page": "page:p4", "point": { "x": 50, "y": 100 }, "label": "Page 2" },
                 "resolved": false,
                 "comments": [{ "author": "", "name": null, "body": "Turned", "created": "2026-01-01T00:00:00Z" }]
             }),
             json!({
-                "anchor": { "page": "1", "point": { "x": 72, "y": 72 }, "label": "Page 1" },
+                "anchor": { "page": "page:p3", "point": { "x": 72, "y": 72 }, "label": "Page 1" },
                 "resolved": true,
                 "comments": [
                     { "author": "user:ada", "name": "Ada", "body": "Check this", "created": "2026-11-20T09:00:00Z" },
@@ -270,7 +270,7 @@ fn the_replica_holds_the_threads_the_shared_reader_reads() {
                 ]
             }),
             json!({
-                "anchor": { "page": "1", "point": { "x": 300, "y": 272 }, "label": "Page 1" },
+                "anchor": { "page": "page:p3", "point": { "x": 300, "y": 272 }, "label": "Page 1" },
                 "resolved": false,
                 "comments": [{ "author": "Cy", "name": "Cy", "body": "A note", "created": "2026-11-21T13:30:00Z" }]
             }),

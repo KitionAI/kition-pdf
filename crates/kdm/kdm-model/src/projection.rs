@@ -9,12 +9,16 @@
 //! (`model/schema.json`).
 //!
 //! **Values** (KitModel M28, M29). A member that is not set is left out, never `null`. Lengths are
-//! points. A rectangle the file stores (`pdfRect`, a widget's `pdfRect`, a page's `boxes`) is in
-//! PDF user space: `[left, bottom, right, top]` from the origin of the unrotated page (y up, before
-//! `/Rotate` and `/UserUnit`), rounded to [`QUANTUM`] points, as the file stores it. A place the
-//! tools share (a thread's anchor point, [`ThreadView::rect`]) is in view space, as every tool
-//! reports and takes one: points from the top-left corner of the displayed page, y down, after
-//! `/Rotate` ([`PageGeometry`]). A date is ISO 8601 in UTC ([`iso_date`]). A colour is one object
+//! points. Every rectangle (an annotation's, a link's and a widget's `frame`, a page's `boxes`) is
+//! a frame `{x, y, width, height}` in points with its origin at the top-left corner of the page
+//! (its media box), y down, before the page's `/Rotate`, after its `/UserUnit`, rounded to 1/100
+//! point ([`frame`]): for a page that is neither turned nor cropped, the displayed page's space
+//! every tool reports and takes. It does not move when the page is turned or cropped, so what is
+//! on a page does not change when the page does. A place the tools share (a thread's anchor
+//! point, [`ThreadView::rect`]) is in view space: points from the top-left corner of the displayed
+//! page, y down, after `/Rotate` ([`PageGeometry`]). The file's own `[left, bottom, right, top]`
+//! in PDF user space, y up, stays in the code that reads and writes the file.
+//! A date is ISO 8601 in UTC ([`iso_date`]). A colour is one object
 //! told apart by its one member: `{"rgb": "#RRGGBB"}`, `{"gray": g}` or `{"cmyk": [c, m, y, k]}`,
 //! with fractions from 0 to 1 ([`colour`]); opacity is a separate fraction.
 //!
@@ -31,7 +35,8 @@
 //!   without one is named by its object number (`p<number>`), which every incremental save keeps
 //!   (this kit's, a replica's, another program's) and a program that writes the file anew does
 //!   not.
-//! - A comment's id is its `/NM`: every comment this kit makes has one, and before a full rewrite
+//! - A comment's id is its `/NM` (its tool id `comment:<id>`, a link's `link:<id>`): every comment
+//!   and link this kit makes has one, and before a full rewrite
 //!   of its own the kit writes one into every comment without ([`stamp`]). A comment without one is
 //!   named by its object number (`a<number>`), or, held directly in `/Annots`, by its page and
 //!   place there (`a<page number>.<index>`).
@@ -64,8 +69,11 @@ pub const FIELD_PREFIX: &str = "field:";
 pub const BOOKMARK_PREFIX: &str = "bookmark:";
 /// The prefix of a comment thread's tool id (`thread:<the id of its annotation>`).
 pub const THREAD_PREFIX: &str = "thread:";
-/// The prefix of a thread comment's tool id (`comment:<the id of its annotation>`).
+/// The prefix of a comment annotation's tool id (`comment:<its id>`), which the `comment.*`
+/// commands take; a thread's comments are named by it too.
 pub const COMMENT_PREFIX: &str = "comment:";
+/// The prefix of a link's tool id (`link:<its id>`).
+pub const LINK_PREFIX: &str = "link:";
 /// The private key of a form field's dictionary holding its id. ISO 32000-2
 /// §7.3.7 lets a dictionary hold keys the standard does not define, which readers ignore; this one
 /// is not a registered second-class name. The kit's own saves keep it, and so do programs that
@@ -97,6 +105,10 @@ pub struct PageView {
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct PageGeometry {
     pub crop: [f32; 4],
+    /// The media box in PDF user space (`[left, bottom, right, top]`), the origin of a [`frame`].
+    pub media: [f64; 4],
+    /// The page's `/UserUnit`: points per unit of user space.
+    pub unit: f64,
     /// Clockwise, 0, 90, 180 or 270.
     pub rotation: u16,
     pub width: f32,
@@ -105,7 +117,7 @@ pub struct PageGeometry {
 
 impl Default for PageGeometry {
     fn default() -> Self {
-        Self { crop: [0.0, 0.0, 612.0, 792.0], rotation: 0, width: 612.0, height: 792.0 }
+        Self { crop: [0.0, 0.0, 612.0, 792.0], media: [0.0, 0.0, 612.0, 792.0], rotation: 0, width: 612.0, height: 792.0, unit: 1.0 }
     }
 }
 
@@ -337,9 +349,33 @@ pub fn thread_tool_id(id: &str) -> String {
     format!("{THREAD_PREFIX}{id}")
 }
 
-/// A thread comment's tool id, of the id of its annotation.
+/// A comment annotation's tool id, of its id ([`CommentView::id`]).
 pub fn comment_tool_id(id: &str) -> String {
     format!("{COMMENT_PREFIX}{id}")
+}
+
+/// A link's tool id, of its id ([`LinkView::id`]).
+pub fn link_tool_id(id: &str) -> String {
+    format!("{LINK_PREFIX}{id}")
+}
+
+/// A page's, comment's or link's tool id without its prefix (an id the file or the kit stores).
+pub fn bare_id(tool: &str) -> &str {
+    [PAGE_PREFIX, COMMENT_PREFIX, LINK_PREFIX].iter().find_map(|prefix| tool.strip_prefix(prefix)).unwrap_or(tool)
+}
+
+/// Comment kinds in the vocabulary's words, beside the words the engine names them by.
+const KIND_WORDS: &[(&str, &str)] = &[("ellipse", "oval"), ("strikethrough", "strikeout"), ("textBox", "textbox")];
+
+/// An annotation kind as the object model and every command read and take it (`ellipse`,
+/// `strikethrough`, `textBox`), of the engine's word (`oval`, `strikeout`, `textbox`).
+pub fn kind_word(engine: &str) -> &str {
+    KIND_WORDS.iter().find(|(_, word)| *word == engine).map_or(engine, |(word, _)| word)
+}
+
+/// The engine's word for an annotation kind ([`kind_word`] turned back).
+pub fn engine_kind(word: &str) -> &str {
+    KIND_WORDS.iter().find(|(kind, _)| *kind == word).map_or(word, |(_, engine)| engine)
 }
 
 /// A bookmark title as a part of an id: `/`, `#` and `%` escaped.
@@ -404,13 +440,23 @@ pub fn quantised(x: f64) -> Value {
     if q.fract() == 0.0 && q.abs() < 9.0e15 { json!(q as i64) } else { json!((q * 1000.0).round() / 1000.0) }
 }
 
-/// A rectangle as the file stores it, in PDF user space: `[left, bottom, right, top]`, rounded to
-/// [`QUANTUM`]. None unless it is four numbers.
-fn rect(values: &[f64]) -> Option<Value> {
-    match values {
-        [a, b, c, d] => Some(json!([quantised(a.min(*c)), quantised(b.min(*d)), quantised(a.max(*c)), quantised(b.max(*d))])),
-        _ => None,
+/// A rectangle the file stores in PDF user space (four numbers, any two opposite corners) as a frame
+/// of its page: `{x, y, width, height}` in points from the top-left corner of the page's media box,
+/// y down, before the page's rotation, after its user unit; the corners rounded to 1/100 point and
+/// the size that of the rounded corners, whole numbers as integers. None unless it is four finite
+/// numbers.
+pub fn frame(geometry: &PageGeometry, values: &[f64]) -> Option<Value> {
+    let [a, b, c, d] = values else { return None };
+    if !values.iter().all(|v| v.is_finite()) {
+        return None;
     }
+    let [left, _, _, top] = geometry.media;
+    let unit = geometry.unit;
+    let round = |v: f64| (v * 100.0).round() / 100.0;
+    let (x0, y0) = (round((a.min(*c) - left) * unit), round((top - b.max(*d)) * unit));
+    let (x1, y1) = (round((a.max(*c) - left) * unit), round((top - b.min(*d)) * unit));
+    let number = |v: f64| if v.fract() == 0.0 && v.abs() < 9.0e15 { json!(v as i64) } else { json!(v) };
+    Some(json!({ "x": number(x0), "y": number(y0), "width": number(round(x1 - x0)), "height": number(round(y1 - y0)) }))
 }
 
 /// A number of view space as the model stores it: whole numbers as integers (as the content
@@ -584,18 +630,17 @@ pub fn project_keyed(doc: &Document, key: &dyn Fn(u32) -> String) -> Projection 
         fields.insert("width".into(), quantised(width));
         fields.insert("height".into(), quantised(height));
         fields.insert("rotation".into(), json!(rotation));
-        let named = ["media", "crop", "bleed", "trim", "art"];
-        let stored_boxes: Map<String, Value> =
-            named.iter().zip(page_boxes).filter_map(|(name, b)| rect(&b).map(|value| ((*name).to_owned(), value))).collect();
-        fields.insert("boxes".into(), Value::Object(stored_boxes));
         // The displayed page, as the renderer lays it out (a degenerate box displays at Letter size).
         let shown = |v: f64| if v.is_finite() && v >= 1.0 { Some(v as f32) } else { None };
         let (shown_width, shown_height) = match (shown(width), shown(height)) {
             (Some(width), Some(height)) => (width, height),
             _ => (612.0, 792.0),
         };
+        let media = page_boxes[0];
         let geometry = PageGeometry {
             crop: [crop[0].min(crop[2]) as f32, crop[1].min(crop[3]) as f32, crop[0].max(crop[2]) as f32, crop[1].max(crop[3]) as f32],
+            media: [media[0].min(media[2]), media[1].min(media[3]), media[0].max(media[2]), media[1].max(media[3])],
+            unit,
             rotation: match rotation {
                 90 => 90,
                 180 => 180,
@@ -605,6 +650,11 @@ pub fn project_keyed(doc: &Document, key: &dyn Fn(u32) -> String) -> Projection 
             width: shown_width,
             height: shown_height,
         };
+        // The page boxes, as frames of the page (the media box is at its origin).
+        let named = ["media", "crop", "bleed", "trim", "art"];
+        let frames: Map<String, Value> =
+            named.iter().zip(page_boxes).filter_map(|(name, b)| frame(&geometry, &b).map(|value| ((*name).to_owned(), value))).collect();
+        fields.insert("boxes".into(), Value::Object(frames));
         let mut annots = Vec::new();
         if let Some(list) = dict.get(b"Annots").map(|o| doc.resolve(o)) {
             for (at, entry) in list.as_array().into_iter().flatten().enumerate() {
@@ -661,9 +711,8 @@ pub fn project_keyed(doc: &Document, key: &dyn Fn(u32) -> String) -> Projection 
         };
         let mut f = Map::new();
         f.insert("id".into(), json!(id));
-        f.insert("index".into(), json!(at));
-        if let Some(rect) = rect(&link.rect) {
-            f.insert("pdfRect".into(), rect);
+        if let Some(frame) = frame(&page.geometry, &link.rect) {
+            f.insert("frame".into(), frame);
         }
         // Exactly one of where it goes: a web address, a page, or another action (a page
         // destination whose page the document does not have reads as the GoTo action it is).
@@ -681,8 +730,8 @@ pub fn project_keyed(doc: &Document, key: &dyn Fn(u32) -> String) -> Projection 
         if let Some(link_colour) = colour(&link.style.color.components()) {
             f.insert("color".into(), link_colour);
         }
-        f.insert("width".into(), quantised(link.style.width));
-        f.insert("highlight".into(), json!(link.style.highlight.label()));
+        f.insert("strokeWidth".into(), quantised(link.style.width));
+        f.insert("highlight".into(), json!(link.style.highlight.label().to_lowercase()));
         page.links.push(LinkView { id, stored, obj: link.obj, index: at, fields: f });
     }
     // The comments' fields, now that every comment has its id (a reply names its parent's), and
@@ -703,25 +752,26 @@ pub fn project_keyed(doc: &Document, key: &dyn Fn(u32) -> String) -> Projection 
             let author = text(doc, annot, b"T");
             let modified = text(doc, annot, b"M").as_deref().and_then(iso_date);
             let stored_rect = numbers(doc, annot.get(b"Rect"));
+            // `author` is the person's identity the kit wrote beside the name (`/KitionAuthor`),
+            // else the file's author name, as the shared `Comment` reads it; `name` the name.
+            let identity = text(doc, annot, kition_pdf_annot::AUTHOR_ID_KEY).filter(|id| !id.is_empty()).or_else(|| author.clone());
             let f = &mut comment.fields;
             f.insert("id".into(), json!(comment.id));
             if name(doc, annot, b"Subtype").is_some() {
-                f.insert("kind".into(), json!(kition_pdf_annot::annotation_kind(doc, annot)));
+                f.insert("kind".into(), json!(kind_word(&kition_pdf_annot::annotation_kind(doc, annot))));
             }
-            f.insert("index".into(), json!(comment.index));
-            if let Some(contents) = &contents {
-                // A comment with text holds it as its body too (the replica writes `bodySet` with it).
-                f.insert("bodySet".into(), json!(true));
-                f.insert("contents".into(), json!(contents));
+            f.insert("body".into(), json!(contents.clone().unwrap_or_default()));
+            if let Some(identity) = &identity {
+                f.insert("author".into(), json!(identity));
             }
             if let Some(author) = &author {
-                f.insert("author".into(), json!(author));
+                f.insert("name".into(), json!(author));
             }
             if let Some(modified) = &modified {
                 f.insert("modified".into(), json!(modified));
             }
-            if let Some(rect) = rect(&stored_rect) {
-                f.insert("pdfRect".into(), rect);
+            if let Some(frame) = frame(&geometry, &stored_rect) {
+                f.insert("frame".into(), frame);
             }
             if let Some(colour) = colour(&numbers(doc, annot.get(b"C"))) {
                 f.insert("color".into(), colour);
@@ -733,11 +783,11 @@ pub fn project_keyed(doc: &Document, key: &dyn Fn(u32) -> String) -> Projection 
                 f.insert("opacity".into(), quantised(opacity));
             }
             if let Some(width) = width.filter(|w| w.is_finite()) {
-                f.insert("width".into(), quantised(width));
+                f.insert("strokeWidth".into(), quantised(width));
             }
             f.insert("locked".into(), json!(flags(doc, annot) & LOCKED != 0));
             if let Some(reply_to) = &reply_to {
-                f.insert("replyTo".into(), json!(reply_to));
+                f.insert("replyTo".into(), json!(comment_tool_id(reply_to)));
             }
             if let Some(state) = &state {
                 f.insert("state".into(), json!(state_word(state)));
@@ -748,17 +798,20 @@ pub fn project_keyed(doc: &Document, key: &dyn Fn(u32) -> String) -> Projection 
                 [a, b, c, d] => [a.min(*c) as f32, b.min(*d) as f32, a.max(*c) as f32, b.max(*d) as f32],
                 _ => [0.0; 4],
             };
-            // KitModel M23 `Comment`: `author` is the person's identity the kit wrote beside the
-            // name (`/KitionAuthor`), else the file's author name; empty when the file names none
-            // (KitCommon CM-C5). `created` is the comment's date (`/M`), empty when it has none.
+            // KitModel M23 `Comment`: `author` is the person's identity, else the file's author
+            // name, and `created` the comment's date (`/M`); each left out when the file has none.
             let mut written = Map::new();
-            written.insert("author".into(), json!(text(doc, annot, kition_pdf_annot::AUTHOR_ID_KEY).or_else(|| author.clone()).unwrap_or_default()));
+            if let Some(identity) = &identity {
+                written.insert("author".into(), json!(identity));
+            }
             if let Some(author) = &author {
                 written.insert("name".into(), json!(author));
             }
             written.insert("body".into(), json!(contents.clone().unwrap_or_default()));
-            written.insert("created".into(), json!(modified.clone().unwrap_or_default()));
-            written.insert("annotation".into(), json!(comment.id));
+            if let Some(modified) = &modified {
+                written.insert("created".into(), json!(modified));
+            }
+            written.insert("annotation".into(), json!(comment_tool_id(&comment.id)));
             entries.push(ThreadEntry {
                 page: page_index,
                 place,
@@ -772,7 +825,8 @@ pub fn project_keyed(doc: &Document, key: &dyn Fn(u32) -> String) -> Projection 
             });
         }
     }
-    let threads = threads(&mut pages, entries, &parents);
+    let page_ids: Vec<String> = pages.iter().map(|page| page_tool_id(&page.id)).collect();
+    let threads = threads(&mut pages, entries, &parents, &page_ids);
     let page_of: HashMap<usize, String> = pages.iter().enumerate().map(|(index, page)| (index, page_tool_id(&page.id))).collect();
     let mut fields = Vec::new();
     let mut seen_names = HashSet::new();
@@ -794,7 +848,10 @@ pub fn project_keyed(doc: &Document, key: &dyn Fn(u32) -> String) -> Projection 
         f.insert("kind".into(), json!(kind_name(field.kind)));
         f.insert("value".into(), json!(field.value));
         f.insert("default".into(), json!(field.default));
-        f.insert("flags".into(), json!(field.flags));
+        // The field flags as booleans of their own, in the words `form.listFields` reads.
+        for (word, on) in flag_words(field.kind, field.flags) {
+            f.insert(word.into(), json!(on));
+        }
         if let Some(max_len) = field.max_len {
             f.insert("maxLength".into(), json!(max_len));
         }
@@ -822,8 +879,8 @@ pub fn project_keyed(doc: &Document, key: &dyn Fn(u32) -> String) -> Projection 
                 if let Some(page) = widget.page.and_then(|page| page_of.get(&page)) {
                     w.insert("page".into(), json!(page));
                 }
-                if let Some(rect) = rect(&widget.rect) {
-                    w.insert("pdfRect".into(), rect);
+                if let Some(frame) = widget.page.and_then(|page| pages.get(page)).and_then(|page| frame(&page.geometry, &widget.rect)) {
+                    w.insert("frame".into(), frame);
                 }
                 if let Some(state) = &widget.state {
                     w.insert("state".into(), json!(state));
@@ -878,7 +935,7 @@ fn state_word(state: &str) -> String {
 /// The comment threads of `entries` (every comment annotation, in page and `/Annots` order), and
 /// each thread's review state and check mark on its annotation (`reviewState`, `marked`). Document
 /// order is by page, then by the top edge (highest first), then by place in `/Annots`.
-fn threads(pages: &mut [PageView], mut entries: Vec<ThreadEntry>, parents: &HashMap<String, Option<String>>) -> Vec<ThreadView> {
+fn threads(pages: &mut [PageView], mut entries: Vec<ThreadEntry>, parents: &HashMap<String, Option<String>>, page_ids: &[String]) -> Vec<ThreadView> {
     entries.sort_by(|a, b| a.page.cmp(&b.page).then(b.top.total_cmp(&a.top)));
     // The thread an annotation is in: the top-level annotation above it (none for a reply chain
     // that loops or runs deeper than 64).
@@ -914,16 +971,16 @@ fn threads(pages: &mut [PageView], mut entries: Vec<ThreadEntry>, parents: &Hash
             replies.iter().filter(|reply| reply.state.is_none()).map(|reply| ThreadComment { id: reply.id.clone(), fields: reply.comment.clone() }),
         );
         let mut fields = Map::new();
-        fields.insert(
-            "anchor".into(),
-            json!({
-                "page": (entry.page + 1).to_string(),
-                "point": { "x": view_number(entry.rect[0]), "y": view_number(entry.rect[1]) },
-                "label": format!("Page {}", entry.page + 1),
-            }),
-        );
+        fields.insert("id".into(), json!(entry.id));
+        let mut anchor = Map::new();
+        if let Some(page) = page_ids.get(entry.page) {
+            anchor.insert("page".into(), json!(page));
+        }
+        anchor.insert("point".into(), json!({ "x": view_number(entry.rect[0]), "y": view_number(entry.rect[1]) }));
+        anchor.insert("label".into(), json!(format!("Page {}", entry.page + 1)));
+        fields.insert("anchor".into(), Value::Object(anchor));
         fields.insert("resolved".into(), json!(resolved));
-        fields.insert("annotation".into(), json!(entry.id));
+        fields.insert("annotation".into(), json!(comment_tool_id(&entry.id)));
         threads.push(ThreadView {
             id: entry.id.clone(),
             page: entry.page,
@@ -973,7 +1030,7 @@ fn project_bookmarks(doc: &Document, page_ids: &[String]) -> Vec<BookmarkView> {
                     Some(("title".to_owned(), json!(item.title))),
                     // A bookmark that goes to no page has no `page`.
                     item.page.and_then(|page| page_ids.get(page)).map(|page| ("page".to_owned(), json!(page))),
-                    Some(("open".to_owned(), json!(item.open))),
+                    Some(("expanded".to_owned(), json!(item.open))),
                 ]
                 .into_iter()
                 .flatten(),
@@ -1025,6 +1082,37 @@ fn project_bookmarks(doc: &Document, page_ids: &[String]) -> Vec<BookmarkView> {
         }
     }
     slots.into_iter().flatten().collect()
+}
+
+/// A field's flags (`/Ff`) as the booleans `form.listFields` reads: `readOnly` and `required` of
+/// every field, and the flags of its kind (a text field's `multiline`, `scroll`, …; a choice
+/// field's `sort`, `editable`, …; a radio group's `radiosInUnison`).
+pub fn flag_words(kind: kition_pdf_forms::FieldKind, flags: u32) -> Vec<(&'static str, bool)> {
+    use kition_pdf_forms::FieldKind;
+    use kition_pdf_forms::flags as ff;
+    let on = |bit: u32| flags & bit != 0;
+    let mut words = vec![("readOnly", on(ff::READ_ONLY)), ("required", on(ff::REQUIRED))];
+    match kind {
+        FieldKind::Text => words.extend([
+            ("multiline", on(ff::MULTILINE)),
+            ("scroll", !on(ff::DO_NOT_SCROLL)),
+            ("richText", on(ff::RICH_TEXT)),
+            ("password", on(ff::PASSWORD)),
+            ("fileSelect", on(ff::FILE_SELECT)),
+            ("spellCheck", !on(ff::DO_NOT_SPELL_CHECK)),
+            ("comb", on(ff::COMB)),
+        ]),
+        FieldKind::Combo | FieldKind::List => words.extend([
+            ("sort", on(ff::SORT)),
+            ("editable", on(ff::EDIT)),
+            ("multiSelect", on(ff::MULTI_SELECT)),
+            ("spellCheck", !on(ff::DO_NOT_SPELL_CHECK)),
+            ("commitImmediately", on(ff::COMMIT_ON_SEL_CHANGE)),
+        ]),
+        FieldKind::Radio => words.push(("radiosInUnison", on(ff::RADIOS_IN_UNISON))),
+        _ => {}
+    }
+    words
 }
 
 fn kind_name(kind: kition_pdf_forms::FieldKind) -> &'static str {
@@ -1243,8 +1331,7 @@ fn held(tx: &Tx<'_>, owner: &ObjectId, field: &str, key: &str) -> KdmResult<(Vec
 }
 
 /// Makes object `id` of type `ty` hold `fields`: every register that differs is set, every text
-/// field given is written, and every register `fields` leaves out is unset. An annotation's
-/// `contents` is its `body` too: new contents write the body (and `bodySet`), and none empty it.
+/// field given is written, and every register `fields` leaves out is unset.
 fn set_fields(tx: &mut Tx<'_>, id: &ObjectId, ty: &str, fields: &Map<String, Value>) -> KdmResult<()> {
     for (field, value) in fields {
         if is_text(ty, field) {
@@ -1256,23 +1343,12 @@ fn set_fields(tx: &mut Tx<'_>, id: &ObjectId, ty: &str, fields: &Map<String, Val
             continue;
         }
         if tx.get(id, field)? != *value {
-            if field == "contents" {
-                let before = tx.text(id, "body")?;
-                kition_kit::session::write_text(tx, id, "body", &before, value.as_str().unwrap_or_default()).map_err(crate::kdm_err)?;
-                tx.set(id, "bodySet", json!(true))?;
-            }
             tx.set(id, field, value.clone())?;
         }
     }
     for field in registers(ty) {
         if fields.contains_key(field.as_str()) || tx.get(id, field)?.is_null() {
             continue;
-        }
-        if field == "contents" && is_text(ty, "body") {
-            let before = tx.text(id, "body")?;
-            if !before.is_empty() {
-                kition_kit::session::write_text(tx, id, "body", &before, "").map_err(crate::kdm_err)?;
-            }
         }
         tx.set(id, field, Value::Null)?;
     }
@@ -1341,10 +1417,6 @@ fn sync_list(
                             if let Some(text) = value.as_str().filter(|text| !text.is_empty()) {
                                 tx.text_insert(&object, field, 0, text)?;
                             }
-                        }
-                        if let Some(text) = fields.get("contents").and_then(Value::as_str) {
-                            tx.text_insert(&object, "body", 0, text)?;
-                            tx.set(&object, "bodySet", json!(true))?;
                         }
                         object
                     }
@@ -1454,7 +1526,7 @@ pub fn sync_projection(tx: &mut Tx<'_>, view: &Projection) -> KdmResult<()> {
     // with its comments. A thread taken out takes its comments with it.
     let wanted_threads: Wanted<'_> = view.threads.iter().map(|thread| (thread.id.clone(), &thread.fields)).collect();
     let mut thread_reuse: HashMap<String, ObjectId> = HashMap::new();
-    let threads = sync_list(tx, &root, "comments", "CommentThread", "annotation", &wanted_threads, &mut thread_reuse, &mut gone)?;
+    let threads = sync_list(tx, &root, "comments", "CommentThread", "id", &wanted_threads, &mut thread_reuse, &mut gone)?;
     for thread in thread_reuse.into_values() {
         if tx.exists(&thread) {
             gone.extend(tx.list_items(&thread, "comments")?);
@@ -1463,7 +1535,8 @@ pub fn sync_projection(tx: &mut Tx<'_>, view: &Projection) -> KdmResult<()> {
     }
     let mut comment_reuse: HashMap<String, ObjectId> = HashMap::new();
     for (object, thread) in threads.iter().zip(&view.threads) {
-        let list: Wanted<'_> = thread.comments.iter().map(|comment| (comment.id.clone(), &comment.fields)).collect();
+        // A comment is held by its `annotation`, the annotation's tool id.
+        let list: Wanted<'_> = thread.comments.iter().map(|comment| (comment_tool_id(&comment.id), &comment.fields)).collect();
         sync_list(tx, object, "comments", "Comment", "annotation", &list, &mut comment_reuse, &mut gone)?;
     }
     gone.extend(comment_reuse.into_values());

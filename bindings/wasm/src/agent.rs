@@ -4,8 +4,8 @@
 //! one `id` the reads answer for it, and every answer names them so:
 //!
 //! - a page: `page:<id>`, its id in the object model (`pdf_inspect` lists them in page order);
-//! - a comment: its annotation's id (`comment.list`'s `id`, the object model's `Annotation`);
-//! - a link: its annotation's id (`link.list`'s `id`, the object model's `Link`);
+//! - a comment: `comment:<id>` (`comment.list`'s `id`, the object model's `Annotation`);
+//! - a link: `link:<id>` (`link.list`'s `id`, the object model's `Link`);
 //! - a form field: `field:<id>` (`form.listFields`'s `id`, the object model's `Field`);
 //! - a bookmark: `bookmark:<id>` (`bookmark.list`'s `id`, the object model's `Bookmark`);
 //! - an item of page content, which the file gives no id: `paragraph:<page>/<n>`,
@@ -134,8 +134,11 @@ fn page_numbers(objects: &Projection, value: &Value, param: &str) -> Result<Vec<
 
 /// A link's page (from 1) and place among the page's annotations (from 1), by its id.
 fn link_at(objects: &Projection, id: &str) -> Result<(u64, u64), String> {
+    let bare = id
+        .strip_prefix(projection::LINK_PREFIX)
+        .ok_or_else(|| format!("{id:?} is no link's id; a link's id starts with \"link:\" (link.list gives it)"))?;
     for (page, view) in objects.pages.iter().enumerate() {
-        if let Some(link) = view.links.iter().find(|link| link.id == id) {
+        if let Some(link) = view.links.iter().find(|link| link.id == bare) {
             return Ok((page as u64 + 1, link.index as u64));
         }
     }
@@ -143,7 +146,20 @@ fn link_at(objects: &Projection, id: &str) -> Result<(u64, u64), String> {
 }
 
 fn link_id_at(objects: &Projection, page: u64, index: u64) -> Option<String> {
-    objects.link_at(page, index).map(|(_, link)| link.id.clone())
+    objects.link_at(page, index).map(|(_, link)| projection::link_tool_id(&link.id))
+}
+
+/// A comment's id (`comment:…`) as the tool takes it (the annotation's own id).
+fn comment_bare(value: &Value, param: &str) -> Result<Value, String> {
+    let id = value.as_str().ok_or_else(|| format!("`{param}` is a comment's id (\"comment:…\", as comment.list gives it)"))?;
+    id.strip_prefix(projection::COMMENT_PREFIX)
+        .map(|bare| json!(bare))
+        .ok_or_else(|| format!("`{param}`: {id:?} is no comment's id; a comment's id starts with \"comment:\" (comment.list gives it)"))
+}
+
+/// A comment's id as an agent reads it, of the annotation's own id.
+fn comment_id(bare: &str) -> String {
+    projection::comment_tool_id(bare)
 }
 
 fn bookmark_by_id<'a>(objects: &'a Projection, id: &str) -> Option<&'a BookmarkView> {
@@ -228,6 +244,11 @@ pub(crate) fn params(command: &str, params: Value, objects: &Projection) -> Resu
             convert(&mut map, key, key, |value| page(value, key))?;
         }
         convert(&mut map, "pages", "pages", |value| page_numbers(objects, value, "pages").map(|list| json!(list)))?;
+    }
+    // A comment and one of its replies are named by `comment:<id>`.
+    if command.starts_with("comment.") {
+        convert(&mut map, "id", "id", |value| comment_bare(value, "id"))?;
+        convert(&mut map, "comment", "comment", |value| comment_bare(value, "comment"))?;
     }
     match command {
         "page.number" => {
@@ -351,7 +372,7 @@ pub(crate) fn params(command: &str, params: Value, objects: &Projection) -> Resu
                 return Err("a note's place is `anchor: {page, point}` (the page's id and a point {x, y}), as comment.list reads it back; `page` and `at` place the other kinds".into());
             }
             anchor_page(&mut map, objects)?;
-            if let Some(kind) = map.get("kind").and_then(Value::as_str).map(tool_kind) {
+            if let Some(kind) = map.get("kind").and_then(Value::as_str).map(projection::engine_kind) {
                 map.insert("kind".into(), json!(kind));
             }
             // Text found is marked wherever it is, as redaction.mark marks it.
@@ -427,15 +448,8 @@ fn on_state(objects: &Projection, id: &Value) -> Option<String> {
     field.fields.get("widgets")?.as_array()?.iter().find_map(|widget| widget.get("onState")?.as_str().map(str::to_owned))
 }
 
-/// Comment kinds in the vocabulary's words, and the words the tools take for them.
-const KINDS: &[(&str, &str)] = &[("ellipse", "oval"), ("strikethrough", "strikeout"), ("textBox", "textbox")];
-
-fn tool_kind(kind: &str) -> &str {
-    KINDS.iter().find(|(word, _)| *word == kind).map_or(kind, |(_, tool)| tool)
-}
-
 fn agent_kind(kind: &str) -> &str {
-    KINDS.iter().find(|(_, tool)| *tool == kind).map_or(kind, |(word, _)| word)
+    projection::kind_word(kind)
 }
 
 /// A date pattern in Unicode's letters (`M/d/yyyy`, `EEEE, MMMM d`) as Fill & Sign writes it
@@ -523,11 +537,11 @@ pub(crate) fn deletions(command: &str, params: &Value, objects: &Projection) -> 
         .map(|id| {
             let mut one = json!({ "id": id });
             if command == "comment.delete"
-                && let Some(reply) = id.as_str()
+                && let Some(reply) = id.as_str().and_then(|id| id.strip_prefix(projection::COMMENT_PREFIX))
                 && objects.thread(reply).is_none()
                 && let Some(thread) = objects.threads.iter().find(|thread| thread.comments.iter().any(|comment| comment.id == reply))
             {
-                one = json!({ "id": thread.id, "comment": reply });
+                one = json!({ "id": comment_id(&thread.id), "comment": id });
             }
             json!({ "command": command, "params": one })
         })
@@ -613,9 +627,9 @@ impl Made {
     pub(crate) fn of(objects: &Projection) -> Self {
         Self {
             pages: objects.pages.iter().map(|view| projection::page_tool_id(&view.id)).collect(),
-            threads: objects.threads.iter().map(|thread| thread.id.clone()).collect(),
-            comments: objects.pages.iter().flat_map(|view| view.comments.iter().map(|comment| comment.id.clone())).collect(),
-            links: objects.pages.iter().flat_map(|view| view.links.iter().map(|link| link.id.clone())).collect(),
+            threads: objects.threads.iter().map(|thread| comment_id(&thread.id)).collect(),
+            comments: objects.pages.iter().flat_map(|view| view.comments.iter().map(|comment| comment_id(&comment.id))).collect(),
+            links: objects.pages.iter().flat_map(|view| view.links.iter().map(|link| projection::link_tool_id(&link.id))).collect(),
             fields: objects.fields.iter().map(|field| projection::field_tool_id(&field.id)).collect(),
             bookmarks: objects.all_bookmarks().iter().map(|item| projection::bookmark_tool_id(&item.id)).collect(),
         }
@@ -635,14 +649,14 @@ impl Made {
                 Self::new_ids(&self.pages, ordered(after.pages, objects.pages.iter().map(|view| projection::page_tool_id(&view.id)).collect()))
             }
             "comment.add" | "fillSign.add" | "measure.distance" | "measure.perimeter" | "measure.area" | "file.compareMark" => {
-                Self::new_ids(&self.threads, ordered(after.threads, objects.threads.iter().map(|thread| thread.id.clone()).collect()))
+                Self::new_ids(&self.threads, ordered(after.threads, objects.threads.iter().map(|thread| comment_id(&thread.id)).collect()))
             }
             "comment.reply" => {
-                let order = objects.pages.iter().flat_map(|view| view.comments.iter().map(|comment| comment.id.clone())).collect();
+                let order = objects.pages.iter().flat_map(|view| view.comments.iter().map(|comment| comment_id(&comment.id))).collect();
                 Self::new_ids(&self.comments, ordered(after.comments, order))
             }
             "link.add" | "link.addFromUrls" => {
-                let order = objects.pages.iter().flat_map(|view| view.links.iter().map(|link| link.id.clone())).collect();
+                let order = objects.pages.iter().flat_map(|view| view.links.iter().map(|link| projection::link_tool_id(&link.id))).collect();
                 Self::new_ids(&self.links, ordered(after.links, order))
             }
             "form.addField" | "form.detectFields" => {
@@ -710,6 +724,14 @@ pub(crate) fn answer(command: &str, answer: Value, asked: &Value, before: Option
             for thread in map.get_mut("threads").and_then(Value::as_array_mut).into_iter().flatten().filter_map(Value::as_object_mut) {
                 thread.remove("page");
                 thread.remove("index");
+                if let Some(id) = thread.get("id").and_then(Value::as_str).map(comment_id) {
+                    thread.insert("id".into(), json!(id));
+                }
+                for comment in thread.get_mut("comments").and_then(Value::as_array_mut).into_iter().flatten().filter_map(Value::as_object_mut) {
+                    if let Some(id) = comment.get("id").and_then(Value::as_str).map(comment_id) {
+                        comment.insert("id".into(), json!(id));
+                    }
+                }
                 if let Some(kind) = thread.get("kind").and_then(Value::as_str).map(agent_kind) {
                     thread.insert("kind".into(), json!(kind));
                 }
@@ -756,6 +778,10 @@ pub(crate) fn answer(command: &str, answer: Value, asked: &Value, before: Option
                 // A member that is not set is left out, never null.
                 if field.get("value").is_some_and(Value::is_null) {
                     field.remove("value");
+                }
+                // The flags are booleans of their own, as form.setProps takes them.
+                if let Some(Value::Object(flags)) = field.remove("flags") {
+                    field.extend(flags);
                 }
                 let id = field.get("name").and_then(Value::as_str).and_then(|name| field_id_of(objects, name));
                 if id.is_some() || command == "form.listFields" {
@@ -859,6 +885,9 @@ fn bookmark_ids(item: &mut Value, objects: &Projection) {
     let path: Vec<u64> =
         map.remove("path").and_then(|path| path.as_array().map(|steps| steps.iter().filter_map(Value::as_u64).collect())).unwrap_or_default();
     prepend_id(map, bookmark_id_at(objects, &path));
+    if let Some(open) = map.remove("open") {
+        map.insert("expanded".into(), open);
+    }
     for child in map.get_mut("children").and_then(Value::as_array_mut).into_iter().flatten() {
         bookmark_ids(child, objects);
     }
@@ -1023,12 +1052,12 @@ fn agent_schema(command: &str, schema: &mut Map<String, Value>) {
         "link.edit" => {
             schema.remove("index");
             schema.remove("page");
-            set(schema, "id", id_node("The link's id, as link.list gives it."));
+            set(schema, "id", id_node("The link's id (\"link:…\"), as link.list gives it."));
         }
         "link.delete" => {
             schema.remove("index");
             schema.remove("page");
-            set(schema, "ids", ids_node("The links to delete, by the ids link.list gives.", true));
+            set(schema, "ids", ids_node("The links to delete, by the ids link.list gives (\"link:…\").", true));
         }
         "bookmark.delete" => {
             schema.remove("path");
@@ -1107,7 +1136,7 @@ fn agent_schema(command: &str, schema: &mut Map<String, Value>) {
         }
         "comment.delete" => {
             schema.remove("comment");
-            set(schema, "ids", ids_node("The threads, or replies, to delete, by the ids comment.list gives.", true));
+            set(schema, "ids", ids_node("The threads, or replies, to delete, by the ids comment.list gives (\"comment:…\").", true));
             schema.remove("id");
         }
         "image.edit" => {
@@ -1122,6 +1151,18 @@ fn agent_schema(command: &str, schema: &mut Map<String, Value>) {
             set(schema, "id", id_node("A paragraph's id (\"paragraph:…\", from text.listParagraphs) or a line's (\"line:…\", from text.listLines)."));
         }
         _ => {}
+    }
+    if command.starts_with("comment.") && command != "comment.delete" {
+        if schema.contains_key("id") {
+            set(schema, "id", id_node("The thread's id (\"comment:…\"), as comment.list gives it."));
+        }
+        if schema.contains_key("comment") {
+            set(
+                schema,
+                "comment",
+                json!({ "type": "string", "description": "One reply of the thread, by its id in comment.list's comments (\"comment:…\")." }),
+            );
+        }
     }
     if matches!(command, "comment.add" | "comment.edit" | "link.add" | "link.edit")
         && let Some(width) = schema.remove("width")
@@ -1171,7 +1212,7 @@ const DESCRIPTIONS: &[(&str, &str)] = &[
     ),
     (
         "comment.add",
-        "Start a comment thread; answers its id. kind (default note) picks the markup. A note: anchor {page (the page's id), point {x, y}} and body, as comment.list reads it back. Every other kind: page (the page's id) and its geometry, in points from the top-left of the displayed page, y down. stamp: at [x, y] (its centre) and stamp (approved, completed, confidential, draft, final, forComment, forPublicRelease, informationOnly, notApproved, notForPublicRelease, preliminaryResults, void, accepted, initialHere, rejected, signHere, witness), dynamic for a By … at … line. highlight, underline, strikeout, squiggly, replace: find (text on the page; every match with all: true) or quads; replace also body, the new text. rectangle, oval, textbox: frame. line, arrow: from, to, optional endings [start, end]. ink: strokes [[[x, y], …], …]. polygon, cloud, polyline: points [[x, y], …]. callout: frame (its text box), to, optional knee. caret: at, the insertion point. Style: color, fill, opacity, width, fontSize, icon (a note's: comment, note, help, insert, key, newParagraph, paragraph). Undoable.",
+        "Start a comment thread; answers its id. kind (default note) picks the markup. A note: anchor {page (the page's id), point {x, y}} and body, as comment.list reads it back. Every other kind: page (the page's id) and its geometry, in points from the top-left of the displayed page, y down. stamp: at [x, y] (its centre) and stamp (approved, completed, confidential, draft, final, forComment, forPublicRelease, informationOnly, notApproved, notForPublicRelease, preliminaryResults, void, accepted, initialHere, rejected, signHere, witness), dynamic for a By … at … line. highlight, underline, strikethrough, squiggly, replace: find (text on the page; every match) or quads; replace also body, the new text. rectangle, ellipse, textBox: frame. line, arrow: from, to, optional endings [start, end]. ink: strokes [[[x, y], …], …]. polygon, cloud, polyline: points [[x, y], …]. callout: frame (its text box), to, optional knee. caret: at, the insertion point. Style: color, fill, opacity, strokeWidth, fontSize, icon (a note's: comment, note, help, insert, key, newParagraph, paragraph). Undoable.",
     ),
     (
         "form.setProps",
@@ -1200,11 +1241,11 @@ const DESCRIPTIONS: &[(&str, &str)] = &[
     ),
     (
         "link.list",
-        "Every link: its id (link.edit and link.delete take it), page (its id), frame ({x, y, width, height}, points from the top-left of the page), border (true when the link draws its border), color (in the colour space the file writes it in, as link.edit takes it) and where it goes (url, or toPage: the page's id).",
+        "Every link: its id (\"link:…\"; link.edit and link.delete take it), page (its id), frame ({x, y, width, height}, points from the top-left of the page), border (true when the link draws its border), color (in the colour space the file writes it in, as link.edit takes it) and where it goes (url, or toPage: the page's id).",
     ),
     (
         "link.add",
-        "Add a link over frame on page that opens url or goes to toPage (a page's id); answers the new link's id. Appearance: border (true draws the rectangle), color, width 1-3, highlight none/invert/outline/inset. Undoable.",
+        "Add a link over frame on page that opens url or goes to toPage (a page's id); answers the new link's id (\"link:…\"). Appearance: border (true draws the rectangle), color, strokeWidth 1-3, highlight none/invert/outline/inset. Undoable.",
     ),
     (
         "link.edit",
@@ -1224,7 +1265,7 @@ const DESCRIPTIONS: &[(&str, &str)] = &[
     ),
     (
         "bookmark.list",
-        "The bookmarks in outline order, one page of the list at a time: each with its id (the other bookmark commands take it), title, target page (its id; left out when it goes to none) and open state, and its children. next is the offset of the following page of the list, or null at the end. Bookmarks nested deeper than 33 levels are not listed.",
+        "The bookmarks in outline order, one page of the list at a time: each with its id (the other bookmark commands take it), title, target page (its id; left out when it goes to none) and expanded (shown open), and its children. next is the offset of the following page of the list, or null at the end. Bookmarks nested deeper than 33 levels are not listed.",
     ),
     (
         "bookmark.add",
@@ -1239,7 +1280,7 @@ const DESCRIPTIONS: &[(&str, &str)] = &[
     ("bookmark.setPage", "Point the bookmark with this id at page (a page's id). Undoable."),
     (
         "form.listFields",
-        "Every interactive form field: its id (the form commands take it), name, kind (text, checkbox, radio, combo, list, button, signature), value (left out when empty), options, page (its id), frame ({x, y, width, height}, top-left-origin points) and rotation of its first widget, readOnly and required, fontSize (0: auto), align (left, center or right), and widgets: every widget's page, frame, rotation, tab (its place in the tab order), appearance and, for check boxes and radio buttons, its export value and whether it is on.",
+        "Every interactive form field: its id (the form commands take it), name, kind (text, checkbox, radio, combo, list, button, signature), value (left out when empty), options, page (its id), frame ({x, y, width, height}, top-left-origin points) and rotation of its first widget, readOnly and required, the flags of its kind as booleans (a text field's multiline, scroll, richText, password, fileSelect, spellCheck, comb; a choice field's sort, editable, multiSelect, spellCheck, commitImmediately; a radio group's radiosInUnison), fontSize (0: auto), align (left, center or right), and widgets: every widget's page, frame, rotation, tab (its place in the tab order), appearance and, for check boxes and radio buttons, its export value and whether it is on.",
     ),
     (
         "form.fill",
@@ -1253,7 +1294,7 @@ const DESCRIPTIONS: &[(&str, &str)] = &[
     ("form.deleteField", "Delete the form field with this id and all its widgets. Undoable."),
     (
         "comment.list",
-        "Every comment thread (an annotation other than links, form widgets, pop-ups and replies) in document order: its id (the comment commands take it), anchor {page (the page's id), point, label}, resolved, comments (the thread's first comment, then its replies, each with id, author, name, body and created, ISO 8601 UTC), kind (the word comment.add takes; redaction for a redaction mark), frame ({x, y, width, height}), areas (one rectangle per marked line), color and fill (colour objects in the colour space the file writes them in), reviewState, marked and locked. page (a page's id) lists one page's threads only.",
+        "Every comment thread (an annotation other than links, form widgets, pop-ups and replies) in document order: its id (\"comment:…\"; the comment commands take it), anchor {page (the page's id), point, label}, resolved, comments (the thread's first comment, then its replies, each with id, author, name, body and created, ISO 8601 UTC; author and created left out when the file has none), kind (the word comment.add takes; redaction for a redaction mark), frame ({x, y, width, height}), areas (one rectangle per marked line), color and fill (colour objects in the colour space the file writes them in), reviewState, marked and locked. page (a page's id) lists one page's threads only.",
     ),
     (
         "content.list",

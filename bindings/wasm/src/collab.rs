@@ -700,16 +700,17 @@ mod tests {
         assert!(doc.restore_state(&other, &person()).is_err(), "another document's state is refused");
     }
 
-    /// The KDM object id of the comment whose tool id is `tool`.
+    /// The KDM object id of the comment whose tool id is `tool` (`comment:<id>`).
     fn comment_object(doc: &mut PdfDocument, tool: &str) -> String {
         let state = doc.replicated_state().unwrap();
-        let found = state["objects"].as_object().unwrap().iter().find(|(_, object)| object["$type"] == "Annotation" && object["id"] == tool);
+        let bare = tool.strip_prefix("comment:").unwrap_or(tool);
+        let found = state["objects"].as_object().unwrap().iter().find(|(_, object)| object["$type"] == "Annotation" && object["id"] == bare);
         found.map(|(id, _)| id.clone()).unwrap_or_else(|| panic!("no Annotation with tool id {tool}: {state}"))
     }
 
-    /// The id the kit lists for the comment whose contents are `text`.
+    /// The id the kit lists to an agent for the comment whose contents are `text` (`comment:<id>`).
     fn listed_id(doc: &mut PdfDocument, text: &str) -> String {
-        let listed = doc.execute("comment.list", json!({})).unwrap();
+        let listed = doc.execute_for_agent("comment.list", json!({})).unwrap();
         let found = listed["threads"].as_array().unwrap().iter().find(|comment| comment["comments"][0]["body"] == text).cloned();
         found.and_then(|comment| comment["id"].as_str().map(str::to_owned)).unwrap_or_else(|| panic!("no comment {text}: {listed}"))
     }
@@ -745,17 +746,17 @@ mod tests {
         let described: Value = doc.model_describe().unwrap();
         assert_eq!(described["capability"], "KitObjectModel 1.0", "{described}");
         let load = |doc: &mut PdfDocument, target: &str| -> Value {
-            let request = json!({ "ops": [], "load": [{ "target": target, "fields": ["contents"] }] });
+            let request = json!({ "ops": [], "load": [{ "target": target, "fields": ["body"] }] });
             serde_json::from_str(&doc.model_batch(&request.to_string()).unwrap()).unwrap()
         };
-        assert_eq!(load(&mut doc, &tool)["loaded"][0]["fields"]["contents"], "kept");
+        assert_eq!(load(&mut doc, &tool)["loaded"][0]["fields"]["body"], "kept");
         let object = comment_object(&mut doc, &tool);
         let bytes = doc.save(None).unwrap();
         let (snapshot, blobs) = (doc.snapshot().unwrap(), doc.blobs().unwrap());
         doc.mark_saved();
         let mut reopened = PdfDocument::open_with_replica("Report.pdf", &bytes, &snapshot, &blobs).unwrap();
         assert_eq!(listed_id(&mut reopened, "kept"), tool, "the listed id survives the reopen");
-        assert_eq!(load(&mut reopened, &tool)["loaded"][0]["fields"]["contents"], "kept");
+        assert_eq!(load(&mut reopened, &tool)["loaded"][0]["fields"]["body"], "kept");
         assert_eq!(comment_object(&mut reopened, &tool), object, "the same KDM object behind it");
         assert!(reopened.model_batch("not json").is_err());
     }
@@ -913,7 +914,8 @@ mod tests {
         let mut doc = PdfDocument::open("Report.pdf", &fixture()).unwrap();
         note(&mut doc, 1, "kept");
         note(&mut doc, 2, "gone");
-        let gone = listed_id(&mut doc, "gone");
+        // The editor's comment commands take the annotation's own id.
+        let gone = listed_id(&mut doc, "gone").trim_start_matches("comment:").to_owned();
         let (changes, blobs) = draft_with(&mut doc, |draft| {
             draft.execute("comment.delete", json!({ "id": gone })).unwrap();
         });

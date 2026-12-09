@@ -5,8 +5,8 @@
 
 PDF opens, edits and checks `.pdf` files. The one rule: name every page and object by the `id` a
 read answered for it, and write each value as it is read back. A page is `"page:…"` (`pdf_inspect`
-lists the pages in order); a comment or a link is the id `comment.list` or `link.list` gives; a
-form field `"field:…"` (`form.listFields`); a bookmark `"bookmark:…"` (`bookmark.list`); page
+lists the pages in order); a comment `"comment:…"` (`comment.list`); a link `"link:…"`
+(`link.list`); a form field `"field:…"` (`form.listFields`); a bookmark `"bookmark:…"` (`bookmark.list`); page
 content `"paragraph:…"`, `"image:…"`, `"content:…"` (`object.list`). A number is a page's place
 only where a page goes (`page.move`'s `to`, `page.insertBlank`'s `at`, from 1). Unsure of a
 parameter or a value? Ask: `pdf_commands {"path": …, "query": "comment.add"}` lists a command's
@@ -89,8 +89,9 @@ file (an image to place, a PDF to insert, a file to attach) is not offered.
   pages). Every command that names a page takes its id (`page`, `pages`, `toPage`, a comment's
   `anchor.page`), and every answer names pages by id. A page number is a **position**, from 1, only
   where a page goes: `page.move`'s `to` and `page.insertBlank`'s `at`.
-- **Comments and links** are named by the id `comment.list` and `link.list` give (their annotation's
-  `/NM`). `comment.*` and `link.edit`, `link.delete` take it as `id`; `comment` names one reply.
+- **Comments and links** are named by `"comment:…"` and `"link:…"`, as `comment.list` and
+  `link.list` give them (their annotation's `/NM` after the prefix). `comment.*` and `link.edit`
+  take it as `id`, `comment.delete` and `link.delete` as `ids`; `comment` names one reply.
 - **Form fields** are named by `"field:…"`, as `form.listFields` gives it: `form.fill`'s `values`
   keys, `form.reset` and `form.setProps` `ids`, `id` elsewhere. `name` is a property (its fully
   qualified name), which `form.setProps` can change.
@@ -108,8 +109,8 @@ file (an image to place, a PDF to insert, a file to attach) is not offered.
 - A command that makes something answers its `id` (`ids` when it makes several): `comment.add`,
   `comment.reply`, `fillSign.add`, the `measure.*` that add one, `link.add`, `form.addField`,
   `bookmark.add`, `page.insertBlank`, `page.duplicate`, `page.addText`.
-- Diagnostics name the object in `target.objectId` (a comment's or link's id, a field's
-  `field:…`, else the page's id) and the page it is on (`target.page`, from 1).
+- Diagnostics name the object in `target.objectId` (a comment's `comment:…`, a link's `link:…`, a
+  field's `field:…`, else the page's id) and the page it is on (`target.page`, from 1).
 
 Look at `pdf_commands` for a command's parameters; it lists only what an agent uses. The editor's
 own views and pickers (`view.*`, `comment.goto`, `comment.next`, `edit.find`, `text.select`,
@@ -123,9 +124,10 @@ what to use instead. A new PDF is made with `pdf_create`.
   and 60 points from the top. A rectangle is `{"x", "y", "width", "height"}` in the same space:
   `frame` where a command sets an object's position and size, `area` (a list: `areas`) where it is
   only read. A `frame` a list answers goes back unchanged to the command that moves or resizes the
-  object. Two values use the page's own space instead, and say so: `page.setBox`'s `margins`
-  (before the page's rotation) and the object model's `pdfRect` and `boxes` (PDF user space,
-  `[left, bottom, right, top]` with y up, as the file stores them; no command takes them).
+  object. Two values use the page's own space instead (its media box's top-left corner, y down,
+  before its rotation), which is the same space on a page that is neither turned nor cropped:
+  `page.setBox`'s `margins`, and the object model's frames (an annotation's, a link's and a
+  widget's `frame`, a page's `boxes`), which do not move when the page is turned or cropped.
 - **Four sides** are the object `{"left", "top", "right", "bottom"}`: `page.setBox`'s `margins`,
   `file.setHeaderFooter`'s `margins`, `content.set`'s `crop`.
 - **Colours** are colour objects: `{"rgb": "#RRGGBB"}`, `{"gray": g}` or `{"cmyk": [c, m, y, k]}`
@@ -159,13 +161,13 @@ are the ones the commands take:
 
 | Type | Id | Fields |
 |---|---|---|
-| `Page` (in the root's `pages`, in order) | `page:<id>` | `label`, `width`, `height` (displayed size in points), `rotation`, `boxes` (PDF user space), `annotations`, `links` |
-| `Annotation` (a comment's annotation, in its page's `annotations`) | its `/NM`, as `comment.list` gives it | `kind`, `contents`, `author` (the name), `modified`, `pdfRect`, `color`, `fill`, `opacity`, `width`, `locked`, `reviewState`, `marked`, `replyTo`, `state`, `index` (its place among the page's annotations) |
-| `CommentThread` (in the root's `comments`) | `thread:<id of its annotation>` | `anchor` (`page`, `point` and `label`), `resolved`, `comments`, `annotation` (the id the comment commands take) |
-| `Comment` (in its thread's `comments`) | `comment:<id of its annotation>` | `author` (the person's identity, else the name), `name`, `body`, `created`, `annotation` |
-| `Link` (in its page's `links`) | its `/NM`, as `link.list` gives it | `index`, `pdfRect`, one of `url`, `toPage` (the page's id) and `other` (another action), `border`, `color`, `width`, `highlight` |
-| `Field` (in the root's `fields`) | `field:<id>` | `name` (fully qualified), `kind`, `value`, `default`, `flags`, `maxLength`, `options`, `tooltip`, `appearance`, `align`, `actions`, `widgets` (each `page`, `pdfRect`, `state`, `onState`, `locked`, `hidden`, `rotation`) |
-| `Bookmark` (in the root's `bookmarks`, its children in `children`) | `bookmark:<id>` | `title`, `page` (the page's id), `open` |
+| `Page` (in the root's `pages`, in order) | `page:<id>` | `label`, `width`, `height` (displayed size in points), `rotation`, `boxes` (`media`, `crop`, `bleed`, `trim`, `art`, each a frame), `annotations`, `links` |
+| `Annotation` (a comment's annotation, in its page's `annotations`) | `comment:<id>`, as `comment.list` gives it | `kind`, `body`, `author` (the person's identity, else the name), `name`, `modified`, `frame`, `color`, `fill`, `opacity`, `strokeWidth`, `locked`, `reviewState`, `marked`, `replyTo` (a `comment:…`), `state` |
+| `CommentThread` (in the root's `comments`) | `thread:<id of its annotation>` | `anchor` (`page`, the page's id, `point` and `label`), `resolved`, `comments`, `annotation` (the `comment:…` the comment commands take) |
+| `Comment` (in its thread's `comments`; a part of its thread) | none of its own | `author`, `name`, `body`, `created` (each left out when the file has none), `annotation` |
+| `Link` (in its page's `links`) | `link:<id>`, as `link.list` gives it | `frame`, one of `url`, `toPage` (the page's id) and `other` (another action), `border`, `color`, `strokeWidth`, `highlight` |
+| `Field` (in the root's `fields`) | `field:<id>` | `name` (fully qualified), `kind`, `value`, `default`, `readOnly`, `required` and the flags of its kind (as `form.listFields` reads them), `maxLength`, `options`, `tooltip`, `appearance`, `align`, `actions`, `widgets` (each `page`, `frame`, `state`, `onState`, `locked`, `hidden`, `rotation`) |
+| `Bookmark` (in the root's `bookmarks`, its children in `children`) | `bookmark:<id>` | `title`, `page` (the page's id), `expanded` |
 
 Receipts (`changes`) and `others` name these objects. A comment thread is a top-level comment
 annotation and its replies (`/IRT`, at any depth); state replies set `resolved` and `reviewState`
@@ -179,7 +181,7 @@ Ids that survive another program's save:
   never rewrote is named by its object number (`page:p<number>`).
 - **Comments and links:** their `/NM`. The kit gives one to every comment and link it makes, and
   to every one before a full rewrite of its own; one without is named by its object number
-  (`a<number>`).
+  (`comment:a<number>`, `link:a<number>`).
 - **Fields:** an id in the field's dictionary (the private key `/KitionPDF_Id`): every field the
   kit makes, and every field before a full rewrite of its own; a field without one is named by its
   name (`field:<name>`). A field with an id keeps it when another program renames it (programs
@@ -214,7 +216,7 @@ value. A change to a different, unused field still merges.
 
 | Write | Rests on |
 |---|---|
-| Comment threads by `id`: `comment.edit`, `comment.move`, `comment.resolve`, `comment.setReviewState`, `comment.mark`, `comment.lock`, `comment.reply`, `comment.delete` | The thread's identity (and with `comment`, that reply's), written fields and consumed inputs (a `body` holds the old contents and subtype; new text in a text box also holds its `pdfRect` and `width`, which it refits), for `comment.move` and `frame` its page's geometry; a reply, review state, resolve or check also the `reviewState` it reads and the `pdfRect` (and `color`) it copies |
+| Comment threads by `id`: `comment.edit`, `comment.move`, `comment.resolve`, `comment.setReviewState`, `comment.mark`, `comment.lock`, `comment.reply`, `comment.delete` | The thread's identity (and with `comment`, that reply's), written fields and consumed inputs (a `body` holds the old `body` and kind; new text in a text box also holds its `frame` and `strokeWidth`, which it refits), for `comment.move` and `frame` its page's geometry; a reply, review state, resolve or check also the `reviewState` it reads and the `frame` (and `color`) it copies |
 | `comment.add`, `page.addText`, `fillSign.add`, `measure.setScale` | The page and its geometry (size, rotation, boxes); `comment.add` that finds text: the page's text; a highlight (or other mark of text) by quads: the content under them |
 | `measure.distance`, `measure.perimeter`, `measure.area` | The page, its geometry and its scales (`/VP`, which the reading uses) |
 | `redaction.mark` | By `frame`: the page, its geometry and **the content under the rectangle** (the text lines and images it touches). Finding text: the text of `pages` (every page without). `wholePages`: the pages' geometry |
@@ -258,9 +260,7 @@ Where the guard is blind or coarse:
 - **Page content** (added items, images, paragraphs, lines): its id is a place in the page's
   list, so a write holds
   the item's content as its list shows it, so another edit of the same item refuses even of a
-  member you do not set. Pop-ups and widgets are not projected objects, but adding or removing
-  one before a comment or link shifts its held annotation index, and the write refuses
-  `relocated` before the command runs.
+  member you do not set.
 - **Writes over the whole document** refuse after any change.
 
 ## Workflow
@@ -290,7 +290,7 @@ Where the guard is blind or coarse:
 | Rotate pages | [`page.rotate`](/kits/pdf/commands/page.rotate/) `{ "pages": ["page:p4"], "degrees": 90 }` |
 | Place text on a page | [`page.addText`](/kits/pdf/commands/page.addText/) `{ "page": "page:p4", "at": [72, 60], "text": "..." }` |
 | List and fill form fields | [`form.listFields`](/kits/pdf/commands/form.listFields/), then [`form.fill`](/kits/pdf/commands/form.fill/) `{ "values": { "field:name": "..." } }` |
-| List and delete links | [`link.list`](/kits/pdf/commands/link.list/), then [`link.delete`](/kits/pdf/commands/link.delete/) `{ "id": "<link id>" }` |
+| List and delete links | [`link.list`](/kits/pdf/commands/link.list/), then [`link.delete`](/kits/pdf/commands/link.delete/) `{ "ids": ["link:…"] }` |
 | List comments | [`comment.list`](/kits/pdf/commands/comment.list/) `{ "resolved": false }` (open threads only) |
 | Comment, reply, resolve | [`comment.add`](/kits/pdf/commands/comment.add/) `{ "anchor": { "page": "page:p4", "point": { "x": 72, "y": 60 } }, "body": "..." }`, then [`comment.reply`](/kits/pdf/commands/comment.reply/) `{ "id": "<thread id>", "body": "..." }` and [`comment.resolve`](/kits/pdf/commands/comment.resolve/) `{ "id": "<thread id>" }` |
 | Move page content | [`object.list`](/kits/pdf/commands/object.list/) `{ "page": "page:p4" }`, then [`object.move`](/kits/pdf/commands/object.move/) `{ "ids": ["paragraph:p4/1"], "offset": [0, 12] }` |
@@ -301,14 +301,14 @@ Where the guard is blind or coarse:
 `pdf_check` on `link.pdf` answers
 
 ```json
-{ "code": "pdf.broken-link", "severity": "error", "target": { "objectId": "a6", "page": 1 },
-  "fix": { "command": "link.delete", "params": { "id": "a6" } } }
+{ "code": "pdf.broken-link", "severity": "error", "target": { "objectId": "link:a6", "page": 1 },
+  "fix": { "command": "link.delete", "params": { "ids": ["link:a6"] } } }
 ```
 
 Run the fix as it is:
 
 ```json
-pdf_run { "path": "link.pdf", "steps": [{ "command": "link.delete", "params": { "id": "a6" } }] }
+pdf_run { "path": "link.pdf", "steps": [{ "command": "link.delete", "params": { "ids": ["link:a6"] } }] }
 ```
 
 `pdf_check` then reports no error.

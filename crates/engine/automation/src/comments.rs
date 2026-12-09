@@ -355,10 +355,16 @@ impl Automation {
                 // text colour), its text marks, and whether the view hides it.
                 let drawn = all.iter().find(|c| c.page == thread.page && c.index + 1 == thread.index);
                 let mut entry = thread.tool_json();
+                // The editor names a page by its number (an agent reads its id).
+                entry["anchor"]["page"] = json!((thread.page + 1).to_string());
                 entry["page"] = json!(thread.page + 1);
                 entry["index"] = json!(thread.index);
-                if let Some(kind) = field("kind") {
-                    entry["kind"] = kind;
+                // The editor's word for the kind (`textbox`), which its comment.add takes; the
+                // object model reads the vocabulary's (`textBox`), as an agent's calls take it.
+                if let Some(kind) =
+                    field("kind").and_then(|kind| kind.as_str().map(|kind| kition_pdf_engine::projection::engine_kind(kind).to_owned()))
+                {
+                    entry["kind"] = json!(kind);
                 }
                 entry["frame"] = crate::xywh_f32(thread.rect);
                 // The colours comment.edit's `color` and `fill` set, in the colour space the file

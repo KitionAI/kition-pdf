@@ -228,7 +228,7 @@ pub fn as_agent(doc: &PdfDocument, step: &Value) -> Value {
         "link.edit" | "link.delete" if params.contains_key("index") => {
             let (page, index) = (params.remove("page").unwrap(), params.remove("index").unwrap());
             let link = objects.link_at(page.as_u64().unwrap(), index.as_u64().unwrap()).unwrap_or_else(|| panic!("no link {page}/{index}")).1;
-            params.insert("id".into(), json!(link.id));
+            params.insert("id".into(), json!(format!("link:{}", link.id)));
         }
         "comment.delete" if params.contains_key("id") => {
             let id = params.remove("id").unwrap();
@@ -331,6 +331,27 @@ pub fn as_agent(doc: &PdfDocument, step: &Value) -> Value {
             }
         }
         _ => {}
+    }
+    // A comment and a link are `comment:<id>` and `link:<id>`.
+    let prefixed = |prefix: &str, id: &mut Value| {
+        if let Some(bare) = id.as_str().filter(|id| !id.starts_with(prefix)) {
+            *id = json!(format!("{prefix}{bare}"));
+        }
+    };
+    if command.starts_with("comment.") {
+        for key in ["id", "comment"] {
+            if let Some(id) = params.get_mut(key) {
+                prefixed("comment:", id);
+            }
+        }
+        for id in params.get_mut("ids").and_then(Value::as_array_mut).into_iter().flatten() {
+            prefixed("comment:", id);
+        }
+    }
+    if command.starts_with("link.") {
+        if let Some(id) = params.get_mut("id") {
+            prefixed("link:", id);
+        }
     }
     // Several deleted at once, by `ids`; a stroke's width is `strokeWidth`; kinds are the
     // vocabulary's words; a field's flags are its own members; options are {value, label}.

@@ -247,7 +247,7 @@ fn flat(objects: &kition_pdf_engine::projection::Projection) -> BTreeMap<String,
     for (at, page) in objects.pages.iter().enumerate() {
         out.insert(page_tool_id(&page.id), (page.fields.clone(), "pdf".to_owned(), at));
         for (place, comment) in page.comments.iter().enumerate() {
-            out.insert(comment.id.clone(), (comment.fields.clone(), page_tool_id(&page.id), place));
+            out.insert(kition_pdf_engine::projection::comment_tool_id(&comment.id), (comment.fields.clone(), page_tool_id(&page.id), place));
         }
     }
     for (at, field) in objects.fields.iter().enumerate() {
@@ -345,8 +345,11 @@ fn a_seeded_sample_of_writes_holds_every_object_it_changes() {
                     changed_any = true;
                     let holds = premise.and_then(|premise| premise.fields.clone());
                     // Check the supplied output as well as the hold on the value replaced.
-                    if command == "comment.edit" && params["id"].as_str() == Some(id.as_str()) && params.get("body").is_some() {
-                        assert_eq!(now[id].0["contents"], params["body"]);
+                    if command == "comment.edit"
+                        && params["id"].as_str().map(kition_pdf_engine::projection::comment_tool_id).as_deref() == Some(id.as_str())
+                        && params.get("body").is_some()
+                    {
+                        assert_eq!(now[id].0["body"], params["body"]);
                     }
                     let unheld: Vec<&String> = match (premise, &holds) {
                         (None, _) => fields.iter().collect(),
@@ -386,24 +389,24 @@ fn expected() -> Vec<Expected> {
     vec![
         // comments.rs comment.edit: comment_target (the thread's id; no page is named), then each
         // set member. comment.move converts its point through the page's geometry.
-        ("comment.edit", json!({ "id": "comment:2/1", "body": "x" }), &[("comment:2/1", &["contents", "kind"])], &[]),
+        ("comment.edit", json!({ "id": "comment:2/1", "body": "x" }), &[("comment:2/1", &["body", "kind"])], &[]),
         (
             "comment.move",
             json!({ "id": "comment:2/1", "anchor": { "point": { "x": 105, "y": 105 } } }),
-            &[("page:2", G), ("comment:2/1", &["pdfRect"])],
+            &[("page:2", G), ("comment:2/1", &["frame"])],
             &[],
         ),
-        ("comment.edit", json!({ "id": "comment:1/1", "opacity": 0.5, "width": 2 }), &[("comment:1/1", &["opacity", "width"])], &[]),
+        ("comment.edit", json!({ "id": "comment:1/1", "opacity": 0.5, "width": 2 }), &[("comment:1/1", &["opacity", "strokeWidth"])], &[]),
         (
             "comment.setReviewState",
             json!({ "id": "comment:1/1", "reviewState": "accepted" }),
-            &[("comment:1/1", &["reviewState", "pdfRect", "color"])],
+            &[("comment:1/1", &["reviewState", "frame", "color"])],
             &[],
         ),
-        ("comment.mark", json!({ "id": "comment:3/1", "marked": true }), &[("comment:3/1", &["marked", "pdfRect"])], &[]),
+        ("comment.mark", json!({ "id": "comment:3/1", "marked": true }), &[("comment:3/1", &["marked", "frame"])], &[]),
         ("comment.lock", json!({ "id": "comment:3/1", "locked": true }), &[("comment:3/1", &["locked"])], &[]),
         ("comment.delete", json!({ "id": "comment:3/1" }), &[("comment:3/1", &["*"])], &[]),
-        ("comment.reply", json!({ "id": "comment:2/1", "body": "r" }), &[("comment:2/1", &["pdfRect", "color"])], &[]),
+        ("comment.reply", json!({ "id": "comment:2/1", "body": "r" }), &[("comment:2/1", &["frame", "color"])], &[]),
         // comments.rs comment.add: the page, a point converted through its geometry; `find` reads its text.
         ("comment.add", json!({ "page": 2, "kind": "note", "at": [300, 300], "body": "n" }), &[("page:2", G)], &[]),
         ("comment.add", json!({ "page": 1, "kind": "highlight", "find": "Page" }), &[("page:1", G)], &["text"]),
@@ -426,7 +429,7 @@ fn expected() -> Vec<Expected> {
             &["calculations"],
         ),
         ("form.setProps", json!({ "field": "F3", "tooltip": "t" }), &[("field:F3", &["tooltip", "name"])], &[]),
-        ("form.setProps", json!({ "field": "F1", "required": true }), &[("field:F1", &["flags", "name"])], &[]),
+        ("form.setProps", json!({ "field": "F1", "required": true }), &[("field:F1", &["required", "name"])], &[]),
         ("form.setProps", json!({ "field": "F2", "maxLength": 5 }), &[("field:F2", &["maxLength", "name"])], &[]),
         ("form.deleteField", json!({ "field": "F1" }), &[("field:F1", &["*"])], &[]),
         (
@@ -488,10 +491,10 @@ fn as_expected(held: &Under, objects: &kition_pdf_engine::projection::Projection
             if page_tool_id(&page.id) == id {
                 return format!("page:{}", number + 1);
             }
-            if let Some(comment) = page.comments.iter().find(|comment| comment.id == id) {
+            if let Some(comment) = page.comments.iter().find(|comment| kition_pdf_engine::projection::comment_tool_id(&comment.id) == id) {
                 return format!("comment:{}/{}", number + 1, comment.index);
             }
-            if let Some(link) = page.links.iter().find(|link| link.id == id) {
+            if let Some(link) = page.links.iter().find(|link| kition_pdf_engine::projection::link_tool_id(&link.id) == id) {
                 return format!("link:{}/{}", number + 1, link.index);
             }
         }

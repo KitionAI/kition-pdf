@@ -80,7 +80,7 @@ try {
     const before = await outputs()
     assert(before.every(Boolean))
     for (const kind of ['caret', 'selection', 'lease']) {
-      await peers([{ ...ada, selection: kind === 'selection' ? [id] : [], ...(kind === 'caret' && { caret: { object: id, field: 'contents', offset: 2 } }) }], kind === 'lease' ? [held(scope)] : [])
+      await peers([{ ...ada, selection: kind === 'selection' ? [id] : [], ...(kind === 'caret' && { caret: { object: id, field: 'body', offset: 2 } }) }], kind === 'lease' ? [held(scope)] : [])
       const mark = kit.locator('[data-mark="' + kind + '"]').first()
       await mark.waitFor({ state: 'visible', timeout: 3500 })
       if (kind === 'caret') assert.equal(await mark.textContent(), ada.name)

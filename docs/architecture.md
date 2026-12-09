@@ -119,14 +119,16 @@ value):
   `toPage` and `other`.
 - Lengths (widths, a page's size, rectangles) are points. A page's `width` and `height` are its
   displayed size, after `/Rotate` and `/UserUnit`.
-- Two spaces, named apart. A rectangle the file stores is `pdfRect` (an annotation's, a link's, a
-  widget's) and a page's `boxes`: PDF user space, `[left, bottom, right, top]` from the origin of
-  the unrotated page, y up, rounded to 0.001 pt, as the file stores it. The premise guard compares
-  these with what an agent saw, and a page turned or cropped since does not change them. Every tool
-  reports and takes view space instead (a thread's anchor point too): points from the top-left
-  corner of the displayed page, y down, after `/Rotate`, rounded to 0.01 pt
-  (`projection::PageGeometry`). The tools never give a user-space rectangle; the object model
-  gives one only as `pdfRect` or `boxes`.
+- Frames. Every rectangle the object model reads (an annotation's, a link's and a widget's
+  `frame`, a page's `boxes`) is `{x, y, width, height}` in points from the top-left corner of the
+  page's media box, y down, before `/Rotate`, after `/UserUnit`, rounded to 0.01 pt
+  (`projection::frame`). On a page neither turned nor cropped that is the view space every tool
+  reports and takes (points from the top-left corner of the displayed page, y down, after
+  `/Rotate`, `projection::PageGeometry`); a thread's anchor point is in view space. A frame does
+  not move when its page is turned or cropped: the premise guard compares frames with what an
+  agent saw, so a page turned or cropped since changes nothing on it. The file's own `/Rect`
+  (`[left, bottom, right, top]` in PDF user space, y up) stays in the code that reads and writes
+  the file.
 - Angles are degrees clockwise: a page's `rotation`, and a widget's `rotation` (the file's
   `/MK /R` turns counterclockwise; the projection converts it). A field's choices are objects,
   `{ "value": <export value>, "label": <text shown> }`.

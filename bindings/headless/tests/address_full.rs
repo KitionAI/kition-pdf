@@ -352,7 +352,7 @@ async fn unavailable_stored_id_addresses_are_rejected() {
     let p = &objects.pages[1];
     // A link is named by its id, and `link.edit` takes it as its target (`on`): the step edits
     // that link (by page and index it took no `on`, and was refused like the others).
-    let link = p.links[0].id.clone();
+    let link = format!("link:{}", p.links[0].id);
     let f = Fixture::from_bytes(&bytes, Default::default());
     let (_, basis) = f.inspect().await;
     f.ok("run", json!({"basis":basis,"steps":[{"command":"link.edit","params":{"url":"https://example.org/mine"},"on":[link]}]})).await;
