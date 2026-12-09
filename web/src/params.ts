@@ -179,9 +179,9 @@ export function parseValue(node: ParamNode, text: string): Parsed {
     }
     default:
       if (trimmed === '') return { value: undefined }
-      // A colour: `#RRGGBB` (or `none` where the parameter takes it).
+      // A colour: `#RRGGBB` (or `none`, written as null, where the parameter takes no colour).
       if (isColor(node) && /^#?[0-9a-f]{6}$/i.test(trimmed)) return { value: { rgb: `#${trimmed.replace(/^#/, '').toUpperCase()}` } }
-      if (isColor(node) && trimmed === 'none') return { value: 'none' }
+      if (isColor(node) && trimmed === 'none') return { value: null }
       // A rectangle: `x, y, width, height`.
       if (isFrame(node) && !trimmed.startsWith('{')) {
         const numbers = numbersOf(trimmed, false)

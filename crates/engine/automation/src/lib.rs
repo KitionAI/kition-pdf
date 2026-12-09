@@ -328,21 +328,21 @@ impl Automation {
                 let title = a.str("title")?.to_string();
                 self.apply(&a, Edit::AddBookmark { parent, index, title, page })?
             }
-            "bookmark_rename" => {
+            "bookmark.rename" => {
                 let (path, title) = (a.path("path")?, a.str("title")?.to_string());
                 self.apply(&a, Edit::RenameBookmark { path, title })?
             }
-            "bookmark_delete" => {
+            "bookmark.delete" => {
                 let path = a.path("path")?;
                 self.apply(&a, Edit::DeleteBookmark { path })?
             }
-            "bookmark_move" => {
+            "bookmark.move" => {
                 let from = a.path("path")?;
                 let to_parent = a.opt_path("parent")?.unwrap_or_default();
                 let index = a.opt_int("position")?.map_or(usize::MAX, |p| (p.max(1) - 1) as usize);
                 self.apply(&a, Edit::MoveBookmark { from, to_parent, index })?
             }
-            "bookmark_set_page" => {
+            "bookmark.setPage" => {
                 let (path, page) = (a.path("path")?, self.page(&a)?);
                 self.apply(&a, Edit::SetBookmarkPage { path, page })?
             }
@@ -524,10 +524,6 @@ impl Automation {
                     width: a.opt_num("width")?,
                     ..Default::default()
                 };
-                let (dx, dy) = (a.opt_num("dx")?, a.opt_num("dy")?);
-                if dx.is_some() || dy.is_some() {
-                    style.offset = Some([dx.unwrap_or(0.0), dy.unwrap_or(0.0)]);
-                }
                 if let Some(f) = a.opt_str("fontFamily")? {
                     let family = match f {
                         "helvetica" => kition_pdf_engine::FontFamily::Helvetica,
@@ -579,7 +575,7 @@ impl Automation {
                     .doc(&a)?
                     .audit_space()
                     .iter()
-                    .map(|u| json!({ "category": u.category.label(), "bytes": u.bytes, "percent": (u.percent * 100.0).round() / 100.0 }))
+                    .map(|u| json!({ "category": u.category.label(), "bytes": u.bytes, "share": (u.percent * 100.0).round() / 10_000.0 }))
                     .collect();
                 json!({ "categories": rows })
             }
@@ -1054,9 +1050,9 @@ impl Automation {
                     hf.font_size = s;
                 }
                 hf.color = color("color", hf.color)?;
-                if let Some(m) = a.get("margins").and_then(Value::as_array) {
-                    let m: Vec<f64> = m.iter().filter_map(Value::as_f64).collect();
-                    hf.margins = <[f64; 4]>::try_from(m).map_err(|_| ToolError::InvalidArgs("margins must be 4 numbers".into()))?;
+                // The engine keeps them top, bottom, left, right.
+                if let Some([left, top, right, bottom]) = a.sides("margins")? {
+                    hf.margins = [top, bottom, left, right];
                 }
                 if let Some(s) = a.opt_int("startNumber")? {
                     hf.start_number = s.clamp(1, u32::MAX as i64) as u32;
@@ -1219,15 +1215,12 @@ impl Automation {
                 PageBox::from_name(b).ok_or_else(|| ToolError::InvalidArgs(format!("pageBox got {b:?}; it takes crop, trim, bleed, art or media")))?
             }
         };
-        let nums = |key: &str| -> Result<Option<[f64; 4]>> {
-            a.get(key)
-                .map(|v| {
-                    let v: Vec<f64> = v.as_array().map(|x| x.iter().filter_map(Value::as_f64).collect()).unwrap_or_default();
-                    <[f64; 4]>::try_from(v).map_err(|_| ToolError::InvalidArgs(format!("{key} must be 4 numbers")))
-                })
-                .transpose()
-        };
-        let spec = match (nums("margins")?, a.frame("frame")?) {
+        // The engine keeps margins left, bottom, right, top, in the page's own (unrotated) space.
+        let margins = a.sides("margins")?.map(|[left, top, right, bottom]| [left, bottom, right, top]);
+        if margins.is_some_and(|m| m.iter().any(|side| *side < 0.0)) {
+            return Err(ToolError::InvalidArgs("margins are distances from the media box: none is below 0".into()));
+        }
+        let spec = match (margins, a.frame("frame")?) {
             (Some(_), Some(_)) => return Err(ToolError::InvalidArgs("pass margins or frame, not both".into())),
             (Some(m), None) => BoxSpec::Margins(m),
             (None, Some(r)) => {
@@ -1672,10 +1665,10 @@ impl Automation {
     fn text_find(&mut self, a: &Args) -> Result<Value> {
         let doc = self.doc(a)?;
         let (id, n) = (doc.id, doc.info.pages.len());
-        let query = a.str("query")?;
+        let query = a.str("text")?;
         let limit = a.opt_int("limit")?.unwrap_or(500).max(1) as usize;
-        let case_sensitive = a.opt_bool("caseSensitive")?.unwrap_or(false);
-        let whole_words = a.opt_bool("wholeWords")?.unwrap_or(false);
+        let case_sensitive = a.opt_bool("matchCase")?.unwrap_or(false);
+        let whole_words = a.opt_bool("wholeWord")?.unwrap_or(false);
         let context = a.opt_int("context")?.map(|c| c.clamp(0, 80) as usize);
         let texts = self.page_texts(id, &(0..n).collect::<Vec<_>>())?;
         let mut matches = Vec::new();
@@ -1696,7 +1689,7 @@ impl Automation {
                 matches.push(found);
             }
         }
-        Ok(json!({ "query": query, "count": matches.len(), "matches": matches }))
+        Ok(json!({ "text": query, "count": matches.len(), "matches": matches }))
     }
 
     fn command_list(&self, a: &Args) -> Result<Value> {

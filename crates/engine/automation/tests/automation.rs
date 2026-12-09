@@ -114,13 +114,13 @@ fn find_matches_case_and_whole_words_when_asked() {
     let mut a = auto(&dir);
     let doc = ok(&mut a, "doc_open", json!({ "path": "a.pdf" }))["doc"].as_u64().unwrap();
     let count = |a: &mut Automation, args: Value| ok(a, "text.find", args)["count"].as_u64().unwrap();
-    assert_eq!(count(&mut a, json!({ "doc": doc, "query": "page 2" })), 1, "case-insensitive by default");
-    assert_eq!(count(&mut a, json!({ "doc": doc, "query": "page 2", "caseSensitive": true })), 0);
-    assert_eq!(count(&mut a, json!({ "doc": doc, "query": "Page 2", "caseSensitive": true })), 1);
-    assert_eq!(count(&mut a, json!({ "doc": doc, "query": "Pag" })), 3, "a part of a word matches by default");
-    assert_eq!(count(&mut a, json!({ "doc": doc, "query": "Pag", "wholeWords": true })), 0);
-    assert_eq!(count(&mut a, json!({ "doc": doc, "query": "Page", "wholeWords": true })), 3);
-    assert!(a.call("text.find", &json!({ "doc": doc, "query": "Page", "wholeWords": "yes" })).is_err());
+    assert_eq!(count(&mut a, json!({ "doc": doc, "text": "page 2" })), 1, "case-insensitive by default");
+    assert_eq!(count(&mut a, json!({ "doc": doc, "text": "page 2", "matchCase": true })), 0);
+    assert_eq!(count(&mut a, json!({ "doc": doc, "text": "Page 2", "matchCase": true })), 1);
+    assert_eq!(count(&mut a, json!({ "doc": doc, "text": "Pag" })), 3, "a part of a word matches by default");
+    assert_eq!(count(&mut a, json!({ "doc": doc, "text": "Pag", "wholeWord": true })), 0);
+    assert_eq!(count(&mut a, json!({ "doc": doc, "text": "Page", "wholeWord": true })), 3);
+    assert!(a.call("text.find", &json!({ "doc": doc, "text": "Page", "wholeWord": "yes" })).is_err());
 }
 
 #[test]
@@ -139,7 +139,7 @@ fn open_inspect_render_and_find() {
 
     assert_eq!(page_text(&mut a, doc), ["Page 1", "Page 2", "Page 3"]);
 
-    let found = ok(&mut a, "text.find", json!({ "doc": doc, "query": "page  2" }));
+    let found = ok(&mut a, "text.find", json!({ "doc": doc, "text": "page  2" }));
     assert_eq!(found["count"], 1);
     assert_eq!(found["matches"][0]["page"], 2);
     let rect = corners(&found["matches"][0]["areas"][0]);
@@ -206,7 +206,7 @@ fn file_print_answers_the_pdf_to_print() {
     assert_eq!(pages_of(&mut a, &all, "all.pdf"), n);
     assert_eq!(n, 2, "the edit is in what prints");
     assert_eq!(ok(&mut a, "file.properties", json!({ "doc": doc }))["document"]["dirty"], true, "printing saves nothing");
-    let some = ok(&mut a, "file.print", json!({ "doc": doc, "pages": "2" }));
+    let some = ok(&mut a, "file.print", json!({ "doc": doc, "pages": [2] }));
     assert_eq!(pages_of(&mut a, &some, "some.pdf"), 1);
 }
 
@@ -246,7 +246,7 @@ fn edit_find_steps_through_matches_and_searches_again_after_a_change() {
     let (count, current, page, found) = full(&mut a, json!({ "text": "page", "page": 2 }));
     assert_eq!((count, current, page), (3, 2, Some(2)), "{found}");
     assert_eq!(found["matches"].as_array().unwrap().len(), 3);
-    let reference = ok(&mut a, "text.find", json!({ "doc": doc, "query": "page" }));
+    let reference = ok(&mut a, "text.find", json!({ "doc": doc, "text": "page" }));
     assert_eq!(found["match"]["areas"], reference["matches"][1]["areas"], "areas as text.find gives them");
     // Next, then wrap round to the first.
     assert_eq!(find(&mut a, json!({ "text": "page" })), (3, 3, Some(3)));
@@ -687,9 +687,9 @@ fn parallel_text_extraction_keeps_page_order_and_follows_edits() {
     let doc = ok(&mut a, "doc_open", json!({ "path": "long.pdf" }))["doc"].as_u64().unwrap();
     let expected: Vec<String> = (1..=40).map(|i| format!("Page {i}")).collect();
     assert_eq!(page_text(&mut a, doc), expected);
-    assert_eq!(ok(&mut a, "text.find", json!({ "doc": doc, "query": "page 3" }))["count"], 11); // 3, 30–39
+    assert_eq!(ok(&mut a, "text.find", json!({ "doc": doc, "text": "page 3" }))["count"], 11); // 3, 30–39
     ok(&mut a, "page.delete", json!({ "doc": doc, "pages": [3] }));
-    assert_eq!(ok(&mut a, "text.find", json!({ "doc": doc, "query": "page 3" }))["count"], 10);
+    assert_eq!(ok(&mut a, "text.find", json!({ "doc": doc, "text": "page 3" }))["count"], 10);
     assert_eq!(page_text(&mut a, doc)[2], "Page 4");
 }
 
@@ -702,18 +702,18 @@ fn bookmarks_through_tools() {
     ok(&mut a, "bookmark.add", json!({ "doc": doc, "title": "Intro", "page": 1 }));
     ok(&mut a, "bookmark.add", json!({ "doc": doc, "title": "Body", "page": 2 }));
     ok(&mut a, "bookmark.add", json!({ "doc": doc, "title": "Detail", "page": 3, "parent": [2] }));
-    ok(&mut a, "bookmark_move", json!({ "doc": doc, "path": [1], "parent": [2], "position": 1 })); // Intro under Body
-    ok(&mut a, "bookmark_rename", json!({ "doc": doc, "path": [1, 2], "title": "Details" }));
-    ok(&mut a, "bookmark_set_page", json!({ "doc": doc, "path": [1, 1], "page": 3 }));
+    ok(&mut a, "bookmark.move", json!({ "doc": doc, "path": [1], "parent": [2], "position": 1 })); // Intro under Body
+    ok(&mut a, "bookmark.rename", json!({ "doc": doc, "path": [1, 2], "title": "Details" }));
+    ok(&mut a, "bookmark.setPage", json!({ "doc": doc, "path": [1, 1], "page": 3 }));
     let list = ok(&mut a, "bookmark.list", json!({ "doc": doc }))["bookmarks"].clone();
     assert_eq!(list[0]["title"], "Body");
     assert_eq!(list[0]["children"][0]["title"], "Intro");
     assert_eq!(list[0]["children"][0]["page"], 3);
     assert_eq!(list[0]["children"][0]["path"], json!([1, 1]));
     assert_eq!(list[0]["children"][1]["title"], "Details");
-    assert!(matches!(a.call("bookmark_delete", &json!({ "doc": doc, "path": [9] })), Err(ToolError::Failed(_))));
-    assert!(matches!(a.call("bookmark_delete", &json!({ "doc": doc, "path": [0] })), Err(ToolError::InvalidArgs(_))));
-    ok(&mut a, "bookmark_delete", json!({ "doc": doc, "path": [1, 1] }));
+    assert!(matches!(a.call("bookmark.delete", &json!({ "doc": doc, "path": [9] })), Err(ToolError::Failed(_))));
+    assert!(matches!(a.call("bookmark.delete", &json!({ "doc": doc, "path": [0] })), Err(ToolError::InvalidArgs(_))));
+    ok(&mut a, "bookmark.delete", json!({ "doc": doc, "path": [1, 1] }));
     ok(&mut a, "doc_save", json!({ "doc": doc, "path": "marked.pdf" }));
     let mut b = auto(&dir);
     let re = ok(&mut b, "doc_open", json!({ "path": "marked.pdf" }))["doc"].as_u64().unwrap();
@@ -975,9 +975,9 @@ fn comments_through_tools() {
     let undo = ok(&mut a, "edit_undo", json!({ "doc": doc }));
     assert_eq!(undo["undone"], "Edit comment");
     ok(&mut a, "edit_redo", json!({ "doc": doc }));
-    // Rectangles, ovals and polygons take a fill; "none" removes it. Lines have none.
+    // Rectangles, ovals and polygons take a fill; null removes it. Lines have none.
     ok(&mut a, "comment.edit", json!({ "doc": doc, "id": rect_id, "fill": { "rgb": "#FFEF00" } }));
-    ok(&mut a, "comment.edit", json!({ "doc": doc, "id": rect_id, "fill": "none" }));
+    ok(&mut a, "comment.edit", json!({ "doc": doc, "id": rect_id, "fill": null }));
     assert!(matches!(a.call("comment.edit", &json!({ "doc": doc, "id": rect_id, "fill": { "rgb": "mauve" } })), Err(ToolError::InvalidArgs(_))));
     let arrow = ok(&mut a, "comment.list", json!({ "doc": doc, "page": 3 }))["threads"][0].clone();
     assert!(matches!(a.call("comment.edit", &json!({ "doc": doc, "id": arrow["id"], "fill": { "rgb": "#E32222" } })), Err(ToolError::Failed(_))));
@@ -1211,7 +1211,7 @@ fn forms_through_tools() {
     assert_eq!(get(text["name"].as_str().unwrap()), "Filled by an agent");
     // The page shows it.
     let page = text["page"].as_u64().unwrap();
-    let found = ok(&mut a, "text.find", json!({ "doc": doc, "query": "Filled by an agent" }));
+    let found = ok(&mut a, "text.find", json!({ "doc": doc, "text": "Filled by an agent" }));
     assert_eq!(found["count"], 1, "rendered on page {page}");
     assert!(matches!(a.call("form.fill", &json!({ "doc": doc, "values": { "no such field": "x" } })), Err(ToolError::Failed(_))));
     ok(&mut a, "form.reset", json!({ "doc": doc }));
@@ -1261,7 +1261,7 @@ fn orphan_form_fields_through_tools() {
     let alpha = after["fields"].as_array().unwrap().iter().find(|f| f["name"] == "alpha").unwrap();
     assert_eq!(alpha["value"], "Filled by an agent");
     // The page shows it.
-    assert_eq!(ok(&mut a, "text.find", json!({ "doc": doc, "query": "Filled by an agent" }))["count"], 1);
+    assert_eq!(ok(&mut a, "text.find", json!({ "doc": doc, "text": "Filled by an agent" }))["count"], 1);
     // The leniency is not silent: the repair note names the adopted fields.
     let info = ok(&mut a, "file.properties", json!({ "doc": doc }));
     assert!(info["repairs"].as_array().unwrap().iter().any(|r| r.as_str().unwrap_or("").contains("page annotations")), "{}", info["repairs"]);
@@ -1280,7 +1280,7 @@ fn duplicating_and_cropping_through_tools() {
     assert_eq!(r["pages"], 4);
     assert_eq!(page_text(&mut a, doc), ["Page 1", "Page 2", "Page 2", "Page 3"]);
     // Crop page 1 by margins, page 2 to a frame drawn from the top-left.
-    let r = ok(&mut a, "page.setBox", json!({ "doc": doc, "pages": [1], "margins": [10, 20, 30, 40] }));
+    let r = ok(&mut a, "page.setBox", json!({ "doc": doc, "pages": [1], "margins": { "left": 10, "top": 40, "right": 30, "bottom": 20 } }));
     assert_eq!(r["pageSizes"][0], json!([160.0, 240.0]));
     let r = ok(&mut a, "page.setBox", json!({ "doc": doc, "pages": [2], "frame": { "x": 0, "y": 0, "width": 100, "height": 150 } }));
     assert_eq!(r["pageSizes"][1], json!([100.0, 150.0]));
@@ -1288,7 +1288,10 @@ fn duplicating_and_cropping_through_tools() {
     // Reset and errors.
     let r = ok(&mut a, "page.setBox", json!({ "doc": doc, "pages": [1] }));
     assert_eq!(r["pageSizes"][0], json!([200.0, 300.0]));
-    assert!(matches!(a.call("page.setBox", &json!({ "doc": doc, "margins": [150, 0, 150, 0] })), Err(ToolError::Failed(_))));
+    assert!(matches!(
+        a.call("page.setBox", &json!({ "doc": doc, "margins": { "left": 150, "top": 0, "right": 150, "bottom": 0 } })),
+        Err(ToolError::Failed(_))
+    ));
     assert!(matches!(
         a.call("page.setBox", &json!({ "doc": doc, "frame": { "x": 0, "y": 0, "width": 10, "height": 10 } })),
         Err(ToolError::InvalidArgs(_))
@@ -1421,10 +1424,12 @@ fn editing_existing_text_through_tools() {
     );
     let p = &ok(&mut a, "text.listParagraphs", json!({ "doc": doc, "page": 3 }))["paragraphs"][0];
     assert_eq!((p["text"].as_str(), p["baseFont"].as_str(), p["fontSize"].as_f64()), (Some("Part three"), Some("Times-Bold"), Some(20.0)));
-    // Moved 15 pt right and 10 pt down (dy is up; the listing's area is measured from the top).
+    // Moved 15 pt right and 10 pt down by object.move, the one way to move page content (y down,
+    // as the listing's area); text.edit has no offset of its own.
     let rect = |p: &serde_json::Value| -> Vec<f64> { corners(&p["area"]) };
     let before = rect(p);
-    ok(&mut a, "text.edit", json!({ "doc": doc, "page": 3, "paragraph": 1, "dx": 15, "dy": -10 }));
+    assert!(matches!(a.call("text.edit", &json!({ "doc": doc, "page": 3, "paragraph": 1, "dx": 15 })), Err(ToolError::InvalidArgs(_))));
+    ok(&mut a, "object.move", json!({ "doc": doc, "page": 3, "objects": [{ "kind": "text", "index": 1 }], "offset": [15, 10] }));
     let p = ok(&mut a, "text.listParagraphs", json!({ "doc": doc, "page": 3 }))["paragraphs"][0].clone();
     let after = rect(&p);
     assert!((after[0] - before[0] - 15.0).abs() < 0.5 && (after[1] - before[1] - 10.0).abs() < 0.5, "{before:?} → {after:?}");
@@ -1578,8 +1583,8 @@ fn auditing_space_through_tools() {
     let doc = ok(&mut a, "doc_open", json!({ "path": "a.pdf" }))["doc"].as_u64().unwrap();
     let r = ok(&mut a, "file.auditSpace", json!({ "doc": doc }));
     let rows = r["categories"].as_array().unwrap();
-    let total: f64 = rows.iter().map(|x| x["percent"].as_f64().unwrap()).sum();
-    assert!((total - 100.0).abs() < 0.1, "{r}");
+    let total: f64 = rows.iter().map(|x| x["share"].as_f64().unwrap()).sum();
+    assert!((total - 1.0).abs() < 0.001, "{r}");
     let content = rows.iter().find(|x| x["category"] == "Content Streams").unwrap();
     assert!(content["bytes"].as_u64().unwrap() > 0, "{r}");
 }
@@ -2090,7 +2095,7 @@ fn redacting_selected_text_through_quads() {
     let mut a = auto(&dir);
     let doc = ok(&mut a, "file.new", json!({ "from": "text", "path": "memo.txt" }))["doc"].as_u64().unwrap();
     // What a person selected, as text.find (and text.select) answer it: page-local rectangles.
-    let found = ok(&mut a, "text.find", json!({ "doc": doc, "query": "private" }));
+    let found = ok(&mut a, "text.find", json!({ "doc": doc, "text": "private" }));
     let rect: Vec<f64> = corners(&found["matches"][0]["areas"][0]);
     let quad = json!([rect[0], rect[1], rect[2], rect[1], rect[0], rect[3], rect[2], rect[3]]);
     let r = ok(&mut a, "redaction.mark", json!({ "doc": doc, "page": 1, "quads": [quad] }));
@@ -2249,7 +2254,11 @@ fn adding_content_through_tools() {
     let text = page_text(&mut a, doc)[0].clone();
     assert!(text.contains("DRAFT") && !text.contains("CONFIDENTIAL"), "{text}");
     // Image tools: rotate, flip, crop, replace.
-    ok(&mut a, "content.set", json!({ "doc": doc, "page": 1, "index": 2, "rotation": 270, "flipH": true, "crop": [0.1, 0, 0.1, 0] }));
+    ok(
+        &mut a,
+        "content.set",
+        json!({ "doc": doc, "page": 1, "index": 2, "rotation": 270, "flipH": true, "crop": { "left": 0.1, "top": 0, "right": 0.1, "bottom": 0 } }),
+    );
     ok(&mut a, "content.set", json!({ "doc": doc, "page": 1, "index": 2, "image": "logo.png" }));
     assert_eq!(ok(&mut a, "file.properties", json!({ "doc": doc }))["document"]["dirty"], true);
     assert!(matches!(a.call("content.set", &json!({ "doc": doc, "page": 1, "index": 2, "rotation": 45 })), Err(ToolError::InvalidArgs(_))));
@@ -2319,7 +2328,7 @@ fn tab_order_and_field_appearance_through_tools() {
     ok(
         &mut a,
         "form.setProps",
-        json!({ "doc": doc, "field": "A", "appearance": { "border": { "rgb": "#E32222" }, "fill": "none", "style": "underline", "font": "courier" } }),
+        json!({ "doc": doc, "field": "A", "appearance": { "border": { "rgb": "#E32222" }, "fill": null, "style": "underline", "font": "courier" } }),
     );
     ok(&mut a, "form.fill", json!({ "doc": doc, "values": { "A": "typed" } }));
     assert!(page_text(&mut a, doc)[0].contains("typed"));
@@ -2762,7 +2771,7 @@ fn comment_checkmarks_locks_hiding_and_summaries_through_tools() {
     let r = ok(&mut a, "comments_summarize", json!({ "doc": doc, "sort": "author", "out": "summary.pdf" }));
     assert!(r["bytes"].as_u64().unwrap() > 500);
     let text = ok(&mut a, "doc_open", json!({ "path": "summary.pdf" }))["doc"].as_u64().unwrap();
-    let found = ok(&mut a, "text.find", json!({ "doc": text, "query": "Sticky" }));
+    let found = ok(&mut a, "text.find", json!({ "doc": text, "text": "Sticky" }));
     assert!(found["count"].as_u64().unwrap() >= 1, "{found}");
     assert!(matches!(a.call("comments_summarize", &json!({ "doc": doc, "sort": "colour" })), Err(ToolError::InvalidArgs(_))));
 }
@@ -3057,7 +3066,7 @@ fn ocr_recognize_files_writes_searchable_copies() {
     assert!(r["files"][0]["words"].as_u64().unwrap() >= 3, "{r}");
     assert!(r["files"][1]["error"].is_string(), "{r}");
     let out = ok(&mut a, "doc_open", json!({ "path": "out/scan.pdf" }))["doc"].as_u64().unwrap();
-    let found = ok(&mut a, "text.find", json!({ "doc": out, "query": "recognition" }));
+    let found = ok(&mut a, "text.find", json!({ "doc": out, "text": "recognition" }));
     assert!(found.to_string().contains("\"page\""), "{found}");
 }
 
@@ -3878,7 +3887,7 @@ fn text_extract_with_a_rect_takes_one_column() {
     for page in [1u64, 2] {
         // The box around "Qty" and "7", as text.find reports them on this page.
         let rect_of = |a: &mut Automation, q: &str| -> [f64; 4] {
-            let found = ok(a, "text.find", json!({ "doc": doc, "query": q }));
+            let found = ok(a, "text.find", json!({ "doc": doc, "text": q }));
             let m = found["matches"].as_array().unwrap().iter().find(|m| m["page"] == page).unwrap().clone();
             let r: Vec<f64> = corners(&m["areas"][0]);
             [r[0], r[1], r[2], r[3]]
@@ -4001,13 +4010,13 @@ fn find_gives_the_text_around_each_match_when_asked() {
     let dir = workdir("find-context");
     let mut a = auto(&dir);
     let doc = ok(&mut a, "doc_open", json!({ "path": "a.pdf" }))["doc"].as_u64().unwrap();
-    let found = ok(&mut a, "text.find", json!({ "doc": doc, "query": "2", "context": 3 }));
+    let found = ok(&mut a, "text.find", json!({ "doc": doc, "text": "2", "context": 3 }));
     let one = &found["matches"][0];
     assert_eq!((one["page"].as_u64(), one["before"].as_str(), one["after"].as_str()), (Some(2), Some("ge "), Some("")), "{found}");
-    let plain = ok(&mut a, "text.find", json!({ "doc": doc, "query": "2" }));
+    let plain = ok(&mut a, "text.find", json!({ "doc": doc, "text": "2" }));
     assert!(plain["matches"][0].get("before").is_none(), "no context unless asked");
     // More than 80 characters asked for are 80 at most.
-    let wide = ok(&mut a, "text.find", json!({ "doc": doc, "query": "2", "context": 500 }));
+    let wide = ok(&mut a, "text.find", json!({ "doc": doc, "text": "2", "context": 500 }));
     assert!(wide["matches"][0]["before"].as_str().unwrap().chars().count() <= 80, "{wide}");
 }
 

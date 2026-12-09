@@ -396,7 +396,7 @@ try {
   // 13. a word and a line.
   await thing(13, 'Select a word, a line', '1', async () => {
     await press('Escape')
-    const found = await ask('text.find', { query: 'aurora' })
+    const found = await ask('text.find', { text: 'aurora' })
     const word = cornersOf(found.matches?.find((match) => match.page === 1)?.areas?.[0])
     const at = await toScreen(0, (word[0] + word[2]) / 2, (word[1] + word[3]) / 2)
     await act(() => page.mouse.dblclick(at.x, at.y))

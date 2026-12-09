@@ -99,7 +99,7 @@ fn pages_survive_save_and_reopen() {
     run(&mut doc, "page.duplicate", json!({ "pages": [1] }));
     run(&mut doc, "page.rotate", json!({ "pages": [2], "degrees": 90 }));
     run(&mut doc, "page.move", json!({ "pages": [3], "to": 1 }));
-    run(&mut doc, "page.setBox", json!({ "pages": [1], "pageBox": "crop", "margins": [10, 10, 10, 10] }));
+    run(&mut doc, "page.setBox", json!({ "pages": [1], "pageBox": "crop", "margins": { "left": 10, "top": 10, "right": 10, "bottom": 10 } }));
     run(&mut doc, "page.number", json!({ "from": 1, "to": 3, "style": "lowerRoman", "prefix": "p-" }));
     let pages = run(&mut doc, "file.inspect", json!({}))["pages"].clone();
     assert_eq!(pages.as_array().unwrap().len(), 3, "{pages}");

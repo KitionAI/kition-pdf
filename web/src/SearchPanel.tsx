@@ -50,7 +50,7 @@ export function SearchPanel({ revision, ask, onChoose, initial = '' }: {
     let live = true
     setBusy(true)
     const timer = window.setTimeout(() => {
-      void query<{ matches: Array<Omit<FoundInContext, 'rects'> & FoundMatch> }>('text.find', { query: words, context: CONTEXT, limit: LIMIT, ...(caseSensitive ? { caseSensitive } : {}), ...(wholeWords ? { wholeWords } : {}) }).then((answer) => {
+      void query<{ matches: Array<Omit<FoundInContext, 'rects'> & FoundMatch> }>('text.find', { text: words, context: CONTEXT, limit: LIMIT, ...(caseSensitive ? { matchCase: caseSensitive } : {}), ...(wholeWords ? { wholeWord: wholeWords } : {}) }).then((answer) => {
         if (!live) return
         setFound((answer?.matches ?? []).map(matchOf))
         setChosen(null)

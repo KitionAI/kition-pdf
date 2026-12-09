@@ -214,6 +214,19 @@ impl Args<'_> {
         <[f64; N]>::try_from(nums).map(Some).map_err(|_| wrong())
     }
 
+    /// Four sides, the named object `{left, top, right, bottom}` (each a number, all four given),
+    /// as `[left, top, right, bottom]`.
+    pub(crate) fn sides(&self, key: &str) -> Result<Option<[f64; 4]>> {
+        let Some(v) = self.get(key) else { return Ok(None) };
+        let wrong = || Self::wrong(key, "the four sides {\"left\", \"top\", \"right\", \"bottom\"}, each a number");
+        let object = v.as_object().ok_or_else(wrong)?;
+        if object.len() != 4 {
+            return Err(wrong());
+        }
+        let side = |name: &str| object.get(name).and_then(Value::as_f64).filter(|f| f.is_finite()).ok_or_else(wrong);
+        Ok(Some([side("left")?, side("top")?, side("right")?, side("bottom")?]))
+    }
+
     /// A rectangle parameter `{x, y, width, height}` (points from the top-left of the displayed
     /// page) as `[x0, y0, x1, y1]`.
     pub(crate) fn frame(&self, key: &str) -> Result<Option<[f64; 4]>> {
@@ -893,8 +906,9 @@ impl Automation {
         if color.is_some() || opacity.is_some() || width.is_some() {
             edits.push(Edit::StyleAnnotation { page, index, color, opacity, width, endings: None });
         }
-        if let Some(f) = a.get("fill") {
-            let fill = if f.as_str() == Some("none") { None } else { Some(colour_value("fill", f)?) };
+        // `null` (given, not left out) removes the fill.
+        if let Some(f) = a.0.get("fill") {
+            let fill = if f.is_null() { None } else { Some(colour_value("fill", f)?) };
             edits.push(Edit::FillAnnotation { page, index, fill });
         }
         if let Some(r) = a.frame("frame")? {

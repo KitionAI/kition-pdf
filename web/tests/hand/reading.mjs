@@ -47,7 +47,7 @@ try {
   // The whole of page 1 in view.
   await press(`${mod}+0`)
   // Where "aurora" is on page 1 (line 5): read before anything is selected.
-  const found = await ask('text.find', { query: 'aurora' })
+  const found = await ask('text.find', { text: 'aurora' })
   const word = cornersOf(found.matches?.find((match) => match.page === 1)?.areas?.[0])
   if (!word) throw new Error(`text.find found no aurora on page 1: ${JSON.stringify(found).slice(0, 200)}`)
   const onWord = async () => toScreen(0, (word[0] + word[2]) / 2, (word[1] + word[3]) / 2)

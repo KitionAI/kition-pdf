@@ -116,7 +116,7 @@ try {
     await page.keyboard.type('Methods')
     await press('Enter')
     await until(async () => (await titles()).includes('-Methods@3'), 30)
-    await step('Enter keeps the new title (bookmark_rename)', (await titles()).includes('-Methods@3'), (await titles()).join(', '))
+    await step('Enter keeps the new title (bookmark.rename)', (await titles()).includes('-Methods@3'), (await titles()).join(', '))
     await step('the keyboard is back on the bookmark', (await frame().evaluate(() => document.activeElement?.textContent ?? '')).startsWith('Methods'), await focused())
     await undo()
     await until(async () => (await titles()).includes('-Chapter 2@3'), 30)

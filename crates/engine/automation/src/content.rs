@@ -191,9 +191,10 @@ impl Automation {
                 if let Some(flip) = a.opt_bool("flipV")? {
                     i.flip_v = flip;
                 }
-                if let Some(c) = a.nums::<4>("crop")? {
+                if let Some([left, top, right, bottom]) = a.sides("crop")? {
+                    let c = [left, bottom, right, top];
                     if !c.iter().all(|v| (0.0..0.5).contains(v)) {
-                        return Err(bad("crop takes fractions from 0 to under 0.5 (left, bottom, right, top)"));
+                        return Err(bad("crop takes fractions from 0 to under 0.5 for each of left, top, right and bottom"));
                     }
                     i.crop = c;
                 }

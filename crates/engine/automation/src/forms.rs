@@ -12,16 +12,15 @@ fn bad(m: impl Into<String>) -> ToolError {
 }
 
 /// `{"kind": "number", "decimals": 2, "currency": "$"}`, `{"kind": "date", "pattern": "mm/dd/yyyy"}`,
-/// `{"kind": "phone"}`, `{"kind": "mask", "mask": "AA-9999"}`, `"none"`…
+/// `{"kind": "phone"}`, `{"kind": "mask", "mask": "AA-9999"}`; `null` removes the format.
 fn format_arg(v: &Value) -> Result<Format> {
-    if v.as_str() == Some("none") {
+    if v.is_null() {
         return Ok(Format::None);
     }
-    let o = v.as_object().ok_or_else(|| bad("format must be an object such as {\"kind\": \"number\", \"decimals\": 2}, or \"none\""))?;
+    let o = v.as_object().ok_or_else(|| bad("format must be an object such as {\"kind\": \"number\", \"decimals\": 2}, or null for none"))?;
     let num = |k: &str, d: u64| o.get(k).and_then(Value::as_u64).unwrap_or(d).min(255) as u8;
     let s = |k: &str| o.get(k).and_then(Value::as_str).map(str::to_owned);
     Ok(match o.get("kind").and_then(Value::as_str).unwrap_or("") {
-        "none" => Format::None,
         "number" => Format::Number {
             decimals: num("decimals", 2),
             sep: num("separator", 0).min(4),
@@ -43,7 +42,7 @@ fn format_arg(v: &Value) -> Result<Format> {
     })
 }
 
-/// `{"border": {"rgb": "#FF0000"} | "none", "fill": …, "width": 1-3, "style": "solid"|…, "textColor": …,
+/// `{"border": {"rgb": "#FF0000"} | null (none), "fill": …, "width": 1-3, "style": "solid"|…, "textColor": …,
 /// "font": "helvetica"|"times"|"courier"}`, changing only what is given.
 fn look_arg(v: &Value) -> Result<kition_pdf_engine::FieldLookPatch> {
     use kition_pdf_engine::{BorderStyle, FieldFont, FieldLookPatch};
@@ -56,7 +55,7 @@ fn look_arg(v: &Value) -> Result<kition_pdf_engine::FieldLookPatch> {
     let colour = |k: &str| -> Result<Option<Option<[f64; 3]>>> {
         match o.get(k) {
             None => Ok(None),
-            Some(Value::String(s)) if s == "none" => Ok(Some(None)),
+            Some(Value::Null) => Ok(Some(None)),
             Some(v) => Ok(Some(Some(crate::comments::rgb_value(&format!("appearance.{k}"), v)?))),
         }
     };
@@ -95,12 +94,12 @@ fn look_arg(v: &Value) -> Result<kition_pdf_engine::FieldLookPatch> {
     })
 }
 
-/// `{"min": 0, "max": 100}` or `"none"`.
+/// `{"min": 0, "max": 100}`; `null` removes the validation.
 fn validate_arg(v: &Value) -> Result<Validate> {
-    if v.as_str() == Some("none") {
+    if v.is_null() {
         return Ok(Validate::None);
     }
-    let o = v.as_object().ok_or_else(|| bad("validate must be {\"min\": …, \"max\": …} or \"none\""))?;
+    let o = v.as_object().ok_or_else(|| bad("validate must be {\"min\": …, \"max\": …} or null for none"))?;
     let (min, max) = (o.get("min").and_then(Value::as_f64), o.get("max").and_then(Value::as_f64));
     if min.is_none() && max.is_none() {
         return Err(bad("validate needs min, max or both"));
@@ -116,12 +115,13 @@ fn operation_word(op: CalcOp) -> &'static str {
     OPERATIONS.iter().find(|(_, o)| *o == op).map_or("sum", |(word, _)| word)
 }
 
-/// `{"operation": "sum", "fields": ["a", "b"]}`, `{"notation": "Price * Qty"}` or `"none"`.
+/// `{"operation": "sum", "fields": ["a", "b"]}`, `{"notation": "Price * Qty"}`; `null` removes the
+/// calculation.
 fn calculate_arg(v: &Value) -> Result<Calculate> {
-    if v.as_str() == Some("none") {
+    if v.is_null() {
         return Ok(Calculate::None);
     }
-    let o = v.as_object().ok_or_else(|| bad("calculate must be {\"operation\": …, \"fields\": […]}, {\"notation\": …} or \"none\""))?;
+    let o = v.as_object().ok_or_else(|| bad("calculate must be {\"operation\": …, \"fields\": […]}, {\"notation\": …} or null for none"))?;
     if let Some(n) = o.get("notation").and_then(Value::as_str) {
         return Ok(Calculate::Notation(n.to_string()));
     }
@@ -466,9 +466,10 @@ impl Automation {
             font_size: a.opt_num("fontSize")?,
             look: None,
             appearance: a.get("appearance").map(look_arg).transpose()?.filter(|p| *p != kition_pdf_engine::FieldLookPatch::default()),
-            format: a.get("format").map(format_arg).transpose()?,
-            validate: a.get("validate").map(validate_arg).transpose()?,
-            calculate: a.get("calculate").map(calculate_arg).transpose()?,
+            // `null` given (not left out) removes each.
+            format: a.0.get("format").map(format_arg).transpose()?,
+            validate: a.0.get("validate").map(validate_arg).transpose()?,
+            calculate: a.0.get("calculate").map(calculate_arg).transpose()?,
             quadding: match a.opt_str("align")? {
                 None => None,
                 Some("left") => Some(0),

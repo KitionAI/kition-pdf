@@ -318,16 +318,16 @@ Defaults the engine states in its schemas (other defaults are named in the param
   - `parent` integer[], Parent bookmark (omit for the top level): 1-based positions from the top level, e.g. [2, 1] = the first child of the second bookmark.
   - `position` integer, 1-based position among the parent's children (default: last). (minimum 1)
   - `title` string, required, (minLength 1)
-- `bookmark_rename` (writes): Change a bookmark's title. Undoable.
+- `bookmark.rename` (writes): Change a bookmark's title. Undoable.
   - `path` integer[], required, The bookmark: 1-based positions from the top level, e.g. [2, 1] = the first child of the second bookmark.
   - `title` string, required, (minLength 1)
-- `bookmark_delete` (writes): Delete a bookmark and the bookmarks under it. Undoable.
+- `bookmark.delete` (writes): Delete a bookmark and the bookmarks under it. Undoable.
   - `path` integer[], required, The bookmark: 1-based positions from the top level, e.g. [2, 1] = the first child of the second bookmark.
-- `bookmark_move` (writes): Move a bookmark (with its children) under another parent, or within its level. Undoable.
+- `bookmark.move` (writes): Move a bookmark (with its children) under another parent, or within its level. Undoable.
   - `parent` integer[], New parent (omit for the top level): 1-based positions from the top level, e.g. [2, 1] = the first child of the second bookmark.
   - `path` integer[], required, The bookmark to move: 1-based positions from the top level, e.g. [2, 1] = the first child of the second bookmark.
   - `position` integer, 1-based position among the new parent's children, counted after the bookmark is removed (default: last). (minimum 1)
-- `bookmark_set_page` (writes): Point a bookmark at another page. Undoable.
+- `bookmark.setPage` (writes): Point a bookmark at another page. Undoable.
   - `page` integer, required, (minimum 1)
   - `path` integer[], required, The bookmark: 1-based positions from the top level, e.g. [2, 1] = the first child of the second bookmark.
 - `bookmark.addFromStructure` (writes): Make bookmarks from the document's tagged headings (H, H1-H6), nested by level under a new first bookmark titled "Untitled". Fails if the document has no tagged headings. Returns the first page of the bookmark tree (see bookmark.list). Undoable. No parameters.

@@ -86,7 +86,7 @@ fn a_button_caption_takes_its_text_colour() {
     run(
         &mut doc,
         "form.setProps",
-        json!({ "field": "send", "appearance": { "fill": { "rgb": "#5645d4" }, "border": "none", "textColor": { "rgb": "#ffffff" } } }),
+        json!({ "field": "send", "appearance": { "fill": { "rgb": "#5645d4" }, "border": null, "textColor": { "rgb": "#ffffff" } } }),
     );
     assert_eq!(button_pixels(&doc, [0, 0, 0]), 0, "no black caption is left");
     let white = button_pixels(&doc, [255, 255, 255]);

@@ -128,7 +128,13 @@ fn readings(doc: &mut PdfDocument) -> Vec<Row> {
         // their destination: a consequence of the copy).
         row("page.duplicate", json!({ "pages": [2] }), &[("page:2", STAR)], &[("pdf", "pages")], &[]),
         // page.setBox: margins from each page's media box, `frame` through crop and rotation.
-        row("page.setBox", json!({ "pages": [2], "pageBox": "crop", "margins": [10, 10, 10, 10] }), &[("page:2", G)], &[("pdf", "pages")], &[]),
+        row(
+            "page.setBox",
+            json!({ "pages": [2], "pageBox": "crop", "margins": { "left": 10, "top": 10, "right": 10, "bottom": 10 } }),
+            &[("page:2", G)],
+            &[("pdf", "pages")],
+            &[],
+        ),
         // page.number: the existing label ranges and the number page `to`+1 showed (labels.rs).
         row(
             "page.number",
@@ -174,10 +180,10 @@ fn readings(doc: &mut PdfDocument) -> Vec<Row> {
         // by its path): offered to the web editor (its `path` had
         // been taken for a file before), declared on the whole document until their own premises are
         // written.
-        row("bookmark_rename", json!({ "path": [1], "title": "Renamed" }), &[], &[], &["all"]),
-        row("bookmark_delete", json!({ "path": [2] }), &[], &[], &["all"]),
-        row("bookmark_move", json!({ "path": [3], "position": 1 }), &[], &[], &["all"]),
-        row("bookmark_set_page", json!({ "path": [1], "page": 2 }), &[], &[], &["all"]),
+        row("bookmark.rename", json!({ "path": [1], "title": "Renamed" }), &[], &[], &["all"]),
+        row("bookmark.delete", json!({ "path": [2] }), &[], &[], &["all"]),
+        row("bookmark.move", json!({ "path": [3], "position": 1 }), &[], &[], &["all"]),
+        row("bookmark.setPage", json!({ "path": [1], "page": 2 }), &[], &[], &["all"]),
         // ---- Comments (comments.rs comment_target: a thread by its id, wherever its page is; no
         // page or place in /Annots is named, so none is held).
         row("comment.add", json!({ "page": 2, "kind": "note", "at": [300, 300], "body": "n" }), &[("page:2", G)], &[("pdf", "pages")], &[]),

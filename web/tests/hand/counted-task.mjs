@@ -53,7 +53,7 @@ try {
     await settle(800)
   }, 2)
   const before = await comments()
-  const matches = ((await ask('text.find', { query: 'aurora' })).matches ?? []).map(withCorners)
+  const matches = ((await ask('text.find', { text: 'aurora' })).matches ?? []).map(withCorners)
 
   // 2. Find the word.
   await act('Cmd+F', () => page.keyboard.press(`${mod}+f`))

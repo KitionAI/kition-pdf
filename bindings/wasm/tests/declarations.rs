@@ -224,7 +224,7 @@ fn writes() -> Vec<(&'static str, Value)> {
         ("page.rotate", json!({ "pages": [2], "degrees": 90 })),
         ("page.delete", json!({ "pages": [1] })),
         ("page.move", json!({ "pages": [3], "to": 1 })),
-        ("page.setBox", json!({ "pages": [2], "pageBox": "crop", "margins": [10, 10, 10, 10] })),
+        ("page.setBox", json!({ "pages": [2], "pageBox": "crop", "margins": { "left": 10, "top": 10, "right": 10, "bottom": 10 } })),
         ("page.duplicate", json!({ "pages": [2] })),
         ("page.insertBlank", json!({ "at": 2 })),
         ("content.set", json!({ "page": 1, "index": 1, "text": "y" })),
@@ -443,7 +443,12 @@ fn expected() -> Vec<Expected> {
         ("page.move", json!({ "pages": [3], "to": 1 }), &[("page:3", &["*"]), ("page:1", &["*"])], &[]),
         // lib.rs insert_blank: without a size, the page before's size.
         ("page.insertBlank", json!({ "at": 2 }), &[("page:1", &["*", "width", "height"]), ("page:2", &["*"])], &[]),
-        ("page.setBox", json!({ "pages": [2], "pageBox": "crop", "margins": [10, 10, 10, 10] }), &[("page:2", G)], &[]),
+        (
+            "page.setBox",
+            json!({ "pages": [2], "pageBox": "crop", "margins": { "left": 10, "top": 10, "right": 10, "bottom": 10 } }),
+            &[("page:2", G)],
+            &[],
+        ),
         ("page.addText", json!({ "page": 3, "at": [72, 200], "text": "t" }), &[("page:3", G)], &[]),
         ("page.number", json!({ "from": 1, "to": 2, "style": "upperRoman" }), &[("page:1", &["*"]), ("page:2", &["*"]), ("page:3", &["label"])], &[]),
         ("file.setWatermark", json!({ "text": "W", "pages": [1] }), &[("page:1", G)], &[]),

@@ -204,19 +204,15 @@ impl Automation {
     }
 
     /// `file.print`: the PDF to print as the host's print dialog takes it, in base64: the working
-    /// file with every edit as Save writes it, or with `pages` only those pages. The document is not
-    /// saved and does not change.
+    /// file with every edit as Save writes it, or with `pages` (a list of page numbers, as every
+    /// command takes pages) only those pages, in that order. The document is not saved and does not
+    /// change.
     pub(crate) fn file_print(&self, args: &Args) -> Result<Value> {
-        let doc = self.doc(args)?;
-        let (id, count) = (doc.id, doc.info.pages.len());
-        let bytes = match args.opt_str("pages")?.map(str::trim).filter(|range| !range.is_empty()) {
+        let id = self.doc(args)?.id;
+        let bytes = match args.opt_ints("pages")? {
             None => self.session.save_bytes(id).map_err(failed)?,
-            Some(range) => {
-                let pages = kition_pdf_engine::print::select_pages(count, Some(range), &[], kition_pdf_engine::print::Subset::All, false)
-                    .map_err(|e| ToolError::InvalidArgs(format!("pages: {e}")))?;
-                if pages.is_empty() {
-                    return Err(ToolError::InvalidArgs("pages names no page".into()));
-                }
+            Some(_) => {
+                let pages = self.pages(args, "pages")?;
                 self.session.extract(id, &pages).map_err(failed)?
             }
         };

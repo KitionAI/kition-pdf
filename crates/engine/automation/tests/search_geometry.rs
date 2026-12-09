@@ -70,7 +70,7 @@ fn text_find_returns_independent_multiline_and_partial_rects_for_every_page_tran
     let mut automation = Automation::new();
     let id = automation.session_mut().open("SearchGeometry.pdf", None, Arc::new(fixture::pdf()), None).unwrap();
     for (query, partial, matched_text) in [("AB CD", false, "AB\nCD"), ("ab \t cd", false, "AB\nCD"), ("B C", true, "B\nC")] {
-        let args = json!({"doc":id.0,"query":query});
+        let args = json!({"doc":id.0,"text":query});
         let result = call(&mut automation, "text.find", args.clone());
         assert_eq!(result["count"], 8, "query {query}");
         assert_eq!(call(&mut automation, "text.find", args), result, "cached lookup preserves geometry");
@@ -91,5 +91,5 @@ fn text_find_returns_independent_multiline_and_partial_rects_for_every_page_tran
         }
         println!("search tool query={query:?} pages=8 repeated_cache_result=identical");
     }
-    assert_eq!(call(&mut automation, "text.find", json!({"doc":id.0,"query":"AB EF"}))["count"], 0);
+    assert_eq!(call(&mut automation, "text.find", json!({"doc":id.0,"text":"AB EF"}))["count"], 0);
 }

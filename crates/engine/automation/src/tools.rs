@@ -105,11 +105,11 @@ fn rgb_color() -> Value {
     })
 }
 
-/// A colour parameter that also takes `"none"` (no colour).
+/// A colour parameter that also takes `null` (no colour; leaving it out changes nothing).
 fn color_or_none(what: &str) -> Value {
     json!({
-        "oneOf": [color(), { "type": "string", "enum": ["none"] }],
-        "description": format!("{what}: {{\"rgb\": \"#RRGGBB\"}}, {{\"gray\": g}} or {{\"cmyk\": [c, m, y, k]}}, or \"none\" for none."),
+        "oneOf": [color(), { "type": "null" }],
+        "description": format!("{what}: {{\"rgb\": \"#RRGGBB\"}}, {{\"gray\": g}} or {{\"cmyk\": [c, m, y, k]}}, or null for none."),
     })
 }
 
@@ -137,6 +137,22 @@ fn anchor() -> Value {
 /// One comment of a thread: its id (from comment.list's `comments`); the thread's first when absent.
 fn comment_in_thread() -> Value {
     json!({ "type": "string", "description": "One comment of the thread (its id in comment.list's comments). Default: the thread's first comment." })
+}
+
+/// Four sides, the named object `{left, top, right, bottom}` (vocabulary: the one way to write four
+/// sides; an array's order would be a guess).
+fn sides(what: &str, unit: &str, minimum: f64, maximum: Option<f64>) -> Value {
+    let mut n = json!({ "type": "number", "unit": unit, "minimum": minimum });
+    if let Some(maximum) = maximum {
+        n["maximum"] = json!(maximum);
+    }
+    json!({
+        "type": "object",
+        "properties": { "left": n.clone(), "top": n.clone(), "right": n.clone(), "bottom": n },
+        "required": ["left", "top", "right", "bottom"],
+        "additionalProperties": false,
+        "description": what,
+    })
 }
 
 fn schema(props: Value, required: &[&str]) -> Value {
@@ -256,15 +272,15 @@ pub fn tools() -> Vec<ToolDef> {
                 }),
                 &["doc"],
             )),
-        t("text.find", "Find text", "Find a phrase (whitespace-normalised; case-insensitive unless caseSensitive) and return each match with its page and line rectangles in points (origin top-left). With wholeWords, a match may not touch a letter or digit on either side.")
+        t("text.find", "Find text", "Find text (whitespace-normalised; case-insensitive unless matchCase) and return each match with its page and line rectangles in points (origin top-left). With wholeWord, a match may not touch a letter or digit on either side.")
             .ro()
             .with(schema(json!({
-                "doc": doc(), "query": { "type": "string", "minLength": 1 },
+                "doc": doc(), "text": { "type": "string", "minLength": 1, "description": "The text to find." },
                 "limit": { "type": "integer", "minimum": 1, "description": "Maximum matches (default 500)." },
-                "caseSensitive": { "type": "boolean", "default": false, "description": "Match upper and lower case as written." },
-                "wholeWords": { "type": "boolean", "default": false, "description": "Only matches with no letter or digit right before or after them (in Chinese, Japanese and Thai, which have no spaces between words, any character boundary counts)." },
+                "matchCase": { "type": "boolean", "default": false, "description": "Match upper and lower case as written." },
+                "wholeWord": { "type": "boolean", "default": false, "description": "Only matches with no letter or digit right before or after them (in Chinese, Japanese and Thai, which have no spaces between words, any character boundary counts)." },
                 "context": { "type": "integer", "minimum": 0, "maximum": 80, "description": "With each match, up to this many characters of the page's text before it (before) and after it (after), for a list of results." }
-            }), &["doc", "query"])),
+            }), &["doc", "text"])),
         t("text.select", "Select text", "Read text and highlight rectangles between inclusive nearest-glyph endpoints in displayed page-local top-left points (rotation and crop already applied). Range selection normalizes direction and page order; intermediate pages are complete. Column selection includes glyph centers inside the rectangle and requires one page. Returns {text,pages:[{page,text,areas}]} (each area {x, y, width, height}), retaining blank pages and joining page text with a newline. Refuses spans over 64 pages, text over 1 MiB UTF-8 including page separators, or over 16384 rectangles; never returns a partial selection. A range end is a point (anchor, focus) or a glyph index (anchorGlyph, focusGlyph, as a previous answer's ends gave it); unit widens both ends to whole words, lines or the page (double, triple and quadruple clicks); step moves the focus end by stepBy glyphs, words or lines on its page (Shift with the arrow keys). With ends, a range answer also gives its ends: {anchor:{page,glyph},head:{page,glyph}}, null on a page without text.")
             .ro()
             .with(schema(json!({
@@ -363,16 +379,16 @@ pub fn tools() -> Vec<ToolDef> {
             json!({ "doc": doc(), "title": { "type": "string", "minLength": 1 }, "page": { "type": "integer", "minimum": 1 }, "parent": path("Parent bookmark (omit for the top level)"), "position": { "type": "integer", "minimum": 1, "description": "1-based position among the parent's children (default: last)." } }),
             &["doc", "title", "page"],
         )),
-        t("bookmark_rename", "Rename a bookmark", "Change a bookmark's title. Undoable.")
+        t("bookmark.rename", "Rename a bookmark", "Change a bookmark's title. Undoable.")
             .with(schema(json!({ "doc": doc(), "path": path("The bookmark"), "title": { "type": "string", "minLength": 1 } }), &["doc", "path", "title"])),
-        t("bookmark_delete", "Delete a bookmark", "Delete a bookmark and the bookmarks under it. Undoable.")
+        t("bookmark.delete", "Delete a bookmark", "Delete a bookmark and the bookmarks under it. Undoable.")
             .destructive()
             .with(schema(json!({ "doc": doc(), "path": path("The bookmark") }), &["doc", "path"])),
-        t("bookmark_move", "Move a bookmark", "Move a bookmark (with its children) under another parent, or within its level. Undoable.").with(schema(
+        t("bookmark.move", "Move a bookmark", "Move a bookmark (with its children) under another parent, or within its level. Undoable.").with(schema(
             json!({ "doc": doc(), "path": path("The bookmark to move"), "parent": path("New parent (omit for the top level)"), "position": { "type": "integer", "minimum": 1, "description": "1-based position among the new parent's children, counted after the bookmark is removed (default: last)." } }),
             &["doc", "path"],
         )),
-        t("bookmark_set_page", "Set a bookmark's page", "Point a bookmark at another page. Undoable.")
+        t("bookmark.setPage", "Set a bookmark's page", "Point a bookmark at another page. Undoable.")
             .with(schema(json!({ "doc": doc(), "path": path("The bookmark"), "page": { "type": "integer", "minimum": 1 } }), &["doc", "path", "page"])),
         t(
             "bookmark.addFromStructure",
@@ -467,10 +483,10 @@ pub fn tools() -> Vec<ToolDef> {
                 "fontSize": { "type": "number", "unit": "pt", "minimum": 0 },
                 "frame": rect_param("Move/resize the field's widget."),
                 "rotation": { "type": "integer", "unit": "deg", "enum": [0, 90, 180, 270], "description": "Widget rotation in degrees, clockwise, as form.listFields reads it. Changing between horizontal and vertical swaps the rectangle around its center." },
-                "appearance": { "type": "object", "description": "Appearance tab: border, fill, textColor ({\"rgb\": \"#RRGGBB\"} or \"none\"), width (0–12 points; 1 thin, 2 medium, 3 thick), style (solid, dashed, beveled, inset, underline), font (helvetica, times, courier)." },
-                "format": { "oneOf": [{ "type": "object" }, { "type": "string", "enum": ["none"] }], "description": "Format tab: {\"kind\": \"number\", \"decimals\": 2, \"currency\": \"$\", \"separator\": 0-4, \"negative\": 0-3}, {\"kind\": \"percent\"}, {\"kind\": \"date\"|\"time\", \"pattern\": \"mm/dd/yyyy\"}, {\"kind\": \"zip\"|\"zip4\"|\"phone\"|\"ssn\"}, {\"kind\": \"mask\", \"mask\": \"AA-9999\"}, or \"none\"." },
-                "validate": { "oneOf": [{ "type": "object" }, { "type": "string", "enum": ["none"] }], "description": "Validate tab: {\"min\": 0, \"max\": 100} (either may be left out) or \"none\"." },
-                "calculate": { "oneOf": [{ "type": "object" }, { "type": "string", "enum": ["none"] }], "description": "Calculate tab: {\"operation\": \"sum\"|\"product\"|\"average\"|\"minimum\"|\"maximum\", \"fields\": [\"a\", \"b\"]}, {\"notation\": \"Price * Qty\"} (simplified field notation), or \"none\"." },
+                "appearance": { "type": "object", "description": "Appearance tab: border, fill, textColor ({\"rgb\": \"#RRGGBB\"}, or null for none), width (0–12 points; 1 thin, 2 medium, 3 thick), style (solid, dashed, beveled, inset, underline), font (helvetica, times, courier)." },
+                "format": { "oneOf": [{ "type": "object" }, { "type": "null" }], "description": "Format tab: {\"kind\": \"number\", \"decimals\": 2, \"currency\": \"$\", \"separator\": 0-4, \"negative\": 0-3}, {\"kind\": \"percent\"}, {\"kind\": \"date\"|\"time\", \"pattern\": \"mm/dd/yyyy\"}, {\"kind\": \"zip\"|\"zip4\"|\"phone\"|\"ssn\"}, {\"kind\": \"mask\", \"mask\": \"AA-9999\"}, or null to remove it." },
+                "validate": { "oneOf": [{ "type": "object" }, { "type": "null" }], "description": "Validate tab: {\"min\": 0, \"max\": 100} (either may be left out), or null to remove it." },
+                "calculate": { "oneOf": [{ "type": "object" }, { "type": "null" }], "description": "Calculate tab: {\"operation\": \"sum\"|\"product\"|\"average\"|\"minimum\"|\"maximum\", \"fields\": [\"a\", \"b\"]}, {\"notation\": \"Price * Qty\"} (simplified field notation), or null to remove it." },
             }),
             &["doc"],
         );
@@ -614,7 +630,7 @@ pub fn tools() -> Vec<ToolDef> {
             json!({ "doc": doc(), "page": { "type": "integer", "minimum": 1 }, "path": { "type": "string" }, "frame": rect_param("Where the image goes.") }),
             &["doc", "page", "path"],
         )),
-        t("content.set", "Edit added content", "Move/resize (frame), retype (text) or restyle (fontFamily, fontSize, bold, italic, color, align) an added item (page, index from content.list). Images: rotation (0, 90, 180 or 270 degrees, clockwise, as content.list reads it), flipH / flipV (whether it is mirrored, as content.list reads it), crop [left, bottom, right, top] as fractions trimmed, image (a file that replaces the picture). Undoable.")
+        t("content.set", "Edit added content", "Move/resize (frame), retype (text) or restyle (fontFamily, fontSize, bold, italic, color, align) an added item (page, index from content.list). Images: rotation (0, 90, 180 or 270 degrees, clockwise, as content.list reads it), flipH / flipV (whether it is mirrored, as content.list reads it), crop {left, top, right, bottom} as fractions trimmed, image (a file that replaces the picture). Undoable.")
             .with(schema(
                 json!({
                     "doc": doc(), "page": { "type": "integer", "minimum": 1 }, "index": { "type": "integer", "minimum": 1 },
@@ -623,7 +639,7 @@ pub fn tools() -> Vec<ToolDef> {
                     "bold": { "type": "boolean" }, "italic": { "type": "boolean" }, "color": rgb_color(),
                     "align": { "type": "string", "enum": ["left", "center", "right", "justify"] },
                     "rotation": { "type": "integer", "unit": "deg", "enum": [0, 90, 180, 270], "description": "How far the image is turned, clockwise, as content.list reads it." }, "flipH": { "type": "boolean", "description": "Whether the image is mirrored left to right, as content.list reads it." }, "flipV": { "type": "boolean", "description": "Whether the image is mirrored top to bottom, as content.list reads it." },
-                    "crop": { "type": "array", "items": { "type": "number", "minimum": 0, "maximum": 0.49 }, "unit": "ratio", "minItems": 4, "maxItems": 4 },
+                    "crop": sides("Images: the share of the picture trimmed from each side {left, top, right, bottom}, from 0 to under 0.5, as the picture is upright.", "ratio", 0.0, Some(0.49)),
                     "image": { "type": "string", "description": "Replace the picture with this file." },
                 }),
                 &["doc", "page", "index"],
@@ -807,7 +823,7 @@ pub fn tools() -> Vec<ToolDef> {
                 json!({ "doc": doc(), "sort": { "type": "string", "enum": ["page", "author", "date", "type"] }, "out": save_out, "open": open }),
                 &["doc"],
             )),
-        t("comment.edit", "Edit a comment", "Change a comment's text (`body`; `comment` names a reply of the thread, else the thread's first comment), or the thread's colour, opacity, line width, fill (rectangle/oval/polygon; \"none\" removes it) or frame (rectangle/oval/text box/stamp). Stamps keep their original appearance when resized. comment.move moves a thread. One undo step.").with(schema(
+        t("comment.edit", "Edit a comment", "Change a comment's text (`body`; `comment` names a reply of the thread, else the thread's first comment), or the thread's colour, opacity, line width, fill (rectangle/oval/polygon; null removes it) or frame (rectangle/oval/text box/stamp). Stamps keep their original appearance when resized. comment.move moves a thread. One undo step.").with(schema(
             comment_ref(json!({
                 "comment": comment_in_thread(),
                 "body": { "type": "string" },
@@ -839,7 +855,7 @@ pub fn tools() -> Vec<ToolDef> {
         t(
             "file.protect",
             "Protect with passwords",
-            "Encrypt the document (applied by the next doc_save, a full rewrite). openPassword is needed to open it. permissionsPassword is needed to change security and lifts the restrictions given by printing/changes/copy/accessibility; those restrictions (and their defaults) apply only when permissionsPassword is given. With openPassword alone the document is encrypted and everything stays allowed, so passing a restriction without permissionsPassword is an error. Passwords are never echoed back. Undoable.",
+            "Encrypt the document (written when the document is next saved, as a full rewrite). openPassword is needed to open it. permissionsPassword is needed to change security and lifts the restrictions given by printing/changes/copy/accessibility; those restrictions (and their defaults) apply only when permissionsPassword is given. With openPassword alone the document is encrypted and everything stays allowed, so passing a restriction without permissionsPassword is an error. Passwords are never echoed back. Undoable.",
         )
         .cmd("protect.password")
         .with(schema(
@@ -856,7 +872,7 @@ pub fn tools() -> Vec<ToolDef> {
             }),
             &["doc"],
         )),
-        t("file.unprotect", "Remove security", "Remove password security (the document must have been opened with its permissions password, or have none). Applied by the next doc_save. Undoable.")
+        t("file.unprotect", "Remove security", "Remove password security (the document must have been opened with its permissions password, or have none). Written when the document is next saved. Undoable.")
             .cmd("protect.remove")
             .destructive()
             .with(schema(json!({ "doc": doc() }), &["doc"])),
@@ -869,7 +885,7 @@ pub fn tools() -> Vec<ToolDef> {
         t(
             "page.setBox",
             "Set page boxes / crop",
-            "Set a page box (crop by default; also trim, bleed, art, media) on pages: either margins in points from the media box [left, bottom, right, top], or an absolute frame {x, y, width, height} in points from the top-left of the displayed page. Omit both to reset the box to its default. Undoable.",
+            "Set a page box (crop by default; also trim, bleed, art, media) on pages: either margins {left, top, right, bottom} in points from the media box (in the page's own space, before its rotation), or an absolute frame {x, y, width, height} in points from the top-left of the displayed page. Omit both to reset the box to its default. Undoable.",
         )
         .cmd("page.boxes")
         .with(schema(
@@ -877,7 +893,7 @@ pub fn tools() -> Vec<ToolDef> {
                 "doc": doc(),
                 "pages": pages("to change (default: all)"),
                 "pageBox": { "type": "string", "enum": ["crop", "trim", "bleed", "art", "media"] },
-                "margins": { "type": "array", "items": { "type": "number", "minimum": 0 }, "unit": "pt", "minItems": 4, "maxItems": 4 },
+                "margins": sides("Distances from the media box {left, top, right, bottom}, in the page's own space (before its rotation).", "pt", 0.0, None),
                 "frame": rect_param("The box, on a single page."),
             }),
             &["doc"],
@@ -896,7 +912,7 @@ pub fn tools() -> Vec<ToolDef> {
                 "footerLeft": { "type": "string" }, "footerCenter": { "type": "string" }, "footerRight": { "type": "string" },
                 "fontSize": { "type": "number", "unit": "pt", "exclusiveMinimum": 0 },
                 "color": rgb_color(),
-                "margins": { "type": "array", "items": { "type": "number", "minimum": 0 }, "unit": "pt", "minItems": 4, "maxItems": 4, "description": "Top, bottom, left, right in points (default 36, 36, 72, 72)." },
+                "margins": sides("The space between the page's edges and the header and footer text {left, top, right, bottom}, in points (default 72, 36, 72, 36).", "pt", 0.0, None),
                 "startNumber": { "type": "integer", "minimum": 1 },
                 "replace": { "type": "boolean" },
             }),
@@ -1160,7 +1176,7 @@ pub fn tools() -> Vec<ToolDef> {
             }),
             &["doc"],
         )),
-        t("file.auditSpace", "Audit space usage", "How many bytes each kind of content takes and its share of the file (PDF Optimizer ▸ Audit space usage): images, content streams, fonts, forms, comments, structure, bookmarks, … and document overhead.")
+        t("file.auditSpace", "Audit space usage", "How many bytes each kind of content takes and its share of the file (from 0 to 1) (PDF Optimizer ▸ Audit space usage): images, content streams, fonts, forms, comments, structure, bookmarks, … and document overhead.")
             .ro()
             .cmd("optimize.advanced")
             .with(schema(json!({ "doc": doc() }), &["doc"])),
@@ -1194,7 +1210,7 @@ pub fn tools() -> Vec<ToolDef> {
             .ro()
             .cmd("edit.edit_text")
             .with(schema(json!({ "doc": doc(), "page": { "type": "integer", "minimum": 1 } }), &["doc", "page"])),
-        t("text.edit", "Edit text", "Replace the text of one paragraph (paragraph, from text.listParagraphs: rewrapped to the paragraph's width with its line spacing) or one line (line, from text.listLines) in place, keeping position, size and colour. For a paragraph, also change its formatting: fontFamily (helvetica, times, courier) with bold/italic, fontSize (points), color (#rrggbb), align (left, center, right, justify), underline, lineSpacing (× fontSize), charSpacing (points) and scale (horizontal, 1 is the glyphs' own width), or move it (dx, dy in points; up is +dy) and rewrap it to a new width (points); text may then be omitted. Its own font is reused when it can show every character and no font/weight change is requested; otherwise it uses a standard font matching the source style or, for Japanese and other text no standard font can show (Cyrillic, Greek), real Mincho/Gothic fallback outlines matching the requested/source family and available weight, from a face that has every character (the result shows the font used). Missing Japanese weights use Regular, not synthetic bold; the small web build has only Gothic Regular. Paragraph bold may be set without fontFamily to keep the source family. Text that no available font can show is refused. Undoable.")
+        t("text.edit", "Edit text", "Replace the text of one paragraph (paragraph, from text.listParagraphs: rewrapped to the paragraph's width with its line spacing) or one line (line, from text.listLines) in place, keeping position, size and colour. For a paragraph, also change its formatting: fontFamily (helvetica, times, courier) with bold/italic, fontSize (points), color ({\"rgb\": \"#RRGGBB\"}), align (left, center, right, justify), underline, lineSpacing (× fontSize), charSpacing (points) and scale (horizontal, 1 is the glyphs' own width), or rewrap it to a new width (points); text may then be omitted. object.move moves it. Its own font is reused when it can show every character and no font/weight change is requested; otherwise it uses a standard font matching the source style or, for Japanese and other text no standard font can show (Cyrillic, Greek), real Mincho/Gothic fallback outlines matching the requested/source family and available weight, from a face that has every character (the result shows the font used). Missing Japanese weights use Regular, not synthetic bold; the small web build has only Gothic Regular. Paragraph bold may be set without fontFamily to keep the source family. Text that no available font can show is refused. Undoable.")
             .cmd("edit.edit_text")
             .with(schema(
                 json!({ "doc": doc(), "page": { "type": "integer", "minimum": 1 }, "line": { "type": "integer", "minimum": 1 },
@@ -1208,8 +1224,6 @@ pub fn tools() -> Vec<ToolDef> {
                     "align": { "type": "string", "enum": ["left", "center", "right", "justify"] },
                     "underline": { "type": "boolean" },
                     "lineSpacing": { "type": "number", "description": "Multiple of the font size (1.2 is ordinary)." },
-                    "dx": { "type": "number", "unit": "pt", "description": "Paragraph only: move right by this many points (negative: left)." },
-                    "dy": { "type": "number", "unit": "pt", "description": "Paragraph only: move up by this many points (negative: down)." },
                     "width": { "type": "number", "unit": "pt", "description": "Paragraph only: rewrap to this width in points (dragging the box's edge)." },
                     "charSpacing": { "type": "number", "unit": "pt" },
                     "scale": { "type": "number", "unit": "ratio", "exclusiveMinimum": 0, "description": "Horizontal scale: 1 is the glyphs' own width." } }),
@@ -1265,7 +1279,7 @@ pub fn tools() -> Vec<ToolDef> {
         t("file.print", "Print", "The PDF to print, as the host's print dialog takes it: data (the document's current bytes in base64, with every edit, as Save would write them) and extension (pdf). With pages, only those pages. Changes nothing and does not save the document.")
             .ro()
             .cmd("print.dialog")
-            .with(schema(json!({"doc":doc(),"pages":{"type":"string","description":"The pages to print, a range of page numbers from 1 such as \"1-3,5\". Default: every page."}}), &["doc"])),
+            .with(schema(json!({"doc":doc(),"pages":pages("to print (default: every page)")}), &["doc"])),
         t("view.comments", "Comments panel", "Shows or hides the comments panel (the editor's own panel follows the editor frame); answers whether it shows.")
             .ro()
             .cmd("view.comments")

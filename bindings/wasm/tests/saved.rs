@@ -72,7 +72,7 @@ fn writes() -> Vec<(&'static str, Value)> {
         ("page.addText", json!({ "page": 1, "at": [72.25, 300.125], "text": "text" })),
         ("bookmark.add", json!({ "page": 1, "title": "Added", "position": 1 })),
         ("link.add", json!({ "page": 1, "frame": { "x": 10.1, "y": 10.2, "width": 40.2, "height": 20.2 }, "url": "https://example.com/x" })),
-        ("page.setBox", json!({ "pages": [1], "pageBox": "crop", "margins": [10.5, 10.5, 10.5, 10.5] })),
+        ("page.setBox", json!({ "pages": [1], "pageBox": "crop", "margins": { "left": 10.5, "top": 10.5, "right": 10.5, "bottom": 10.5 } })),
         ("content.set", json!({ "page": 1, "index": 1, "text": "updated" })),
         ("page.number", json!({ "from": 1, "to": 1, "style": "upperRoman" })),
     ]

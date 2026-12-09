@@ -12,7 +12,7 @@
  },
  "text.find": {
   "params": {
-   "query": "a"
+   "text": "a"
   }
  },
  "text.select": {

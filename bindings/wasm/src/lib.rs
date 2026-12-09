@@ -191,7 +191,7 @@ const FILE_ARGS: &[(&str, &str)] = &[("content.set", "image")];
 /// Parameters named like files that are none: a bookmark's `path` is its place in the outline
 /// (from 1 at each level), so the bookmark tools are the document's own.
 const NOT_FILES: &[(&str, &str)] =
-    &[("bookmark_rename", "path"), ("bookmark_delete", "path"), ("bookmark_move", "path"), ("bookmark_set_page", "path")];
+    &[("bookmark.rename", "path"), ("bookmark.delete", "path"), ("bookmark.move", "path"), ("bookmark.setPage", "path")];
 
 /// Whether `key` of `tool`'s arguments names a file ([`FILE_PARAMS`] but [`NOT_FILES`], [`FILE_ARGS`]).
 fn names_a_file(tool: &str, key: &str) -> bool {

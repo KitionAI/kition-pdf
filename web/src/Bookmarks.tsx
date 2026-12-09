@@ -89,8 +89,8 @@ export function Bookmarks({ onPage, current, draft, onDraftTaken }: { onPage: (i
   // A read-only document's bookmarks are only gone to: no New Bookmark button and no menu (each row edits).
   const readOnly = useReadOnly()
   const canAdd = enabled('bookmark.add')
-  const canRename = enabled('bookmark_rename')
-  const canDelete = enabled('bookmark_delete')
+  const canRename = enabled('bookmark.rename')
+  const canDelete = enabled('bookmark.delete')
 
   function startNew(parent: number[] | null, page: number | null = null) {
     if (!canAdd) return
@@ -112,7 +112,7 @@ export function Bookmarks({ onPage, current, draft, onDraftTaken }: { onPage: (i
     const after = rows.slice(index + 1).find((other) => !other.key.startsWith(`${row.key}.`))
     const target = after ?? rows[index - 1]
     focusNext.current = target ? { key: keyOf(shiftedPath(target.item.path, row.item.path)) } : null
-    void run('bookmark_delete', { path: row.item.path })
+    void run('bookmark.delete', { path: row.item.path })
   }
   /** Enter or a click elsewhere: the title, trimmed, is kept; an empty or unchanged one changes nothing. */
   const commit = async (text: string) => {
@@ -122,7 +122,7 @@ export function Bookmarks({ onPage, current, draft, onDraftTaken }: { onPage: (i
     const title = text.trim()
     if (now.kind === 'rename') {
       focusNext.current = { key: now.key }
-      if (title && title !== rowOf(now.key)?.item.title) await run('bookmark_rename', { path: now.path, title })
+      if (title && title !== rowOf(now.key)?.item.title) await run('bookmark.rename', { path: now.path, title })
       return
     }
     if (!title) return

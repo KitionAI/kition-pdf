@@ -217,13 +217,13 @@ try {
     await step('redact: Apply redactions asks first, naming how many marks', ((await confirm.getByTestId('confirm-message').textContent()) ?? '').includes('2 redaction marks'), await confirm.getByTestId('confirm-message').textContent())
     await confirm.getByTestId('cancel-btn').click()
     await until(async () => (await confirm.count()) === 0, 30)
-    await step('redact: Cancel keeps the marks and the text', (await marks()).length === 2 && ((await ask('text.find', { query: '1.5 A quiet aurora' })).count ?? 0) === 1)
+    await step('redact: Cancel keeps the marks and the text', (await marks()).length === 2 && ((await ask('text.find', { text: '1.5 A quiet aurora' })).count ?? 0) === 1)
     await kit.getByTestId('pdf-cmd-redaction.apply').first().click()
     await confirm.waitFor({ timeout: 10_000 })
     await confirm.getByTestId('confirm-btn').click()
     await until(async () => (await marks()).length === 0, 80)
-    const left = (await ask('text.find', { query: '1.5 A quiet aurora' })).count ?? -1
-    const kept = (await ask('text.find', { query: '1.6 A quiet' })).count ?? -1
+    const left = (await ask('text.find', { text: '1.5 A quiet aurora' })).count ?? -1
+    const kept = (await ask('text.find', { text: '1.6 A quiet' })).count ?? -1
     await step('redact: Apply removes the marked lines and keeps the rest', (await marks()).length === 0 && left === 0 && kept === 1, `marks ${(await marks()).length}, marked line ${left}, next line ${kept}`)
     await kit.getByTestId('ribbon-tab-home').click()
   })

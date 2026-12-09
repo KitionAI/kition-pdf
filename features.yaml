@@ -358,9 +358,9 @@ features:
     dimension: [function]
     priority: P1
     status: has
-    commands: [bookmark.list, bookmark.add, bookmark_rename, bookmark_delete]
+    commands: [bookmark.list, bookmark.add, bookmark.rename, bookmark.delete]
     paths: [web/src/Bookmarks.tsx, web/src/SidePanel.tsx, web/src/App.tsx, web/src/pdf.ts, web/src/strings.ts, web/src/app.css, web/tests/hand/pages.mjs, web/tests/hand/fixture.mjs, bindings/wasm/src/lib.rs, bindings/wasm/tests/bookmark_tools.rs, bindings/wasm/tests/opening_panel.rs]
-    gap: "A new bookmark goes to the top of the current page (the page in the middle of the view), not the place on it, and a bookmark goes to the top of its page: bookmark.add and bookmark.list carry no position or zoom. No drag to reorder and no current bookmark marked; no Move up, Move down, Indent, Outdent, Set to current page, style, colour, cut, copy or paste in the menu (bookmark_move and bookmark_set_page exist), no search box, no Expand all. Only the bookmarks panel follows /PageMode (not thumbnails' own, attachments or layers; a document with comments does not open the Comments panel). A landscape page in Fit Width is not refitted page by page. The bookmark tools rest on the whole document for an agent's premises. Measured in dev.html only."
+    gap: "A new bookmark goes to the top of the current page (the page in the middle of the view), not the place on it, and a bookmark goes to the top of its page: bookmark.add and bookmark.list carry no position or zoom. No drag to reorder and no current bookmark marked; no Move up, Move down, Indent, Outdent, Set to current page, style, colour, cut, copy or paste in the menu (bookmark.move and bookmark.setPage exist), no search box, no Expand all. Only the bookmarks panel follows /PageMode (not thumbnails' own, attachments or layers; a document with comments does not open the Comments panel). A landscape page in Fit Width is not refitted page by page. The bookmark tools rest on the whole document for an agent's premises. Measured in dev.html only."
     cases: [regressions/issue-hand-bookmark-rename, regressions/issue-hand-bookmark-tools, regressions/issue-hand-opening-panel]
     since: "2026-11-27"
   - id: pdf.editor.viewer

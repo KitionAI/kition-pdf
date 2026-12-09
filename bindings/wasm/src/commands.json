@@ -216,7 +216,7 @@
        "category": {
         "type": "string"
        },
-       "percent": {
+       "share": {
         "type": "number"
        }
       },

@@ -76,7 +76,7 @@ impl Automation {
     /// Every match of `text` as `text.find` gives it: its page and rectangles.
     fn find_matches(&mut self, id: kition_pdf_engine::DocId, text: &str, match_case: bool, whole_word: bool) -> Result<Vec<Value>> {
         let found = self.text_find(&Args(&json!({
-            "doc": id.0, "query": text, "caseSensitive": match_case, "wholeWords": whole_word, "limit": MAX_MATCHES,
+            "doc": id.0, "text": text, "matchCase": match_case, "wholeWord": whole_word, "limit": MAX_MATCHES,
         })))?;
         Ok(found["matches"].as_array().into_iter().flatten().map(|found| json!({ "page": found["page"], "areas": found["areas"] })).collect())
     }

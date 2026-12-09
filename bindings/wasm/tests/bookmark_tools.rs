@@ -25,7 +25,7 @@ fn titles(doc: &mut PdfDocument) -> Vec<String> {
 fn the_web_engine_renames_deletes_moves_and_repoints_bookmarks() {
     let mut doc = PdfDocument::create("Outline.pdf", 240, 200).unwrap();
     doc.execute("page.insertBlank", json!({ "at": 2 })).unwrap();
-    for id in ["bookmark_rename", "bookmark_delete", "bookmark_move", "bookmark_set_page"] {
+    for id in ["bookmark.rename", "bookmark.delete", "bookmark.move", "bookmark.setPage"] {
         let command = doc.commands().into_iter().find(|command| command.id == id).unwrap_or_else(|| panic!("{id} is not offered"));
         let schema = command.schema.unwrap();
         assert!(schema.get("path").is_some(), "{id}: its path is a parameter: {schema}");
@@ -34,12 +34,12 @@ fn the_web_engine_renames_deletes_moves_and_repoints_bookmarks() {
     doc.execute("bookmark.add", json!({ "title": "One", "page": 1 })).unwrap();
     doc.execute("bookmark.add", json!({ "title": "Two", "page": 2 })).unwrap();
     doc.execute("bookmark.add", json!({ "title": "Inner", "page": 1, "parent": [1] })).unwrap();
-    doc.execute("bookmark_rename", json!({ "path": [1, 1], "title": "Methods" })).unwrap();
+    doc.execute("bookmark.rename", json!({ "path": [1, 1], "title": "Methods" })).unwrap();
     assert_eq!(titles(&mut doc), ["One@1", "-Methods@1", "Two@2"]);
-    doc.execute("bookmark_set_page", json!({ "path": [1, 1], "page": 2 })).unwrap();
-    doc.execute("bookmark_move", json!({ "path": [2], "position": 1 })).unwrap();
+    doc.execute("bookmark.setPage", json!({ "path": [1, 1], "page": 2 })).unwrap();
+    doc.execute("bookmark.move", json!({ "path": [2], "position": 1 })).unwrap();
     assert_eq!(titles(&mut doc), ["Two@2", "One@1", "-Methods@2"]);
-    doc.execute("bookmark_delete", json!({ "path": [2] })).unwrap();
+    doc.execute("bookmark.delete", json!({ "path": [2] })).unwrap();
     assert_eq!(titles(&mut doc), ["Two@2"]);
     assert!(doc.undo().unwrap().0);
     assert_eq!(titles(&mut doc), ["Two@2", "One@1", "-Methods@2"]);
