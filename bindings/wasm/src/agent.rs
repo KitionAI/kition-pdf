@@ -390,6 +390,12 @@ pub(crate) fn params(command: &str, params: Value, objects: &Projection) -> Resu
                 ));
             }
         }
+        // A set command sets; the document's settings are read where its other facts are.
+        "file.setInitialView" => {
+            if !INITIAL_VIEW.iter().any(|key| map.contains_key(*key)) {
+                return Err("file.setInitialView sets how the document opens (one of its settings); file.properties reads it as initialView".into());
+            }
+        }
         "measure.setScale" => {
             if !["unitsPerPoint", "points", "distance", "frame", "name", "unit", "precision"].iter().any(|key| map.contains_key(*key)) {
                 return Err(
@@ -420,6 +426,23 @@ pub(crate) fn params(command: &str, params: Value, objects: &Projection) -> Resu
     }
     Ok(Value::Object(map))
 }
+
+/// The settings file.setInitialView takes (file.properties reads them as `initialView`).
+pub(crate) const INITIAL_VIEW: &[&str] = &[
+    "navigation",
+    "layout",
+    "magnification",
+    "page",
+    "fitWindow",
+    "centerWindow",
+    "fullScreen",
+    "displayTitle",
+    "hideMenubar",
+    "hideToolbar",
+    "hideWindowUi",
+    "language",
+    "binding",
+];
 
 /// The field flags form.setProps takes as members of their own (form.listFields reads them in
 /// `flags`).
@@ -1194,7 +1217,7 @@ fn agent_schema(command: &str, schema: &mut Map<String, Value>) {
 const DESCRIPTIONS: &[(&str, &str)] = &[
     (
         "file.properties",
-        "The file's facts and metadata; a new PDF file is made with the pdf_create tool, not a command. Without set, answers facts (file size, PDF version, pages, page size, tagged, security, producer, creator and what the document holds), metadata (title, author, subject and keywords) and the document's details; with set, changes the metadata it names as one undo step and answers the new properties.",
+        "The file's facts and metadata; a new PDF file is made with the pdf_create tool, not a command. Without set, answers facts (file size, PDF version, pages, page size, tagged, security, producer, creator and what the document holds), metadata (title, author, subject and keywords), how the document opens (initialView, in the words file.setInitialView takes) and the document's details; with set, changes the metadata it names as one undo step and answers the new properties.",
     ),
     (
         "comment.add",
@@ -1317,6 +1340,32 @@ const DESCRIPTIONS: &[(&str, &str)] = &[
     ),
 ];
 
+/// Writes whose tool answers nothing of its own: an agent reads what they changed (`changed`).
+const WRITES_ANSWERING_CHANGED: &[&str] = &[
+    "file.setWatermark",
+    "file.setHeaderFooter",
+    "file.setBackground",
+    "file.removeMarks",
+    "comment.edit",
+    "comment.lock",
+    "comment.move",
+    "comment.mark",
+    "comment.setReviewState",
+    "link.edit",
+    "bookmark.setPage",
+    "page.move",
+    "page.delete",
+    "file.flatten",
+    "form.fill",
+    "form.reset",
+    "form.setProps",
+    "form.setTabOrder",
+    "content.set",
+    "image.edit",
+    "text.edit",
+    "object.move",
+];
+
 /// What a writing command answers an agent ([`answer`]): the id or ids of what it makes, and for
 /// a deletion of several the steps it ran. Other writes answer what their tool says of them.
 fn output_of(command: &str) -> Option<Value> {
@@ -1330,6 +1379,11 @@ fn output_of(command: &str) -> Option<Value> {
         _ if makes(command) || command == "page.addText" => {
             Some(json!({ "type": "object", "additionalProperties": true, "properties": { "id": id } }))
         }
+        _ if WRITES_ANSWERING_CHANGED.contains(&command) => Some(json!({
+            "type": "object",
+            "additionalProperties": true,
+            "properties": { "changed": { "type": "array", "items": { "type": "string" }, "description": "The ids of what the command changed, as the call named them (`pdf` for the whole document), when it answers nothing else." } },
+        })),
         _ if DELETES.contains(&command) => Some(json!({
             "type": "object",
             "additionalProperties": true,

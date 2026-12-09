@@ -5,11 +5,11 @@
 
 PDF opens, edits and checks `.pdf` files. The one rule: name every page and object by the `id` a
 read answered for it, and write each value as it is read back. A page is `"page:…"` (`pdf_inspect`
-lists the pages in order); a comment `"comment:…"` (`comment.list`); a link `"link:…"`
-(`link.list`); a form field `"field:…"` (`form.listFields`); a bookmark `"bookmark:…"` (`bookmark.list`); page
+lists them in order); a comment `"comment:…"` (`comment.list`); a link `"link:…"` (`link.list`);
+a field `"field:…"` (`form.listFields`); a bookmark `"bookmark:…"` (`bookmark.list`); page
 content `"paragraph:…"`, `"image:…"`, `"content:…"` (`object.list`). A number is a page's place
 only where a page goes (`page.move`'s `to`, `page.insertBlank`'s `at`, from 1). Unsure of a
-parameter or a value? Ask: `pdf_commands {"path": …, "query": "comment.add"}` lists a command's
+value? Ask: `pdf_commands {"path": …, "query": "comment.add"}` lists a command's
 parameters, `pdf_query {"path": …, "describe": "Field"}` a type's members.
 
 ### The loop
@@ -108,7 +108,11 @@ file (an image to place, a PDF to insert, a file to attach) is not offered.
   `bookmark.delete`, `form.deleteField`; every link is every id `link.list` gives.
 - A command that makes something answers its `id` (`ids` when it makes several): `comment.add`,
   `comment.reply`, `fillSign.add`, the `measure.*` that add one, `link.add`, `form.addField`,
-  `bookmark.add`, `page.insertBlank`, `page.duplicate`, `page.addText`.
+  `bookmark.add`, `page.insertBlank`, `page.duplicate`, `page.addText`. A write whose own answer
+  says nothing more answers `changed`: the ids it named (`pdf` for a write over the whole document).
+  The run's `changes` lists every object it changed.
+- A `set…` command only sets. `file.properties` reads the document's settings with its facts:
+  `initialView`, in the words `file.setInitialView` takes.
 - Diagnostics name the object in `target.objectId` (a comment's `comment:…`, a link's `link:…`, a
   field's `field:…`, else the page's id) and the page it is on (`target.page`, from 1).
 

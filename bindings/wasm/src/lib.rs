@@ -1086,11 +1086,30 @@ impl PdfDocument {
             let batch = batch?;
             return self.execute_for_agent("edit.batch", batch);
         }
+        let named = agent::named_ids(command, &params);
         let tool_params = agent::params(command, params, &objects).map_err(|error| format!("{command}: {error}"))?;
         let before = agent::makes(command).then(|| agent::Made::of(&objects));
         let mutates = self.tools().find(|tool| tool.name == tool_name(command)).is_some_and(|tool| !tool.read_only);
-        let answer = self.execute(command, tool_params.clone())?;
-        Ok(agent::answer(command, answer, &tool_params, before.as_ref(), &self.objects(), mutates))
+        let mut answer = self.execute(command, tool_params.clone())?;
+        // How the document opens is read with its other facts: file.setInitialView only sets.
+        if command == "file.properties" && tool_params.get("set").is_none() {
+            let view = self.execute("file.setInitialView", Value::Object(Map::new()))?;
+            if let (Some(out), Some(Value::Object(mut view))) = (answer.as_object_mut(), view.get("initialView").cloned()) {
+                view.retain(|_, value| !value.is_null());
+                out.insert("initialView".into(), Value::Object(view));
+            }
+        }
+        let mut out = agent::answer(command, answer, &tool_params, before.as_ref(), &self.objects(), mutates);
+        // A write that answers nothing of its own answers what it changed, by the ids the agent
+        // named (the document, `pdf`, for a write over all of it).
+        if mutates
+            && let Some(map) = out.as_object_mut()
+            && map.is_empty()
+        {
+            let changed = if named.is_empty() { vec!["pdf".to_owned()] } else { named };
+            map.insert("changed".into(), json!(changed));
+        }
+        Ok(out)
     }
 
     /// The canvas around the pages in `#rrggbb` (the editor's canvas color).
