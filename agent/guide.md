@@ -49,7 +49,7 @@ A step that makes something answers its `id`: the comment's, the new page's `pag
 | … is no field's id | keys of `form.fill`'s `values` are ids from `form.listFields` |
 | … is no id this command takes | ids of page content are places: read the page's list again |
 | no command `X`; did you mean `Y`? | use `Y` (the editor's own commands are not offered) |
-| cannot set its current part | leave `target` out; steps name pages |
+| this kit keeps no current page | leave `target` out; steps name pages |
 | `color`: expected an object | `{"rgb": "#1F6F54"}`, `{"gray": 0.5}` or `{"cmyk": [0, 0.5, 1, 0]}`, never `"#hex"` |
 | `margins`: expected an object | `{"left": 36, "top": 36, "right": 36, "bottom": 36}` |
 | expected … a null, got a string "none" | `null` removes a fill, format, validation or calculation |

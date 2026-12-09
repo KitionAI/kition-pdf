@@ -95,7 +95,7 @@
     "tools": "document",
     "drafts": true,
     "objectModel": true,
-    "partIds": true,
+    "partIds": "page",
     "layout": true,
     "values": {
       "kdm.Color": [
