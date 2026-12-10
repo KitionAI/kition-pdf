@@ -89,7 +89,6 @@
 	Fit to width	幅に合わせる
 	Display theme	表示テーマ
 	Side panels	サイドパネル
-	Enable Acrobat JavaScript	Acrobat JavaScript を有効にする
 	OK	OK
 	Close	閉じる
 	Next / previous match	次／前の検索結果
@@ -158,7 +157,6 @@
 	Files you open in Kition PDF appear here. Drop a PDF anywhere to open it.	Kition PDF で開いたファイルがここに表示されます。PDF をウィンドウにドロップして開くこともできます。
 	Privacy	プライバシー
 	Kition PDF works offline. No telemetry, no account, and no cloud processing unless you add a provider.	Kition PDF はオフラインで動作します。使用状況の送信やアカウント登録はありません。サービス提供元を追加しない限り、クラウド処理も行いません。
-	Scripts run in a sandbox without file or network access. With JavaScript off, Acrobat's standard format, validate and calculate functions still work.	スクリプトはファイルやネットワークにアクセスできないサンドボックスで実行されます。JavaScript を無効にしても、Acrobat の標準の書式設定・検証・計算関数は使用できます。
 	Back to all tools	すべてのツールに戻る
 	Close panel	パネルを閉じる
 	View less	表示を減らす
@@ -893,7 +891,6 @@
 	Add header	ヘッダーを追加
 	Add footer	フッターを追加
 	Set document title	文書タイトルを設定
-	Run a JavaScript	JavaScript を実行
 	Prepare for Distribution	配布用に準備
 	Remove hidden information and flatten comments and form fields, so recipients see only the pages.	非表示情報を削除し、注釈とフォームフィールドを統合して、受信者にはページの内容だけが見えるようにします。
 	Optimize Scanned Documents	スキャン文書を最適化
@@ -1182,8 +1179,6 @@
 	Document sanitized. Save to finish: saving rewrites the whole file.	文書の非表示情報を削除しました。完了するには保存してください。保存時にファイル全体を書き直します。
 	Applied 1 redaction mark. Save to remove the content from the file.	墨消しマークを 1 件適用しました。ファイルから内容を除去するには保存してください。
 	Applied {n} redaction marks. Save to remove the content from the file.	墨消しマークを {n} 件適用しました。ファイルから内容を除去するには保存してください。
-	JavaScript Console	JavaScript コンソール
-	JavaScript is turned off (Preferences ▸ JavaScript).	JavaScript は無効です（環境設定 → JavaScript）。
 	Output appears here.	出力はここに表示されます。
 	Script Name:	スクリプト名:
 	This document has no document-level scripts.	この文書に文書レベルのスクリプトはありません。
@@ -1785,7 +1780,6 @@
 	{name} — unsaved changes	{name} — 未保存の変更
 	{kind} field	{kind}フィールド
 	Select a file for the stamp	スタンプのファイルを選択
-	JavaScript, e.g. getField("total").value	JavaScript（例: getField("total").value）
 	Font: Helvetica	フォント: Helvetica
 	e.g. en-US	例: ja-JP
 	CheckBox	チェックボックス
@@ -1853,7 +1847,6 @@
 	Change initial view	初期表示を変更
 	Set alternate text	代替テキストを設定
 	Mark figure as decorative	図を装飾として指定
-	Run JavaScript	JavaScript を実行
 	Edit text	テキストを編集
 	Move image	画像を移動
 	Rotate image	画像を回転
@@ -2064,7 +2057,6 @@
 	SHA-1 digest	SHA-1 ダイジェスト
 	SHA-256 digest	SHA-256 ダイジェスト
 	Scripted content must be usable with a keyboard and assistive technology. Check the document's scripts.	スクリプトで動作するコンテンツは、キーボードや支援技術でも操作できる必要があります。文書のスクリプトを確認してください。
-	Scripts run in a sandbox without file or network access. A script that asks to open a web page needs your permission first. With JavaScript off, Acrobat's standard format, validate and calculate functions still work.	スクリプトは、ファイルやネットワークにアクセスできないサンドボックス内で実行されます。スクリプトがウェブページを開くには、事前にユーザーの許可が必要です。JavaScript がオフでも、Acrobat 標準の書式・検証・計算関数は引き続き動作します。
 	Selected image files: {count}	選択した画像ファイル数：{count}
 	Show	表示
 	Sign yourself	自分で署名

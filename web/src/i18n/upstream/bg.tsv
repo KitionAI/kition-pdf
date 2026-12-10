@@ -127,7 +127,6 @@
 	Fit to width	Побери по ширина
 	Display theme	Тема на показване
 	Side panels	Странични панели
-	Enable Acrobat JavaScript	Включи Acrobat JavaScript
 	Flatten Fill & Sign when saving	Сплескай „Попълни и подпиши“ при запазване
 	Text, marks and signatures become part of the page. Other comments stay editable.	Текстът, маркировките и подписите стават част от страницата. Другите коментари остават редактируеми.
 	OK	OK
@@ -589,7 +588,6 @@
 	Add header	Добави горен колонтитул
 	Add footer	Добави долен колонтитул
 	Set document title	Задай заглавие на документа
-	Run a JavaScript	Изпълни JavaScript
 	Prepare for Distribution	Подготовка за разпространение
 	Remove hidden information and flatten comments and form fields, so recipients see only the pages.	Премахва скритата информация и сплесква коментарите и полетата на формуляри, така че получателите да виждат само страниците.
 	Optimize Scanned Documents	Оптимизиране на сканирани документи
@@ -885,12 +883,9 @@
 	Document sanitized. Save to finish: saving rewrites the whole file.	Документът е почистен. Запишете, за да завършите: записването пренаписва целия файл.
 	Applied 1 redaction mark. Save to remove the content from the file.	Приложена е 1 маркировка за заличаване. Запишете, за да премахнете съдържанието от файла.
 	Applied {n} redaction marks. Save to remove the content from the file.	Приложени са {n} маркировки за заличаване. Запишете, за да премахнете съдържанието от файла.
-	JavaScript Console	Конзола за JavaScript
-	JavaScript is turned off (Preferences ▸ JavaScript).	JavaScript е изключен (Настройки > JavaScript).
 	Output appears here.	Резултатът се показва тук.
 	Script Name:	Име на скрипта:
 	This document has no document-level scripts.	Този документ няма скриптове на ниво документ.
-	Scripts run in a sandbox without file or network access. With JavaScript off, Acrobat's standard format, validate and calculate functions still work.	Скриптовете се изпълняват в изолирана среда без достъп до файлове и мрежа. При изключен JavaScript стандартните функции на Acrobat за форматиране, проверка и изчисление продължават да работят.
 	No form fields were detected	Не са открити полета на формуляр
 	Detected 1 form field	Открито е 1 поле на формуляр
 	Detected {n} form fields	Открити са {n} полета на формуляр
@@ -1907,7 +1902,6 @@
 	Insert pages from {name}	Вмъкни страници от {name}
 	Items marked Ready work today.	Елементите, отбелязани като „Готово“, работят още сега.
 	JavaScript	JavaScript
-	JavaScript, e.g. getField("total").value	JavaScript, напр. getField("total").value
 	List	Списък
 	Lock comment	Заключи коментара
 	Mark figure as decorative	Отбележи фигурата като декоративна
@@ -1935,7 +1929,6 @@
 	Resize comment	Преоразмери коментара
 	Rotate image	Завърти изображението
 	Rotate page	Завърти страницата
-	Run JavaScript	Изпълни JavaScript
 	Save as PDF/A-1b	Запиши като PDF/A-1b
 	Save as PDF/A-2b	Запиши като PDF/A-2b
 	Save as PDF/A-3b	Запиши като PDF/A-3b
@@ -1993,7 +1986,6 @@
 	Open link	Отвори връзката
 	Open this web page?	Да се отвори ли тази уебстраница?
 	Page display: {layout}	Показване на страниците: {layout}
-	Scripts run in a sandbox without file or network access. A script that asks to open a web page needs your permission first. With JavaScript off, Acrobat's standard format, validate and calculate functions still work.	Скриптовете се изпълняват в изолирана среда без достъп до файлове или мрежа. Скрипт, който иска да отвори уебстраница, първо се нуждае от вашето разрешение. При изключен JavaScript стандартните функции на Acrobat за форматиране, валидиране и изчисляване продължават да работят.
 	Sign yourself	Подпишете сами
 	Switch to two-page view first to show the cover page	Първо превключете към изглед с две страници, за да се покаже корицата
 	Used when opening PDFs. An explicit launch or control mode takes precedence for the session.	Използва се при отваряне на PDF файлове. Изрично зададен режим при стартиране или управление има предимство за сесията.

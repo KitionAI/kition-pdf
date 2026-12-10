@@ -19,7 +19,7 @@ licence = "MIT"
 licence_file = "NOTICE"
 kind = "translation"
 usage = "Simplified Chinese UI strings, loaded by web/src/main.tsx; Kition changed every redaction term (密文) to 涂黑 (2026-11-28) and every comment term (注释) to 批注 (2026-12-01)"
-sha256 = "b797e9e4820ff096f582ddac926d4dd6c9c00f5f0d6789d4ccb219cce657bd63"
+sha256 = "9dc1dc3066085b1ac70664c00635903881f78efc97a160779cdd8d5a0cf20f0d"
 
 [[asset]]
 path = "web/src/i18n/upstream/zh-hant.tsv"
@@ -30,7 +30,7 @@ licence = "MIT"
 licence_file = "NOTICE"
 kind = "translation"
 usage = "Traditional Chinese UI strings, loaded by web/src/main.tsx; Kition changed every comment term (註解) to 批註 (2026-12-01)"
-sha256 = "3fd85fceea9ae4cf15b8988c6b8c89ab0f42fc454a317c9f7ce0d691c5a4cd67"
+sha256 = "1867dd647fbcb614a9f4801e075cd2477839100c8914ca5c09ea54bbc42ae9ad"
 
 [[asset]]
 path = "web/src/i18n/upstream/cs.tsv"
@@ -41,7 +41,7 @@ licence = "MIT"
 licence_file = "NOTICE"
 kind = "translation"
 usage = "Czech UI strings, loaded by web/src/main.tsx"
-sha256 = "d383d5cdc23a616c164c96725d32bd4ec16b879185b194b9a6a8349b9ead4454"
+sha256 = "559053cd78fbc3b6fbe5c3f2bee7dbbf9d779a31b8133b2de9bcafb7d475215c"
 
 [[asset]]
 path = "web/src/i18n/upstream/pt-br.tsv"
@@ -52,7 +52,7 @@ licence = "MIT"
 licence_file = "NOTICE"
 kind = "translation"
 usage = "Brazilian Portuguese UI strings, loaded by web/src/main.tsx"
-sha256 = "e8895d9718d8b2f88afa7b972b977f6860c6cc366a854eaf56a1b06451bbf868"
+sha256 = "df6eb6ebef971302ff02579f114277b212c0a458c69ec23eca2a51e247162662"
 
 [[asset]]
 path = "web/src/i18n/upstream/es.tsv"
@@ -63,7 +63,7 @@ licence = "MIT"
 licence_file = "NOTICE"
 kind = "translation"
 usage = "Spanish UI strings, loaded by web/src/main.tsx"
-sha256 = "c011f3ade060fe71f1b7cce857f6db8928a7cb9087b9d3697548ea404ae9390c"
+sha256 = "7bea3ccd9000c50dc57a355b57df9efd4531c4eae2391260f2c917166e7a884c"
 
 [[asset]]
 path = "web/src/i18n/upstream/fr.tsv"
@@ -74,7 +74,7 @@ licence = "MIT"
 licence_file = "NOTICE"
 kind = "translation"
 usage = "French UI strings, loaded by web/src/main.tsx"
-sha256 = "c7c641c3a808ef846e6288868f4cf6565893a6e47b86421a373a0a42c7210b2a"
+sha256 = "16524287bf43a8c7d02c666907b90f63f95cbb33f9d00e913f6ec49c40af0774"
 
 [[asset]]
 path = "web/src/i18n/upstream/de.tsv"
@@ -85,7 +85,7 @@ licence = "MIT"
 licence_file = "NOTICE"
 kind = "translation"
 usage = "German UI strings, loaded by web/src/main.tsx"
-sha256 = "4750abc432a83e8eb538e2e775b2daff830326f7965914176a653e1bb62cd01d"
+sha256 = "1e3154ff75664deeb8619300d0ed2dfcba2ba8d0949596daaf160d3b9123946d"
 
 [[asset]]
 path = "web/src/i18n/upstream/te.tsv"
@@ -96,7 +96,7 @@ licence = "MIT"
 licence_file = "NOTICE"
 kind = "translation"
 usage = "Telugu UI strings, loaded by web/src/main.tsx"
-sha256 = "4e4d2f415c2a16a129203392925edfacfcf8436efc708ee9da93a552b88ece47"
+sha256 = "5cf42f36b3e62d334e4a02d1893a7d571e63954c1a0ba8e4791869a080f03f81"
 
 [[asset]]
 path = "web/src/i18n/upstream/it.tsv"
@@ -107,7 +107,7 @@ licence = "MIT"
 licence_file = "NOTICE"
 kind = "translation"
 usage = "Italian UI strings, loaded by web/src/main.tsx"
-sha256 = "cb93b16d49fb4e636279705ed2dfc231a133cce2b74145cbdd4b54ac04ac2b13"
+sha256 = "69fe7f63f80245e2c16c5f0e8d987a204665382c53e6ff7609078b4d5cd9fd59"
 
 [[asset]]
 path = "web/src/i18n/upstream/pl.tsv"
@@ -118,7 +118,7 @@ licence = "MIT"
 licence_file = "NOTICE"
 kind = "translation"
 usage = "Polish UI strings, loaded by web/src/main.tsx"
-sha256 = "9e2e45f8d452f952fb64fda985b175719c75eeb2ccf3cc4ce3b57ee2e7acec34"
+sha256 = "dfd3a912fa5651475da4c2f951a28dcab89e804b1cdf7073fcf8ff0561492a88"
 
 [[asset]]
 path = "web/src/i18n/upstream/ru.tsv"
@@ -129,7 +129,7 @@ licence = "MIT"
 licence_file = "NOTICE"
 kind = "translation"
 usage = "Russian UI strings, loaded by web/src/main.tsx"
-sha256 = "b0db25ae96575777d2a465d4fbd9642da876ceec05556439c5601c89b1d80939"
+sha256 = "1c91486bb2cea87672f1b04ad3faa78f2fc52e048d67b32a477f7b4e615c5d7b"
 
 [[asset]]
 path = "web/src/i18n/upstream/hu.tsv"
@@ -140,7 +140,7 @@ licence = "MIT"
 licence_file = "NOTICE"
 kind = "translation"
 usage = "Hungarian UI strings, loaded by web/src/main.tsx"
-sha256 = "cc6b909d937072dd40fe995864c198165b42d8fbdf08e2c4eebd8bf16d924f10"
+sha256 = "74d3702a7ab987fe827466f0cea957f0abd75faba316e49df7b8226e0dbef6ca"
 
 [[asset]]
 path = "web/src/i18n/upstream/bg.tsv"
@@ -151,7 +151,7 @@ licence = "MIT"
 licence_file = "NOTICE"
 kind = "translation"
 usage = "Bulgarian UI strings, loaded by web/src/main.tsx"
-sha256 = "1524e455bcc8115e6bbfc83ba104b0033f4a1d1ff32c7864f06aca3921c3d388"
+sha256 = "becddd4d18c70756cdcd6eee2552560dab70dc6a2e0a98783db8149563297de8"
 
 [[asset]]
 path = "web/src/i18n/upstream/ja.tsv"
@@ -162,7 +162,7 @@ licence = "MIT"
 licence_file = "NOTICE"
 kind = "translation"
 usage = "Japanese UI strings, loaded by web/src/main.tsx"
-sha256 = "81b48daeafc5110fe289b2f965f3c8825ef6c513ce05894e5b91d035a51b12cf"
+sha256 = "06cbff8caae9b73f4d51cd20a7f6e824344b97ddc83a9bf0fda6456022701d33"
 
 [[asset]]
 path = "web/src/i18n/upstream/uk.tsv"
@@ -173,7 +173,7 @@ licence = "MIT"
 licence_file = "NOTICE"
 kind = "translation"
 usage = "Ukrainian UI strings, loaded by web/src/main.tsx"
-sha256 = "01f0093c4cee2e6fa6d721bde95a6ae47cfe1d65f171865e77d399982c7094ec"
+sha256 = "001b4f55b85f9409469d02dbd36fd5969336195fd1721ce57eb2a8e23a963157"
 
 [[asset]]
 path = "web/src/i18n/upstream/ar.tsv"
@@ -184,7 +184,7 @@ licence = "MIT"
 licence_file = "NOTICE"
 kind = "translation"
 usage = "Arabic UI strings, loaded by web/src/main.tsx"
-sha256 = "584663d819edd130e5310276392464649b7136ec4af0ce3054a6c0aae8ec9b8e"
+sha256 = "535010bac04362ccdc770faab115d2fa7767102140b8e50cff831443f35f800f"
 
 [[asset]]
 path = "assets/fonts/Inter-Regular.ttf"
@@ -893,6 +893,17 @@ licence_file = "LICENSE"
 kind = "document"
 usage = "khp check and agent/checks.json fixtures (bindings/wasm/tests/checks.rs)"
 sha256 = "d96f366399ff053bceac0b296220b3addc489faa191616a2ebb91a988871d2db"
+
+[[asset]]
+path = "conformance/check-scripts-not-run.pdf"
+title = "KHP conformance fixture check-scripts-not-run.pdf"
+author = "Kition authors"
+source = "Contributor-original: written by bindings/wasm/examples/checks.rs (hand-written PDF objects; check-restricted.pdf through the kit's file.protect tool; previews rendered by the kit's engine)"
+licence = "Apache-2.0"
+licence_file = "LICENSE"
+kind = "document"
+usage = "khp check and agent/checks.json fixtures (bindings/wasm/tests/checks.rs)"
+sha256 = "3902497e2fb2c88be6962139b7f2e2810c2f624bd6dd69a821625db309e7946e"
 
 [[asset]]
 path = "conformance/check-text-too-long.pdf"

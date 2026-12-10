@@ -37,7 +37,6 @@ kition-pdf-sign = { path = "crates/engine/sign", version = "0.2.0" }
 kition-pdf-optimize = { path = "crates/engine/optimize", version = "0.2.0" }
 kition-pdf-a11y = { path = "crates/engine/a11y", version = "0.2.0" }
 kition-pdf-ocr = { path = "crates/engine/ocr", version = "0.2.0" }
-kition-pdf-js = { path = "crates/engine/js", version = "0.2.0" }
 kition-pdf-compare = { path = "crates/engine/compare", version = "0.2.0" }
 kition-pdf-preflight = { path = "crates/engine/preflight", version = "0.2.0" }
 kition-pdf-export = { path = "crates/formats/export", version = "0.2.0" }

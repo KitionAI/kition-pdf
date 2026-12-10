@@ -18,7 +18,7 @@ pub mod commands;
 pub mod compare;
 pub mod dates;
 pub mod export;
-pub mod js;
+mod field_detection;
 pub mod kdm_bridge;
 pub mod links;
 pub mod ocr;
@@ -26,7 +26,6 @@ pub mod optimizer;
 pub mod signature_image;
 pub mod stamps;
 mod upright_image;
-pub mod xfa;
 
 pub use signature_image::{ImageSignaturePreview, SignatureImage};
 
@@ -47,9 +46,9 @@ pub use kition_pdf_edit::{
     Added, AddedImage, AddedText, Align as TextAlign, Background, Content as AddedContent, Family as FontFamily, HeaderFooter, MarkKind, Watermark,
 };
 pub use kition_pdf_forms::{
-    BorderStyle, CheckStyle, Field as FormField, FieldAction, FieldChange, FieldFont, FieldKind as FormFieldKind, FieldProps, FieldValue,
-    Look as FieldLook, LookPatch as FieldLookPatch, NewField, SCRIPT_REFUSED, TabOrder, Trigger as FieldTrigger, Widget as FormWidget,
-    af as form_scripts, flags as field_flags,
+    BorderStyle, CheckStyle, Field as FormField, FieldAction, FieldFont, FieldKind as FormFieldKind, FieldProps, FieldValue, Look as FieldLook,
+    LookPatch as FieldLookPatch, NewField, SCRIPT_REFUSED, TabOrder, Trigger as FieldTrigger, Widget as FormWidget, af as form_scripts,
+    flags as field_flags,
 };
 
 pub use kition_pdf_a11y as a11y;
@@ -171,15 +170,6 @@ enum Scope {
     Form,
 }
 
-/// Edits during which field scripts run.
-fn uses_scripts(edit: &Edit) -> bool {
-    match edit {
-        Edit::SetFieldValue { .. } | Edit::ApplyScriptChanges { .. } => true,
-        Edit::Batch { edits, .. } => edits.iter().any(uses_scripts),
-        _ => false,
-    }
-}
-
 fn scope_of(edit: &Edit) -> Scope {
     match edit {
         Edit::SetInfo { .. } => Scope::Metadata,
@@ -201,7 +191,7 @@ fn scope_of(edit: &Edit) -> Scope {
         | Edit::StyleAnnotation { .. }
         | Edit::FillAnnotation { .. }
         | Edit::SetAnnotationInfo { .. } => Scope::Comments,
-        Edit::SetFieldValue { .. } | Edit::ResetForm { .. } | Edit::SetFieldImage { .. } | Edit::ApplyScriptChanges { .. } => Scope::Form,
+        Edit::SetFieldValue { .. } | Edit::ResetForm { .. } | Edit::SetFieldImage { .. } => Scope::Form,
         Edit::Batch { edits, .. } => {
             let mut scopes = edits.iter().map(scope_of);
             let first = scopes.next().unwrap_or(Scope::Full);
@@ -307,13 +297,9 @@ pub struct Document {
     sig_cache: Arc<kition_pdf_sign::DigestCache>,
     editor: Option<Editor>,
     config: RenderConfig,
-    /// What field scripts printed or asked for (see [`Session::take_js_output`]).
-    js_output: js::JsOutput,
     /// Dynamic XFA forms: what laying the template out produced (pages and fields are
     /// Kition PDF's; XFA viewers draw the form from the XFA packets themselves).
     pub xfa: Option<XfaLayout>,
-    /// The parsed template of a laid-out XFA form, for its scripts.
-    xfa_template: Option<Arc<kition_pdf_xfa::model::Template>>,
     /// XFA forms: what was approximated, rewritten or could not be written to the XFA data
     /// (also in `info.warnings`, kept there when the document is re-read).
     pub xfa_warnings: Vec<String>,
@@ -480,6 +466,12 @@ impl Document {
     /// Whether the comments panel shows (View ▸ Comments).
     pub fn comments_panel(&self) -> bool {
         self.comments_panel
+    }
+
+    /// Field Properties ▸ Actions: field `name`'s action per trigger (a script the file holds
+    /// is listed, never run).
+    pub fn field_actions(&self, name: &str) -> Vec<(kition_pdf_forms::Trigger, kition_pdf_forms::FieldAction)> {
+        self.editor.as_ref().and_then(|e| kition_pdf_forms::field_actions(&e.cos, name).ok()).unwrap_or_default()
     }
 
     /// The label of the person's next undo step (engine rule E14a: the person's).
@@ -1134,17 +1126,6 @@ pub enum Edit {
     ConvertPdfA {
         level: kition_pdf_preflight::Level,
     },
-    /// What a script (button or console) changed in form fields: values, read-only, required
-    /// and visibility.
-    ApplyScriptChanges {
-        changes: Vec<kition_pdf_forms::FieldChange>,
-    },
-    /// An XFA form's scripted event (a button's `click`, say) on the object at `som`: what the
-    /// script changes (values, rows, visibility) is applied and the form laid out again.
-    XfaEvent {
-        som: String,
-        activity: String,
-    },
     /// Scan & OCR ▸ Recognize text: put recognised words on `page` as invisible text over the
     /// image (from [`ocr::OcrJob::run`]).
     AddOcrText {
@@ -1354,8 +1335,6 @@ impl Edit {
             Edit::SetAltText { .. } => "Set alternate text".into(),
             Edit::MarkDecorative { .. } => "Mark figure as decorative".into(),
             Edit::AddOcrText { .. } => "Recognize text".into(),
-            Edit::ApplyScriptChanges { .. } => "Run JavaScript".into(),
-            Edit::XfaEvent { .. } => "Run form script".into(),
             Edit::ConvertPdfA { level } => format!("Save as {}", level.label()),
             Edit::EditTextLine { .. } | Edit::EditTextBlock { .. } => "Edit text".into(),
             Edit::MoveObjects { objects, .. } => plural("Move object", objects.len()),
@@ -1498,7 +1477,7 @@ fn check_permission(edit: &Edit, p: &kition_pdf_cos::Permissions) -> Result<(), 
                 Err(EditError::NotPermitted("comments"))
             }
         }
-        Edit::SetFieldValue { .. } | Edit::ResetForm { .. } | Edit::SetFieldImage { .. } | Edit::ApplyScriptChanges { .. } | Edit::XfaEvent { .. } => {
+        Edit::SetFieldValue { .. } | Edit::ResetForm { .. } | Edit::SetFieldImage { .. } => {
             if p.fill_forms() {
                 Ok(())
             } else {
@@ -1561,18 +1540,8 @@ fn check_permission(edit: &Edit, p: &kition_pdf_cos::Permissions) -> Result<(), 
 
 /// Dates and unique ids stamped onto what an edit creates.
 struct EditCtx {
-    /// Field scripts run (`None`: JavaScript is off) and what they produced.
-    js: Option<js::JsRunner>,
-    /// A laid-out XFA form's template (`None`: not an XFA form, or JavaScript is off) and what
-    /// its scripts produced.
-    xfa: Option<Arc<kition_pdf_xfa::model::Template>>,
-    xfa_out: js::JsOutput,
     /// The datasets stream this edit wrote (later writes in the edit replace it in place).
     xfa_datasets: Option<kition_pdf_cos::ObjRef>,
-    /// A form script ran too long and was abandoned: the document's scripts go off.
-    xfa_ran_away: bool,
-    /// Pages in the document, for `xfa.layout.pageCount()`.
-    pages: usize,
     date: Option<String>,
     /// Today in local time, for date tokens.
     today: (i64, u32, u32),
@@ -1592,19 +1561,7 @@ impl EditCtx {
             Some(counted) => seed ^= counted.rotate_left(17),
             None => seed ^= random_seed(),
         }
-        Self {
-            js: None,
-            xfa: None,
-            xfa_out: Default::default(),
-            xfa_datasets: None,
-            xfa_ran_away: false,
-            pages: 0,
-            date: now.map(kition_pdf_cos::pdf_date),
-            today: (1970, 1, 1),
-            seed,
-            count: 0,
-            author_id: None,
-        }
+        Self { xfa_datasets: None, date: now.map(kition_pdf_cos::pdf_date), today: (1970, 1, 1), seed, count: 0, author_id: None }
     }
 
     /// 32 bytes of entropy for new encryption keys and salts. `RandomState` is seeded by the
@@ -1737,22 +1694,7 @@ fn run_edit(doc: &mut kition_pdf_cos::Document, edit: &Edit, cx: &mut EditCtx) -
         Edit::SetAnnotationInfo { page, index, author, subject, icon } => {
             kition_pdf_annot::set_info(doc, *page, *index, author.as_deref(), subject.as_deref(), *icon, &cx.meta())?;
         }
-        Edit::SetFieldValue { name, value } => match cx.js.as_mut() {
-            Some(js) => kition_pdf_forms::set_value_with(doc, name, value, js)?,
-            None => kition_pdf_forms::set_value(doc, name, value)?,
-        },
-        Edit::ApplyScriptChanges { changes } => match cx.js.as_mut() {
-            Some(js) => kition_pdf_forms::apply_script_changes(doc, changes, js)?,
-            None => kition_pdf_forms::apply_script_changes(doc, changes, &mut kition_pdf_forms::NoScripts)?,
-        },
-        Edit::XfaEvent { som, activity } => {
-            let tpl = cx.xfa.clone().ok_or_else(|| EditError::Invalid("this is not a laid-out XFA form, or JavaScript is off".into()))?;
-            let mut run = xfa::XfaRun { page_count: cx.pages, out: &mut cx.xfa_out, datasets: cx.xfa_datasets, ran_away: false };
-            let ran = xfa::on_event(doc, &tpl, som, activity, &mut run);
-            cx.xfa_datasets = run.datasets;
-            cx.xfa_ran_away |= run.ran_away;
-            ran.map_err(EditError::Invalid)?;
-        }
+        Edit::SetFieldValue { name, value } => kition_pdf_forms::set_value(doc, name, value)?,
         Edit::SetFieldImage { name, image } => {
             let (img, _) = embed_image(doc, name, image)?;
             let px = match &*doc.get(img) {
@@ -2193,8 +2135,6 @@ pub struct Session {
     clock: Option<fn() -> i64>,
     /// Certificates trusted for signing (Trusted Certificates).
     trust: Arc<TrustStore>,
-    /// Preferences ▸ JavaScript ▸ Enable Acrobat JavaScript, inverted (on by default).
-    js_off: bool,
     /// Preferences ▸ Date format, when not the default (see [`dates`]).
     date_format: Option<String>,
     /// Preferences ▸ Date format ▸ Language, when not following the interface language.
@@ -2249,23 +2189,14 @@ fn xfa_field_data(doc: &kition_pdf_cos::Document) -> Vec<kition_pdf_xfa::FieldDa
 /// be written.
 /// `datasets`: the stream this edit already wrote, replaced in place rather than added again
 /// (and set to the one written).
-/// `tpl`: the form's parsed template when the document has one cached (else it is parsed).
-fn xfa_sync_datasets(
-    doc: &mut kition_pdf_cos::Document,
-    tpl: Option<&kition_pdf_xfa::model::Template>,
-    datasets: &mut Option<kition_pdf_cos::ObjRef>,
-) -> Result<Vec<String>, String> {
+fn xfa_sync_datasets(doc: &mut kition_pdf_cos::Document, datasets: &mut Option<kition_pdf_cos::ObjRef>) -> Result<Vec<String>, String> {
     let data = xfa_field_data(doc);
-    let r = kition_pdf_xfa::write_datasets_with(doc, tpl, &data, *datasets).map_err(|e| e.to_string())?;
+    let r = kition_pdf_xfa::write_datasets_reusing(doc, &data, *datasets).map_err(|e| e.to_string())?;
     if r.stream.is_some() {
         *datasets = r.stream;
     }
     Ok(r.warnings)
 }
-
-/// What a document whose form script ran away is told.
-const XFA_SCRIPTS_OFF: &str =
-    "A script of this form ran too long and was abandoned; the form's scripts are off for this document (reopen it to run them again)";
 
 /// Most XFA warnings kept per document.
 const MAX_XFA_WARNINGS: usize = 50;
@@ -2481,66 +2412,10 @@ impl Session {
             }
             (_, cos) => (bytes, info, cos, None),
         };
-        // A laid-out XFA form: its initialize and calculate scripts run now, as on
-        // opening; what they change is one more revision, still nothing to save.
-        let mut script_output = js::JsOutput::default();
-        let mut ran_away = false;
-        let xfa_template = match (&xfa, &cos) {
-            (Some(_), Ok(Ok(c))) => xfa::template(c),
-            _ => None,
-        };
-        let (bytes, info, cos) = match (&xfa, cos) {
-            (Some(_), Ok(Ok(cos))) if !self.js_off => match xfa_template.clone() {
-                Some(tpl) => {
-                    let mut work = cos.clone();
-                    let pages = info.pages.len();
-                    let ran = guard(|| {
-                        let mut run = xfa::XfaRun { page_count: pages, out: &mut script_output, datasets: None, ran_away: false };
-                        let changes = xfa::on_open(&mut work, &tpl, &mut run);
-                        if run.ran_away {
-                            ran_away = true;
-                        }
-                        changes
-                    })
-                    .unwrap_or_else(|m| Err(format!("its scripts failed unexpectedly ({m})")));
-                    match ran {
-                        Ok(changes) if work.is_modified() => match rebase(&work) {
-                            Ok((b, mut i, c)) => {
-                                // The file as saved differs from what opening shows: say so.
-                                if !changes.is_empty() {
-                                    i.warnings.push(format!(
-                                        "This form's scripts changed it on opening ({}); saving keeps those changes",
-                                        changes.describe()
-                                    ));
-                                }
-                                (b, i, Ok(Ok(c)))
-                            }
-                            Err(e) => {
-                                script_output.errors.push(format!("The form's scripts could not be applied: {e}"));
-                                (bytes, info, Ok(Ok(cos)))
-                            }
-                        },
-                        Ok(_) => (bytes, info, Ok(Ok(cos))),
-                        Err(e) => {
-                            script_output.errors.push(format!("The form's scripts could not run: {e}"));
-                            (bytes, info, Ok(Ok(cos)))
-                        }
-                    }
-                }
-                None => (bytes, info, Ok(Ok(cos))),
-            },
-            (_, cos) => (bytes, info, cos),
-        };
         // XFA notes survive the document being re-read after edits.
         let xfa_warnings: Vec<String> = if info.xfa.is_some() { info.warnings.clone() } else { Vec::new() };
         let id = self.push_document(name, path, bytes, info, cos, render_password, password, xfa)?;
         if let Some(d) = self.docs.iter_mut().find(|d| d.id == id) {
-            // A script that ran away on open turns the form's scripts off for this document.
-            d.xfa_template = if ran_away { None } else { xfa_template };
-            d.js_output.append(script_output);
-            if ran_away {
-                d.js_output.errors.push(XFA_SCRIPTS_OFF.into());
-            }
             note_warnings(&mut d.xfa_warnings, &xfa_warnings);
         }
         Ok(id)
@@ -2570,10 +2445,9 @@ impl Session {
         };
         let display = display_bytes(editor.as_ref(), &bytes);
         let renderer = RenderPool::new(display.clone(), render_threads(), config.clone());
-        let mut form = editor.as_ref().map(|e| kition_pdf_forms::fields(&e.cos)).unwrap_or_default();
+        let form = editor.as_ref().map(|e| kition_pdf_forms::fields(&e.cos)).unwrap_or_default();
         let mut adopted = 0;
         if let Some(e) = editor.as_ref() {
-            xfa::mark_script_buttons(&e.cos, &mut form);
             adopted = kition_pdf_forms::adopted_page_fields(&e.cos);
         }
         // Fields the file lists only as page widgets are adopted leniently; the file says so.
@@ -2618,9 +2492,7 @@ impl Session {
             sig_cache,
             editor,
             config,
-            js_output: Default::default(),
             xfa,
-            xfa_template: None,
             xfa_warnings: Vec::new(),
             link,
             comments_panel: false,
@@ -2644,11 +2516,10 @@ impl Session {
     /// Apply an edit. On success the previous state is undoable and the view data is refreshed.
     pub fn apply(&mut self, id: DocId, edit: Edit) -> Result<(), EditError> {
         let moment = self.moment();
-        let js_off = self.js_off;
         let origin = self.origin();
         let history = UndoScope::of(origin.kind).unwrap_or(UndoScope::Person);
         let doc = self.doc_mut(id)?;
-        let Some(PreparedEdit { cos: next, keys, scope, cx, xfa_notes }) = Self::prepare_edit(doc, &edit, moment, js_off)? else {
+        let Some(PreparedEdit { cos: next, keys, scope, xfa_notes }) = Self::prepare_edit(doc, &edit, moment)? else {
             return Ok(());
         };
         let editor = doc.editor.as_mut().ok_or_else(|| EditError::ReadOnly(doc.read_only_reason.clone().unwrap_or_default()))?;
@@ -2697,26 +2568,13 @@ impl Session {
         note_warnings(&mut doc.xfa_warnings, &xfa_notes);
         let notes = doc.xfa_warnings.clone();
         note_warnings(&mut doc.info.warnings, &notes);
-        if let Some(js) = cx.js {
-            doc.js_output.append(js.output);
-        }
-        doc.js_output.append(cx.xfa_out);
-        if cx.xfa_ran_away {
-            doc.xfa_template = None;
-            doc.js_output.errors.push(XFA_SCRIPTS_OFF.into());
-        }
         Ok(())
     }
 
     /// Prepare without changing history, view state or the live replica.
-    fn prepare_edit(doc: &Document, edit: &Edit, moment: Moment, js_off: bool) -> Result<Option<PreparedEdit>, EditError> {
-        let name = doc.name.clone();
+    fn prepare_edit(doc: &Document, edit: &Edit, moment: Moment) -> Result<Option<PreparedEdit>, EditError> {
         let is_xfa = doc.info.xfa.is_some();
         let mut cx = EditCtx::new(moment.now, moment.ids, doc.generation ^ (doc.id.0 << 48));
-        if !js_off {
-            cx.xfa = doc.xfa_template.clone();
-        }
-        cx.pages = doc.info.pages.len();
         cx.today = moment.today;
         cx.author_id = doc.comment_author.clone();
         let reason = doc.read_only_reason.clone().unwrap_or_default();
@@ -2730,52 +2588,14 @@ impl Session {
             return Ok(None);
         }
         let mut next = editor.cos.clone();
-        if !js_off && uses_scripts(edit) {
-            cx.js = Some(js::JsRunner::new(&next, &name));
-        }
         // `next` is a copy: if the edit fails or crashes, the document is unchanged.
         guard(|| run_edit(&mut next, edit, &mut cx))
             .unwrap_or_else(|m| Err(EditError::Invalid(format!("{} failed unexpectedly ({m}); the document was not changed", edit.label()))))?;
-        // An XFA form's scripts answer the change: exit and validate scripts of the field, then
-        // every calculation (and a reset recalculates). They read the data, so it is brought up
-        // to date first.
-        if let Some(tpl) = cx.xfa.clone() {
-            if is_xfa && matches!(scope_of(edit), Scope::Form | Scope::Full) {
-                let datasets = &mut cx.xfa_datasets;
-                let notes = guard(|| xfa_sync_datasets(&mut next, Some(&tpl), datasets))
-                    .unwrap_or_else(|m| Err(format!("writing the XFA data failed unexpectedly ({m})")))
-                    .map_err(EditError::Write)?;
-                cx.xfa_out.errors.extend(notes);
-            }
-            fn collect(e: &Edit, changed: &mut Vec<String>, reset: &mut bool) {
-                match e {
-                    Edit::SetFieldValue { name, .. } => changed.push(name.clone()),
-                    Edit::ResetForm { .. } => *reset = true,
-                    Edit::Batch { edits, .. } => edits.iter().for_each(|e| collect(e, changed, reset)),
-                    _ => {}
-                }
-            }
-            let mut changed: Vec<String> = Vec::new();
-            let mut reset = false;
-            collect(edit, &mut changed, &mut reset);
-            if !changed.is_empty() || reset {
-                let mut run = xfa::XfaRun { page_count: cx.pages, out: &mut cx.xfa_out, datasets: cx.xfa_datasets, ran_away: false };
-                // Every changed field's scripts, then the calculations once (after a reset,
-                // only those).
-                let ran = guard(|| xfa::on_changes(&mut next, &tpl, &changed, &mut run))
-                    .unwrap_or_else(|m| Err(format!("the form's scripts failed unexpectedly ({m})")));
-                cx.xfa_datasets = run.datasets;
-                cx.xfa_ran_away |= run.ran_away;
-                if let Err(e) = ran {
-                    cx.xfa_out.errors.push(e);
-                }
-            }
-        }
         // XFA forms keep their values in the datasets packet too, for XFA viewers.
         let mut xfa_notes = Vec::new();
         if is_xfa && matches!(scope_of(edit), Scope::Form | Scope::Full) {
-            let (tpl, datasets) = (cx.xfa.as_deref(), &mut cx.xfa_datasets);
-            xfa_notes = guard(|| xfa_sync_datasets(&mut next, tpl, datasets))
+            let datasets = &mut cx.xfa_datasets;
+            xfa_notes = guard(|| xfa_sync_datasets(&mut next, datasets))
                 .unwrap_or_else(|m| Err(format!("writing the XFA data failed unexpectedly ({m})")))
                 .map_err(EditError::Write)?;
         }
@@ -2805,7 +2625,7 @@ impl Session {
             .map_err(|m| EditError::Invalid(format!("{} failed unexpectedly ({m}); the document was not changed", edit.label())))?;
         let next = if rewrite { kdm_bridge::rewritten(&next, moment.now.map(kition_pdf_cos::pdf_date), keys.reopen.as_deref())? } else { next };
         let scope = if rewrite { Scope::Full } else { scope_of(edit) };
-        Ok(Some(PreparedEdit { cos: next, keys, scope, cx, xfa_notes }))
+        Ok(Some(PreparedEdit { cos: next, keys, scope, xfa_notes }))
     }
 
     /// Undo the last edit of [`Session::undo_scope`]. With a replica ([`kdm_bridge`]), the replica
@@ -2966,9 +2786,7 @@ impl Session {
             doc.bytes = bytes;
             return Ok(());
         }
-        let mut form = kition_pdf_forms::fields(&editor.cos);
-        xfa::mark_script_buttons(&editor.cos, &mut form);
-        let form = Arc::new(form);
+        let form = Arc::new(kition_pdf_forms::fields(&editor.cos));
         match scope {
             Scope::Metadata => return Ok(()),
             Scope::Comments => doc.info.annotations = comment_list(&editor.cos),

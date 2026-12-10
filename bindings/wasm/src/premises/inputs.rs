@@ -103,15 +103,10 @@ impl Reader {
         let all = kition_pdf_forms::fields(&self.cos);
         let mut calculated = Vec::new();
         let mut sources = BTreeSet::new();
-        let mut arbitrary = false;
         for field in &all {
-            let calculates = field.actions.calculate != Calculate::None || field.actions.scripts.calculate.is_some();
-            arbitrary |= field.actions.scripts.calculate.is_some()
-                || ((calculates || written.contains(&field.name))
-                    && (field.actions.scripts.format.is_some()
-                        || field.actions.scripts.validate.is_some()
-                        || field.actions.scripts.keystroke.is_some()));
-            if !calculates {
+            // Only the standard calculations are performed; a script is never run, so it reads
+            // nothing.
+            if field.actions.calculate == Calculate::None {
                 continue;
             }
             calculated.push(json!([
@@ -134,11 +129,8 @@ impl Reader {
             let _ = calculate(&field.actions.calculate, &lookup);
             sources.extend(looked_up.into_inner());
         }
-        let values: Vec<_> = all
-            .iter()
-            .filter(|f| arbitrary || (sources.contains(&f.name) && !written.contains(&f.name)))
-            .map(|f| json!([f.name, f.value, if arbitrary { Some(format!("{:?}", f.actions)) } else { None }]))
-            .collect();
+        let values: Vec<_> =
+            all.iter().filter(|f| sources.contains(&f.name) && !written.contains(&f.name)).map(|f| json!([f.name, f.value])).collect();
         let order = self
             .cos
             .root()
@@ -149,8 +141,7 @@ impl Reader {
             .filter_map(Object::as_ref)
             .filter_map(|r| all.iter().find(|f| f.obj == r).map(|f| f.name.clone()))
             .collect::<Vec<_>>();
-        json!({"calculated": calculated, "sources": values, "order": order,
-            "scriptEnvironment": arbitrary.then(|| json!([self.pages.len(), self.cos.trailer().get(b"Info").map(|o| deep(&self.cos,o))]))})
+        json!({"calculated": calculated, "sources": values, "order": order})
     }
 
     pub(super) fn heading_inputs(&self) -> Value {

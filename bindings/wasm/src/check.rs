@@ -3,8 +3,9 @@
 //! whose content is missing or damaged, fonts the file does not embed, links to pages or named
 //! destinations the file lacks, annotations outside their page, form fields that are required but
 //! empty, hold a choice their list does not offer, or exceed their length, tagged figures without
-//! alternative text, permissions an encrypted file withholds, and actions and streams that name
-//! another file, which the kit never opens, runs or reads. A target names its object by the id
+//! alternative text, permissions an encrypted file withholds, actions and streams that name
+//! another file, which the kit never opens, runs or reads, and scripts the document holds, which
+//! the kit keeps and never runs (one finding per document). A target names its object by the id
 //! the reads answer for it (`objectId`): a comment's `comment:<id>`, a link's `link:<id>`, a form
 //! field's `field:<id>`, else the page's `page:<id>`; and the page it is on (from 1). What has no id an
 //! agent can name has a path: `figure:<number> <generation>` (a tagged figure),
@@ -13,8 +14,8 @@
 //! Codes: `pdf.unreadable`, `pdf.page-count-mismatch`, `pdf.missing-content`,
 //! `pdf.damaged-content`, `pdf.font-not-embedded`, `pdf.broken-link`, `pdf.annotation-off-page`,
 //! `pdf.required-field-empty`, `pdf.invalid-choice`, `pdf.text-too-long`, `pdf.missing-alt-text`,
-//! `pdf.restricted`, `pdf.external-reference`, and `pdf.truncated` when a code is found more often
-//! than [`PER_CODE`] times.
+//! `pdf.restricted`, `pdf.external-reference`, `pdf.scripts-not-run`, and `pdf.truncated` when a
+//! code is found more often than [`PER_CODE`] times.
 
 use std::collections::{BTreeMap, BTreeSet, HashSet};
 
@@ -86,6 +87,7 @@ pub fn check_document(doc: &Document, form: &[FormField], objects: &Projection) 
     figures(doc, &mut found);
     restrictions(doc, &mut found);
     external_references(doc, &mut found);
+    scripts(doc, &mut found);
     found.finish()
 }
 
@@ -495,6 +497,62 @@ fn external_references(doc: &Document, found: &mut Found) {
                 .on(target()),
             );
         }
+    }
+}
+
+/// One informational finding when the document holds scripts of any kind: a JavaScript action
+/// (the open action, a link's, a button's, a field's format, keystroke, validate or calculate
+/// script, a page's), the document-level scripts (`/Names /JavaScript`), or an XFA form's
+/// scripts. Kition runs none of them and keeps them in the file as they are.
+fn scripts(doc: &Document, found: &mut Found) {
+    if holds_scripts(doc) {
+        found.push(Diagnostic::new(
+            "pdf.scripts-not-run",
+            Severity::Info,
+            "The document holds scripts; Kition does not run them and keeps them in the file as they are.".to_string(),
+        ));
+    }
+}
+
+/// Most bytes of an XFA packet decoded to look for scripts.
+const MAX_XFA_BYTES: usize = 1 << 26;
+
+fn holds_scripts(doc: &Document) -> bool {
+    if doc.scan_objects().any(|(_, object)| script_in(&object, 0)) {
+        return true;
+    }
+    // An XFA form's scripts are `<script>` elements of its template packet.
+    let xfa = doc
+        .root()
+        .and_then(|root| doc.get(root).as_dict().and_then(|catalog| catalog.get(b"AcroForm").cloned()))
+        .and_then(|form| doc.dict(&form))
+        .and_then(|form| form.get(b"XFA").cloned());
+    let Some(xfa) = xfa else { return false };
+    let packets: Vec<Object> = match &*doc.resolve(&xfa) {
+        Object::Array(items) => items.clone(),
+        _ => vec![xfa],
+    };
+    packets.iter().any(|packet| match &*doc.resolve(packet) {
+        Object::Stream(stream) => stream.decoded_within(MAX_XFA_BYTES).is_ok_and(|bytes| bytes.windows(7).any(|w| w == b"<script")),
+        _ => false,
+    })
+}
+
+/// A JavaScript action, or the document-level scripts' name tree, in `object` or the dictionaries
+/// and arrays written inside it.
+fn script_in(object: &Object, depth: usize) -> bool {
+    if depth > MAX_DEPTH {
+        return false;
+    }
+    match object {
+        Object::Dict(dict) => {
+            dict.name(b"S") == Some(b"JavaScript".as_slice())
+                || dict.get(b"JS").is_some()
+                || dict.get(b"JavaScript").is_some()
+                || dict.iter().any(|(_, value)| script_in(value, depth + 1))
+        }
+        Object::Array(items) => items.iter().any(|item| script_in(item, depth + 1)),
+        _ => false,
     }
 }
 

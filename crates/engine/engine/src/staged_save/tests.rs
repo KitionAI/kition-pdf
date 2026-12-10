@@ -36,7 +36,6 @@ struct State {
     dropped: u64,
     name: String,
     path: Option<String>,
-    js_output: js::JsOutput,
     xfa_warnings: Vec<String>,
     xfa: Option<XfaLayout>,
     keys: Keys,
@@ -63,7 +62,6 @@ fn state(session: &mut Session, id: DocId) -> State {
         dropped: session.kdm_dropped(id),
         name: doc.name.clone(),
         path: doc.path.clone(),
-        js_output: doc.js_output.clone(),
         xfa_warnings: doc.xfa_warnings.clone(),
         xfa: doc.xfa.clone(),
         keys: editor.keys.clone(),
@@ -295,25 +293,22 @@ fn repaired_input_forced_rewrite_is_prepared_before_writer() {
 
 #[test]
 fn xfa_values_and_layout_survive_staged_flatten_and_failed_write() {
-    for js_off in [false, true] {
-        let bytes = Arc::new(kition_pdf_xfa::fixtures::shell(&kition_pdf_xfa::fixtures::template(3)));
-        let mut session = Session::new().with_clock(|| 1_700_000_000);
-        let id = session.open("form.pdf", None, bytes, None).unwrap();
-        session.js_off = js_off;
-        session.apply(id, Edit::SetFieldValue { name: "familyName".into(), value: FieldValue::Text("Singh".into()) }).unwrap();
-        let shape = Shape::Mark { rect: [20.0, 40.0, 40.0, 60.0], mark: FillMark::Check };
-        let style = Style::default_for(&shape);
-        session.apply(id, Edit::AddAnnotation(NewAnnotation { page: 0, shape, style, contents: String::new(), author: "Test".into() })).unwrap();
-        let before = state(&mut session, id);
-        assert!(session.save_with_flatten(id, false, None, |_| Err(EditError::Write("injected writer failure".into()))).is_err());
-        assert_unchanged(&mut session, id, before);
-        let saved = session.save_with_flatten(id, false, None, |_| Ok(())).unwrap();
-        let cos = kition_pdf_cos::Document::open(saved.clone()).unwrap();
-        let data = kition_pdf_xfa::parse_datasets(&kition_pdf_xfa::read_packets(&cos).unwrap().unwrap().xdp).unwrap();
-        assert_eq!(data.text_at(&kition_pdf_xfa::som_to_path("form[0].head[0].familyName[0]")), Some("Singh"));
-        let reopened = session.open("saved.pdf", None, saved, None).unwrap();
-        let doc = session.get(reopened).unwrap();
-        assert_eq!(doc.xfa.as_ref().map(|layout| (layout.pages, layout.fields)), Some((2, 14)));
-        assert_eq!(doc.form.iter().find(|field| field.name == "familyName").unwrap().value, vec!["Singh"]);
-    }
+    let bytes = Arc::new(kition_pdf_xfa::fixtures::shell(&kition_pdf_xfa::fixtures::template(3)));
+    let mut session = Session::new().with_clock(|| 1_700_000_000);
+    let id = session.open("form.pdf", None, bytes, None).unwrap();
+    session.apply(id, Edit::SetFieldValue { name: "familyName".into(), value: FieldValue::Text("Singh".into()) }).unwrap();
+    let shape = Shape::Mark { rect: [20.0, 40.0, 40.0, 60.0], mark: FillMark::Check };
+    let style = Style::default_for(&shape);
+    session.apply(id, Edit::AddAnnotation(NewAnnotation { page: 0, shape, style, contents: String::new(), author: "Test".into() })).unwrap();
+    let before = state(&mut session, id);
+    assert!(session.save_with_flatten(id, false, None, |_| Err(EditError::Write("injected writer failure".into()))).is_err());
+    assert_unchanged(&mut session, id, before);
+    let saved = session.save_with_flatten(id, false, None, |_| Ok(())).unwrap();
+    let cos = kition_pdf_cos::Document::open(saved.clone()).unwrap();
+    let data = kition_pdf_xfa::parse_datasets(&kition_pdf_xfa::read_packets(&cos).unwrap().unwrap().xdp).unwrap();
+    assert_eq!(data.text_at(&kition_pdf_xfa::som_to_path("form[0].head[0].familyName[0]")), Some("Singh"));
+    let reopened = session.open("saved.pdf", None, saved, None).unwrap();
+    let doc = session.get(reopened).unwrap();
+    assert_eq!(doc.xfa.as_ref().map(|layout| (layout.pages, layout.fields)), Some((2, 14)));
+    assert_eq!(doc.form.iter().find(|field| field.name == "familyName").unwrap().value, vec!["Singh"]);
 }

@@ -68,7 +68,6 @@
 	Fit to width	Ajustar à largura
 	Display theme	Tema de exibição
 	Side panels	Painéis laterais
-	Enable Acrobat JavaScript	Ativar o Acrobat JavaScript
 	OK	OK
 	Auto	Automático
 	Choose a PNG or JPEG image (up to 4 MiB). Transparency is preserved.	Escolha uma imagem PNG ou JPEG (até 4 MiB). A transparência é preservada.
@@ -541,7 +540,6 @@
 	Add header	Adicionar cabeçalho
 	Add footer	Adicionar rodapé
 	Set document title	Definir título do documento
-	Run a JavaScript	Executar um JavaScript
 	Prepare for Distribution	Preparar para distribuição
 	Remove hidden information and flatten comments and form fields, so recipients see only the pages.	Remover informações ocultas e nivelar comentários e campos de formulário para que os destinatários vejam apenas as páginas.
 	Optimize Scanned Documents	Otimizar documentos digitalizados
@@ -830,12 +828,9 @@
 	Document sanitized. Save to finish: saving rewrites the whole file.	Documento sanitizado. Salve para concluir: salvar regrava todo o arquivo.
 	Applied 1 redaction mark. Save to remove the content from the file.	1 marca de ocultação aplicada. Salve para remover o conteúdo do arquivo.
 	Applied {n} redaction marks. Save to remove the content from the file.	{n} marcas de ocultação aplicadas. Salve para remover o conteúdo do arquivo.
-	JavaScript Console	Console JavaScript
-	JavaScript is turned off (Preferences ▸ JavaScript).	O JavaScript está desativado (Preferências > JavaScript).
 	Output appears here.	A saída aparece aqui.
 	Script Name:	Nome do script:
 	This document has no document-level scripts.	Este documento não possui scripts em nível de documento.
-	Scripts run in a sandbox without file or network access. With JavaScript off, Acrobat's standard format, validate and calculate functions still work.	Os scripts são executados em um sandbox sem acesso a arquivos ou rede. Com o JavaScript desativado, as funções padrão de formatação, validação e cálculo do Acrobat ainda funcionam.
 	No form fields were detected	Nenhum campo de formulário foi detectado
 	Detected 1 form field	1 campo de formulário detectado
 	Detected {n} form fields	{n} campos de formulário detectados
@@ -1782,7 +1777,6 @@
 	Insert pages from {name}	Inserir páginas de {name}
 	Items marked Ready work today.	Os itens marcados como Pronto já funcionam hoje.
 	JavaScript	JavaScript
-	JavaScript, e.g. getField("total").value	JavaScript, ex.: getField("total").value
 	List	Lista
 	Lock comment	Bloquear comentário
 	Mark figure as decorative	Marcar figura como decorativa
@@ -1810,7 +1804,6 @@
 	Resize comment	Redimensionar comentário
 	Rotate image	Girar imagem
 	Rotate page	Girar página
-	Run JavaScript	Executar JavaScript
 	Save as PDF/A-1b	Salvar como PDF/A-1b
 	Save as PDF/A-2b	Salvar como PDF/A-2b
 	Save as PDF/A-3b	Salvar como PDF/A-3b
@@ -1862,7 +1855,6 @@
 	Open email app	Abrir aplicativo de e-mail
 	Open link	Abrir link
 	Open this web page?	Abrir esta página da Web?
-	Scripts run in a sandbox without file or network access. A script that asks to open a web page needs your permission first. With JavaScript off, Acrobat's standard format, validate and calculate functions still work.	Os scripts são executados em uma sandbox sem acesso a arquivos ou à rede. Um script que solicitar a abertura de uma página da Web precisará da sua permissão primeiro. Com o JavaScript desativado, as funções padrão do Acrobat de formatação, validação e cálculo ainda funcionam.
 	Sign yourself	Assinar você mesmo
 	Used when opening PDFs. An explicit launch or control mode takes precedence for the session.	Usado ao abrir PDFs. Um modo explícito de inicialização ou controle terá precedência para a sessão.
 	Write this email?	Redigir este e-mail?

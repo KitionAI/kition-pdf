@@ -8,8 +8,12 @@
 //!   the states their appearances already define.
 //! - [`reset`]: Clear form (back to `/DV`).
 //!
-//! Not yet: JavaScript actions (format, keystroke, validate, calculate) and rich text
-//! values (`/RV`, which is removed when a value is set so it can't contradict `/V`).
+//! Scripts are never run. The standard format, keystroke, validate and calculate rules a
+//! field holds as built-in script calls are recognised by their fixed shape and performed
+//! natively ([`af`]); any other script is kept in the file untouched and not performed.
+//!
+//! Not yet: rich text values (`/RV`, which is removed when a value is set so it can't
+//! contradict `/V`).
 
 #![deny(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::unimplemented, clippy::todo, clippy::unreachable)]
 
@@ -20,13 +24,11 @@ pub mod af;
 pub mod appearance;
 mod author;
 pub mod detect;
-mod scripting;
 pub use actions::{FieldAction, SCRIPT_REFUSED, Trigger, field_actions, set_field_actions};
 pub use author::{
     BorderStyle, CheckStyle, FieldFont, FieldProps, Look, LookPatch, NewField, add_field, check_style, delete_field, duplicate_field, look,
     redraw_field, set_button_icon, set_props,
 };
-pub use scripting::{FieldChange, FieldEvent, NoScripts, ScriptResult, Scripts, apply_script_changes, document_scripts, document_scripts_named};
 
 #[cfg(test)]
 mod tests;
@@ -823,13 +825,9 @@ fn field_flags(doc: &Document, dict: &Dict) -> Option<u32> {
 
 // ── writing ─────────────────────────────────────────────────────────────────────────────────
 
-/// Fill the field `name`.
+/// Fill the field `name`, then recalculate. The field's standard format, keystroke and validate
+/// rules are performed natively; any other script it holds is not run.
 pub fn set_value(doc: &mut Document, name: &str, value: &FieldValue) -> Result<(), FormError> {
-    set_value_with(doc, name, value, &mut NoScripts)
-}
-
-/// [`set_value`], running the fields' JavaScript through `scripts`.
-pub fn set_value_with(doc: &mut Document, name: &str, value: &FieldValue, scripts: &mut dyn Scripts) -> Result<(), FormError> {
     let all = fields(doc);
     if all.is_empty() {
         return Err(FormError::NoForm);
@@ -838,21 +836,17 @@ pub fn set_value_with(doc: &mut Document, name: &str, value: &FieldValue, script
     if f.read_only() {
         return Err(FormError::ReadOnly(name.into()));
     }
-    write_value(doc, f, value, scripts)?;
-    recalculate_with(doc, scripts)?;
+    write_value(doc, f, value)?;
+    recalculate(doc)?;
     Ok(())
 }
 
-/// Run every field's Calculate script in the form's calculation order (`/CO`, then the other
-/// calculated fields), after any value changes. Returns how many changed.
+/// Perform every field's standard calculation ([`af::Calculate`]) in the form's calculation
+/// order (`/CO`, then the other calculated fields), after any value changes. A calculate script
+/// that is not a standard one is not run: its field keeps its value. Returns how many changed.
 pub fn recalculate(doc: &mut Document) -> Result<usize, FormError> {
-    recalculate_with(doc, &mut NoScripts)
-}
-
-/// [`recalculate`], running custom Calculate (and Format) scripts through `scripts`.
-pub fn recalculate_with(doc: &mut Document, scripts: &mut dyn Scripts) -> Result<usize, FormError> {
     let all = fields(doc);
-    let calculated = |f: &Field| f.actions.calculate != af::Calculate::None || f.actions.scripts.calculate.is_some();
+    let calculated = |f: &Field| f.actions.calculate != af::Calculate::None;
     if !all.iter().any(calculated) {
         return Ok(0);
     }
@@ -877,24 +871,11 @@ pub fn recalculate_with(doc: &mut Document, scripts: &mut dyn Scripts) -> Result
             now.iter().filter(|x| x.name == n || x.name.starts_with(&prefix)).flat_map(|x| x.value.first().cloned()).collect()
         };
         let current = f.value.first().cloned().unwrap_or_default();
-        let v = if let Some(js) = &f.actions.scripts.calculate {
-            let f = f.clone();
-            let r = scripts.run(FieldEvent::Calculate, js, &f, &current, &now);
-            scripting::apply_changes(doc, &r.changes, &f.name)?;
-            if !r.rc {
-                continue;
-            }
-            r.value
-        } else {
-            let Some(v) = af::calculate(&f.actions.calculate, &lookup) else { continue };
-            v
-        };
-        let now = fields(doc);
-        let Some(f) = now.iter().find(|f| f.name == name) else { continue };
+        let Some(v) = af::calculate(&f.actions.calculate, &lookup) else { continue };
         if current != v && matches!(f.kind, FieldKind::Text | FieldKind::Combo) {
             let f = f.clone();
             doc.update_dict(f.obj, |d| d.set(b"V".to_vec(), PdfString::text(&v)))?;
-            redraw(doc, &f, std::slice::from_ref(&v), scripts)?;
+            redraw(doc, &f, std::slice::from_ref(&v))?;
             changed += 1;
         }
     }
@@ -905,7 +886,7 @@ fn invalid<T>(m: impl Into<String>) -> Result<T, FormError> {
     Err(FormError::Invalid(m.into()))
 }
 
-fn write_value(doc: &mut Document, f: &Field, value: &FieldValue, scripts: &mut dyn Scripts) -> Result<(), FormError> {
+fn write_value(doc: &mut Document, f: &Field, value: &FieldValue) -> Result<(), FormError> {
     match (f.kind, value) {
         (FieldKind::Text, FieldValue::Text(t)) => {
             if let Some(max) = f.max_len
@@ -913,10 +894,9 @@ fn write_value(doc: &mut Document, f: &Field, value: &FieldValue, scripts: &mut 
             {
                 return invalid(format!("{:?} takes at most {max} characters", f.name));
             }
-            // Keystroke (on commit) and Validate run before a value is accepted.
+            // The standard keystroke (on commit) and validate rules, before a value is accepted.
             let t = &af::keystroke(&f.actions.format, &f.name, t).map_err(FormError::Invalid)?;
             af::validate(&f.actions.validate, t).map_err(FormError::Invalid)?;
-            let t = &scripting::accept(doc, f, t, scripts)?;
             doc.update_dict(f.obj, |d| {
                 if t.is_empty() {
                     d.remove(b"V");
@@ -925,7 +905,7 @@ fn write_value(doc: &mut Document, f: &Field, value: &FieldValue, scripts: &mut 
                 }
                 d.remove(b"RV");
             })?;
-            redraw(doc, f, std::slice::from_ref(t), scripts)
+            redraw(doc, f, std::slice::from_ref(t))
         }
         (FieldKind::CheckBox, v) => {
             let state = f.widgets.iter().find_map(|w| w.on_state.clone()).unwrap_or_else(|| "Yes".into());
@@ -1007,7 +987,7 @@ fn write_value(doc: &mut Document, f: &Field, value: &FieldValue, scripts: &mut 
                     d.set(b"I".to_vec(), Object::Array(indices));
                 }
             })?;
-            redraw(doc, f, &exports, scripts)
+            redraw(doc, f, &exports)
         }
         (FieldKind::PushButton, _) => invalid(format!("{:?} is a button; it has no value", f.name)),
         (FieldKind::Signature, _) => invalid(format!("{:?} is a signature field; sign it with Fill & Sign or a digital ID", f.name)),
@@ -1080,16 +1060,9 @@ pub(crate) fn merged_appearance(doc: &Document, widget: ObjRef, fresh: &Dict) ->
 }
 
 /// Regenerate the normal appearance of every widget of a text or choice field.
-fn redraw(doc: &mut Document, f: &Field, values: &[String], scripts: &mut dyn Scripts) -> Result<(), FormError> {
-    let shown = match values {
-        [one] if matches!(f.kind, FieldKind::Text | FieldKind::Combo) => scripting::formatted(doc, f, one, scripts),
-        _ => None,
-    };
+fn redraw(doc: &mut Document, f: &Field, values: &[String]) -> Result<(), FormError> {
     for w in &f.widgets {
-        let stream = match &shown {
-            Some(s) => appearance::field_appearance_as(doc, f, w, std::slice::from_ref(s), false),
-            None => appearance::field_appearance(doc, f, w, values),
-        };
+        let stream = appearance::field_appearance(doc, f, w, values);
         let ap = doc.add(Object::Stream(stream));
         let mut fresh = Dict::new();
         fresh.set(b"N".to_vec(), Object::Ref(ap));
@@ -1128,7 +1101,7 @@ pub fn reset(doc: &mut Document, names: Option<&[String]>) -> Result<usize, Form
         // A reset is not blocked by NoToggleToOff: go through the writer directly.
         let mut tmp = f.clone();
         tmp.flags &= !flags::NO_TOGGLE_TO_OFF;
-        write_value(doc, &tmp, &v, &mut NoScripts)?;
+        write_value(doc, &tmp, &v)?;
         changed += 1;
     }
     recalculate(doc)?;

@@ -42,7 +42,6 @@ pub const TABLE: &[(&str, Class)] = &[
     ("render", Class::Layer(3)),
     ("annot", Class::Layer(3)),
     ("forms", Class::Layer(3)),
-    ("js", Class::Layer(3)),
     ("xfa", Class::Layer(3)),
     // L4 features
     ("edit", Class::Layer(4)),
@@ -79,7 +78,7 @@ pub const TABLE: &[(&str, Class)] = &[
 /// Workspace crates a standalone crate may use (`cos → filters, crypt`).
 pub const STANDALONE_DEPS: &[(&str, &[&str])] = &[("cos", &["filters", "crypt"])];
 
-/// Allowed same-layer edges. `forms → js` is deliberately absent.
+/// Allowed same-layer edges.
 pub const SIDEWAYS: &[(&str, &str)] =
     &[("redact", "edit"), ("a11y", "preflight"), ("export", "ocr"), ("automation", "platform"), ("kit", "automation")];
 
@@ -242,8 +241,8 @@ mod tests {
     fn upward_and_sideways_edges_flagged() {
         let v = check(&[c("kition-pdf-model", &[("kition-pdf-engine", Normal, true)])]);
         assert!(matches!(v[..], [Violation::Upward { from: 2, to: 6, .. }]));
-        // forms -> js must go through the ActionRunner trait, never directly.
-        let v = check(&[c("kition-pdf-forms", &[("kition-pdf-js", Normal, true)])]);
+        // A same-layer edge that is not listed (forms -> xfa) is flagged.
+        let v = check(&[c("kition-pdf-forms", &[("kition-pdf-xfa", Normal, true)])]);
         assert!(matches!(v[..], [Violation::Upward { from: 3, to: 3, .. }]));
     }
 

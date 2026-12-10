@@ -104,6 +104,7 @@ fn fixtures() -> Vec<(&'static str, Vec<u8>)> {
         ),
         ("check-broken-link.pdf", document("", "/Annots [6 0 R]", &[link("/Dest /summary")])),
         ("check-external-reference.pdf", document("", "/Annots [6 0 R]", &[link("/A << /S /GoToR /F (report-2025.pdf) /D [0 /Fit] >>")])),
+        ("check-scripts-not-run.pdf", document("/OpenAction << /S /JavaScript /JS (app.alert\\(\"Hello\"\\);) >>", "", &[])),
         ("check-annotation-off-page.pdf", document("", "/Annots [6 0 R]", &["<< /Type /Annot /Subtype /Text /Rect [700 900 720 920] /Contents (A note) >>".into()])),
         (
             "check-required-field-empty.pdf",

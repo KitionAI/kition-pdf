@@ -1,0 +1,15 @@
+format: 1
+id: pdf.security/scripts-not-run
+feature: pdf.security
+intent: >-
+  Kition PDF runs no script a document holds. A form field's calculate script that writes to another field and opens a web address does nothing, while the standard sum and number format the file holds as built-in calls are performed by the kit itself; every script is the same after a fill, a save and a reopen; and the check reports once, as information, that the document holds scripts Kition does not run.
+layer: gate
+source: { kind: synthetic, from: bindings/headless/tests/scripts_kept.rs, license: owned }
+input: []
+steps:
+  - cargo-test: { package: kition-pdf, test: scripts_kept, filter: field_scripts_never_run_and_standard_rules_are_performed_natively }
+  - cargo-test: { package: kition-pdf-kit, test: checks, filter: every_fixture_reports_its_code }
+expected:
+  - actual: out:exit
+    compare: exit
+since: "2026-12-09"

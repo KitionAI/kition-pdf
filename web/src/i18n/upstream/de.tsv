@@ -61,7 +61,6 @@
 	Fit to width	Seitenbreite
 	Display theme	Design
 	Side panels	Seitenleisten
-	Enable Acrobat JavaScript	Acrobat-JavaScript aktivieren
 	Flatten Fill & Sign when saving	Ausfüllen und unterschreiben beim Speichern reduzieren
 	Text, marks and signatures become part of the page. Other comments stay editable.	Text, Markierungen und Unterschriften werden Teil der Seite. Andere Kommentare bleiben bearbeitbar.
 	OK	OK
@@ -132,7 +131,6 @@
 	Files you open in Kition PDF appear here. Drop a PDF anywhere to open it.	Dateien, die du in Kition PDF öffnest, erscheinen hier. Zieh ein PDF an eine beliebige Stelle, um es zu öffnen.
 	Privacy	Datenschutz
 	Kition PDF works offline. No telemetry, no account, and no cloud processing unless you add a provider.	Kition PDF funktioniert offline. Keine Telemetrie, kein Konto und keine Cloud-Verarbeitung, solange du keinen Anbieter hinzufügst.
-	Scripts run in a sandbox without file or network access. With JavaScript off, Acrobat's standard format, validate and calculate functions still work.	Skripte laufen in einer Sandbox ohne Datei- oder Netzwerkzugriff. Auch bei deaktiviertem JavaScript funktionieren die Acrobat-Standardfunktionen zum Formatieren, Prüfen und Berechnen weiterhin.
 	Back to all tools	Zurück zu allen Werkzeugen
 	Close panel	Bereich schließen
 	View less	Weniger anzeigen
@@ -867,7 +865,6 @@
 	Add header	Kopfzeile hinzufügen
 	Add footer	Fußzeile hinzufügen
 	Set document title	Dokumenttitel festlegen
-	Run a JavaScript	JavaScript ausführen
 	Prepare for Distribution	Für die Weitergabe vorbereiten
 	Remove hidden information and flatten comments and form fields, so recipients see only the pages.	Ausgeblendete Informationen entfernen und Kommentare sowie Formularfelder reduzieren, damit Empfänger nur die Seiten sehen.
 	Optimize Scanned Documents	Gescannte Dokumente optimieren
@@ -1164,8 +1161,6 @@
 	Document sanitized. Save to finish: saving rewrites the whole file.	Dokument bereinigt. Speichere zum Abschließen: Beim Speichern wird die gesamte Datei neu geschrieben.
 	Applied 1 redaction mark. Save to remove the content from the file.	1 Schwärzungsmarkierung angewendet. Speichere, um den Inhalt aus der Datei zu entfernen.
 	Applied {n} redaction marks. Save to remove the content from the file.	{n} Schwärzungsmarkierungen angewendet. Speichere, um den Inhalt aus der Datei zu entfernen.
-	JavaScript Console	JavaScript-Konsole
-	JavaScript is turned off (Preferences ▸ JavaScript).	JavaScript ist ausgeschaltet (Einstellungen > JavaScript).
 	Output appears here.	Die Ausgabe erscheint hier.
 	Script Name:	Skriptname:
 	This document has no document-level scripts.	Dieses Dokument hat keine Skripte auf Dokumentebene.
@@ -1710,7 +1705,6 @@
 	{name} — unsaved changes	{name} – ungespeicherte Änderungen
 	{kind} field	Feld vom Typ {kind}
 	Select a file for the stamp	Wähle eine Datei für den Stempel
-	JavaScript, e.g. getField("total").value	JavaScript, z. B. getField("total").value
 	Font: Helvetica	Schrift: Helvetica
 	e.g. en-US	z. B. de-DE
 	CheckBox	Kontrollkästchen
@@ -1778,7 +1772,6 @@
 	Change initial view	Anfangsansicht ändern
 	Set alternate text	Alternativtext festlegen
 	Mark figure as decorative	Abbildung als dekorativ markieren
-	Run JavaScript	JavaScript ausführen
 	Edit text	Text bearbeiten
 	Move image	Bild verschieben
 	Rotate image	Bild drehen
@@ -1886,7 +1879,6 @@
 	Open email app	E-Mail-App öffnen
 	Open link	Link öffnen
 	Open this web page?	Diese Webseite öffnen?
-	Scripts run in a sandbox without file or network access. A script that asks to open a web page needs your permission first. With JavaScript off, Acrobat's standard format, validate and calculate functions still work.	Skripte laufen in einer Sandbox ohne Datei- oder Netzwerkzugriff. Ein Skript, das eine Webseite öffnen will, braucht zuerst deine Erlaubnis. Bei deaktiviertem JavaScript funktionieren die Standardfunktionen von Acrobat zum Formatieren, Prüfen und Berechnen weiterhin.
 	Sign yourself	Selbst unterschreiben
 	Used when opening PDFs. An explicit launch or control mode takes precedence for the session.	Wird beim Öffnen von PDFs verwendet. Ein ausdrücklich gewählter Start- oder Steuermodus hat für die Sitzung Vorrang.
 	Write this email?	Diese E-Mail schreiben?

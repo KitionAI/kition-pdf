@@ -48,7 +48,9 @@ delete_field(&mut doc, "email")?;
 
 ## Not yet
 
-Rich-text values and exact appearance metrics/layout remain incomplete. JavaScript
-execution and FDF/XFDF exchange are integrated through the engine; this crate provides
-field actions and native AF rules. `/MK /R` rotation (0, 90, 180, 270) is drawn into the
+Rich-text values and exact appearance metrics/layout remain incomplete. FDF/XFDF exchange is
+integrated through the engine; this crate provides field actions and the native standard
+format, validate and calculate rules (`af`). No script is ever run: a format, keystroke,
+validate or calculate script that is not one of the standard shapes `af` lists is kept in the
+file and not performed. `/MK /R` rotation (0, 90, 180, 270) is drawn into the
 appearance.

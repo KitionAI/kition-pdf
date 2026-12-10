@@ -81,7 +81,6 @@
 	Fit to width	По ширине
 	Display theme	Тема оформления
 	Side panels	Боковые панели
-	Enable Acrobat JavaScript	Включить Acrobat JavaScript
 	Flatten Fill & Sign when saving	Расплющить «Заполнить и подписать» при сохранении
 	Text, marks and signatures become part of the page. Other comments stay editable.	Текст, пометки и подписи становятся частью страницы. Остальные комментарии можно по-прежнему править.
 	OK	OK
@@ -152,7 +151,6 @@
 	Files you open in Kition PDF appear here. Drop a PDF anywhere to open it.	Файлы, которые вы открываете в Kition PDF, появляются здесь. Перетащите PDF в любое место, чтобы открыть.
 	Privacy	Конфиденциальность
 	Kition PDF works offline. No telemetry, no account, and no cloud processing unless you add a provider.	Kition PDF работает офлайн. Без телеметрии, аккаунтов и облачной обработки, если вы не добавите провайдера.
-	Scripts run in a sandbox without file or network access. With JavaScript off, Acrobat's standard format, validate and calculate functions still work.	Скрипты выполняются в песочнице без доступа к файлам и сети. При отключённом JavaScript стандартные функции Acrobat форматирования, проверки и вычислений всё равно работают.
 	Back to all tools	Назад ко всем инструментам
 	Close panel	Закрыть панель
 	View less	Показать меньше
@@ -887,7 +885,6 @@
 	Add header	Добавить колонтитул
 	Add footer	Добавить нижний колонтитул
 	Set document title	Задать название документа
-	Run a JavaScript	Запустить JavaScript
 	Prepare for Distribution	Подготовить к распространению
 	Remove hidden information and flatten comments and form fields, so recipients see only the pages.	Удалить скрытую информацию и расплющить комментарии и поля формы, чтобы получатели видели только страницы.
 	Optimize Scanned Documents	Оптимизировать отсканированные документы
@@ -1183,8 +1180,6 @@
 	Document sanitized. Save to finish: saving rewrites the whole file.	Документ очищен. Сохраните для завершения: сохранение перезаписывает весь файл.
 	Applied 1 redaction mark. Save to remove the content from the file.	Применена 1 метка сокрытия. Сохраните, чтобы удалить содержимое из файла.
 	Applied {n} redaction marks. Save to remove the content from the file.	Применено {n} меток сокрытия. Сохраните, чтобы удалить содержимое из файла.
-	JavaScript Console	Консоль JavaScript
-	JavaScript is turned off (Preferences ▸ JavaScript).	JavaScript выключен (Настройки > JavaScript).
 	Output appears here.	Вывод появляется здесь.
 	Script Name:	Название скрипта:
 	This document has no document-level scripts.	В этом документе нет скриптов уровня документа.
@@ -1775,7 +1770,6 @@
 	{name} — unsaved changes	{name} — несохранённые изменения
 	{kind} field	Поле: {kind}
 	Select a file for the stamp	Выберите файл для штампа
-	JavaScript, e.g. getField("total").value	JavaScript, например getField("total").value
 	Font: Helvetica	Шрифт: Helvetica
 	e.g. en-US	например, en-US
 	CheckBox	Флажок
@@ -1843,7 +1837,6 @@
 	Change initial view	Изменить начальный вид
 	Set alternate text	Задать альтернативный текст
 	Mark figure as decorative	Пометить фигуру как декоративную
-	Run JavaScript	Запустить JavaScript
 	Edit text	Редактировать текст
 	Move image	Переместить изображение
 	Rotate image	Повернуть изображение
@@ -1951,7 +1944,6 @@
 	Open email app	Открыть почтовое приложение
 	Open link	Открыть ссылку
 	Open this web page?	Открыть эту веб-страницу?
-	Scripts run in a sandbox without file or network access. A script that asks to open a web page needs your permission first. With JavaScript off, Acrobat's standard format, validate and calculate functions still work.	Скрипты выполняются в песочнице без доступа к файлам и сети. Скрипт, который просит открыть веб-страницу, сначала нуждается в вашем разрешении. При отключённом JavaScript стандартные функции Acrobat форматирования, проверки и вычислений всё равно работают.
 	Sign yourself	Подписать самим собой
 	Used when opening PDFs. An explicit launch or control mode takes precedence for the session.	Используется при открытии PDF. Явный запуск или режим управления имеет приоритет для сессии.
 	Write this email?	Написать это письмо?

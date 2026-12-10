@@ -88,7 +88,6 @@
 	Fit to width	За шириною
 	Display theme	Тема оформлення
 	Side panels	Бічні панелі
-	Enable Acrobat JavaScript	Увімкнути Acrobat JavaScript
 	OK	OK
 	Close	Закрити
 	Next / previous match	Наступний / попередній збіг
@@ -157,7 +156,6 @@
 	Files you open in Kition PDF appear here. Drop a PDF anywhere to open it.	Тут з’являються файли, які ви відкриваєте в Kition PDF. Перетягніть PDF будь-куди, щоб відкрити його.
 	Privacy	Приватність
 	Kition PDF works offline. No telemetry, no account, and no cloud processing unless you add a provider.	Kition PDF працює офлайн. Без телеметрії, облікового запису та хмарної обробки, якщо ви не додасте постачальника.
-	Scripts run in a sandbox without file or network access. With JavaScript off, Acrobat's standard format, validate and calculate functions still work.	Сценарії виконуються в ізольованому середовищі без доступу до файлів і мережі. Коли JavaScript вимкнено, стандартні функції форматування, перевірки й обчислення Acrobat усе одно працюють.
 	Back to all tools	Назад до всіх інструментів
 	Close panel	Закрити панель
 	View less	Показати менше
@@ -891,7 +889,6 @@
 	Add header	Додати верхній колонтитул
 	Add footer	Додати нижній колонтитул
 	Set document title	Задати заголовок документа
-	Run a JavaScript	Виконати JavaScript
 	Prepare for Distribution	Підготувати до розповсюдження
 	Remove hidden information and flatten comments and form fields, so recipients see only the pages.	Видалити приховану інформацію та звести коментарі й поля форми, щоб одержувачі бачили лише сторінки.
 	Optimize Scanned Documents	Оптимізувати відскановані документи
@@ -1180,8 +1177,6 @@
 	Document sanitized. Save to finish: saving rewrites the whole file.	Документ очищено. Збережіть для завершення: збереження перезаписує весь файл.
 	Applied 1 redaction mark. Save to remove the content from the file.	Застосовано 1 позначку вилучення. Збережіть, щоб видалити вміст із файлу.
 	Applied {n} redaction marks. Save to remove the content from the file.	Застосовано позначок вилучення: {n}. Збережіть, щоб видалити вміст із файлу.
-	JavaScript Console	Консоль JavaScript
-	JavaScript is turned off (Preferences ▸ JavaScript).	JavaScript вимкнено («Налаштування > JavaScript»).
 	Output appears here.	Тут з’являється вивід.
 	Script Name:	Назва сценарію:
 	This document has no document-level scripts.	Цей документ не має сценаріїв рівня документа.
@@ -1772,7 +1767,6 @@
 	{name} — unsaved changes	{name} — незбережені зміни
 	{kind} field	Поле: {kind}
 	Select a file for the stamp	Виберіть файл для штампа
-	JavaScript, e.g. getField("total").value	JavaScript, наприклад getField("total").value
 	Font: Helvetica	Шрифт: Helvetica
 	e.g. en-US	наприклад uk-UA
 	CheckBox	Прапорець
@@ -1840,7 +1834,6 @@
 	Change initial view	Змінити початковий вигляд
 	Set alternate text	Задати альтернативний текст
 	Mark figure as decorative	Позначити рисунок як декоративний
-	Run JavaScript	Виконати JavaScript
 	Edit text	Редагувати текст
 	Move image	Перемістити зображення
 	Rotate image	Повернути зображення
@@ -1948,7 +1941,6 @@
 	Open email app	Відкрити поштовий застосунок
 	Open link	Відкрити посилання
 	Open this web page?	Відкрити цю вебсторінку?
-	Scripts run in a sandbox without file or network access. A script that asks to open a web page needs your permission first. With JavaScript off, Acrobat's standard format, validate and calculate functions still work.	Сценарії виконуються в ізольованому середовищі без доступу до файлів і мережі. Сценарій, що просить відкрити вебсторінку, спочатку потребує вашого дозволу. Коли JavaScript вимкнено, стандартні функції форматування, перевірки й обчислення Acrobat усе одно працюють.
 	Sign yourself	Підписати самостійно
 	Used when opening PDFs. An explicit launch or control mode takes precedence for the session.	Використовується під час відкриття PDF. Явно заданий режим запуску або керування має пріоритет для сеансу.
 	Write this email?	Написати цього листа?

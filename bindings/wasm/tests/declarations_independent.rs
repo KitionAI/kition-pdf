@@ -273,7 +273,7 @@ fn readings(doc: &mut PdfDocument) -> Vec<Row> {
         row("redaction.clear", json!({}), &[], &[], &["redactions"]),
         // ---- Form fields (forms.rs; forms crate).
         // form.fill: `value_for` reads the type; write_value reads the flags, maximum length,
-        // choices, the check boxes' on states and runs format and validation scripts.
+        // choices, the check boxes' on states and the standard format and validation rules.
         // was: value, type and widget states.
         row(
             "form.fill",

@@ -1336,8 +1336,9 @@ pub fn under(command: &str, params: &Value, objects: &Projection) -> Under {
         "comment.delete" => h.comment(params, &[], false),
         // ---- Form fields, by their fully qualified names.
         // `form.fill` converts the value by the field's type; the engine checks it against the
-        // flags (read-only), maximum length, choices, check boxes' on states, and runs the
-        // field's format and validation (forms `set_value_with`, `write_value`).
+        // flags (read-only), maximum length, choices, check boxes' on states, and performs the
+        // field's standard format and validation natively (forms `set_value`, `write_value`; no
+        // script is run).
         "form.fill" => {
             let names: Vec<String> =
                 params.get("values").and_then(Value::as_object).map(|values| values.keys().cloned().collect()).unwrap_or_default();

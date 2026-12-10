@@ -61,7 +61,6 @@
 	Fit to width	Szélességhez igazítás
 	Display theme	Megjelenítési téma
 	Side panels	Oldalsó panelek
-	Enable Acrobat JavaScript	Acrobat JavaScript engedélyezése
 	OK	OK
 	Close	Bezárás
 	Next / previous match	Következő / előző találat
@@ -130,7 +129,6 @@
 	Files you open in Kition PDF appear here. Drop a PDF anywhere to open it.	A KitionPdfban megnyitott fájlok itt jelennek meg. Húzz ide egy PDF-et a megnyitáshoz.
 	Privacy	Adatvédelem
 	Kition PDF works offline. No telemetry, no account, and no cloud processing unless you add a provider.	A Kition PDF offline működik. Nincs telemetria, nincs fiók, és nincs felhőfeldolgozás, amíg nem adsz hozzá szolgáltatót.
-	Scripts run in a sandbox without file or network access. With JavaScript off, Acrobat's standard format, validate and calculate functions still work.	A szkriptek homokozóban futnak, fájl- és hálózat-hozzáférés nélkül. Kikapcsolt JavaScript mellett az Acrobat szabványos formázó, ellenőrző és számoló függvényei továbbra is működnek.
 	Back to all tools	Vissza az összes eszközhöz
 	Close panel	Panel bezárása
 	View less	Kevesebb megjelenítése
@@ -864,7 +862,6 @@
 	Add header	Fejléc hozzáadása
 	Add footer	Lábléc hozzáadása
 	Set document title	Dokumentumcím beállítása
-	Run a JavaScript	JavaScript futtatása
 	Prepare for Distribution	Előkészítés terjesztésre
 	Remove hidden information and flatten comments and form fields, so recipients see only the pages.	Rejtett adatok eltávolítása, valamint a megjegyzések és űrlapmezők beégetése, hogy a címzettek csak az oldalakat lássák.
 	Optimize Scanned Documents	Beolvasott dokumentumok optimalizálása
@@ -1153,8 +1150,6 @@
 	Document sanitized. Save to finish: saving rewrites the whole file.	A dokumentum meg van tisztítva. Ments a befejezéshez: a mentés újraírja az egész fájlt.
 	Applied 1 redaction mark. Save to remove the content from the file.	1 kitakarásjelölést alkalmaztunk. Ments, hogy a tartalom kikerüljön a fájlból.
 	Applied {n} redaction marks. Save to remove the content from the file.	{n} kitakarásjelölést alkalmaztunk. Ments, hogy a tartalom kikerüljön a fájlból.
-	JavaScript Console	JavaScript-konzol
-	JavaScript is turned off (Preferences ▸ JavaScript).	A JavaScript ki van kapcsolva (Beállítások > JavaScript).
 	Output appears here.	A kimenet itt jelenik meg.
 	Script Name:	Szkript neve:
 	This document has no document-level scripts.	Ebben a dokumentumban nincs dokumentumszintű szkript.
@@ -1699,7 +1694,6 @@
 	{name} — unsaved changes	{name} — nem mentett módosítások
 	{kind} field	{kind} mező
 	Select a file for the stamp	Válassz fájlt a bélyegzőhöz
-	JavaScript, e.g. getField("total").value	JavaScript, pl. getField("total").value
 	Font: Helvetica	Betűtípus: Helvetica
 	e.g. en-US	pl. hu-HU
 	CheckBox	Jelölőnégyzet
@@ -1767,7 +1761,6 @@
 	Change initial view	Kezdeti nézet módosítása
 	Set alternate text	Helyettesítő szöveg beállítása
 	Mark figure as decorative	Ábra megjelölése dekoratívként
-	Run JavaScript	JavaScript futtatása
 	Edit text	Szöveg szerkesztése
 	Move image	Kép áthelyezése
 	Rotate image	Kép forgatása
@@ -1875,7 +1868,6 @@
 	Open email app	E-mail alkalmazás megnyitása
 	Open link	Hivatkozás megnyitása
 	Open this web page?	Megnyitod ezt a weboldalt?
-	Scripts run in a sandbox without file or network access. A script that asks to open a web page needs your permission first. With JavaScript off, Acrobat's standard format, validate and calculate functions still work.	A szkriptek homokozóban futnak, fájl- és hálózat-hozzáférés nélkül. Ha egy szkript weboldalt akar nyitni, előbb az engedélyed kell. Kikapcsolt JavaScript mellett az Acrobat szabványos formázó, ellenőrző és számoló függvényei továbbra is működnek.
 	Sign yourself	Saját kezű aláírás
 	Used when opening PDFs. An explicit launch or control mode takes precedence for the session.	PDF-ek megnyitásakor érvényes. A kifejezetten választott indítási vagy vezérlőmód a munkamenetre felülírja.
 	Write this email?	Megírod ezt az e-mailt?

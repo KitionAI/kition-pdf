@@ -36,7 +36,11 @@ impl crate::Document {
             let res =
                 r.render(kition_pdf_render::RenderRequest { page, kind: kition_pdf_render::RequestKind::Text, scale: 1.0, ..Default::default() });
             if let Some(t) = res.text {
-                out.extend(crate::js::page_words(&t, info).into_iter().map(|(text, rect)| kition_pdf_compare::Word { text, page, rect }));
+                out.extend(crate::field_detection::page_words(&t, info).into_iter().map(|(text, rect)| kition_pdf_compare::Word {
+                    text,
+                    page,
+                    rect,
+                }));
             }
         }
         out

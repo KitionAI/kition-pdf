@@ -19,6 +19,14 @@
   `form.setScript` are removed, with the editor's JavaScript console and document scripts entries.
   A script the file holds is kept as it is; `form.listActions` lists one as not run, and
   `form.setActions` refuses a script.
+- No JavaScript at all, for security: Kition PDF runs no script a document holds. The JavaScript
+  and FormCalc runtime is removed with its crate (`kition-pdf-js`, and with it `boa_engine`), so a
+  form field's keystroke, format, validate and calculate scripts and an XFA form's scripts no longer
+  run on open, on a fill or on a click; the JavaScript preference and the Action Wizard's "Run a
+  JavaScript" step go too. A field's standard format, validation and calculation, which a file holds
+  as built-in script calls of a fixed shape (and `form.setProps` writes), are performed by the kit
+  itself; any other script is kept untouched and does nothing. `pdf_check` reports
+  `pdf.scripts-not-run` (info) once for a document that holds scripts.
 
 ## 0.1.0
 

@@ -67,7 +67,6 @@ comment menu	Edit	సవరించు
 	Fit to width	వెడల్పుకు సరిపోయేలా
 	Display theme	ప్రదర్శన థీమ్
 	Side panels	సైడ్ ప్యానెల్‌లు
-	Enable Acrobat JavaScript	Acrobat JavaScriptను ప్రారంభించు
 	OK	సరే
 	Close	మూసివేయి
 	Next / previous match	తదుపరి / మునుపటి సరిపోలిక
@@ -136,7 +135,6 @@ comment menu	Edit	సవరించు
 	Files you open in Kition PDF appear here. Drop a PDF anywhere to open it.	Kition PDFలో మీరు తెరిచే ఫైల్‌లు ఇక్కడ కనిపిస్తాయి. PDFను తెరవడానికి దాన్ని ఎక్కడైనా లాగి వదలండి.
 	Privacy	గోప్యత
 	Kition PDF works offline. No telemetry, no account, and no cloud processing unless you add a provider.	Kition PDF ఆఫ్‌లైన్‌లో పనిచేస్తుంది. టెలిమెట్రీ లేదు, ఖాతా అవసరం లేదు, మీరు ప్రొవైడర్‌ను జోడిస్తే తప్ప క్లౌడ్ ప్రాసెసింగ్ ఉండదు.
-	Scripts run in a sandbox without file or network access. With JavaScript off, Acrobat's standard format, validate and calculate functions still work.	స్క్రిప్ట్‌లు ఫైల్ లేదా నెట్‌వర్క్ యాక్సెస్ లేని శాండ్‌బాక్స్‌లో నడుస్తాయి. JavaScript ఆఫ్‌లో ఉన్నా, Acrobat ప్రామాణిక ఫార్మాట్, ధృవీకరణ, గణన ఫంక్షన్‌లు పనిచేస్తాయి.
 	Back to all tools	అన్ని సాధనాలకు తిరిగి వెళ్లు
 	Close panel	ప్యానెల్‌ను మూసివేయి
 	View less	తక్కువ చూపించు
@@ -869,7 +867,6 @@ comment menu	Edit	సవరించు
 	Add header	హెడర్ జోడించు
 	Add footer	ఫుటర్ జోడించు
 	Set document title	పత్రం శీర్షికను సెట్ చేయి
-	Run a JavaScript	JavaScriptను అమలు చేయి
 	Prepare for Distribution	పంపిణీ కోసం సిద్ధం చేయి
 	Remove hidden information and flatten comments and form fields, so recipients see only the pages.	దాచిన సమాచారాన్ని తీసివేసి, వ్యాఖ్యలను, ఫారం ఫీల్డ్‌లను ఫ్లాటెన్ చేస్తుంది; దీంతో స్వీకర్తలకు పేజీలు మాత్రమే కనిపిస్తాయి.
 	Optimize Scanned Documents	స్కాన్ చేసిన పత్రాలను ఆప్టిమైజ్ చేయి
@@ -1158,8 +1155,6 @@ comment menu	Edit	సవరించు
 	Document sanitized. Save to finish: saving rewrites the whole file.	పత్రం శుభ్రపరచబడింది. పూర్తి చేయడానికి సేవ్ చేయండి: సేవ్ చేసినప్పుడు ఫైల్ మొత్తం మళ్లీ రాయబడుతుంది.
 	Applied 1 redaction mark. Save to remove the content from the file.	1 రెడాక్షన్ గుర్తు వర్తింపజేయబడింది. కంటెంట్‌ను ఫైల్ నుండి తీసివేయడానికి సేవ్ చేయండి.
 	Applied {n} redaction marks. Save to remove the content from the file.	{n} రెడాక్షన్ గుర్తులు వర్తింపజేయబడ్డాయి. కంటెంట్‌ను ఫైల్ నుండి తీసివేయడానికి సేవ్ చేయండి.
-	JavaScript Console	JavaScript కన్సోల్
-	JavaScript is turned off (Preferences ▸ JavaScript).	JavaScript ఆఫ్ చేయబడింది (ప్రాధాన్యతలు > JavaScript).
 	Output appears here.	అవుట్‌పుట్ ఇక్కడ కనిపిస్తుంది.
 	Script Name:	స్క్రిప్ట్ పేరు:
 	This document has no document-level scripts.	ఈ పత్రంలో పత్రం-స్థాయి స్క్రిప్ట్‌లు ఏవీ లేవు.
@@ -1703,7 +1698,6 @@ action wizard	Start	ప్రారంభించు
 	{name} — unsaved changes	{name} — సేవ్ చేయని మార్పులు
 	{kind} field	{kind} ఫీల్డ్
 	Select a file for the stamp	స్టాంప్ కోసం ఒక ఫైల్‌ను ఎంచుకోండి
-	JavaScript, e.g. getField("total").value	JavaScript, ఉదా. getField("total").value
 	Font: Helvetica	ఫాంట్: Helvetica
 	e.g. en-US	ఉదా. en-US
 	CheckBox	చెక్ బాక్స్
@@ -1771,7 +1765,6 @@ action wizard	Start	ప్రారంభించు
 	Change initial view	ప్రారంభ వీక్షణను మార్చు
 	Set alternate text	ప్రత్యామ్నాయ టెక్స్ట్‌ను సెట్ చేయి
 	Mark figure as decorative	చిత్రాన్ని అలంకరణగా గుర్తించు
-	Run JavaScript	JavaScript అమలు చేయి
 	Edit text	టెక్స్ట్‌ను సవరించు
 	Move image	చిత్రాన్ని తరలించు
 	Rotate image	చిత్రాన్ని తిప్పు
@@ -1879,7 +1872,6 @@ action wizard	Start	ప్రారంభించు
 	Open email app	ఇమెయిల్ యాప్‌ను తెరువు
 	Open link	లింక్‌ను తెరువు
 	Open this web page?	ఈ వెబ్ పేజీని తెరవాలా?
-	Scripts run in a sandbox without file or network access. A script that asks to open a web page needs your permission first. With JavaScript off, Acrobat's standard format, validate and calculate functions still work.	స్క్రిప్ట్‌లు ఫైల్ లేదా నెట్‌వర్క్ యాక్సెస్ లేని శాండ్‌బాక్స్‌లో అమలవుతాయి. వెబ్ పేజీని తెరవమని అడిగే స్క్రిప్ట్‌కు ముందుగా మీ అనుమతి అవసరం. JavaScript ఆఫ్‌లో ఉన్నా, Acrobat ప్రామాణిక ఫార్మాట్, ధృవీకరణ, గణన ఫంక్షన్‌లు పని చేస్తూనే ఉంటాయి.
 	Sign yourself	స్వయంగా సంతకం చేయడం
 	Used when opening PDFs. An explicit launch or control mode takes precedence for the session.	PDFలను తెరిచేటప్పుడు ఉపయోగించబడుతుంది. ప్రారంభించేటప్పుడు లేదా కంట్రోల్ ద్వారా స్పష్టంగా ఇచ్చిన మోడ్‌కు ఆ సెషన్‌లో ప్రాధాన్యత ఉంటుంది.
 	Write this email?	ఈ ఇమెయిల్ రాయాలా?

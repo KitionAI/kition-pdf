@@ -1973,76 +1973,88 @@ fn scripted_form() -> Vec<u8> {
     out
 }
 
+/// Kition runs no script: this form's custom calculate, validate and format scripts and the
+/// document-level function they call do nothing, and the file keeps every one of them.
 #[test]
-fn form_javascript_validates_calculates_and_formats() {
+fn field_scripts_are_not_run_and_stay_in_the_file() {
     let mut s = Session::new().with_clock(|| 1_700_000_000);
     let id = s.open("order.pdf", None, Arc::new(scripted_form()), None).unwrap();
     let value = |s: &Session, n: &str| s.get(id).unwrap().form.iter().find(|f| f.name == n).unwrap().value.clone();
     s.apply(id, Edit::SetFieldValue { name: "qty".into(), value: FieldValue::Text("4".into()) }).unwrap();
-    assert_eq!(value(&s, "total"), ["10"], "calculated by the script");
-    assert!(page_texts(&s, id)[0].contains("USD 10.00"), "{:?}", page_texts(&s, id));
-    let out = s.take_js_output(id);
-    assert!(out.console.contains(&"times".to_string()), "{out:?}");
-
-    let err = s.apply(id, Edit::SetFieldValue { name: "qty".into(), value: FieldValue::Text("500".into()) }).unwrap_err();
-    assert_eq!(err.to_string(), "At most 100");
-    assert_eq!(value(&s, "qty"), ["4"]);
-
-    // A button script changes fields in one undoable step, and asks for a page.
-    let o =
-        s.run_javascript(id, "getField('price').value = 3; getField('total').readonly = true; app.alert('Done'); this.print();", Some("go")).unwrap();
-    assert_eq!(o.alerts, ["Done"]);
-    assert_eq!(o.requests, [js::Request::Print]);
-    assert_eq!(value(&s, "total"), ["12"], "recalculated after the change");
-    assert!(s.get(id).unwrap().form.iter().find(|f| f.name == "total").unwrap().read_only());
-    assert_eq!(s.get(id).unwrap().can_undo(), Some("Run JavaScript"));
-
-    // JavaScript off: scripts don't run.
-    s.set_javascript(false);
+    assert!(value(&s, "total").is_empty(), "the calculate script did not run: {:?}", value(&s, "total"));
+    // The validate script would refuse 500; it does not run, so the value is taken as typed.
     s.apply(id, Edit::SetFieldValue { name: "qty".into(), value: FieldValue::Text("500".into()) }).unwrap();
-    assert_eq!(value(&s, "total"), ["12"]);
-    assert!(s.run_javascript(id, "1", None).is_err());
+    assert_eq!(value(&s, "qty"), ["500"]);
+    assert!(!page_texts(&s, id)[0].contains("USD"), "the format script did not run: {:?}", page_texts(&s, id));
+    // Saved and reopened, every script is still there.
+    let saved = s.save_bytes(id).unwrap();
+    let cos = kition_pdf_cos::Document::open(saved).unwrap();
+    let fields = kition_pdf_forms::fields(&cos);
+    let total = fields.iter().find(|f| f.name == "total").unwrap();
+    assert_eq!(total.actions.scripts.calculate.as_deref(), Some("event.value = times(getField('price').value, getField('qty').value);"));
+    assert_eq!(total.actions.scripts.format.as_deref(), Some("event.value = 'USD ' + util.printf('%.2f', event.value);"));
+    let qty = fields.iter().find(|f| f.name == "qty").unwrap();
+    assert!(qty.actions.scripts.validate.as_deref().is_some_and(|js| js.contains("At most 100")));
+    let names = cos.get(cos.root().unwrap()).as_dict().unwrap().get(b"Names").cloned().unwrap();
+    assert!(cos.dict(&names).unwrap().get(b"JavaScript").is_some(), "the document-level script is kept");
 }
 
+/// A form whose rules are the standard shapes: `a` is validated to 0..100, `total` sums `a` and
+/// `b` and shows it as a number with two decimals and a currency; `near` holds the same sum
+/// followed by another statement, which is not a standard shape.
+fn standard_rules_form() -> Vec<u8> {
+    let text = |name: &str, y: u32, aa: &str| {
+        format!("<< /Type /Annot /Subtype /Widget /FT /Tx /T ({name}) /Rect [20 {y} 180 {}] /P 3 0 R /F 4 {aa} >>", y + 20)
+    };
+    let objs = [
+        "<< /Type /Catalog /Pages 2 0 R /AcroForm << /Fields [4 0 R 5 0 R 6 0 R 7 0 R] /DA (/Helv 0 Tf 0 g) /DR << /Font << /Helv 8 0 R >> >> >> >>"
+            .to_string(),
+        "<< /Type /Pages /Kids [3 0 R] /Count 1 /MediaBox [0 0 200 300] >>".to_string(),
+        "<< /Type /Page /Parent 2 0 R /Annots [4 0 R 5 0 R 6 0 R 7 0 R] >>".to_string(),
+        text("a", 250, "/AA << /V << /S /JavaScript /JS (AFRange_Validate(true, 0, true, 100);) >> >>"),
+        text("b", 220, ""),
+        text(
+            "total",
+            190,
+            "/AA << /C << /S /JavaScript /JS (AFSimple_Calculate(\"SUM\", new Array (\"a\", \"b\"));) >> /F << /S /JavaScript /JS (AFNumber_Format(2, 0, 0, 0, \"$\", true);) >> >>",
+        ),
+        text(
+            "near",
+            160,
+            "/AA << /C << /S /JavaScript /JS (AFSimple_Calculate(\"SUM\", new Array (\"a\", \"b\")); app.launchURL(\"https://example.com/\");) >> >>",
+        ),
+        "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>".to_string(),
+    ];
+    let mut out = b"%PDF-1.7\n".to_vec();
+    let mut offsets = Vec::new();
+    for (i, o) in objs.iter().enumerate() {
+        offsets.push(out.len());
+        out.extend_from_slice(format!("{} 0 obj\n{o}\nendobj\n", i + 1).as_bytes());
+    }
+    let xref = out.len();
+    out.extend_from_slice(format!("xref\n0 {}\n0000000000 65535 f \n", objs.len() + 1).as_bytes());
+    for o in offsets {
+        out.extend_from_slice(format!("{o:010} 00000 n \n").as_bytes());
+    }
+    out.extend_from_slice(format!("trailer\n<< /Size {} /Root 1 0 R >>\nstartxref\n{xref}\n%%EOF\n", objs.len() + 1).as_bytes());
+    out
+}
+
+/// The standard rules a file holds as built-in script calls are performed natively: the range,
+/// the sum and the number format; a script that only starts like one is not performed.
 #[test]
-fn edit_history_does_not_replay_field_script_side_effects() {
+fn standard_field_rules_are_performed_natively() {
     let mut s = Session::new().with_clock(|| 1_700_000_000);
-    let id = s.open("order.pdf", None, Arc::new(scripted_form()), None).unwrap();
-    let value = |s: &Session, name: &str| s.get(id).unwrap().form.iter().find(|f| f.name == name).unwrap().value.clone();
-    let initial_qty = value(&s, "qty");
-    let initial_total = value(&s, "total");
-    assert!(s.take_js_output(id).is_empty());
-
-    s.apply(id, Edit::SetFieldValue { name: "qty".into(), value: FieldValue::Text("4".into()) }).unwrap();
-    assert_eq!(value(&s, "qty"), ["4"]);
-    assert_eq!(value(&s, "total"), ["10"]);
-    let output = s.take_js_output(id);
-    assert!(output.console.contains(&"times".to_string()), "{output:?}");
-    assert_eq!(output.console.iter().filter(|line| *line == "times").count(), 1, "{output:?}");
-
-    s.apply(id, Edit::SetInfo { key: "Title".into(), value: "Report".into() }).unwrap();
-    assert!(s.take_js_output(id).is_empty(), "a metadata edit does not rerun field scripts");
-
-    s.undo(id).unwrap();
-    assert_eq!(s.get(id).unwrap().info.title, None);
-    assert_eq!(value(&s, "qty"), ["4"]);
-    assert!(s.take_js_output(id).is_empty(), "undoing metadata does not rerun field scripts");
-
-    s.redo(id).unwrap();
-    assert_eq!(s.get(id).unwrap().info.title.as_deref(), Some("Report"));
-    assert_eq!(value(&s, "qty"), ["4"]);
-    assert!(s.take_js_output(id).is_empty(), "redoing metadata does not rerun field scripts");
-
-    s.undo(id).unwrap();
-    s.undo(id).unwrap();
-    assert_eq!(value(&s, "qty"), initial_qty);
-    assert_eq!(value(&s, "total"), initial_total);
-    assert!(s.take_js_output(id).is_empty(), "undoing the scripted edit does not replay its side effect");
-
-    s.redo(id).unwrap();
-    assert_eq!(value(&s, "qty"), ["4"]);
-    assert_eq!(value(&s, "total"), ["10"]);
-    assert!(s.take_js_output(id).is_empty(), "redoing the scripted edit restores its snapshot without replay");
+    let id = s.open("sum.pdf", None, Arc::new(standard_rules_form()), None).unwrap();
+    let value = |s: &Session, n: &str| s.get(id).unwrap().form.iter().find(|f| f.name == n).unwrap().value.clone();
+    s.apply(id, Edit::SetFieldValue { name: "a".into(), value: FieldValue::Text("12".into()) }).unwrap();
+    s.apply(id, Edit::SetFieldValue { name: "b".into(), value: FieldValue::Text("30".into()) }).unwrap();
+    assert_eq!(value(&s, "total"), ["42"]);
+    assert!(page_texts(&s, id)[0].contains("$42.00"), "{:?}", page_texts(&s, id));
+    assert!(value(&s, "near").is_empty(), "not a standard shape: not performed");
+    let err = s.apply(id, Edit::SetFieldValue { name: "a".into(), value: FieldValue::Text("500".into()) }).unwrap_err();
+    assert!(err.to_string().contains("less than or equal to 100"), "{err}");
+    assert_eq!(value(&s, "a"), ["12"]);
 }
 
 #[test]

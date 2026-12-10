@@ -33,7 +33,6 @@ kition-pdf-sign = { workspace = true }
 kition-pdf-optimize = { workspace = true }
 kition-pdf-a11y = { workspace = true }
 kition-pdf-ocr = { workspace = true }
-kition-pdf-js = { workspace = true }
 kition-pdf-compare = { workspace = true }
 kition-pdf-preflight = { workspace = true }
 kition-pdf-export = { workspace = true }
@@ -44,7 +43,7 @@ kdm-model = { workspace = true }
 log = { workspace = true }
 thiserror = { workspace = true }
 png = "0.18"
-# Already in the graph (url and idna through webbrowser, icu_properties through boa): they show
+# Already in the graph (url and idna through webbrowser, icu_properties through idna): they show
 # the host of a document's link the way the browser reads it (links::display_host).
 url = "2.5"
 idna = "1.1"

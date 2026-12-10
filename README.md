@@ -184,7 +184,7 @@ Version 0.2.0 · KHP 1.0, conformance level `basic`.
 
 | Works today | Partly there | Not yet |
 | --- | --- | --- |
-| Pages: insert, duplicate, rotate, move, crop and label<br />Comments: notes, highlights, replies and status<br />Filling text fields, check boxes and drop-down lists<br />Bookmarks, links, and text you add to a page<br />Applying redactions; finding text; agent tools with drafts | Editing text the kit did not write<br />Building forms, and form scripts<br />Watermarks, headers and footers<br />Measuring, comparing two files, PDF/A<br />Recognising text in scans (unaccented Latin only) | Printing on Windows and in the browser<br />Encrypted files that open in every reader<br />Exporting to other formats<br />Tagging tools for accessibility |
+| Pages: insert, duplicate, rotate, move, crop and label<br />Comments: notes, highlights, replies and status<br />Filling text fields, check boxes and drop-down lists<br />Bookmarks, links, and text you add to a page<br />Applying redactions; finding text; agent tools with drafts | Editing text the kit did not write<br />Building forms, with standard formats and calculations (no scripts are run)<br />Watermarks, headers and footers<br />Measuring, comparing two files, PDF/A<br />Recognising text in scans (unaccented Latin only) | Printing on Windows and in the browser<br />Encrypted files that open in every reader<br />Exporting to other formats<br />Tagging tools for accessibility |
 
 Known gaps: [docs/gaps.md](docs/gaps.md). What's next: [docs/roadmap.md](docs/roadmap.md).
 

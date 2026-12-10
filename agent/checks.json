@@ -60,6 +60,12 @@
     "fixture": "check-external-reference.pdf"
   },
   {
+    "code": "pdf.scripts-not-run",
+    "severity": "info",
+    "summary": "The document holds scripts (JavaScript actions, document-level scripts or an XFA form's scripts); Kition never runs them and keeps them in the file as they are. One finding per document.",
+    "fixture": "check-scripts-not-run.pdf"
+  },
+  {
     "code": "pdf.missing-alt-text",
     "severity": "info",
     "summary": "A tagged figure has no alternative text for screen readers.",

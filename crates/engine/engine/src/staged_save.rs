@@ -5,7 +5,6 @@ pub(super) struct PreparedEdit {
     pub cos: kition_pdf_cos::Document,
     pub keys: Keys,
     pub scope: Scope,
-    pub cx: EditCtx,
     pub xfa_notes: Vec<String>,
 }
 
@@ -45,8 +44,7 @@ impl PreparedView {
             }
         }
         note_warnings(&mut info.warnings, warnings);
-        let mut form = kition_pdf_forms::fields(&editor.cos);
-        xfa::mark_script_buttons(&editor.cos, &mut form);
+        let form = kition_pdf_forms::fields(&editor.cos);
         let display = display_bytes(Some(editor), &bytes);
         let mut config = doc.config.clone();
         config.password = editor.keys.render.as_deref().map(Arc::from);
@@ -88,8 +86,6 @@ struct PreparedSave {
     password: Option<String>,
     render_password: Option<String>,
     config: RenderConfig,
-    js_output: js::JsOutput,
-    xfa_template: Option<Arc<kition_pdf_xfa::model::Template>>,
     xfa_warnings: Vec<String>,
     name: String,
     path: Option<String>,
@@ -112,29 +108,15 @@ impl Session {
     ) -> Result<Arc<Vec<u8>>, EditError> {
         self.check_save_with_flatten(id, full)?;
         let moment = self.moment();
-        let js_off = self.js_off;
         let origin = self.origin();
         let history = UndoScope::of(origin.kind).unwrap_or(UndoScope::Person);
         let doc = self.doc_mut(id)?;
-        let prepared = guard(|| Self::prepare_flatten_save(doc, full, path, moment, js_off, history)).map_err(EditError::Reopen)??;
+        let prepared = guard(|| Self::prepare_flatten_save(doc, full, path, moment, history)).map_err(EditError::Reopen)??;
         let bytes = prepared.view.bytes.clone();
         // No live mutation occurs until the caller has accepted the exact bytes.
         write(&bytes)?;
-        let PreparedSave {
-            mut editor,
-            view,
-            edited_cos,
-            extends,
-            generation,
-            password,
-            render_password,
-            config,
-            js_output,
-            xfa_template,
-            xfa_warnings,
-            name,
-            path,
-        } = prepared;
+        let PreparedSave { mut editor, view, edited_cos, extends, generation, password, render_password, config, xfa_warnings, name, path } =
+            prepared;
         // No Result-returning preparation follows the filesystem callback. Keep
         // this original Link: opening a replacement snapshot loses actor history.
         if let Some(cos) = edited_cos {
@@ -149,8 +131,6 @@ impl Session {
         doc.editor = Some(editor);
         doc.password = render_password;
         doc.config = config;
-        doc.js_output = js_output;
-        doc.xfa_template = xfa_template;
         doc.xfa_warnings = xfa_warnings;
         doc.name = name;
         doc.path = path;
@@ -161,19 +141,10 @@ impl Session {
         Ok(bytes)
     }
 
-    fn prepare_flatten_save(
-        doc: &Document,
-        full: bool,
-        path: Option<String>,
-        moment: Moment,
-        js_off: bool,
-        history: UndoScope,
-    ) -> Result<PreparedSave, EditError> {
+    fn prepare_flatten_save(doc: &Document, full: bool, path: Option<String>, moment: Moment, history: UndoScope) -> Result<PreparedSave, EditError> {
         let mut editor = doc.editor.clone().ok_or_else(|| EditError::ReadOnly(doc.read_only_reason.clone().unwrap_or_default()))?;
-        let mut js_output = doc.js_output.clone();
-        let mut xfa_template = doc.xfa_template.clone();
         let mut xfa_warnings = doc.xfa_warnings.clone();
-        let edited_cos = if let Some(prepared) = Self::prepare_edit(doc, &Edit::FlattenFillSign, moment, js_off)? {
+        let edited_cos = if let Some(prepared) = Self::prepare_edit(doc, &Edit::FlattenFillSign, moment)? {
             let previous = std::mem::replace(&mut editor.cos, prepared.cos);
             let previous_keys = std::mem::replace(&mut editor.keys, prepared.keys);
             // Flattening is an edit, made now: its time is the saved `/ModDate`.
@@ -185,14 +156,6 @@ impl Session {
             }
             editor.redo.retain(|u| u.4 != history);
             note_warnings(&mut xfa_warnings, &prepared.xfa_notes);
-            if let Some(js) = prepared.cx.js {
-                js_output.append(js.output);
-            }
-            js_output.append(prepared.cx.xfa_out);
-            if prepared.cx.xfa_ran_away {
-                xfa_template = None;
-                js_output.errors.push(XFA_SCRIPTS_OFF.into());
-            }
             Some(editor.cos.clone())
         } else {
             None
@@ -241,21 +204,7 @@ impl Session {
             }
             None => (doc.name.clone(), doc.path.clone()),
         };
-        Ok(PreparedSave {
-            editor,
-            view,
-            edited_cos,
-            extends,
-            generation,
-            password,
-            render_password,
-            config,
-            js_output,
-            xfa_template,
-            xfa_warnings,
-            name,
-            path,
-        })
+        Ok(PreparedSave { editor, view, edited_cos, extends, generation, password, render_password, config, xfa_warnings, name, path })
     }
 }
 

@@ -36,8 +36,8 @@ the renderer and font engine, and Preflight.
 | §12.4 | Page transitions, thumbnails, articles, presentations | full | none (thumbnails discarded or kept) | `organize.page-transitions`, `view.articles-panel` planned |
 | §12.5 | Annotations | 28 types | see table below | |
 | §12.6 | Actions | 19 types | see table below | |
-| §12.7 | Interactive forms (AcroForm): fields, appearances, calculation order, JavaScript actions | full | **own**: all field types, regenerated appearances, Acrobat's AF functions and event order, sandboxed JavaScript (boa) | `form.js-host` partial (object-model subset); submit planned |
-| §12.7.8 | XFA (deprecated in PDF 2.0; Acrobat still fills XFA) | static and dynamic | **own**, partial: template layout, FormCalc, XFA JavaScript model, datasets | `form.xfa-*` partial; no flattening |
+| §12.7 | Interactive forms (AcroForm): fields, appearances, calculation order, JavaScript actions | full | **own**: all field types, regenerated appearances, the standard AF format, validate and calculate rules performed natively in their event order; no script is ever run (JavaScript actions are kept in the file, not run) | `form.js-host` na (no JavaScript, for security); submit planned |
+| §12.7.8 | XFA (deprecated in PDF 2.0; Acrobat still fills XFA) | static and dynamic | **own**, partial: template layout and datasets; the form's scripts (JavaScript, FormCalc) are kept and not run | `form.xfa-*` partial, `form.xfa-formcalc` na; no flattening |
 | §12.8 | Digital signatures | see table below | | |
 | §12.9 | Measurement and geospatial | full | 2D measuring with viewports and calibration; no geospatial | `comment.geospatial` planned |
 | §12.10 | Document requirements | yes | none | |
@@ -89,7 +89,7 @@ the renderer and font engine, and Preflight.
 | SubmitForm | yes | explained, not sent |
 | ResetForm | yes | yes |
 | ImportData | yes | via Import form data, not as an action |
-| JavaScript | yes | a field's keystroke, format, validate and calculate scripts run (sandboxed); a button's, a field action's and the document's scripts are kept as they are, not run or written |
+| JavaScript | yes | no script is run (no JavaScript, for security): every script a file holds is kept as it is, not run or written; a field's standard format, validate and calculate calls are recognised by their fixed shape and performed natively; `pdf_check` reports `pdf.scripts-not-run` once |
 | SetOCGState | yes | yes |
 | Trans | yes | none |
 

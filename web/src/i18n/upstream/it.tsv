@@ -86,7 +86,6 @@
 	Fit to width	Adatta alla larghezza
 	Display theme	Tema di visualizzazione
 	Side panels	Pannelli laterali
-	Enable Acrobat JavaScript	Abilita JavaScript di Acrobat
 	OK	OK
 	Close	Chiudi
 	Next / previous match	Risultato successivo/precedente
@@ -155,7 +154,6 @@
 	Files you open in Kition PDF appear here. Drop a PDF anywhere to open it.	I file aperti in Kition PDF compaiono qui. Trascina un PDF in un punto qualsiasi per aprirlo.
 	Privacy	Privacy
 	Kition PDF works offline. No telemetry, no account, and no cloud processing unless you add a provider.	Kition PDF funziona offline. Nessuna telemetria, nessun account e nessuna elaborazione nel cloud, a meno che tu non aggiunga un fornitore.
-	Scripts run in a sandbox without file or network access. With JavaScript off, Acrobat's standard format, validate and calculate functions still work.	Gli script vengono eseguiti in una sandbox senza accesso a file o rete. Con JavaScript disattivato, le funzioni standard di formato, convalida e calcolo di Acrobat continuano a funzionare.
 	Back to all tools	Torna a tutti gli strumenti
 	Close panel	Chiudi pannello
 	View less	Mostra meno
@@ -889,7 +887,6 @@
 	Add header	Aggiungi intestazione
 	Add footer	Aggiungi piè di pagina
 	Set document title	Imposta titolo documento
-	Run a JavaScript	Esegui un JavaScript
 	Prepare for Distribution	Prepara per la distribuzione
 	Remove hidden information and flatten comments and form fields, so recipients see only the pages.	Rimuove le informazioni nascoste e appiattisce commenti e campi modulo, così i destinatari vedono solo le pagine.
 	Optimize Scanned Documents	Ottimizza documenti acquisiti
@@ -1178,8 +1175,6 @@
 	Document sanitized. Save to finish: saving rewrites the whole file.	Documento ripulito. Salva per completare: il salvataggio riscrive l'intero file.
 	Applied 1 redaction mark. Save to remove the content from the file.	Applicato 1 segno di oscuramento. Salva per rimuovere il contenuto dal file.
 	Applied {n} redaction marks. Save to remove the content from the file.	Applicati {n} segni di oscuramento. Salva per rimuovere il contenuto dal file.
-	JavaScript Console	Console JavaScript
-	JavaScript is turned off (Preferences ▸ JavaScript).	JavaScript è disattivato (Preferenze > JavaScript).
 	Output appears here.	L'output compare qui.
 	Script Name:	Nome script:
 	This document has no document-level scripts.	Questo documento non ha script a livello di documento.
@@ -1778,7 +1773,6 @@
 	{name} — unsaved changes	{name}: modifiche non salvate
 	{kind} field	Campo {kind}
 	Select a file for the stamp	Seleziona un file per il timbro
-	JavaScript, e.g. getField("total").value	JavaScript, es. getField("total").value
 	Font: Helvetica	Carattere: Helvetica
 	e.g. en-US	es. it-IT
 	CheckBox	Casella di controllo
@@ -1846,7 +1840,6 @@
 	Change initial view	Modifica vista iniziale
 	Set alternate text	Imposta testo alternativo
 	Mark figure as decorative	Contrassegna figura come decorativa
-	Run JavaScript	Esegui JavaScript
 	Edit text	Modifica testo
 	Move image	Sposta immagine
 	Rotate image	Ruota immagine
@@ -1972,7 +1965,6 @@
 	Open email app	Apri l'app di posta
 	Open link	Apri collegamento
 	Open this web page?	Aprire questa pagina web?
-	Scripts run in a sandbox without file or network access. A script that asks to open a web page needs your permission first. With JavaScript off, Acrobat's standard format, validate and calculate functions still work.	Gli script vengono eseguiti in una sandbox senza accesso a file o rete. Uno script che chiede di aprire una pagina web ha prima bisogno della tua autorizzazione. Con JavaScript disattivato, le funzioni standard di formato, convalida e calcolo di Acrobat continuano a funzionare.
 	Sign yourself	Firma tu stesso
 	Used when opening PDFs. An explicit launch or control mode takes precedence for the session.	Usata all'apertura dei PDF. Una modalità di avvio o di controllo esplicita ha la precedenza per la sessione.
 	Write this email?	Scrivere questa email?

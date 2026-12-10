@@ -92,7 +92,6 @@
 	Fit to width	符合寬度
 	Display theme	顯示主題
 	Side panels	側邊面板
-	Enable Acrobat JavaScript	啟用 Acrobat JavaScript
 	OK	確定
 	Cancel	取消
 	Close	關閉
@@ -552,7 +551,6 @@
 	Add header	新增頁首
 	Add footer	新增頁尾
 	Set document title	設定文件標題
-	Run a JavaScript	執行 JavaScript
 	Prepare for Distribution	準備分發
 	Remove hidden information and flatten comments and form fields, so recipients see only the pages.	刪除隱藏資訊並拼合批註和表單欄位，使接收者僅看到頁面。
 	Optimize Scanned Documents	最佳化掃描文件
@@ -841,12 +839,9 @@
 	Document sanitized. Save to finish: saving rewrites the whole file.	文件已清理。儲存以完成：儲存將重寫整個檔案。
 	Applied 1 redaction mark. Save to remove the content from the file.	已應用 1 個遮蔽內容標記。儲存以從檔案中刪除內容。
 	Applied {n} redaction marks. Save to remove the content from the file.	已應用 {n} 個遮蔽內容標記。儲存以從檔案中刪除內容。
-	JavaScript Console	JavaScript 主控台
-	JavaScript is turned off (Preferences ▸ JavaScript).	JavaScript 已關閉（偏好設定 → JavaScript）。
 	Output appears here.	輸出顯示在此處。
 	Script Name:	指令碼名稱：
 	This document has no document-level scripts.	本文件沒有文件級指令碼。
-	Scripts run in a sandbox without file or network access. With JavaScript off, Acrobat's standard format, validate and calculate functions still work.	指令碼在沙箱中執行，無法存取檔案或網路。關閉 JavaScript 後，Acrobat 的標準格式、驗證與計算函式仍可使用。
 	No form fields were detected	未偵測到表單欄位
 	Detected 1 form field	偵測到 1 個表單欄位
 	Detected {n} form fields	偵測到 {n} 個表單欄位
@@ -1777,7 +1772,6 @@
 	{name} — unsaved changes	{name} — 尚未儲存變更
 	{kind} field	{kind} 欄位
 	Select a file for the stamp	選取戳記檔案
-	JavaScript, e.g. getField("total").value	JavaScript，例如 getField("total").value
 	Font: Helvetica	字型：Helvetica
 	e.g. en-US	例如 en-US
 	CheckBox	核取方塊
@@ -1845,7 +1839,6 @@
 	Change initial view	變更初始檢視
 	Set alternate text	設定替代文字
 	Mark figure as decorative	將圖片標記為裝飾用途
-	Run JavaScript	執行 JavaScript
 	Edit text	編輯文字
 	Move image	移動圖片
 	Rotate image	旋轉圖片

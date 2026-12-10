@@ -80,9 +80,8 @@ family (`sign`, `sign_with_timestamp`, `timestamp_document`, `embed_ltv`).
 |---|---|
 | `commands` | The command registry: id, label, menu, shortcut, and a `Needs` precondition encoding document security. The editor's menus and shortcuts and the agent's commands all read it, so every surface agrees on what exists and when it is enabled |
 | `catalog` | The "All tools" information architecture as data — groups, sections, icons, hues, and an `Availability` of `Ready`, `Planned` or `Provider`. The UI renders what is *not* built yet, honestly |
-| `actions` | PDF action dispatch (go-to, URI, named, set-layer-state, JavaScript) |
+| `actions` | The Action Wizard: named sequences of steps run over files |
 | `links` | Link creation, properties, and finding URLs in page text |
-| `js` | The bridge to `kition-pdf-js`. `forms` never depends on `js` directly; the engine injects it, so a build without JavaScript is possible |
 | `xfa`, `ocr`, `compare`, `export` | Façades over the L3/L4 crates of the same names |
 
 ## Not done here

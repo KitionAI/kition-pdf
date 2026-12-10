@@ -85,7 +85,6 @@
 	Fit to width	Dopasuj do szerokości
 	Display theme	Motyw interfejsu
 	Side panels	Panele boczne
-	Enable Acrobat JavaScript	Włącz Acrobat JavaScript
 	OK	OK
 	Close	Zamknij
 	Next / previous match	Następne / poprzednie dopasowanie
@@ -154,7 +153,6 @@
 	Files you open in Kition PDF appear here. Drop a PDF anywhere to open it.	Pliki otwierane w Kition PDF pojawiają się tutaj. Upuść PDF w dowolnym miejscu, aby go otworzyć.
 	Privacy	Prywatność
 	Kition PDF works offline. No telemetry, no account, and no cloud processing unless you add a provider.	Kition PDF działa offline. Bez telemetrii, konta i przetwarzania w chmurze, chyba że dodasz dostawcę.
-	Scripts run in a sandbox without file or network access. With JavaScript off, Acrobat's standard format, validate and calculate functions still work.	Skrypty działają w piaskownicy bez dostępu do plików i sieci. Przy wyłączonym JavaScript standardowe funkcje formatowania, walidacji i obliczeń Acrobata nadal działają.
 	Back to all tools	Wróć do wszystkich narzędzi
 	Close panel	Zamknij panel
 	View less	Wyświetl mniej
@@ -888,7 +886,6 @@
 	Add header	Dodaj nagłówek
 	Add footer	Dodaj stopkę
 	Set document title	Ustaw tytuł dokumentu
-	Run a JavaScript	Uruchom JavaScript
 	Prepare for Distribution	Przygotuj do dystrybucji
 	Remove hidden information and flatten comments and form fields, so recipients see only the pages.	Usuń ukryte informacje i spłaszcz komentarze oraz pola formularza, aby odbiorcy widzieli tylko strony.
 	Optimize Scanned Documents	Optymalizuj zeskanowane dokumenty
@@ -1170,8 +1167,6 @@
 	Document sanitized. Save to finish: saving rewrites the whole file.	Dokument oczyszczony. Zapisz, aby zakończyć: zapis tworzy cały plik na nowo.
 	Applied 1 redaction mark. Save to remove the content from the file.	Zastosowano 1 oznaczenie do utajnienia. Zapisz, aby usunąć zawartość z pliku.
 	Applied {n} redaction marks. Save to remove the content from the file.	Zastosowano oznaczenia do utajnienia w liczbie {n}. Zapisz, aby usunąć zawartość z pliku.
-	JavaScript Console	Konsola JavaScript
-	JavaScript is turned off (Preferences ▸ JavaScript).	JavaScript jest wyłączony (Preferencje ▸ JavaScript).
 	Output appears here.	Tutaj pojawią się wyniki.
 	Script Name:	Nazwa skryptu:
 	This document has no document-level scripts.	Ten dokument nie zawiera skryptów na poziomie dokumentu.
@@ -1771,7 +1766,6 @@
 	{name} — unsaved changes	{name} — niezapisane zmiany
 	{kind} field	Pole typu {kind}
 	Select a file for the stamp	Wybierz plik dla stempla
-	JavaScript, e.g. getField("total").value	JavaScript, np. getField("total").value
 	Font: Helvetica	Czcionka: Helvetica
 	e.g. en-US	np. pl-PL
 	CheckBox	Pole wyboru
@@ -1839,7 +1833,6 @@
 	Change initial view	Zmień widok początkowy
 	Set alternate text	Ustaw tekst alternatywny
 	Mark figure as decorative	Oznacz ilustrację jako dekoracyjną
-	Run JavaScript	Uruchom JavaScript
 	Edit text	Edytuj tekst
 	Move image	Przenieś obraz
 	Rotate image	Obróć obraz
@@ -2049,7 +2042,6 @@
 	SHA-1 digest	Skrót SHA-1
 	SHA-256 digest	Skrót SHA-256
 	Scripted content must be usable with a keyboard and assistive technology. Check the document's scripts.	Zawartość obsługiwana skryptami musi być dostępna z klawiatury i dla technologii asystujących. Sprawdź skrypty dokumentu.
-	Scripts run in a sandbox without file or network access. A script that asks to open a web page needs your permission first. With JavaScript off, Acrobat's standard format, validate and calculate functions still work.	Skrypty działają w piaskownicy bez dostępu do plików i sieci. Skrypt próbujący otworzyć stronę internetową najpierw wymaga Twojej zgody. Przy wyłączonym JavaScript standardowe funkcje formatowania, walidacji i obliczeń Acrobata nadal działają.
 	Selected image files: {count}	Wybrane pliki obrazów: {count}
 	Show	Pokaż
 	Sign yourself	Podpisz samodzielnie

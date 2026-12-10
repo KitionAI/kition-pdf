@@ -88,7 +88,6 @@
 	Fit to width	ملاءمة العرض
 	Display theme	سمة العرض
 	Side panels	اللوحات الجانبية
-	Enable Acrobat JavaScript	تفعيل Acrobat JavaScript
 	OK	موافق
 	Close	إغلاق
 	Next / previous match	التطابق التالي / السابق
@@ -157,7 +156,6 @@
 	Files you open in Kition PDF appear here. Drop a PDF anywhere to open it.	الملفات التي تفتحها في Kition PDF تظهر هنا. أفلت ملف PDF في أي مكان لفتحه.
 	Privacy	الخصوصية
 	Kition PDF works offline. No telemetry, no account, and no cloud processing unless you add a provider.	يعمل Kition PDF دون اتصال. لا قياس عن بُعد ولا حساب ولا معالجة سحابية إلا إذا أضفت مزوّدًا.
-	Scripts run in a sandbox without file or network access. With JavaScript off, Acrobat's standard format, validate and calculate functions still work.	تعمل السكربتات في بيئة معزولة دون وصول إلى الملفات أو الشبكة. عند إيقاف JavaScript تبقى دوال Acrobat القياسية للتنسيق والتحقق والحساب تعمل.
 	Back to all tools	العودة إلى كل الأدوات
 	Close panel	إغلاق اللوحة
 	View less	عرض أقل
@@ -891,7 +889,6 @@
 	Add header	إضافة رأس
 	Add footer	إضافة تذييل
 	Set document title	تعيين عنوان المستند
-	Run a JavaScript	تشغيل سكربت JavaScript
 	Prepare for Distribution	التجهيز للتوزيع
 	Remove hidden information and flatten comments and form fields, so recipients see only the pages.	إزالة المعلومات المخفية وتسطيح التعليقات وحقول النموذج، كي لا يرى المستلمون سوى الصفحات.
 	Optimize Scanned Documents	تحسين المستندات الممسوحة ضوئيًا
@@ -1180,8 +1177,6 @@
 	Document sanitized. Save to finish: saving rewrites the whole file.	تم تنظيف المستند. احفظ للإنهاء: الحفظ يعيد كتابة الملف كله.
 	Applied 1 redaction mark. Save to remove the content from the file.	طُبِّقت علامة حجب واحدة. احفظ لإزالة المحتوى من الملف.
 	Applied {n} redaction marks. Save to remove the content from the file.	طُبِّقت {n} علامات حجب. احفظ لإزالة المحتوى من الملف.
-	JavaScript Console	وحدة تحكم JavaScript
-	JavaScript is turned off (Preferences ▸ JavaScript).	JavaScript متوقف (التفضيلات > JavaScript).
 	Output appears here.	يظهر الناتج هنا.
 	Script Name:	اسم السكربت:
 	This document has no document-level scripts.	هذا المستند لا يحتوي على سكربتات على مستوى المستند.
@@ -1772,7 +1767,6 @@
 	{name} — unsaved changes	{name} — تغييرات غير محفوظة
 	{kind} field	حقل {kind}
 	Select a file for the stamp	حدد ملفًا للختم
-	JavaScript, e.g. getField("total").value	JavaScript، مثلًا getField("total").value
 	Font: Helvetica	الخط: Helvetica
 	e.g. en-US	مثلًا en-US
 	CheckBox	خانة اختيار
@@ -1840,7 +1834,6 @@
 	Change initial view	تغيير العرض الأولي
 	Set alternate text	تعيين النص البديل
 	Mark figure as decorative	تعليم الشكل كزخرفي
-	Run JavaScript	تشغيل JavaScript
 	Edit text	تحرير النص
 	Move image	نقل الصورة
 	Rotate image	تدوير الصورة
@@ -1948,7 +1941,6 @@
 	Open email app	فتح تطبيق البريد
 	Open link	فتح الرابط
 	Open this web page?	هل تريد فتح صفحة الويب هذه؟
-	Scripts run in a sandbox without file or network access. A script that asks to open a web page needs your permission first. With JavaScript off, Acrobat's standard format, validate and calculate functions still work.	تعمل السكربتات في بيئة معزولة دون وصول إلى الملفات أو الشبكة. السكربت الذي يطلب فتح صفحة ويب يحتاج إلى إذنك أولًا. عند إيقاف JavaScript تبقى دوال Acrobat القياسية للتنسيق والتحقق والحساب تعمل.
 	Sign yourself	وقّع بنفسك
 	Used when opening PDFs. An explicit launch or control mode takes precedence for the session.	يُستخدم عند فتح ملفات PDF. وضع التشغيل أو التحكم المحدد صراحةً له الأولوية خلال الجلسة.
 	Write this email?	هل تريد كتابة هذا البريد؟

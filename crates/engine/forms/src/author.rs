@@ -565,7 +565,8 @@ pub fn add_field(doc: &mut Document, page: usize, rect: [f64; 4], kind: &NewFiel
         NewField::Date => {
             w.set(b"FT".to_vec(), Object::name("Tx"));
             w.set(b"DA".to_vec(), PdfString::literal(b"/Helv 12 Tf 0 g".to_vec()));
-            // The AFDate format and keystroke actions for mm/dd/yyyy (run by a JavaScript engine).
+            // The standard AFDate format and keystroke calls for mm/dd/yyyy: other readers run them,
+            // Kition performs them natively (`af`).
             let js = |s: &str| {
                 let mut a = Dict::new();
                 a.set(b"S".to_vec(), Object::name("JavaScript"));

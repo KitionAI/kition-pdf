@@ -3478,7 +3478,7 @@ fn measurement_snap_tool_covers_all_targets() {
 }
 
 #[test]
-fn xfa_scripts_run_for_field_changes_through_tools() {
+fn xfa_scripts_are_not_run_through_tools() {
     let dir = workdir("xfa-scripts");
     std::fs::write(dir.join("scripted.pdf"), kition_pdf_xfa::fixtures::shell(&kition_pdf_xfa::fixtures::scripted_template())).unwrap();
     let mut a = auto(&dir);
@@ -3487,12 +3487,14 @@ fn xfa_scripts_run_for_field_changes_through_tools() {
         let f = ok(a, "form.listFields", json!({ "doc": doc }));
         f["fields"].as_array().unwrap().iter().find(|f| f["name"] == n).cloned()
     };
-    // Opening ran the initialize and calculate scripts.
-    assert_eq!(field(&mut a, "qty").unwrap()["value"], "2");
-    assert_eq!(field(&mut a, "total").unwrap()["value"], "10");
-    // Filling recalculates; a bad value shows its message (the tool reports alerts in js output? no: it is applied, the value stays).
-    ok(&mut a, "form.fill", json!({ "doc": doc, "values": { "qty": "4" } }));
-    assert_eq!(field(&mut a, "total").unwrap()["value"], "20");
+    let empty = |v: &Value| v.is_null() || v == "";
+    // Opening runs no initialize or calculate script.
+    assert!(empty(&field(&mut a, "qty").unwrap()["value"]));
+    assert!(empty(&field(&mut a, "total").unwrap()["value"]));
+    // Filling runs no calculate script.
+    ok(&mut a, "form.fill", json!({ "doc": doc, "values": { "qty": "4", "price": "5" } }));
+    assert_eq!(field(&mut a, "qty").unwrap()["value"], "4");
+    assert!(empty(&field(&mut a, "total").unwrap()["value"]));
 }
 
 /// file.properties describes a link's set-layer-visibility action by layer name.

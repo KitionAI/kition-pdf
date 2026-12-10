@@ -141,3 +141,89 @@ fn a_documents_scripts_are_kept_through_edits_and_saves_and_never_run_or_written
     let again = reopened.save(None).unwrap();
     assert_eq!(scripts(&again), held);
 }
+
+/// `/AA` of the field named `name`: its calculate and format scripts.
+fn field_aa(pdf: &lopdf::Document, name: &str) -> Option<Dictionary> {
+    let field = pdf.objects.values().find(|o| o.as_dict().is_ok_and(|d| d.get(b"T").ok().and_then(|t| t.as_str().ok()) == Some(name.as_bytes())))?;
+    let aa = field.as_dict().ok()?.get(b"AA").ok()?;
+    match aa {
+        Object::Reference(r) => pdf.get_dictionary(*r).ok().cloned(),
+        o => o.as_dict().ok().cloned(),
+    }
+}
+
+/// The source of each script in `aa`, by event key.
+fn aa_scripts(pdf: &lopdf::Document, aa: &Dictionary) -> Vec<(String, String)> {
+    let mut out: Vec<(String, String)> = aa
+        .iter()
+        .map(|(key, action)| {
+            let action = match action {
+                Object::Reference(r) => pdf.get_object(*r).unwrap(),
+                o => o,
+            };
+            let js = action.as_dict().unwrap().get(b"JS").unwrap().as_str().unwrap().to_vec();
+            (String::from_utf8_lossy(key).into_owned(), String::from_utf8(js).unwrap())
+        })
+        .collect();
+    out.sort();
+    out
+}
+
+/// No script a field holds is run: a calculate script that writes to another field and calls out
+/// does nothing, while the standard sum and number format the file holds as built-in calls are
+/// performed by the kit itself. Every script is intact after a fill, a save and a reopen, and the
+/// check says once that the document holds scripts Kition does not run.
+#[test]
+fn field_scripts_never_run_and_standard_rules_are_performed_natively() {
+    const HOSTILE: &str = "getField(\"sink\").value = \"written\"; app.launchURL(\"https://example.com/\"); event.value = 99;";
+    let mut doc = PdfDocument::create(FILE, 240, 300).unwrap();
+    for (name, y) in [("a", 20), ("b", 60), ("total", 100), ("other", 140), ("sink", 180)] {
+        run(&mut doc, "form.addField", json!({ "page": 1, "kind": "text", "frame": { "x": 20, "y": y, "width": 120, "height": 22 }, "name": name }));
+    }
+    let made = doc.save(None).unwrap();
+    let mut pdf = lopdf::Document::load_mem(&made).unwrap();
+    let field = |pdf: &lopdf::Document, name: &str| {
+        pdf.objects
+            .iter()
+            .find(|(_, o)| o.as_dict().is_ok_and(|d| d.get(b"T").ok().and_then(|t| t.as_str().ok()) == Some(name.as_bytes())))
+            .map(|(id, _)| *id)
+            .unwrap()
+    };
+    let (total, other) = (field(&pdf, "total"), field(&pdf, "other"));
+    let mut aa = Dictionary::new();
+    aa.set("C", script("AFSimple_Calculate(\"SUM\", new Array (\"a\", \"b\"));"));
+    aa.set("F", script("AFNumber_Format(2, 0, 0, 0, \"$\", true);"));
+    pdf.get_dictionary_mut(total).unwrap().set("AA", Object::Dictionary(aa));
+    let mut aa = Dictionary::new();
+    aa.set("C", script(HOSTILE));
+    pdf.get_dictionary_mut(other).unwrap().set("AA", Object::Dictionary(aa));
+    let mut original = Vec::new();
+    pdf.save_to(&mut original).unwrap();
+    let held = |bytes: &[u8]| {
+        let pdf = lopdf::Document::load_mem(bytes).unwrap();
+        (aa_scripts(&pdf, &field_aa(&pdf, "total").unwrap()), aa_scripts(&pdf, &field_aa(&pdf, "other").unwrap()))
+    };
+    let scripts_before = held(&original);
+    assert_eq!(scripts_before.1, [("C".to_string(), HOSTILE.to_string())]);
+
+    let mut doc = PdfDocument::open(FILE, &original).unwrap();
+    let once = |doc: &PdfDocument| doc.check().iter().filter(|d| d.code == "pdf.scripts-not-run").count();
+    assert_eq!(once(&doc), 1, "{:?}", doc.check());
+    run(&mut doc, "form.fill", json!({ "values": { "a": "12", "b": "30" } }));
+    let fields = run(&mut doc, "form.listFields", json!({}));
+    let get = |name: &str| fields["fields"].as_array().unwrap().iter().find(|f| f["name"] == name).cloned().unwrap();
+    assert_eq!(get("total")["value"], "42", "{fields}");
+    assert_eq!(get("total")["display"], "$42.00", "{fields}");
+    assert!(get("other")["value"].is_null(), "the calculate script did not run: {fields}");
+    assert!(get("sink")["value"].is_null(), "nothing wrote to sink: {fields}");
+    assert_eq!(get("other")["unsupportedScripts"], json!(["calculate"]), "{fields}");
+
+    let saved = doc.save(None).unwrap();
+    assert_eq!(held(&saved), scripts_before);
+    let mut reopened = PdfDocument::open(FILE, &saved).unwrap();
+    assert_eq!(once(&reopened), 1);
+    let fields = run(&mut reopened, "form.listFields", json!({}));
+    let get = |name: &str| fields["fields"].as_array().unwrap().iter().find(|f| f["name"] == name).cloned().unwrap();
+    assert_eq!((get("total")["value"].clone(), get("sink")["value"].clone()), (json!("42"), Value::Null));
+    assert_eq!(held(&reopened.save(None).unwrap()), scripts_before);
+}

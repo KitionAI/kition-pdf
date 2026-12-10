@@ -1,13 +1,23 @@
-//! Form formatting, validation and calculation without a JavaScript engine.
+//! Form formatting, validation and calculation, performed natively: Kition runs no script.
 //!
-//! Real forms carry these as JavaScript calls to the AF functions that the JavaScript for Acrobat API
-//! Reference documents (`AFNumber_Format`, `AFPercent_Format`, `AFDate_FormatEx`,
-//! `AFTime_Format`, `AFSpecial_Format`, `AFSpecial_KeystrokeEx`, `AFRange_Validate`,
-//! `AFSimple_Calculate`, and simplified field notation). The Format, Validate and Calculate tabs
-//! write exactly these calls. This module recognises them, runs them
-//! natively (format for display, keystroke check on commit, validation, calculation), and
-//! writes them back when a form is authored. Other scripts are kept untouched and reported as
-//! unsupported; they need the JavaScript engine.
+//! Real forms carry these rules as calls to the standard AF functions that the JavaScript for
+//! Acrobat API Reference documents. The Format, Validate and Calculate tabs write exactly these
+//! calls (so other readers perform them too). This module recognises a script only when it has
+//! one of these fixed shapes, the whole script being the one call with literal arguments (white
+//! space and a final `;` aside), and performs it natively (format for display, keystroke check on
+//! commit, validation, calculation):
+//!
+//! - Format: `AFNumber_Format`, `AFPercent_Format`, `AFDate_FormatEx`, `AFDate_Format`,
+//!   `AFTime_FormatEx`, `AFTime_Format`, `AFSpecial_Format`; keystroke: `AFSpecial_KeystrokeEx`
+//!   (a mask).
+//! - Validate: `AFRange_Validate`.
+//! - Calculate: `AFSimple_Calculate` (`SUM`, `PRD`, `AVG`, `MIN`, `MAX` over named fields), and
+//!   simplified field notation: a script that opens with the `/** BVCALC <expression> EVCALC **/`
+//!   comment, whose arithmetic over field values (`+ - * /`, parentheses, numbers, field names)
+//!   is evaluated from the comment, never from the script after it.
+//!
+//! Any other script (a longer one, another function, a document-level helper) is not
+//! recognised: it is kept in the file untouched, reported as unsupported, and not performed.
 
 use std::fmt::Write as _;
 
@@ -89,13 +99,13 @@ pub struct Actions {
     pub format: Format,
     pub validate: Validate,
     pub calculate: Calculate,
-    /// Events whose script isn't one of the AF calls (they need the JavaScript engine).
+    /// Events whose script isn't one of the standard shapes: kept, not performed.
     pub unsupported: Vec<&'static str>,
-    /// Those scripts' JavaScript, run through [`crate::Scripts`].
+    /// Those scripts' source, as the file holds them (never run).
     pub scripts: Scripts,
 }
 
-/// Field scripts that aren't AF calls, by event.
+/// Field scripts that aren't standard shapes, by event: kept in the file, never run.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Scripts {
     pub format: Option<String>,
@@ -292,15 +302,17 @@ impl Parser<'_> {
     }
 }
 
-/// The first call to `name(` in `js` and its arguments.
+/// The arguments of `js` when the whole script is one call to `name` with literal arguments:
+/// `name(args)`, then at most a `;`, with only white space around. Anything else (another
+/// statement before or after it, a longer name such as `AFDate_FormatEx` for `AFDate_Format`)
+/// is not this call.
 fn call(js: &str, name: &str) -> Option<Vec<Arg>> {
-    let at = js.find(&format!("{name}("))?;
-    // Not part of a longer identifier (AFDate_Format vs AFDate_FormatEx).
-    if js[..at].chars().last().is_some_and(|c| c.is_alphanumeric() || c == '_') {
-        return None;
-    }
-    let mut p = Parser { s: js.as_bytes(), i: at + name.len() + 1, depth: 0 };
-    p.list(b')')
+    let rest = js.trim().strip_prefix(name)?.trim_start().strip_prefix('(')?;
+    let mut p = Parser { s: rest.as_bytes(), i: 0, depth: 0 };
+    let args = p.list(b')')?;
+    let tail = rest.get(p.i..)?.trim_start();
+    let tail = tail.strip_prefix(';').unwrap_or(tail);
+    tail.trim().is_empty().then_some(args)
 }
 
 /// The AFDate_Format(n) / AFTime_Format(n) presets.
@@ -365,10 +377,12 @@ pub fn parse_validate(js: &str) -> Option<Validate> {
 }
 
 pub fn parse_calculate(js: &str) -> Option<Calculate> {
-    // Simplified field notation: the expression is kept in a comment.
-    if let (Some(a), Some(b)) = (js.find("BVCALC"), js.find("EVCALC")) {
-        let expr = js.get(a + 6..b)?.trim().to_string();
-        return Some(Calculate::Notation(expr));
+    // Simplified field notation: the script opens with the comment that holds the expression.
+    if let Some(body) = js.trim_start().strip_prefix("/**")
+        && let Some(body) = body.trim_start().strip_prefix("BVCALC")
+        && let Some((expr, _)) = body.split_once("EVCALC")
+    {
+        return Some(Calculate::Notation(expr.trim().to_string()));
     }
     let args = call(js, "AFSimple_Calculate")?;
     let op = match args.first().and_then(Arg::string)?.as_str() {
@@ -964,6 +978,26 @@ mod tests {
     use super::*;
 
     #[test]
+    fn only_the_whole_script_as_one_standard_call_is_recognised() {
+        // The fixed shape, with white space and without the final `;`.
+        assert_eq!(parse_format("  AFPercent_Format (1, 0)  \n"), Some(Format::Percent { decimals: 1, sep: 0 }));
+        // Anything before or after the call, or a longer name, is not the shape: kept, not performed.
+        assert_eq!(parse_format("AFNumber_Format(2, 0, 0, 0, \"$\", true); app.launchURL(\"https://example.com/\");"), None);
+        assert_eq!(parse_format("var x = 1; AFNumber_Format(2, 0, 0, 0, \"\", true);"), None);
+        assert_eq!(parse_format("AFDate_FormatExtra(\"mm/dd\");"), None);
+        assert_eq!(parse_format("AFNumber_Format(2, 0, 0, 0, \"\", true) + getField(\"x\").value"), None);
+        assert_eq!(parse_format("AFNumber_Format(getField(\"x\").value);"), None, "arguments are literals only");
+        assert_eq!(parse_validate("if (event.value) AFRange_Validate(true, 0, true, 100);"), None);
+        assert_eq!(parse_calculate("AFSimple_Calculate(\"SUM\", new Array(\"a\")); getField(\"b\").value = 1;"), None);
+        assert_eq!(parse_calculate("event.value = 1; /** BVCALC a + b EVCALC **/"), None, "the notation comment opens the script");
+        assert_eq!(
+            button_script("this.print(); app.launchURL(\"https://example.com/\");"),
+            ButtonAction::Script("this.print(); app.launchURL(\"https://example.com/\");".into())
+        );
+        assert_eq!(button_script("app.alert(\"hi\"); this.resetForm();"), ButtonAction::Script("app.alert(\"hi\"); this.resetForm();".into()));
+    }
+
+    #[test]
     fn scripts_are_recognised_and_written_back() {
         assert_eq!(
             parse_format("AFNumber_Format(2, 0, 0, 0, \"$\", true);"),
@@ -1107,7 +1141,7 @@ pub enum ButtonAction {
     Submit(String),
     /// `event.target.buttonImportIcon()`: choose an image for the button (an image field).
     ImportIcon,
-    /// A script Kition PDF can't run yet.
+    /// A script: Kition does not run it (the file keeps it as it is).
     Script(String),
 }
 
@@ -1119,11 +1153,18 @@ pub enum LayerOp {
     Toggle,
 }
 
-/// Recognise the common one-line button scripts.
+/// Recognise the common one-line button scripts by their fixed shape (the whole script is the
+/// one call); anything else is a [`ButtonAction::Script`], which is not run.
 pub fn button_script(js: &str) -> ButtonAction {
     let t = js.trim();
-    // Print takes an options object whose contents don't change what Kition PDF does.
-    if t.starts_with("this.print(") || t.starts_with("print(") || t.contains(";this.print(") || t.contains("; this.print(") {
+    // Print takes an options object whose contents don't change what Kition PDF does; nothing
+    // else may come with it.
+    let print = t.trim_end_matches(';').trim_end();
+    if (print.starts_with("this.print(") || print.starts_with("print("))
+        && print.ends_with(')')
+        && print.matches('(').count() == 1
+        && !print.contains(';')
+    {
         return ButtonAction::Named("Print".into());
     }
     if let Some(args) = call(t, "this.resetForm").or_else(|| call(t, "resetForm")) {

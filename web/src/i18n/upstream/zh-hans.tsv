@@ -133,7 +133,6 @@
 	Fit to width	适合宽度
 	Display theme	显示主题
 	Side panels	侧边面板
-	Enable Acrobat JavaScript	启用 Acrobat JavaScript
 	Flatten Fill & Sign when saving	保存时拼合填写与签名
 	Text, marks and signatures become part of the page. Other comments stay editable.	文字、标记和签名会成为页面内容。其他批注仍可编辑。
 	OK	确定
@@ -596,7 +595,6 @@
 	Add header	添加页眉
 	Add footer	添加页脚
 	Set document title	设置文档标题
-	Run a JavaScript	运行 JavaScript
 	Prepare for Distribution	准备分发
 	Remove hidden information and flatten comments and form fields, so recipients see only the pages.	删除隐藏信息并拼合批注和表单域，使接收者仅看到页面。
 	Optimize Scanned Documents	优化扫描文档
@@ -892,12 +890,9 @@
 	Document sanitized. Save to finish: saving rewrites the whole file.	文档已清理。保存以完成：保存将重写整个文件。
 	Applied 1 redaction mark. Save to remove the content from the file.	已应用 1 个涂黑标记。保存以从文件中删除内容。
 	Applied {n} redaction marks. Save to remove the content from the file.	已应用 {n} 个涂黑标记。保存以从文件中删除内容。
-	JavaScript Console	JavaScript 控制台
-	JavaScript is turned off (Preferences ▸ JavaScript).	JavaScript 已关闭（首选项 ▸ JavaScript）。
 	Output appears here.	输出显示在此处。
 	Script Name:	脚本名称：
 	This document has no document-level scripts.	本文档没有文档级脚本。
-	Scripts run in a sandbox without file or network access. With JavaScript off, Acrobat's standard format, validate and calculate functions still work.	脚本在无文件和网络访问权限的沙盒中运行。关闭 JavaScript 后，Acrobat 的标准格式化、验证和计算函数仍可使用。
 	No form fields were detected	未检测到表单域
 	Detected 1 form field	检测到 1 个表单域
 	Detected {n} form fields	检测到 {n} 个表单域
@@ -1917,7 +1912,6 @@
 	Insert pages from {name}	从 {name} 插入页面
 	Items marked Ready work today.	标记为就绪的项目现已可用。
 	JavaScript	JavaScript
-	JavaScript, e.g. getField("total").value	JavaScript，例如 getField("total").value
 	List	列表
 	Lock comment	锁定批注
 	Mark figure as decorative	将图形标记为装饰性内容
@@ -1945,7 +1939,6 @@
 	Resize comment	调整批注大小
 	Rotate image	旋转图像
 	Rotate page	旋转页面
-	Run JavaScript	运行 JavaScript
 	Save as PDF/A-1b	另存为 PDF/A-1b
 	Save as PDF/A-2b	另存为 PDF/A-2b
 	Save as PDF/A-3b	另存为 PDF/A-3b
@@ -2005,7 +1998,6 @@
 	Open link	打开链接
 	Open this web page?	是否打开此网页？
 	Page display: {layout}	页面显示：{layout}
-	Scripts run in a sandbox without file or network access. A script that asks to open a web page needs your permission first. With JavaScript off, Acrobat's standard format, validate and calculate functions still work.	脚本在沙盒中运行，无法访问文件或网络。脚本请求打开网页时，需要先获得您的许可。关闭 JavaScript 后，Acrobat 的标准格式、验证和计算函数仍可使用。
 	Sign yourself	自行签名
 	Switch to two-page view first to show the cover page	请先切换到双页视图，才能显示封面页
 	Used when opening PDFs. An explicit launch or control mode takes precedence for the session.	用于打开 PDF 时。如果启动参数或控制通道明确指定了模式，则本次会话优先使用该模式。
