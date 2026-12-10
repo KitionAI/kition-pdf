@@ -138,6 +138,8 @@ async fn annotation_slots_include_popups_and_widgets() {
                         cells += 1;
                         if let Err(error) = got {
                             failures.push(format!("{label}: false refusal/command error {error}"));
+                            // A refused call changes nothing: the file is the colleague's, byte for byte.
+                            assert_eq!(std::fs::read(f.file()).unwrap(), theirs, "{label}: refusal preserves bytes");
                         } else {
                             // The same step on the colleague's file, naming by id what the agent observed.
                             let agent_step = as_agent(&kition_pdf_kit::PdfDocument::open(FILE, &initial).unwrap(), &mine);

@@ -868,7 +868,8 @@ async fn independent_writer_incremental_comment() {
     let ran = f.ok("run", json!({ "basis": basis, "steps": [step("comment.edit", json!({ "id": mine, "body": "mine" }))] })).await;
     let others = &ran["others"];
     let created: Vec<&str> = others["created"].as_array().unwrap().iter().map(|c| c["id"].as_str().unwrap()).collect();
-    // The annotation, and the comment thread it starts with its comment (KitModel M23).
+    // One id per object (KitModel M23), so two: `comment:a<n>`, the annotation, which is the
+    // comment, and `thread:a<n>`, the comment thread it starts. The bare `a<n>` is no third id.
     assert_eq!(created, [format!("comment:a{}", note.0), format!("thread:a{}", note.0)], "{others}");
     let changed: Vec<&str> = others["changed"].as_array().unwrap().iter().map(|c| c["id"].as_str().unwrap()).collect();
     assert_eq!(changed, ["pdf"], "{others}");
