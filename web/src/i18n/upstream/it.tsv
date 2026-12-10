@@ -250,8 +250,6 @@
 	Export to Word…	Esporta in Word…
 	Export to HTML…	Esporta in HTML…
 	Export to RTF…	Esporta in RTF…
-	JavaScript console…	Console JavaScript…
-	Document JavaScripts…	JavaScript del documento…
 	Recognize text…	Riconosci testo…
 	Recognize text in multiple files…	Riconosci testo in più file…
 	Check for accessibility…	Verifica accessibilità…
@@ -443,11 +441,7 @@
 	Add search index	Aggiungi indice di ricerca
 	Index	Indice
 	Manage embedded index	Gestisci indice incorporato
-	Use JavaScript	Usa JavaScript
 	JavaScript	JavaScript
-	Console	Console
-	Document JavaScripts	JavaScript del documento
-	Document actions	Azioni documento
 	AI assistant	Assistente IA
 	Bring your own model (off by default)	Usa il tuo modello (disattivato per impostazione predefinita)
 	Summarize	Riepiloga
@@ -1829,7 +1823,6 @@
 	Insert pages from {name}	Inserisci pagine da {name}
 	Fill in {name}	Compila {name}
 	Set the image of {name}	Imposta l'immagine di {name}
-	Edit script of {name}	Modifica script di {name}
 	Import {name}	Importa {name}
 	Add bookmark	Aggiungi segnalibro
 	Rename bookmark	Rinomina segnalibro
@@ -1854,8 +1847,6 @@
 	Set alternate text	Imposta testo alternativo
 	Mark figure as decorative	Contrassegna figura come decorativa
 	Run JavaScript	Esegui JavaScript
-	Delete document JavaScript	Elimina JavaScript del documento
-	Edit document JavaScript	Modifica JavaScript del documento
 	Edit text	Modifica testo
 	Move image	Sposta immagine
 	Rotate image	Ruota immagine

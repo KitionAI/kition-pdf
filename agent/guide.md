@@ -234,17 +234,15 @@ value. A change to a different, unused field still merges.
 | `link.add` | The page and its geometry; `toPage`: that page |
 | `link.addFromUrls` | The URL candidates and rectangles it will link and existing link rectangles; a blank appended page with no new candidates merges |
 | Bookmarks: `bookmark.add` | The target page, the bookmarks along `parent` and the siblings either side of `position` (one put before them refuses `relocated`; one put after does not) |
-| Form fields by id: `form.fill`, `form.reset`, `form.setProps`, `form.deleteField`, `form.setScript`, `form.setActions` | The field and written or consumed inputs: a fill its replaced `value`, `kind`, relevant flag bits, `maxLength`, relevant choice `options`, `actions` and widget appearance inputs; a reset `value`, `default` and widgets (no `ids`: every field); fills and resets also the calculated fields, their definitions, unwritten source values, formats and calculation order; the properties set (a new `frame` also the page's geometry, a new `name` free); an action going to a page that page |
+| Form fields by id: `form.fill`, `form.reset`, `form.setProps`, `form.deleteField`, `form.setActions` | The field and written or consumed inputs: a fill its replaced `value`, `kind`, relevant flag bits, `maxLength`, relevant choice `options`, `actions` and widget appearance inputs; a reset `value`, `default` and widgets (no `ids`: every field); fills and resets also the calculated fields, their definitions, unwritten source values, formats and calculation order; the properties set (a new `frame` also the page's geometry, a new `name` free); an action going to a page that page |
 | `form.addField` | The page and its geometry; a `name` free; no name: every field's name (the new one is made free of them); a radio `group`: that field's identity and type |
 | `form.setTabOrder` | `order`: the pages (all when none) and the `/Tabs` mode replaced, without widget geometry. `id` with `move`: the field and the annotation order of the widgets on its page |
 | `form.detectFields` | The pages' content and geometry, the widgets there and every field's name |
 | `ocr.recognize` | With default `skipTextPages:true`, whether each page remains textual; otherwise the page's geometry, drawing streams and resources |
-| `script.run` | Every field, the number of pages, the document's scripts and information |
-| `script.set` | The document's scripts |
 | Page content by its list ids: `content.set`, `content.delete`, `image.edit`, `text.edit`, `object.move` | The page; the item at the id's place with what its list shows of its own content, including the added item's actual drawing stream and an image's pixels (the file gives no item an id: a change of the same item refuses, the rest of the page does not); geometry where a rectangle or offset is turned into page space; `text.edit` also the coincident text it removes with the selection |
 | `accessibility.setAlt` | The figure identity, Figure role and replaced `alt`: `figure` is **the number `accessibility.listFigures` gives**, not a place in its list; page geometry is not held for an alt assignment; `decorative` also consumes its page's content |
 | `file.setInitialView` | How the document opens (page mode and layout, viewer preferences, language, the page it opens at) |
-| `fillSign.setDateFormat`, `script.enabled` | Nothing of the document (a preference) |
+| `fillSign.setDateFormat` | Nothing of the document (a preference) |
 | `redaction.apply` | The selected marks, their pages' geometry and the content and annotations covered by them; no `pages`: all marks, including marks added by others |
 | `file.flatten` | The selected comments and/or widgets, their order, emitted placement and normal appearances (stored widget values or border settings do not replace an existing `/AP`); unrelated page content, document properties and field tooltips merge |
 | `bookmark.addFromStructure` | The tagged headings' levels, titles and destination pages |
@@ -329,6 +327,11 @@ pdf_run { "path": "link.pdf", "steps": [{ "command": "link.delete", "params": { 
   [`comment.list`](/kits/pdf/commands/comment.list/) shows.
 - **Ids of page content move.** After an edit of a page, read its list again before naming its
   paragraphs, images or added items.
+- **Scripts are kept, not run or written.** A script the file holds (a button's, a field action's,
+  the document's) stays as it is through edits and saves;
+  [`form.listActions`](/kits/pdf/commands/form.listActions/) lists one as `{"script": "not run"}`,
+  and [`form.setActions`](/kits/pdf/commands/form.setActions/) refuses a script and leaves a
+  trigger that holds one alone.
 
 ## Checks
 

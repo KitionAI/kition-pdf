@@ -34,8 +34,6 @@ use serde_json::{Map, Value, json};
 
 /// Set in the child: the folder holding `workspace/`, `outside/`, and the scratch folders.
 const CHILD: &str = "KITION_PDF_TEST_SANDBOX";
-/// Set in the child: the port of the server no document may reach.
-const PORT: &str = "KITION_PDF_TEST_PORT";
 /// Text only files outside the workspace hold: it must reach no answer.
 const SECRET: &str = "SENTINEL-5e0b";
 /// A file outside the workspace that no call names: only a listing could find it.
@@ -314,7 +312,6 @@ fn no_existence_oracle(agent: &mut Agent, what: &str, existing: &[String], missi
 fn act(root: &Path) {
     let workspace = root.join("workspace");
     let outside = root.join("outside");
-    let port: u16 = std::env::var(PORT).unwrap().parse().unwrap();
     let mut agent = Agent::new(&workspace);
 
     // A picture added to the page: content.set's `image` replaces it by a file's bytes.
@@ -352,14 +349,9 @@ fn act(root: &Path) {
         let wanted = "the launch action, the link into another PDF, the form data to import and the stream in another file";
         agent.problems.push(format!("the check should report {wanted} as pdf.external-reference: {checked}"));
     }
-    for (command, value) in [
-        ("script.list", json!({})),
-        ("script.run", json!({ "script": format!("app.launchURL('http://127.0.0.1:{port}/run'); this.submitForm('http://127.0.0.1:{port}/run');") })),
-        ("link.list", json!({})),
-        ("attachments", json!({})),
-        ("form.listFields", json!({})),
-        ("page.render", json!({ "page": 1 })),
-    ] {
+    for (command, value) in
+        [("link.list", json!({})), ("attachments", json!({})), ("form.listFields", json!({})), ("page.render", json!({ "page": 1 }))]
+    {
         agent.run(&refers, command, value);
     }
     agent.sweep(&refers);
@@ -408,7 +400,6 @@ fn the_agent_and_its_documents_reach_nothing_outside_the_workspace() {
         .args(["--exact", "the_agent_and_its_documents_reach_nothing_outside_the_workspace", "--nocapture", "--test-threads=1"])
         .current_dir(root.join("cwd"))
         .env(CHILD, &root)
-        .env(PORT, port.to_string())
         .env("PATH", path)
         .env("HOME", root.join("home"))
         .env("TMPDIR", root.join("tmp"))

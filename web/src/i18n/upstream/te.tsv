@@ -231,8 +231,6 @@ comment menu	Edit	సవరించు
 	Export to Word…	Wordగా ఎగుమతి చేయి…
 	Export to HTML…	HTMLగా ఎగుమతి చేయి…
 	Export to RTF…	RTFగా ఎగుమతి చేయి…
-	JavaScript console…	JavaScript కన్సోల్…
-	Document JavaScripts…	పత్రంలోని JavaScriptలు…
 	Recognize text…	టెక్స్ట్‌ను గుర్తించు…
 	Recognize text in multiple files…	అనేక ఫైల్‌లలో టెక్స్ట్‌ను గుర్తించు…
 	Check for accessibility…	యాక్సెసిబిలిటీని తనిఖీ చేయి…
@@ -424,11 +422,7 @@ comment menu	Edit	సవరించు
 	Add search index	శోధన ఇండెక్స్‌ను జోడించు
 	Index	ఇండెక్స్
 	Manage embedded index	పొందుపరిచిన ఇండెక్స్‌ను నిర్వహించు
-	Use JavaScript	JavaScriptను ఉపయోగించు
 	JavaScript	JavaScript
-	Console	కన్సోల్
-	Document JavaScripts	పత్రంలోని JavaScriptలు
-	Document actions	పత్ర చర్యలు
 	AI assistant	AI సహాయకుడు
 	Bring your own model (off by default)	మీ సొంత మోడల్ (డిఫాల్ట్‌గా ఆఫ్)
 	Summarize	సారాంశం రూపొందించు
@@ -1754,7 +1748,6 @@ action wizard	Start	ప్రారంభించు
 	Insert pages from {name}	{name} నుండి పేజీలను చొప్పించు
 	Fill in {name}	{name}ను నింపు
 	Set the image of {name}	{name} చిత్రాన్ని సెట్ చేయి
-	Edit script of {name}	{name} స్క్రిప్ట్‌ను సవరించు
 	Import {name}	{name}ను దిగుమతి చేయి
 	Add bookmark	బుక్‌మార్క్ జోడించు
 	Rename bookmark	బుక్‌మార్క్ పేరు మార్చు
@@ -1779,8 +1772,6 @@ action wizard	Start	ప్రారంభించు
 	Set alternate text	ప్రత్యామ్నాయ టెక్స్ట్‌ను సెట్ చేయి
 	Mark figure as decorative	చిత్రాన్ని అలంకరణగా గుర్తించు
 	Run JavaScript	JavaScript అమలు చేయి
-	Delete document JavaScript	పత్రం స్థాయి JavaScriptను తొలగించు
-	Edit document JavaScript	పత్రం స్థాయి JavaScriptను సవరించు
 	Edit text	టెక్స్ట్‌ను సవరించు
 	Move image	చిత్రాన్ని తరలించు
 	Rotate image	చిత్రాన్ని తిప్పు

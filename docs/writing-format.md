@@ -35,7 +35,6 @@ Themes, layouts and every other parameter that takes one of a fixed list of valu
 | `checkStyle` | `check`, `circle`, `cross`, `diamond`, `square`, `star` | `form.setProps` |
 | `codeSet` | `foia`, `privacyAct` | `redaction.mark` |
 | `compatibility` | `aes-256`, `aes-128`, `rc4-128`, `rc4-40` | `file.protect` |
-| `event` | `keystroke`, `format`, `validate`, `calculate`, `mouseUp` | `form.setScript` |
 | `fontFamily` | `helvetica`, `times`, `courier` | `text.edit` |
 | `from` | `blank`, `images`, `text` | `file.new` |
 | `highlight` | `none`, `invert`, `outline`, `inset` | `link.add`, `link.edit` |
@@ -90,7 +89,7 @@ Defaults the engine states in its schemas (other defaults are named in the param
 
 ## Commands
 
-113 commands, by menu.
+108 commands, by menu.
 
 ### Document
 
@@ -380,16 +379,12 @@ Defaults the engine states in its schemas (other defaults are named in the param
   - `pages` integer[], 1-based page numbers to set (default: all). (minItems 1)
 - `form.deleteField` (writes): Delete a form field and all its widgets. Undoable.
   - `field` string, required
-- `form.setScript` (writes): Field Properties ▸ Run custom script: set field's JavaScript for event keystroke, format, validate or calculate (the field's actions; calculated fields join the calculation order) or mouseUp (a button's action). Omit script to remove it. The scripts use the Acrobat JavaScript object model (event.value, event.rc, getField, util.printf, …) and run when the field changes. Undoable.
-  - `event` string, required, one of `keystroke` | `format` | `validate` | `calculate` | `mouseUp`
-  - `field` string, required
-  - `script` string
 - `form.detectFields` (writes): Prepare a form ▸ automatic field detection: find the blanks a printed form asks to be filled (underscore runs, lines, empty boxes, small squares for check boxes) and name each field from its label. With add (default true) the fields are created as one undoable step; otherwise they are only proposed. Returns page (1-based), kind, name and frame (points from the top-left of the displayed page, as form.addField takes it).
   - `add` boolean
   - `pages` integer[], 1-based page numbers to look at (default: all). (minItems 1)
-- `form.listActions` (reads): Field Properties ▸ Actions: the field's action for each trigger (mouseUp, mouseDown, mouseEnter, mouseExit, onFocus, onBlur).
+- `form.listActions` (reads): Field Properties ▸ Actions: the field's action for each trigger (mouseUp, mouseDown, mouseEnter, mouseExit, onFocus, onBlur). A script the file holds is listed as {"script": "not run"}: Kition keeps it as it is and does not run it.
   - `field` string, required
-- `form.setActions` (writes): Field Properties ▸ Actions: replace the field's actions. Each item: trigger (mouseUp, mouseDown, mouseEnter, mouseExit, onFocus, onBlur) and one of javascript (source), url, reset (field names; [] for all), menu (Print, NextPage, PrevPage, FirstPage, LastPage), page (1-based), show / hide (field names), submit (URL). Triggers not listed lose their action. Undoable.
+- `form.setActions` (writes): Field Properties ▸ Actions: replace the field's actions. Each item: trigger (mouseUp, mouseDown, mouseEnter, mouseExit, onFocus, onBlur) and one of url, reset (field names; [] for all), menu (Print, NextPage, PrevPage, FirstPage, LastPage), page (1-based), show / hide (field names), submit (URL). Triggers not listed lose their action, except a script the file holds, which stays as it is; a script is never written. Undoable.
   - `actions` object[], required
   - `field` string, required
 - `fillSign.add` (writes): Fill in a form that has no fields: type text (`text`, 10 pt), place a check, cross, dot or line, today's date (in Preferences ▸ Date format, see fillSign.setDateFormat, or `format`), or a signature or initials (either `text` drawn in a script font, or `path` to a local PNG/JPEG image up to 4 MiB and 4 megapixels, preserving transparency). `at` [x, y] is in points from the top-left of the page: text's top-left, mark's centre, signature's left edge centred vertically. Image signatures fit within 150 pt wide and 32 pt tall (24 pt for initials). Creates movable, undoable annotations.
@@ -604,20 +599,11 @@ Defaults the engine states in its schemas (other defaults are named in the param
 
 ### Tools
 
-- `script.run` (writes): Run Acrobat JavaScript in the document, as the JavaScript console does (or as push button `field`'s Mouse Up script when field is given; on a laid-out XFA form, `field` runs that button's XFA click script instead, JavaScript or FormCalc, which can add and remove rows and show or hide subforms). The form object model is available: this/getField, event, app, util, console, display, color, and the document-level scripts. Field changes and resetForm are applied as one undoable step; returns the script's alerts, console output, requests (print, page, url, submit) and error.
-  - `field` string, Run as this button's Mouse Up event.
-  - `script` string, required
-- `script.list` (reads): List the document-level JavaScripts (name and source), which define functions field scripts use. No parameters.
-- `script.set` (writes): Add or replace the document-level JavaScript `name` with `script`, or delete it (script omitted). Undoable.
-  - `name` string, required, (minLength 1)
-  - `script` string
 - `pdfa.verify` (reads): Standards ▸ Verify PDF/A compliance: the PDF/A-2b or 3b rules the document breaks (ISO 19005 clause, message, page, whether Save as PDF/A can fix it), plus what it declares.
   - `level` string, one of `2b` | `3b`, Default 2b.
 - `pdfa.convert` (writes): Standards ▸ Save as PDF/A: fix what can be fixed for PDF/A-2b or 3b (XMP identification and metadata, an sRGB output intent, forbidden actions and JavaScript, annotation print flags, image interpolation, encryption). Returns what was fixed and what remains (e.g. fonts that aren't embedded). Undoable; save the document to keep it.
   - `level` string, one of `2b` | `3b`
 - `action.list` (reads): Action Wizard: the built-in actions (name, description, steps) and every step an action can use (id, label, whether it takes a text argument). No parameters.
-- `script.enabled` (writes): Preferences ▸ JavaScript ▸ Enable Acrobat JavaScript: set it with `enabled`, or read it. With JavaScript off, field scripts other than the AF calls don't run.
-  - `enabled` boolean
 - `ocr.recognize` (writes): Scan & OCR ▸ Recognize text: render pages, read the words in them and add them as invisible text over the page image, so scanned pages become searchable and selectable (a searchable image; the image is not changed). Pages that already have text are skipped unless skipTextPages is false. Returns each page's recognised text, word count or why it was skipped. Needs the OCR models (ocr.status). Undoable as one step.
   - `dpi` number, Resolution pages are read at (default 300; a scanned page is read at most at its own resolution). (maximum 600, minimum 72)
   - `language` string, one of `en`, Document language (default en).

@@ -48,8 +48,8 @@ pub use kition_pdf_edit::{
 };
 pub use kition_pdf_forms::{
     BorderStyle, CheckStyle, Field as FormField, FieldAction, FieldChange, FieldFont, FieldKind as FormFieldKind, FieldProps, FieldValue,
-    Look as FieldLook, LookPatch as FieldLookPatch, NewField, TabOrder, Trigger as FieldTrigger, Widget as FormWidget, af as form_scripts,
-    flags as field_flags,
+    Look as FieldLook, LookPatch as FieldLookPatch, NewField, SCRIPT_REFUSED, TabOrder, Trigger as FieldTrigger, Widget as FormWidget,
+    af as form_scripts, flags as field_flags,
 };
 
 pub use kition_pdf_a11y as a11y;
@@ -174,7 +174,7 @@ enum Scope {
 /// Edits during which field scripts run.
 fn uses_scripts(edit: &Edit) -> bool {
     match edit {
-        Edit::SetFieldValue { .. } | Edit::ApplyScriptChanges { .. } | Edit::SetFieldScript { .. } => true,
+        Edit::SetFieldValue { .. } | Edit::ApplyScriptChanges { .. } => true,
         Edit::Batch { edits, .. } => edits.iter().any(uses_scripts),
         _ => false,
     }
@@ -1129,19 +1129,6 @@ pub enum Edit {
     MarkDecorative {
         figure: u32,
     },
-    /// Document JavaScripts: add, replace (`script`) or remove (`None`) the document-level
-    /// script `name`.
-    SetDocumentScript {
-        name: String,
-        script: Option<String>,
-    },
-    /// Field Properties ▸ a custom script: set or remove field `name`'s JavaScript for `event`
-    /// (keystroke, format, validate, calculate or mouse_up).
-    SetFieldScript {
-        name: String,
-        event: String,
-        script: Option<String>,
-    },
     /// Standards ▸ Save as PDF/A: fix what can be fixed for `level` (metadata, output intent,
     /// forbidden actions, annotation flags, …).
     ConvertPdfA {
@@ -1370,9 +1357,6 @@ impl Edit {
             Edit::ApplyScriptChanges { .. } => "Run JavaScript".into(),
             Edit::XfaEvent { .. } => "Run form script".into(),
             Edit::ConvertPdfA { level } => format!("Save as {}", level.label()),
-            Edit::SetFieldScript { name, .. } => format!("Edit script of {name}"),
-            Edit::SetDocumentScript { script: None, .. } => "Delete document JavaScript".into(),
-            Edit::SetDocumentScript { .. } => "Edit document JavaScript".into(),
             Edit::EditTextLine { .. } | Edit::EditTextBlock { .. } => "Edit text".into(),
             Edit::MoveObjects { objects, .. } => plural("Move object", objects.len()),
             Edit::EditPageImage { change, .. } => match change {
@@ -1559,8 +1543,6 @@ fn check_permission(edit: &Edit, p: &kition_pdf_cos::Permissions) -> Result<(), 
         | Edit::SetAltText { .. }
         | Edit::MarkDecorative { .. }
         | Edit::AddOcrText { .. }
-        | Edit::SetDocumentScript { .. }
-        | Edit::SetFieldScript { .. }
         | Edit::ConvertPdfA { .. }
         | Edit::EditTextLine { .. }
         | Edit::EditTextBlock { .. }
@@ -1804,17 +1786,9 @@ fn run_edit(doc: &mut kition_pdf_cos::Document, edit: &Edit, cx: &mut EditCtx) -
         Edit::EditTextLine { page, line, text } => {
             kition_pdf_edit::replace_line(doc, *page, *line, text)?;
         }
-        Edit::SetFieldScript { name, event, script } => {
-            kition_pdf_forms::set_field_script(doc, name, event, script.as_deref())?;
-            match cx.js.as_mut() {
-                Some(js) => kition_pdf_forms::recalculate_with(doc, js)?,
-                None => kition_pdf_forms::recalculate(doc)?,
-            };
-        }
         Edit::ConvertPdfA { level } => {
             kition_pdf_preflight::convert(doc, *level).map_err(|e| EditError::Invalid(e.to_string()))?;
         }
-        Edit::SetDocumentScript { name, script } => kition_pdf_forms::set_document_script(doc, name, script.as_deref())?,
         Edit::AddOcrText { page, words } => {
             kition_pdf_edit::stamp(doc, *page, "OCR", kition_pdf_ocr::text_layer(words))?;
         }

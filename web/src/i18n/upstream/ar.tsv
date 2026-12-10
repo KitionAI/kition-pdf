@@ -252,8 +252,6 @@
 	Export to Word…	تصدير إلى Word…
 	Export to HTML…	تصدير إلى HTML…
 	Export to RTF…	تصدير إلى RTF…
-	JavaScript console…	وحدة تحكم JavaScript…
-	Document JavaScripts…	سكربتات JavaScript للمستند…
 	Recognize text…	التعرف على النص…
 	Recognize text in multiple files…	التعرف على النص في عدة ملفات…
 	Check for accessibility…	فحص إمكانية الوصول…
@@ -445,11 +443,7 @@
 	Add search index	إضافة فهرس بحث
 	Index	فهرس
 	Manage embedded index	إدارة الفهرس المضمَّن
-	Use JavaScript	استخدام JavaScript
 	JavaScript	JavaScript
-	Console	وحدة التحكم
-	Document JavaScripts	سكربتات JavaScript للمستند
-	Document actions	إجراءات المستند
 	AI assistant	مساعد الذكاء الاصطناعي
 	Bring your own model (off by default)	استخدم نموذجك الخاص (متوقف افتراضيًا)
 	Summarize	تلخيص
@@ -1823,7 +1817,6 @@
 	Insert pages from {name}	إدراج صفحات من {name}
 	Fill in {name}	تعبئة {name}
 	Set the image of {name}	تعيين صورة {name}
-	Edit script of {name}	تحرير سكربت {name}
 	Import {name}	استيراد {name}
 	Add bookmark	إضافة إشارة مرجعية
 	Rename bookmark	إعادة تسمية الإشارة المرجعية
@@ -1848,8 +1841,6 @@
 	Set alternate text	تعيين النص البديل
 	Mark figure as decorative	تعليم الشكل كزخرفي
 	Run JavaScript	تشغيل JavaScript
-	Delete document JavaScript	حذف JavaScript المستند
-	Edit document JavaScript	تحرير JavaScript المستند
 	Edit text	تحرير النص
 	Move image	نقل الصورة
 	Rotate image	تدوير الصورة

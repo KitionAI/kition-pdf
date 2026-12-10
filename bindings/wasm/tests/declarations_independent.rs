@@ -300,7 +300,6 @@ fn readings(doc: &mut PdfDocument) -> Vec<Row> {
         // A rename: the new name free (set_props checks it against every name).
         row("form.setProps", json!({ "field": "F1", "name": "G1" }), &[("field:F1", &["name"])], &[], &["field"]),
         row("form.deleteField", json!({ "field": "F1" }), &[("field:F1", STAR)], &[], &[]),
-        row("form.setScript", json!({ "field": "F1", "event": "calculate", "script": "1" }), &[("field:F1", &["actions", "name"])], &[], &[]),
         // An action going to a page names it by number (forms set_field_actions). was: the field only.
         row(
             "form.setActions",
@@ -347,14 +346,6 @@ fn readings(doc: &mut PdfDocument) -> Vec<Row> {
             &[("pdf", "pages")],
             &["content", "names"],
         ),
-        // ---- Scripts.
-        // script.run: every field's state, the document's scripts, /Info, the number of pages; it
-        // sets fields only. was: the whole document.
-        row("script.run", json!({ "script": "1" }), &fields3(STAR), &[("pdf", "fields"), ("pdf", "pages")], &["scripts", "info"]),
-        // script.set: /Names /JavaScript only. was: the whole document.
-        row("script.set", json!({ "name": "init", "script": "1" }), &[], &[], &["scripts"]),
-        // script.enabled: a session preference. was: the whole document.
-        row("script.enabled", json!({ "enabled": true }), &[], &[], &[]),
         // ---- Links (links.rs; annot links): `index` is the place in /Annots, as link.list numbers it.
         row(
             "link.add",

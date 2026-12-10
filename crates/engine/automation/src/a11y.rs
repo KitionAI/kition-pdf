@@ -206,52 +206,7 @@ impl Automation {
     }
 }
 
-fn request_json(r: &kition_pdf_engine::js::Request) -> Value {
-    use kition_pdf_engine::js::Request as R;
-    match r {
-        R::Reset(n) => json!({ "reset": n }),
-        R::Print => json!({ "print": true }),
-        R::GoToPage(p) => json!({ "page": p + 1 }),
-        R::LaunchUrl(u) => json!({ "url": u }),
-        R::Submit(u) => json!({ "submit": u }),
-        R::Focus(f) => json!({ "focus": f }),
-        R::Beep => json!({ "beep": true }),
-        R::SaveAs => json!({ "saveAs": true }),
-    }
-}
-
 impl Automation {
-    pub(crate) fn js_run(&mut self, a: &Args) -> Result<Value> {
-        let id = self.doc(a)?.id;
-        let o = self.session.run_javascript(id, a.str("script")?, a.opt_str("field")?).map_err(failed)?;
-        let reqs: Vec<Value> = o.requests.iter().map(request_json).collect();
-        Ok(json!({ "alerts": o.alerts, "console": o.console, "requests": reqs, "error": o.error, "result": o.result }))
-    }
-
-    pub(crate) fn js_document_scripts(&self, a: &Args) -> Result<Value> {
-        let list: Vec<Value> = self.doc(a)?.document_scripts().into_iter().map(|(n, s)| json!({ "name": n, "script": s })).collect();
-        Ok(json!({ "scripts": list }))
-    }
-
-    pub(crate) fn js_set_document_script(&mut self, a: &Args) -> Result<Value> {
-        let edit = kition_pdf_engine::Edit::SetDocumentScript { name: a.str("name")?.into(), script: a.opt_str("script")?.map(str::to_string) };
-        let id = self.doc(a)?.id;
-        self.session.apply(id, edit).map_err(failed)?;
-        self.js_document_scripts(a)
-    }
-
-    pub(crate) fn form_set_script(&mut self, a: &Args) -> Result<Value> {
-        let edit = kition_pdf_engine::Edit::SetFieldScript {
-            name: a.str("field")?.into(),
-            event: a.str("event")?.into(),
-            script: a.opt_str("script")?.map(str::to_string),
-        };
-        let id = self.doc(a)?.id;
-        self.session.apply(id, edit).map_err(failed)?;
-        let out = self.session.take_js_output(id);
-        Ok(json!({ "field": a.str("field")?, "event": a.str("event")?, "console": out.console, "errors": out.errors }))
-    }
-
     pub(crate) fn form_merge_data(&mut self, a: &Args) -> Result<Value> {
         let mut files = Vec::new();
         for p in a.strs("paths")? {
@@ -463,7 +418,8 @@ impl Automation {
             .iter()
             .map(|(t, act)| {
                 let mut v = match act {
-                    A::JavaScript(j) => json!({ "javascript": j }),
+                    // Kition keeps a script the file holds as it is and does not run it.
+                    A::JavaScript(_) => json!({ "script": "not run" }),
                     A::Uri(u) => json!({ "url": u }),
                     A::Reset(f) => json!({ "reset": f }),
                     A::Named(n) => json!({ "menu": n }),
@@ -491,9 +447,10 @@ impl Automation {
         for it in items {
             let tid = it["trigger"].as_str().unwrap_or("");
             let t = T::from_id(tid).ok_or_else(|| bad(format!("unknown trigger {tid:?}")))?;
-            let act = if let Some(j) = it["javascript"].as_str() {
-                A::JavaScript(j.into())
-            } else if let Some(u) = it["url"].as_str() {
+            if it.get("javascript").is_some() || it.get("script").is_some() {
+                return Err(bad(kition_pdf_engine::SCRIPT_REFUSED.into()));
+            }
+            let act = if let Some(u) = it["url"].as_str() {
                 A::Uri(u.into())
             } else if it.get("reset").is_some() {
                 A::Reset(names(&it["reset"]))
@@ -508,7 +465,7 @@ impl Automation {
             } else if let Some(u) = it["submit"].as_str() {
                 A::Submit(u.into())
             } else {
-                return Err(bad(format!("{tid}: give one action (javascript, url, reset, menu, page, show, hide or submit)")));
+                return Err(bad(format!("{tid}: give one action (url, reset, menu, page, show, hide or submit)")));
             };
             acts.push((t, act));
         }
@@ -520,12 +477,5 @@ impl Automation {
         let id = self.doc(a)?.id;
         self.session.apply(id, edit).map_err(failed)?;
         self.form_actions(a)
-    }
-
-    pub(crate) fn js_enabled(&mut self, a: &Args) -> Result<Value> {
-        if let Some(on) = a.opt_bool("enabled")? {
-            self.session.set_javascript(on);
-        }
-        Ok(json!({ "enabled": self.session.javascript() }))
     }
 }

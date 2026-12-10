@@ -19,7 +19,7 @@ licence = "MIT"
 licence_file = "NOTICE"
 kind = "translation"
 usage = "Simplified Chinese UI strings, loaded by web/src/main.tsx; Kition changed every redaction term (密文) to 涂黑 (2026-11-28) and every comment term (注释) to 批注 (2026-12-01)"
-sha256 = "717aacf7b24e58234bbd739209042974f9c36205731db38284c78a50e176ba69"
+sha256 = "b797e9e4820ff096f582ddac926d4dd6c9c00f5f0d6789d4ccb219cce657bd63"
 
 [[asset]]
 path = "web/src/i18n/upstream/zh-hant.tsv"
@@ -30,7 +30,7 @@ licence = "MIT"
 licence_file = "NOTICE"
 kind = "translation"
 usage = "Traditional Chinese UI strings, loaded by web/src/main.tsx; Kition changed every comment term (註解) to 批註 (2026-12-01)"
-sha256 = "68af718db389f4b78302d949a284d079d009ea449753b054ec3a413c6b92522f"
+sha256 = "3fd85fceea9ae4cf15b8988c6b8c89ab0f42fc454a317c9f7ce0d691c5a4cd67"
 
 [[asset]]
 path = "web/src/i18n/upstream/cs.tsv"
@@ -52,7 +52,7 @@ licence = "MIT"
 licence_file = "NOTICE"
 kind = "translation"
 usage = "Brazilian Portuguese UI strings, loaded by web/src/main.tsx"
-sha256 = "82c12fdc780c73c947455855b49af6d2a10d4f0403904e0ee7b2ff789e9f1351"
+sha256 = "e8895d9718d8b2f88afa7b972b977f6860c6cc366a854eaf56a1b06451bbf868"
 
 [[asset]]
 path = "web/src/i18n/upstream/es.tsv"
@@ -63,7 +63,7 @@ licence = "MIT"
 licence_file = "NOTICE"
 kind = "translation"
 usage = "Spanish UI strings, loaded by web/src/main.tsx"
-sha256 = "c83e9ea704f99d0371dd38756ff9bcf040c974b2716888d8133639b5e48638e7"
+sha256 = "c011f3ade060fe71f1b7cce857f6db8928a7cb9087b9d3697548ea404ae9390c"
 
 [[asset]]
 path = "web/src/i18n/upstream/fr.tsv"
@@ -74,7 +74,7 @@ licence = "MIT"
 licence_file = "NOTICE"
 kind = "translation"
 usage = "French UI strings, loaded by web/src/main.tsx"
-sha256 = "ce8dc067b0c497687c6bd42f9b053a3605b29cf5a5143e2536bf99a6ff7a822d"
+sha256 = "c7c641c3a808ef846e6288868f4cf6565893a6e47b86421a373a0a42c7210b2a"
 
 [[asset]]
 path = "web/src/i18n/upstream/de.tsv"
@@ -85,7 +85,7 @@ licence = "MIT"
 licence_file = "NOTICE"
 kind = "translation"
 usage = "German UI strings, loaded by web/src/main.tsx"
-sha256 = "d0a7ce62f4c9d59a72b6b6f8d6e4fcb268fb5156166f9570ba7678adcace0089"
+sha256 = "4750abc432a83e8eb538e2e775b2daff830326f7965914176a653e1bb62cd01d"
 
 [[asset]]
 path = "web/src/i18n/upstream/te.tsv"
@@ -96,7 +96,7 @@ licence = "MIT"
 licence_file = "NOTICE"
 kind = "translation"
 usage = "Telugu UI strings, loaded by web/src/main.tsx"
-sha256 = "f459051227d3de4fa31aa0adca673ad64a207bc3cd76a01ca3f129752b695185"
+sha256 = "4e4d2f415c2a16a129203392925edfacfcf8436efc708ee9da93a552b88ece47"
 
 [[asset]]
 path = "web/src/i18n/upstream/it.tsv"
@@ -107,7 +107,7 @@ licence = "MIT"
 licence_file = "NOTICE"
 kind = "translation"
 usage = "Italian UI strings, loaded by web/src/main.tsx"
-sha256 = "e6b2eddef0a674ee5e6166c86122ae17e5f0c8e50f4704c7910ee7ad29aca0a3"
+sha256 = "cb93b16d49fb4e636279705ed2dfc231a133cce2b74145cbdd4b54ac04ac2b13"
 
 [[asset]]
 path = "web/src/i18n/upstream/pl.tsv"
@@ -118,7 +118,7 @@ licence = "MIT"
 licence_file = "NOTICE"
 kind = "translation"
 usage = "Polish UI strings, loaded by web/src/main.tsx"
-sha256 = "f47d2b596eace8cd7324ccf5455269c8a9f5cc67185a3087bbde3f0ce4fe181a"
+sha256 = "9e2e45f8d452f952fb64fda985b175719c75eeb2ccf3cc4ce3b57ee2e7acec34"
 
 [[asset]]
 path = "web/src/i18n/upstream/ru.tsv"
@@ -129,7 +129,7 @@ licence = "MIT"
 licence_file = "NOTICE"
 kind = "translation"
 usage = "Russian UI strings, loaded by web/src/main.tsx"
-sha256 = "b2752a20741f7c3ffb9dc3d0c254209ca521f859618d0b150d92d6268fbcc131"
+sha256 = "b0db25ae96575777d2a465d4fbd9642da876ceec05556439c5601c89b1d80939"
 
 [[asset]]
 path = "web/src/i18n/upstream/hu.tsv"
@@ -140,7 +140,7 @@ licence = "MIT"
 licence_file = "NOTICE"
 kind = "translation"
 usage = "Hungarian UI strings, loaded by web/src/main.tsx"
-sha256 = "47e5416b889427698d68045b884fbe2ed73332ec909ebec14edee4bde579a69a"
+sha256 = "cc6b909d937072dd40fe995864c198165b42d8fbdf08e2c4eebd8bf16d924f10"
 
 [[asset]]
 path = "web/src/i18n/upstream/bg.tsv"
@@ -151,7 +151,7 @@ licence = "MIT"
 licence_file = "NOTICE"
 kind = "translation"
 usage = "Bulgarian UI strings, loaded by web/src/main.tsx"
-sha256 = "695534b9d9f736cf2b69c164e75a92a041c29a704aacce92f472921256387c13"
+sha256 = "1524e455bcc8115e6bbfc83ba104b0033f4a1d1ff32c7864f06aca3921c3d388"
 
 [[asset]]
 path = "web/src/i18n/upstream/ja.tsv"
@@ -162,7 +162,7 @@ licence = "MIT"
 licence_file = "NOTICE"
 kind = "translation"
 usage = "Japanese UI strings, loaded by web/src/main.tsx"
-sha256 = "0397335c68ab26808a6b9839af97acd6abbc99c0b37b621b4aefdd69970f633c"
+sha256 = "81b48daeafc5110fe289b2f965f3c8825ef6c513ce05894e5b91d035a51b12cf"
 
 [[asset]]
 path = "web/src/i18n/upstream/uk.tsv"
@@ -173,7 +173,7 @@ licence = "MIT"
 licence_file = "NOTICE"
 kind = "translation"
 usage = "Ukrainian UI strings, loaded by web/src/main.tsx"
-sha256 = "ddc8efc96bd21f40e33cebd1e6bf363e7d3455b496fa37b04b539a8259cde40b"
+sha256 = "01f0093c4cee2e6fa6d721bde95a6ae47cfe1d65f171865e77d399982c7094ec"
 
 [[asset]]
 path = "web/src/i18n/upstream/ar.tsv"
@@ -184,7 +184,7 @@ licence = "MIT"
 licence_file = "NOTICE"
 kind = "translation"
 usage = "Arabic UI strings, loaded by web/src/main.tsx"
-sha256 = "6eb9533cf4f8ea4473d388276b5c3fe20555135e595195449888bcb3308baf34"
+sha256 = "584663d819edd130e5310276392464649b7136ec4af0ce3054a6c0aae8ec9b8e"
 
 [[asset]]
 path = "assets/fonts/Inter-Regular.ttf"

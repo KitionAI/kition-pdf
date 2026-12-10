@@ -171,7 +171,6 @@
 	Prepare for accessibility	无障碍准备
 	Apply PDF standards	应用 PDF 标准
 	Add search index	添加搜索索引
-	Use JavaScript	使用 JavaScript
 	AI assistant	AI 助手
 	Export to	导出为
 	Fill	填写
@@ -896,7 +895,6 @@
 	JavaScript Console	JavaScript 控制台
 	JavaScript is turned off (Preferences ▸ JavaScript).	JavaScript 已关闭（首选项 ▸ JavaScript）。
 	Output appears here.	输出显示在此处。
-	Document JavaScripts	文档 JavaScript
 	Script Name:	脚本名称：
 	This document has no document-level scripts.	本文档没有文档级脚本。
 	Scripts run in a sandbox without file or network access. With JavaScript off, Acrobat's standard format, validate and calculate functions still work.	脚本在无文件和网络访问权限的沙盒中运行。关闭 JavaScript 后，Acrobat 的标准格式化、验证和计算函数仍可使用。
@@ -1025,8 +1023,6 @@
 	Add alternate text	添加替代文本
 	Fix reading order	修复阅读顺序
 	Manage embedded index	管理嵌入式索引
-	Console	控制台
-	Document actions	文档操作
 	Summarize	摘要
 	Ask about this document	询问本文档
 	Translate	翻译
@@ -1770,8 +1766,6 @@
 	Kition PDF on GitHub	GitHub 上的 Kition PDF
 	Check for updates…	检查更新…
 	About Kition PDF	关于 Kition PDF
-	JavaScript console…	JavaScript 控制台…
-	Document JavaScripts…	文档 JavaScript…
 	Recognize text…	识别文本…
 	Check for accessibility…	无障碍检查…
 	Add header & footer…	添加页眉和页脚…
@@ -1891,7 +1885,6 @@
 	Delete bookmark	删除书签
 	Delete comment	删除批注
 	Delete content	删除内容
-	Delete document JavaScript	删除文档 JavaScript
 	Delete field	删除字段
 	Delete image	删除图像
 	Delete link	删除链接
@@ -1906,8 +1899,6 @@
 	e.g. en-US	例如 en-US
 	Edit comment	编辑批注
 	Edit content	编辑内容
-	Edit document JavaScript	编辑文档 JavaScript
-	Edit script of {name}	编辑 {name} 的脚本
 	Edit text	编辑文本
 	Embedded files must be PDF/A files themselves (use PDF/A-3 for others)	嵌入文件本身必须符合 PDF/A 标准（其他类型的文件请使用 PDF/A-3）
 	Erase	擦除

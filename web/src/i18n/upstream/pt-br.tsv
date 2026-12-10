@@ -120,7 +120,6 @@
 	Prepare for accessibility	Preparar para acessibilidade
 	Apply PDF standards	Aplicar normas PDF
 	Add search index	Adicionar índice de pesquisa
-	Use JavaScript	Usar JavaScript
 	AI assistant	Assistente de IA
 	Export to	Exportar para
 	Fill	Preencher
@@ -834,7 +833,6 @@
 	JavaScript Console	Console JavaScript
 	JavaScript is turned off (Preferences ▸ JavaScript).	O JavaScript está desativado (Preferências > JavaScript).
 	Output appears here.	A saída aparece aqui.
-	Document JavaScripts	JavaScripts do documento
 	Script Name:	Nome do script:
 	This document has no document-level scripts.	Este documento não possui scripts em nível de documento.
 	Scripts run in a sandbox without file or network access. With JavaScript off, Acrobat's standard format, validate and calculate functions still work.	Os scripts são executados em um sandbox sem acesso a arquivos ou rede. Com o JavaScript desativado, as funções padrão de formatação, validação e cálculo do Acrobat ainda funcionam.
@@ -961,8 +959,6 @@
 	Add alternate text	Adicionar texto alternativo
 	Fix reading order	Corrigir ordem de leitura
 	Manage embedded index	Gerenciar índice incorporado
-	Console	Console
-	Document actions	Ações do documento
 	Summarize	Resumir
 	Ask about this document	Perguntar sobre este documento
 	Translate	Traduzir
@@ -1638,8 +1634,6 @@
 	Kition PDF on GitHub	Kition PDF no GitHub
 	Check for updates…	Verificar atualizações…
 	About Kition PDF	Sobre o Kition PDF
-	JavaScript console…	Console JavaScript…
-	Document JavaScripts…	JavaScripts do documento…
 	Recognize text…	Reconhecer texto…
 	Check for accessibility…	Verificar acessibilidade…
 	Add header & footer…	Adicionar cabeçalho e rodapé…
@@ -1756,7 +1750,6 @@
 	Delete bookmark	Excluir marcador
 	Delete comment	Excluir comentário
 	Delete content	Excluir conteúdo
-	Delete document JavaScript	Excluir JavaScript do documento
 	Delete field	Excluir campo
 	Delete image	Excluir imagem
 	Delete link	Excluir link
@@ -1771,8 +1764,6 @@
 	e.g. en-US	ex.: en-US
 	Edit comment	Editar comentário
 	Edit content	Editar conteúdo
-	Edit document JavaScript	Editar JavaScript do documento
-	Edit script of {name}	Editar script de {name}
 	Edit text	Editar texto
 	Embedded files must be PDF/A files themselves (use PDF/A-3 for others)	Os arquivos incorporados devem ser arquivos PDF/A por si mesmos (use PDF/A-3 para outros)
 	Erase	Apagar

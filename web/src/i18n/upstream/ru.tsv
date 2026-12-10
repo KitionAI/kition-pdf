@@ -247,8 +247,6 @@
 	Export to Word…	Экспортировать в Word…
 	Export to HTML…	Экспортировать в HTML…
 	Export to RTF…	Экспортировать в RTF…
-	JavaScript console…	Консоль JavaScript…
-	Document JavaScripts…	Скрипты документа…
 	Recognize text…	Распознать текст…
 	Recognize text in multiple files…	Распознать текст в нескольких файлах…
 	Check for accessibility…	Проверить доступность…
@@ -440,11 +438,7 @@
 	Add search index	Добавить поисковый индекс
 	Index	Индекс
 	Manage embedded index	Управлять встроенным индексом
-	Use JavaScript	Использовать JavaScript
 	JavaScript	JavaScript
-	Console	Консоль
-	Document JavaScripts	Скрипты документа
-	Document actions	Действия документа
 	AI assistant	AI-ассистент
 	Bring your own model (off by default)	Использовать свою модель (по умолчанию выключено)
 	Summarize	Суммировать
@@ -1826,7 +1820,6 @@
 	Insert pages from {name}	Вставить страницы из {name}
 	Fill in {name}	Заполнить {name}
 	Set the image of {name}	Задать изображение: {name}
-	Edit script of {name}	Редактировать скрипт: {name}
 	Import {name}	Импорт: {name}
 	Add bookmark	Добавить закладку
 	Rename bookmark	Переименовать закладку
@@ -1851,8 +1844,6 @@
 	Set alternate text	Задать альтернативный текст
 	Mark figure as decorative	Пометить фигуру как декоративную
 	Run JavaScript	Запустить JavaScript
-	Delete document JavaScript	Удалить JavaScript документа
-	Edit document JavaScript	Редактировать JavaScript документа
 	Edit text	Редактировать текст
 	Move image	Переместить изображение
 	Rotate image	Повернуть изображение

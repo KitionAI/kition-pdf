@@ -16,7 +16,7 @@ not yet `has`, then the differences recorded on features that work. Update the f
 - `pdf.pages` (P1, partial): Pages: rotate, delete, move, insert blank, duplicate, page boxes and numbering. The engine has these commands; no case yet shows the area working end to end in the editor and surviving save and reopen.
 - `pdf.images` (P1, partial): Images on a page: list and edit. The engine has these commands; no case yet shows the area working end to end in the editor and surviving save and reopen.
 - `pdf.content` (P1, partial): Page content: add text, list, update and delete content. The engine has these commands; no case yet shows the area working end to end in the editor and surviving save and reopen.
-- `pdf.forms` (P1, partial): Forms: fields, fill, reset, add, properties, tab order, detection, actions and scripts. The engine has these commands; no case yet shows the area working end to end in the editor and surviving save and reopen.
+- `pdf.forms` (P1, partial): Forms: fields, fill, reset, add, properties, tab order, detection and actions. The engine has these commands; no case yet shows the area working end to end in the editor and surviving save and reopen.
 - `pdf.redact` (P1, partial): Redaction: mark, apply, clear. The engine has these commands; no case yet shows the area working end to end in the editor and surviving save and reopen.
 - `pdf.links` (P1, partial): Links: list, add, edit, delete, make from URLs, remove. The engine has these commands; no case yet shows the area working end to end in the editor and surviving save and reopen.
 - `pdf.measure` (P1, partial): Measuring: distance, perimeter, area, scale and snapping. The engine has these commands; no case yet shows the area working end to end in the editor and surviving save and reopen.
@@ -28,7 +28,6 @@ not yet `has`, then the differences recorded on features that work. Update the f
 - `pdf.ocr` (P1, partial): Recognise text in scanned pages. The engine has these commands; no case yet shows the area working end to end in the editor and surviving save and reopen.
 - `pdf.fill-sign` (P1, partial): Fill and sign: add text and dates. The engine has these commands; no case yet shows the area working end to end in the editor and surviving save and reopen.
 - `pdf.history` (P1, partial): Undo and redo. The engine has these commands; no case yet shows the area working end to end in the editor and surviving save and reopen.
-- `pdf.javascript` (P2, partial): Document JavaScript: run, list, set, enable. The engine has these commands; no case yet shows the area working end to end in the editor and surviving save and reopen.
 
 ## Differences on features that work
 

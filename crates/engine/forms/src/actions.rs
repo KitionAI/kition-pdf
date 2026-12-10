@@ -62,7 +62,8 @@ impl Trigger {
 /// The Actions tab's "Select Action" choices.
 #[derive(Clone, Debug, PartialEq)]
 pub enum FieldAction {
-    /// Run a JavaScript.
+    /// A script action the file holds (its source). Kition does not run or write scripts: one
+    /// is read and kept as it is, never written.
     JavaScript(String),
     /// Open a web link.
     Uri(String),
@@ -84,7 +85,7 @@ impl FieldAction {
     /// How the Actions tab lists it.
     pub fn describe(&self) -> String {
         match self {
-            FieldAction::JavaScript(_) => "Run a JavaScript".into(),
+            FieldAction::JavaScript(_) => "Script (not run)".into(),
             FieldAction::Uri(u) => format!("Open a web link: {u}"),
             FieldAction::Reset(f) if f.is_empty() => "Reset a form".into(),
             FieldAction::Reset(f) => format!("Reset a form: {}", f.join(", ")),
@@ -163,10 +164,7 @@ fn write(doc: &mut Document, a: &FieldAction, pages: &[kition_pdf_cos::ObjRef]) 
     d.set(b"Type".to_vec(), Object::name("Action"));
     let list = |v: &[String]| Object::Array(v.iter().map(|s| Object::String(PdfString::text(s))).collect());
     match a {
-        FieldAction::JavaScript(js) => {
-            d.set(b"S".to_vec(), Object::name("JavaScript"));
-            d.set(b"JS".to_vec(), PdfString::text(js));
-        }
+        FieldAction::JavaScript(_) => return Err(FormError::Invalid(SCRIPT_REFUSED.into())),
         FieldAction::Uri(u) => {
             d.set(b"S".to_vec(), Object::name("URI"));
             d.set(b"URI".to_vec(), PdfString::literal(u.as_bytes().to_vec()));
@@ -205,11 +203,60 @@ fn write(doc: &mut Document, a: &FieldAction, pages: &[kition_pdf_cos::ObjRef]) 
     Ok(Some(Object::Ref(doc.add(Object::Dict(d)))))
 }
 
+/// Why a script action is refused: Kition neither runs nor writes a document's scripts.
+pub const SCRIPT_REFUSED: &str =
+    "Kition does not write scripts: a field's actions cannot include one (a script the file already holds is kept as it is, not run).";
+
+/// Whether the action `o` (or one chained after it by `/Next`) is a script.
+fn holds_script(doc: &Document, o: &Object) -> bool {
+    let mut stack = vec![o.clone()];
+    let mut seen = 0;
+    while let Some(o) = stack.pop() {
+        seen += 1;
+        if seen > 1_000 {
+            break;
+        }
+        let a = doc.resolve(&o);
+        match &*a {
+            Object::Array(items) => stack.extend(items.iter().cloned()),
+            Object::Dict(d) => {
+                if d.name(b"S") == Some(b"JavaScript") {
+                    return true;
+                }
+                stack.extend(d.get(b"Next").cloned());
+            }
+            _ => {}
+        }
+    }
+    false
+}
+
 /// Replace field `name`'s actions (on every widget) with `actions`; triggers not listed lose
-/// theirs. `Other` actions are left as they are.
+/// theirs. `Other` actions are left as they are. A trigger that holds a script keeps it as it
+/// is; a script given, or an action given for a trigger that holds one, is refused.
 pub fn set_field_actions(doc: &mut Document, name: &str, actions: &[(Trigger, FieldAction)]) -> Result<(), FormError> {
     let all = fields(doc);
     let f = all.iter().find(|f| f.name == name).ok_or_else(|| FormError::NoSuchField(name.into()))?.clone();
+    if actions.iter().any(|(_, a)| matches!(a, FieldAction::JavaScript(_))) {
+        return Err(FormError::Invalid(SCRIPT_REFUSED.into()));
+    }
+    // Whether trigger `t` of a widget holds a script (Mouse Up: its `/A` or its `/AA /U`).
+    let current = |doc: &Document, wd: &Dict, aa: &Dict, t: Trigger| {
+        let held = match t.key() {
+            None => vec![wd.get(b"A"), aa.get(b"U")],
+            Some(k) => vec![aa.get(k)],
+        };
+        held.into_iter().flatten().any(|o| holds_script(doc, o))
+    };
+    for w in &f.widgets {
+        let wd = doc.get(w.obj).as_dict().cloned().unwrap_or_default();
+        let aa = wd.get(b"AA").map(|a| doc.resolve(a)).and_then(|a| a.as_dict().cloned()).unwrap_or_default();
+        for (t, _) in actions.iter().filter(|(_, a)| !matches!(a, FieldAction::Other(_))) {
+            if current(doc, &wd, &aa, *t) {
+                return Err(FormError::Invalid(format!("{} holds a script, which Kition keeps as it is: give no action for it.", t.id())));
+            }
+        }
+    }
     let pages = crate::page_refs(doc);
     for w in &f.widgets {
         let wd = doc.get(w.obj).as_dict().cloned().unwrap_or_default();
@@ -217,7 +264,7 @@ pub fn set_field_actions(doc: &mut Document, name: &str, actions: &[(Trigger, Fi
         let mut a_entry = wd.get(b"A").cloned();
         for t in Trigger::ALL {
             let new = actions.iter().find(|(x, _)| *x == t).map(|(_, a)| a);
-            if matches!(new, Some(FieldAction::Other(_))) {
+            if matches!(new, Some(FieldAction::Other(_))) || current(doc, &wd, &aa, t) {
                 continue;
             }
             let obj = match new {

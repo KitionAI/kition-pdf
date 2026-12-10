@@ -149,20 +149,10 @@ impl Scripts for JsRunner {
     }
 }
 
-/// A document-level JavaScript: its name and source.
-pub fn document_scripts(cos: &kition_pdf_cos::Document) -> Vec<(String, String)> {
-    kition_pdf_forms::document_scripts_named(cos)
-}
-
 impl crate::Document {
     /// Field Properties ▸ Actions: field `name`'s action per trigger.
     pub fn field_actions(&self, name: &str) -> Vec<(kition_pdf_forms::Trigger, kition_pdf_forms::FieldAction)> {
         self.editor.as_ref().and_then(|e| kition_pdf_forms::field_actions(&e.cos, name).ok()).unwrap_or_default()
-    }
-
-    /// Document JavaScripts (name, source), in name order.
-    pub fn document_scripts(&self) -> Vec<(String, String)> {
-        self.editor.as_ref().map(|e| document_scripts(&e.cos)).unwrap_or_default()
     }
 }
 

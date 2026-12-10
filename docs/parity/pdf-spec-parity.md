@@ -89,7 +89,7 @@ the renderer and font engine, and Preflight.
 | SubmitForm | yes | explained, not sent |
 | ResetForm | yes | yes |
 | ImportData | yes | via Import form data, not as an action |
-| JavaScript | yes | yes in fields and buttons (sandboxed); document actions none |
+| JavaScript | yes | a field's keystroke, format, validate and calculate scripts run (sandboxed); a button's, a field action's and the document's scripts are kept as they are, not run or written |
 | SetOCGState | yes | yes |
 | Trans | yes | none |
 

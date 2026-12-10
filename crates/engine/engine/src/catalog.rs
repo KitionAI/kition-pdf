@@ -485,22 +485,6 @@ pub static TOOL_GROUPS: &[ToolGroup] = &[
         sections: &[ToolSection { title: "Index", items: &[item("Manage embedded index", "file-search", "search.index", Planned)] }],
     },
     ToolGroup {
-        id: "javascript",
-        label: "Use JavaScript",
-        icon: "braces",
-        hue: BLUE,
-        badge: None,
-        availability: Planned,
-        sections: &[ToolSection {
-            title: "JavaScript",
-            items: &[
-                item("Console", "braces", "js.console", Planned),
-                item("Document JavaScripts", "file-text", "js.document", Planned),
-                item("Document actions", "list-checks", "js.actions", Planned),
-            ],
-        }],
-    },
-    ToolGroup {
         id: "ai",
         label: "AI assistant",
         icon: "sparkles",

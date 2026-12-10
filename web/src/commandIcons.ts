@@ -9,8 +9,6 @@ import { TesseraIcons, registerCommandIcons } from '@kition/sdk/editor'
 registerCommandIcons({
   "accessibility.fix": TesseraIcons.AccessibilityIcon,
   "file.compare": TesseraIcons.GitCompareIcon,
-  "script.enabled": TesseraIcons.ToggleLeftIcon,
-  "script.run": TesseraIcons.FileCodeIcon,
   "measure.setScale": TesseraIcons.RulerIcon,
   "ocr.status": TesseraIcons.ScanTextIcon,
   "redaction.mark": TesseraIcons.EyeOffIcon,

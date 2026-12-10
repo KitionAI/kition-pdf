@@ -894,7 +894,7 @@ fn field_actions_round_trip_on_every_trigger() {
     let mut doc = fixture();
     let name = "go".to_string();
     let acts = vec![
-        (Trigger::MouseUp, FieldAction::JavaScript("app.alert('hi')".into())),
+        (Trigger::MouseUp, FieldAction::Named("Print".into())),
         (Trigger::MouseEnter, FieldAction::ShowHide { fields: vec!["other".into()], hide: false }),
         (Trigger::OnFocus, FieldAction::Uri("https://example.org".into())),
         (Trigger::OnBlur, FieldAction::Reset(vec![])),
@@ -909,9 +909,38 @@ fn field_actions_round_trip_on_every_trigger() {
     assert_eq!(got, want);
     set_field_actions(&mut doc, &name, &[(Trigger::MouseExit, FieldAction::Named("NextPage".into()))]).unwrap();
     assert_eq!(field_actions(&doc, &name).unwrap(), [(Trigger::MouseExit, FieldAction::Named("NextPage".into()))]);
-    // The Mouse Up script is what the button runs.
-    set_field_actions(&mut doc, &name, &[(Trigger::MouseUp, FieldAction::JavaScript("this.print();".into()))]).unwrap();
+    // The Mouse Up script a file holds is read as what the button does.
+    let go = fields(&doc).iter().find(|f| f.name == "go").unwrap().widgets[0].obj;
+    let mut script = Dict::new();
+    script.set(b"S".to_vec(), Object::name("JavaScript"));
+    script.set(b"JS".to_vec(), PdfString::text("this.print();"));
+    doc.update_dict(go, |d| d.set(b"A".to_vec(), Object::Dict(script))).unwrap();
     assert_eq!(fields(&doc).iter().find(|f| f.name == "go").unwrap().button, Some(af::ButtonAction::Named("Print".into())));
+}
+
+/// Kition does not write scripts: a script given is refused, and one the file holds stays as it
+/// is (listed, not replaced, not removed) while the other triggers change.
+#[test]
+fn field_actions_keep_a_script_the_file_holds_and_write_none() {
+    let mut doc = fixture();
+    let name = "go".to_string();
+    let refused = set_field_actions(&mut doc, &name, &[(Trigger::MouseUp, FieldAction::JavaScript("app.alert('hi')".into()))]).unwrap_err();
+    assert!(refused.to_string().contains("Kition does not write scripts"), "{refused}");
+    assert_eq!(field_actions(&doc, &name).unwrap(), [], "a refused call changes nothing");
+    let go = fields(&doc).iter().find(|f| f.name == "go").unwrap().widgets[0].obj;
+    let mut script = Dict::new();
+    script.set(b"S".to_vec(), Object::name("JavaScript"));
+    script.set(b"JS".to_vec(), PdfString::text("this.print();"));
+    let script = doc.add(Object::Dict(script));
+    doc.update_dict(go, |d| d.set(b"A".to_vec(), Object::Ref(script))).unwrap();
+    let kept = (Trigger::MouseUp, FieldAction::JavaScript("this.print();".into()));
+    set_field_actions(&mut doc, &name, &[(Trigger::OnFocus, FieldAction::GoTo(0))]).unwrap();
+    assert_eq!(field_actions(&doc, &name).unwrap(), [kept.clone(), (Trigger::OnFocus, FieldAction::GoTo(0))]);
+    assert_eq!(doc.get(go).as_dict().unwrap().get(b"A"), Some(&Object::Ref(script)), "the script's own object, untouched");
+    let refused = set_field_actions(&mut doc, &name, &[(Trigger::MouseUp, FieldAction::Named("Print".into()))]).unwrap_err();
+    assert!(refused.to_string().contains("mouseUp holds a script"), "{refused}");
+    set_field_actions(&mut doc, &name, &[]).unwrap();
+    assert_eq!(field_actions(&doc, &name).unwrap(), [kept]);
 }
 
 #[test]

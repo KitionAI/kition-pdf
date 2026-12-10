@@ -612,17 +612,6 @@
    "type": "object"
   }
  },
- "script.list": {
-  "output": {
-   "additionalProperties": true,
-   "properties": {
-    "scripts": {
-     "type": "array"
-    }
-   },
-   "type": "object"
-  }
- },
  "link.list": {
   "output": {
    "additionalProperties": true,

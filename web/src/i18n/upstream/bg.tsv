@@ -165,7 +165,6 @@
 	Prepare for accessibility	Подготви за достъпност
 	Apply PDF standards	Приложи PDF стандарти
 	Add search index	Добави индекс за търсене
-	Use JavaScript	Използвай JavaScript
 	AI assistant	AI асистент
 	Export to	Експортирай в
 	Fill	Попълни
@@ -889,7 +888,6 @@
 	JavaScript Console	Конзола за JavaScript
 	JavaScript is turned off (Preferences ▸ JavaScript).	JavaScript е изключен (Настройки > JavaScript).
 	Output appears here.	Резултатът се показва тук.
-	Document JavaScripts	JavaScript скриптове на документа
 	Script Name:	Име на скрипта:
 	This document has no document-level scripts.	Този документ няма скриптове на ниво документ.
 	Scripts run in a sandbox without file or network access. With JavaScript off, Acrobat's standard format, validate and calculate functions still work.	Скриптовете се изпълняват в изолирана среда без достъп до файлове и мрежа. При изключен JavaScript стандартните функции на Acrobat за форматиране, проверка и изчисление продължават да работят.
@@ -1018,8 +1016,6 @@
 	Add alternate text	Добави алтернативен текст
 	Fix reading order	Поправи реда на четене
 	Manage embedded index	Управлявай вградения индекс
-	Console	Конзола
-	Document actions	Действия на документа
 	Summarize	Обобщи
 	Ask about this document	Попитай за този документ
 	Translate	Преведи
@@ -1763,8 +1759,6 @@
 	Kition PDF on GitHub	Kition PDF в GitHub
 	Check for updates…	Провери за актуализации…
 	About Kition PDF	За Kition PDF
-	JavaScript console…	JavaScript конзола…
-	Document JavaScripts…	JavaScript на документа…
 	Recognize text…	Разпознай текст…
 	Check for accessibility…	Провери достъпността…
 	Add header & footer…	Добави горен и долен колонтитул…
@@ -1881,7 +1875,6 @@
 	Delete bookmark	Изтрий отметката
 	Delete comment	Изтрий коментара
 	Delete content	Изтрий съдържанието
-	Delete document JavaScript	Изтрий JavaScript на документа
 	Delete field	Изтрий полето
 	Delete image	Изтрий изображението
 	Delete link	Изтрий връзката
@@ -1896,8 +1889,6 @@
 	e.g. en-US	напр. en-US
 	Edit comment	Редактирай коментара
 	Edit content	Редактирай съдържанието
-	Edit document JavaScript	Редактирай JavaScript на документа
-	Edit script of {name}	Редактирай скрипта на {name}
 	Edit text	Редактирай текста
 	Embedded files must be PDF/A files themselves (use PDF/A-3 for others)	Вградените файлове трябва също да са PDF/A файлове (за други използвайте PDF/A-3)
 	Erase	Изтриване

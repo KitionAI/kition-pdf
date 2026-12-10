@@ -208,17 +208,6 @@ async fn document_settings_hold_the_whole_document() {
     f.shutdown().await;
 }
 
-/// The document's scripts: a script by name rests on the scripts (it rewrites their list), not on
-/// the pages.
-#[tokio::test(flavor = "multi_thread")]
-async fn document_scripts_hold_the_scripts() {
-    let f = Fixture::new(2);
-    let mine = || step("script.set", json!({ "name": "init", "script": "var a = 1;" }));
-    case(&f, &[("page.rotate", json!({ "pages": [2], "degrees": 90 }))], mine(), Want::Applies).await;
-    case(&f, &[("script.set", json!({ "name": "other", "script": "var b = 2;" }))], mine(), CHANGED).await;
-    f.shutdown().await;
-}
-
 // ---- what the code reads that the declarations did not hold ----
 
 /// A parameter read otherwise than its name says: `page.move`'s `to` is a place in the list

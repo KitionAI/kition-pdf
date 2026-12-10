@@ -6,7 +6,7 @@
 //! calculation order, Format when the appearance is drawn — and applies what the script asks
 //! for: the event's value, `rc`, and changes to other fields.
 
-use kition_pdf_cos::{Document, Object, PdfString};
+use kition_pdf_cos::{Document, Object};
 
 use crate::{Field, FieldKind, FieldValue, FormError, fields, flags};
 
@@ -197,114 +197,4 @@ pub fn document_scripts_named(doc: &Document) -> Vec<(String, String)> {
     }
     out.sort();
     out
-}
-
-/// Add (or replace) a document-level JavaScript named `name`.
-pub fn set_document_script(doc: &mut Document, name: &str, js: Option<&str>) -> Result<(), FormError> {
-    let root = doc.root().ok_or(FormError::NoForm)?;
-    let cat = doc.get(root).as_dict().cloned().unwrap_or_default();
-    let mut names = cat.get(b"Names").map(|n| doc.resolve(n)).and_then(|n| n.as_dict().cloned()).unwrap_or_default();
-    let tree = names.get(b"JavaScript").map(|t| doc.resolve(t)).and_then(|t| t.as_dict().cloned()).unwrap_or_default();
-    if tree.contains(b"Kids") {
-        return Err(FormError::Invalid("the document's JavaScript name tree has kids; edit it with a full editor".into()));
-    }
-    let mut pairs: Vec<Object> = tree.get(b"Names").map(|n| doc.resolve(n)).and_then(|n| n.as_array().cloned()).unwrap_or_default();
-    let mut kept = Vec::new();
-    for pair in pairs.chunks(2) {
-        if let [k, v] = pair
-            && !matches!(&*doc.resolve(k), Object::String(s) if s.to_text() == name)
-        {
-            kept.push((k.clone(), v.clone()));
-        }
-    }
-    if let Some(js) = js {
-        let mut action = kition_pdf_cos::Dict::new();
-        action.set(b"S".to_vec(), Object::name("JavaScript"));
-        action.set(b"JS".to_vec(), PdfString::text(js));
-        let a = doc.add(Object::Dict(action));
-        kept.push((Object::String(PdfString::text(name)), Object::Ref(a)));
-    }
-    kept.sort_by_key(|(k, _)| match k {
-        Object::String(s) => s.to_text(),
-        _ => String::new(),
-    });
-    pairs = kept.into_iter().flat_map(|(k, v)| [k, v]).collect();
-    let mut t = kition_pdf_cos::Dict::new();
-    t.set(b"Names".to_vec(), Object::Array(pairs));
-    names.set(b"JavaScript".to_vec(), Object::Dict(t));
-    doc.update_dict(root, |c| c.set(b"Names".to_vec(), Object::Dict(names)))?;
-    Ok(())
-}
-
-/// Field Properties ▸ Format / Validate / Calculate ▸ custom script, or Actions ▸ Mouse Up ▸
-/// Run a JavaScript: set (or remove, with `None`) field `name`'s script for `event` — one of
-/// `keystroke`, `format`, `validate`, `calculate` (the field's `/AA` K, F, V, C) or `mouse_up`
-/// (its widgets' `/A`). Calculated fields join the calculation order (`/CO`).
-pub fn set_field_script(doc: &mut Document, name: &str, event: &str, js: Option<&str>) -> Result<(), FormError> {
-    let all = fields(doc);
-    let f = all.iter().find(|f| f.name == name).ok_or_else(|| FormError::NoSuchField(name.into()))?.clone();
-    let action = |doc: &mut Document, js: &str| {
-        let mut a = kition_pdf_cos::Dict::new();
-        a.set(b"S".to_vec(), Object::name("JavaScript"));
-        a.set(b"JS".to_vec(), PdfString::text(js));
-        Object::Ref(doc.add(Object::Dict(a)))
-    };
-    if event == "mouseUp" {
-        for w in &f.widgets {
-            let a = js.map(|j| action(doc, j));
-            doc.update_dict(w.obj, |d| match a {
-                Some(a) => d.set(b"A".to_vec(), a),
-                None => {
-                    d.remove(b"A");
-                }
-            })?;
-        }
-        return Ok(());
-    }
-    let key: &[u8] = match event {
-        "keystroke" => b"K",
-        "format" => b"F",
-        "validate" => b"V",
-        "calculate" => b"C",
-        other => return Err(FormError::Invalid(format!("unknown field event {other:?} (keystroke, format, validate, calculate, mouse_up)"))),
-    };
-    let mut aa = doc.get(f.obj).as_dict().and_then(|d| d.get(b"AA").map(|a| doc.resolve(a))).and_then(|a| a.as_dict().cloned()).unwrap_or_default();
-    match js {
-        Some(j) => {
-            let a = action(doc, j);
-            aa.set(key.to_vec(), a);
-        }
-        None => {
-            aa.remove(key);
-        }
-    }
-    doc.update_dict(f.obj, |d| {
-        if aa.is_empty() {
-            d.remove(b"AA");
-        } else {
-            d.set(b"AA".to_vec(), Object::Dict(aa));
-        }
-    })?;
-    if key == b"C" {
-        let af_ref = crate::author::ensure_form(doc)?;
-        let mut co: Vec<Object> = doc
-            .get(af_ref)
-            .as_dict()
-            .and_then(|d| d.get(b"CO").cloned())
-            .map(|c| doc.resolve(&c))
-            .and_then(|c| c.as_array().cloned())
-            .unwrap_or_default();
-        co.retain(|o| o.as_ref() != Some(f.obj));
-        if js.is_some() {
-            co.push(Object::Ref(f.obj));
-        }
-        doc.update_dict(af_ref, |d| {
-            if co.is_empty() {
-                d.remove(b"CO");
-            } else {
-                d.set(b"CO".to_vec(), Object::Array(co));
-            }
-        })?;
-    }
-    Ok(())
 }

@@ -225,8 +225,6 @@
 	Export to Word…	Exportálás Wordbe…
 	Export to HTML…	Exportálás HTML-be…
 	Export to RTF…	Exportálás RTF-be…
-	JavaScript console…	JavaScript-konzol…
-	Document JavaScripts…	Dokumentum JavaScriptjei…
 	Recognize text…	Szövegfelismerés…
 	Recognize text in multiple files…	Szövegfelismerés több fájlban…
 	Check for accessibility…	Akadálymentesség ellenőrzése…
@@ -418,11 +416,7 @@
 	Add search index	Keresőindex hozzáadása
 	Index	Index
 	Manage embedded index	Beágyazott index kezelése
-	Use JavaScript	JavaScript használata
 	JavaScript	JavaScript
-	Console	Konzol
-	Document JavaScripts	Dokumentum JavaScriptjei
-	Document actions	Dokumentumműveletek
 	AI assistant	MI-asszisztens
 	Bring your own model (off by default)	Saját modell használata (alapból ki van kapcsolva)
 	Summarize	Összefoglalás
@@ -1750,7 +1744,6 @@
 	Insert pages from {name}	Oldalak beszúrása ebből: {name}
 	Fill in {name}	{name} kitöltése
 	Set the image of {name}	{name} képének beállítása
-	Edit script of {name}	{name} szkriptjének szerkesztése
 	Import {name}	{name} importálása
 	Add bookmark	Könyvjelző hozzáadása
 	Rename bookmark	Könyvjelző átnevezése
@@ -1775,8 +1768,6 @@
 	Set alternate text	Helyettesítő szöveg beállítása
 	Mark figure as decorative	Ábra megjelölése dekoratívként
 	Run JavaScript	JavaScript futtatása
-	Delete document JavaScript	Dokumentum-JavaScript törlése
-	Edit document JavaScript	Dokumentum-JavaScript szerkesztése
 	Edit text	Szöveg szerkesztése
 	Move image	Kép áthelyezése
 	Rotate image	Kép forgatása

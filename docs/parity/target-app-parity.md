@@ -52,7 +52,7 @@ The difference column is the feature's recorded gap.
 | `pdf.pages` Pages: rotate, delete, move, insert blank, duplicate, page boxes and numbering | P1 | partial | Adobe Acrobat | The engine has these commands; no case yet shows the area working end to end in the editor and surviving save and reopen. |
 | `pdf.images` Images on a page: list and edit | P1 | partial | Adobe Acrobat | The engine has these commands; no case yet shows the area working end to end in the editor and surviving save and reopen. |
 | `pdf.content` Page content: add text, list, update and delete content | P1 | partial | Adobe Acrobat | The engine has these commands; no case yet shows the area working end to end in the editor and surviving save and reopen. |
-| `pdf.forms` Forms: fields, fill, reset, add, properties, tab order, detection, actions and scripts | P1 | partial | Adobe Acrobat | The engine has these commands; no case yet shows the area working end to end in the editor and surviving save and reopen. |
+| `pdf.forms` Forms: fields, fill, reset, add, properties, tab order, detection and actions | P1 | partial | Adobe Acrobat | The engine has these commands; no case yet shows the area working end to end in the editor and surviving save and reopen. |
 | `pdf.redact` Redaction: mark, apply, clear | P1 | partial | Adobe Acrobat | The engine has these commands; no case yet shows the area working end to end in the editor and surviving save and reopen. |
 | `pdf.links` Links: list, add, edit, delete, make from URLs, remove | P1 | partial | Adobe Acrobat | The engine has these commands; no case yet shows the area working end to end in the editor and surviving save and reopen. |
 | `pdf.measure` Measuring: distance, perimeter, area, scale and snapping | P1 | partial | Adobe Acrobat | The engine has these commands; no case yet shows the area working end to end in the editor and surviving save and reopen. |
@@ -64,10 +64,8 @@ The difference column is the feature's recorded gap.
 | `pdf.ocr` Recognise text in scanned pages | P1 | partial | Adobe Acrobat | The engine has these commands; no case yet shows the area working end to end in the editor and surviving save and reopen. |
 | `pdf.fill-sign` Fill and sign: add text and dates | P1 | partial | Adobe Acrobat | The engine has these commands; no case yet shows the area working end to end in the editor and surviving save and reopen. |
 | `pdf.history` Undo and redo | P1 | partial | Adobe Acrobat | The engine has these commands; no case yet shows the area working end to end in the editor and surviving save and reopen. |
-| `pdf.javascript` Document JavaScript: run, list, set, enable | P2 | partial | Adobe Acrobat | The engine has these commands; no case yet shows the area working end to end in the editor and surviving save and reopen. |
 
 | Priority | has | partial | missing |
 | --- | ---: | ---: | ---: |
 | P0 | 17 | 1 | 0 |
 | P1 | 20 | 20 | 0 |
-| P2 | 0 | 1 | 0 |

@@ -128,7 +128,6 @@
 	Prepare for accessibility	準備無障礙支援
 	Apply PDF standards	套用 PDF 標準
 	Add search index	新增搜尋索引
-	Use JavaScript	使用 JavaScript
 	AI assistant	AI 助理
 	Export to	匯出為
 	Fill	填寫
@@ -845,7 +844,6 @@
 	JavaScript Console	JavaScript 主控台
 	JavaScript is turned off (Preferences ▸ JavaScript).	JavaScript 已關閉（偏好設定 → JavaScript）。
 	Output appears here.	輸出顯示在此處。
-	Document JavaScripts	文件 JavaScript
 	Script Name:	指令碼名稱：
 	This document has no document-level scripts.	本文件沒有文件級指令碼。
 	Scripts run in a sandbox without file or network access. With JavaScript off, Acrobat's standard format, validate and calculate functions still work.	指令碼在沙箱中執行，無法存取檔案或網路。關閉 JavaScript 後，Acrobat 的標準格式、驗證與計算函式仍可使用。
@@ -974,8 +972,6 @@
 	Add alternate text	新增替代文字
 	Fix reading order	修正閱讀順序
 	Manage embedded index	管理內嵌索引
-	Console	主控台
-	Document actions	文件動作
 	Summarize	摘要
 	Ask about this document	詢問此文件
 	Translate	翻譯
@@ -1718,8 +1714,6 @@
 	Kition PDF on GitHub	GitHub 上的 Kition PDF
 	Check for updates…	尋找更新…
 	About Kition PDF	關於 Kition PDF
-	JavaScript console…	JavaScript 主控台…
-	Document JavaScripts…	文件 JavaScript…
 	Recognize text…	辨識文字…
 	Check for accessibility…	偵測無障礙支援…
 	Add header & footer…	新增頁首與頁尾…
@@ -1828,7 +1822,6 @@
 	Insert pages from {name}	從 {name} 插入頁面
 	Fill in {name}	填寫 {name}
 	Set the image of {name}	設定 {name} 的圖片
-	Edit script of {name}	編輯 {name} 的指令碼
 	Import {name}	匯入 {name}
 	Add bookmark	新增書籤
 	Rename bookmark	重新命名書籤
@@ -1853,8 +1846,6 @@
 	Set alternate text	設定替代文字
 	Mark figure as decorative	將圖片標記為裝飾用途
 	Run JavaScript	執行 JavaScript
-	Delete document JavaScript	刪除文件 JavaScript
-	Edit document JavaScript	編輯文件 JavaScript
 	Edit text	編輯文字
 	Move image	移動圖片
 	Rotate image	旋轉圖片

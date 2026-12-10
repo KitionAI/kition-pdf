@@ -3119,53 +3119,6 @@ fn ocr_recognize_files_writes_searchable_copies() {
 }
 
 #[test]
-fn javascript_through_tools() {
-    let dir = workdir("js");
-    let mut a = auto(&dir);
-    let doc = ok(&mut a, "doc_open", json!({ "path": "a.pdf" }))["doc"].as_u64().unwrap();
-    for (name, y) in [("Price", 20), ("Qty", 60), ("Total", 100)] {
-        ok(
-            &mut a,
-            "form.addField",
-            json!({ "doc": doc, "page": 1, "kind": "text", "frame": { "x": 20, "y": y, "width": 160, "height": 22 }, "name": name }),
-        );
-    }
-    ok(&mut a, "script.set", json!({ "doc": doc, "name": "lib", "script": "function money(v) { return util.printf('EUR %,2.2f', v); }" }));
-    assert_eq!(ok(&mut a, "script.list", json!({ "doc": doc }))["scripts"][0]["name"], "lib");
-    ok(
-        &mut a,
-        "form.setScript",
-        json!({ "doc": doc, "field": "Total", "event": "calculate", "script": "event.value = getField('Price').value * getField('Qty').value;" }),
-    );
-    ok(&mut a, "form.setScript", json!({ "doc": doc, "field": "Total", "event": "format", "script": "event.value = money(event.value);" }));
-    ok(
-        &mut a,
-        "form.setScript",
-        json!({ "doc": doc, "field": "Qty", "event": "validate", "script": "if (event.value < 1) { app.alert('Order at least one'); event.rc = false; }" }),
-    );
-    ok(&mut a, "form.fill", json!({ "doc": doc, "values": { "Price": "1250", "Qty": "2" } }));
-    assert!(page_text(&mut a, doc)[0].contains("EUR 2.500,00"), "{:?}", page_text(&mut a, doc));
-    let err = a.call("form.fill", &json!({ "doc": doc, "values": { "Qty": "0" } })).unwrap_err();
-    assert!(err.to_string().contains("Order at least one"), "{err}");
-
-    let r = ok(
-        &mut a,
-        "script.run",
-        json!({ "doc": doc, "script": "console.println(getField('Total').value); getField('Qty').value = 3; this.pageNum = 1; app.alert('ok');" }),
-    );
-    assert_eq!(r["console"][0], "2500");
-    assert_eq!(r["alerts"][0], "ok");
-    assert_eq!(r["requests"][0]["page"], 2);
-    let f = ok(&mut a, "form.listFields", json!({ "doc": doc }));
-    let total = f["fields"].as_array().unwrap().iter().find(|x| x["name"] == "Total").unwrap().clone();
-    assert_eq!(total["value"], "3750");
-    let r = ok(&mut a, "script.run", json!({ "doc": doc, "script": "nope()" }));
-    assert!(r["error"].as_str().unwrap().contains("nope"));
-    assert_eq!(ok(&mut a, "script.enabled", json!({ "enabled": false }))["enabled"], false);
-    assert!(a.call("script.run", &json!({ "doc": doc, "script": "1" })).is_err());
-}
-
-#[test]
 fn merging_form_data_into_a_spreadsheet() {
     let dir = workdir("merge-data");
     let mut a = auto(&dir);
@@ -3199,18 +3152,21 @@ fn field_actions_through_tools() {
         &mut a,
         "form.setActions",
         json!({ "doc": doc, "field": "Go", "actions": [
-            { "trigger": "mouseUp", "javascript": "this.pageNum = 2;" },
             { "trigger": "mouseEnter", "hide": ["Go"] },
             { "trigger": "onFocus", "page": 3 }
         ] }),
     );
-    assert_eq!(r["actions"].as_array().unwrap().len(), 3, "{r}");
-    assert_eq!(r["actions"][0], json!({ "trigger": "mouseUp", "javascript": "this.pageNum = 2;" }));
-    assert_eq!(r["actions"][1], json!({ "trigger": "mouseEnter", "hide": ["Go"] }));
-    assert_eq!(r["actions"][2], json!({ "trigger": "onFocus", "page": 3 }));
-    let run = ok(&mut a, "script.run", json!({ "doc": doc, "script": "this.pageNum = 2;", "field": "Go" }));
-    assert_eq!(run["requests"][0]["page"], 3);
+    assert_eq!(r["actions"].as_array().unwrap().len(), 2, "{r}");
+    assert_eq!(r["actions"][0], json!({ "trigger": "mouseEnter", "hide": ["Go"] }));
+    assert_eq!(r["actions"][1], json!({ "trigger": "onFocus", "page": 3 }));
     assert!(a.call("form.setActions", &json!({ "doc": doc, "field": "Go", "actions": [{ "trigger": "wave" }] })).is_err());
+    // Kition writes no script: one given is refused in one sentence, and the actions stay.
+    let refused = a
+        .call("form.setActions", &json!({ "doc": doc, "field": "Go", "actions": [{ "trigger": "mouseUp", "javascript": "this.pageNum = 2;" }] }))
+        .unwrap_err()
+        .to_string();
+    assert!(refused.contains("Kition does not write scripts"), "{refused}");
+    assert_eq!(ok(&mut a, "form.listActions", json!({ "doc": doc, "field": "Go" }))["actions"], r["actions"]);
 }
 
 #[test]
@@ -3522,7 +3478,7 @@ fn measurement_snap_tool_covers_all_targets() {
 }
 
 #[test]
-fn xfa_scripts_run_for_buttons_and_field_changes_through_tools() {
+fn xfa_scripts_run_for_field_changes_through_tools() {
     let dir = workdir("xfa-scripts");
     std::fs::write(dir.join("scripted.pdf"), kition_pdf_xfa::fixtures::shell(&kition_pdf_xfa::fixtures::scripted_template())).unwrap();
     let mut a = auto(&dir);
@@ -3537,17 +3493,6 @@ fn xfa_scripts_run_for_buttons_and_field_changes_through_tools() {
     // Filling recalculates; a bad value shows its message (the tool reports alerts in js output? no: it is applied, the value stays).
     ok(&mut a, "form.fill", json!({ "doc": doc, "values": { "qty": "4" } }));
     assert_eq!(field(&mut a, "total").unwrap()["value"], "20");
-    // A button's XFA click script runs through script.run, like any button.
-    let before = ok(&mut a, "file.properties", json!({ "doc": doc }))["xfaLayout"]["fields"].as_u64().unwrap();
-    let r = ok(&mut a, "script.run", json!({ "doc": doc, "script": "", "field": "addRow" }));
-    assert!(r["error"].is_null(), "{r}");
-    assert!(field(&mut a, "amount_2").is_some());
-    assert_eq!(ok(&mut a, "file.properties", json!({ "doc": doc }))["xfaLayout"]["fields"].as_u64().unwrap(), before + 2);
-    // Undo takes the row away again.
-    ok(&mut a, "edit_undo", json!({ "doc": doc }));
-    assert!(field(&mut a, "amount_2").is_none());
-    let r = ok(&mut a, "script.run", json!({ "doc": doc, "script": "", "field": "hello" }));
-    assert_eq!(r["alerts"], json!(["Hello 4"]));
 }
 
 /// file.properties describes a link's set-layer-visibility action by layer name.

@@ -253,8 +253,6 @@
 	Export to Word…	Word に書き出す…
 	Export to HTML…	HTML に書き出す…
 	Export to RTF…	RTF に書き出す…
-	JavaScript console…	JavaScript コンソール…
-	Document JavaScripts…	文書の JavaScript…
 	Recognize text…	テキストを認識…
 	Recognize text in multiple files…	複数のファイルのテキストを認識…
 	Check for accessibility…	アクセシビリティをチェック…
@@ -446,11 +444,7 @@
 	Add search index	検索インデックスを追加
 	Index	インデックス
 	Manage embedded index	埋め込みインデックスを管理
-	Use JavaScript	JavaScript を使用
 	JavaScript	JavaScript
-	Console	コンソール
-	Document JavaScripts	文書の JavaScript
-	Document actions	文書のアクション
 	AI assistant	AI アシスタント
 	Bring your own model (off by default)	自分のモデルを使用（初期設定では無効）
 	Summarize	要約
@@ -1836,7 +1830,6 @@
 	Insert pages from {name}	{name} からページを挿入
 	Fill in {name}	{name} に入力
 	Set the image of {name}	{name} の画像を設定
-	Edit script of {name}	{name} のスクリプトを編集
 	Import {name}	{name} を読み込み
 	Add bookmark	しおりを追加
 	Rename bookmark	しおりの名前を変更
@@ -1861,8 +1854,6 @@
 	Set alternate text	代替テキストを設定
 	Mark figure as decorative	図を装飾として指定
 	Run JavaScript	JavaScript を実行
-	Delete document JavaScript	文書の JavaScript を削除
-	Edit document JavaScript	文書の JavaScript を編集
 	Edit text	テキストを編集
 	Move image	画像を移動
 	Rotate image	画像を回転

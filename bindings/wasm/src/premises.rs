@@ -688,13 +688,6 @@ impl Reader {
                 }
                 json!(out)
             }
-            // The document's scripts (`/Names /JavaScript`).
-            "scripts" => {
-                let root = self.cos.root().map(|root| self.cos.get(root));
-                let names = root.as_deref().and_then(kition_pdf_cos::Object::as_dict).and_then(|catalog| catalog.get(b"Names").cloned());
-                let tree = names.and_then(|names| self.cos.dict(&names)).and_then(|names| names.get(b"JavaScript").cloned());
-                json!(tree.map(|tree| deep(&self.cos, &tree)))
-            }
             // The document's information dictionary (`/Info`).
             "info" => json!(self.cos.trailer().get(b"Info").map(|info| deep(&self.cos, info))),
             // How the document opens: its page mode and layout, viewer preferences, language and
@@ -1386,11 +1379,6 @@ pub fn under(command: &str, params: &Value, objects: &Projection) -> Under {
                 h.field(&name, &[]);
             }
         }
-        "form.setScript" => {
-            for name in names(params, "field") {
-                h.field(&name, &["actions"]);
-            }
-        }
         // Actions that go to a page name it by number (forms `set_field_actions`).
         "form.setActions" => {
             for name in names(params, "field") {
@@ -1422,12 +1410,6 @@ pub fn under(command: &str, params: &Value, objects: &Projection) -> Under {
             {
                 h.field(group, &["kind"]);
             }
-        }
-        // Scripts read and set any field; they also read the document's scripts, its
-        // information and its number of pages (engine `run_javascript`).
-        "script.run" => {
-            h.all_fields(&[]);
-            h.within(json!(ROOT), "pages", 0, objects.pages.len());
         }
         "bookmark.add" => {
             for number in page("page") {
@@ -1596,7 +1578,7 @@ pub fn region(command: &str, params: &Value, objects: &Projection) -> Option<Val
         // as a fact too (`a_rename_by_another_program_refuses_by_tool_id`,
         // `bindings/headless/tests/outside.rs`). A field with a stored id keeps it across a
         // rename, so its premise holds.
-        "form.fill" | "form.reset" | "form.setProps" | "form.deleteField" | "form.setScript" | "form.setActions" | "form.setTabOrder" => {
+        "form.fill" | "form.reset" | "form.setProps" | "form.deleteField" | "form.setActions" | "form.setTabOrder" => {
             let mut held: Vec<String> = match command {
                 "form.fill" => params.get("values").and_then(Value::as_object).map(|values| values.keys().cloned().collect()).unwrap_or_default(),
                 "form.reset" => names(params, "fields"),
@@ -1718,8 +1700,6 @@ pub fn region(command: &str, params: &Value, objects: &Projection) -> Option<Val
             }
         }
         "redaction.clear" => vec![json!(["redactions"])],
-        "script.set" => vec![json!(["scripts"])],
-        "script.run" => vec![json!(["scripts"]), json!(["info"])],
         "file.setInitialView" => vec![json!(["view"])],
         // file.properties: with `set`, the document information dictionary; without, a read.
         "file.properties" => {
@@ -1735,8 +1715,8 @@ pub fn region(command: &str, params: &Value, objects: &Projection) -> Option<Val
             _ => vec![json!(["view"])],
         },
         // ---- Writes that change nothing of the document: a view setting (`comment.hide`), a
-        // preference (`fillSign.setDateFormat`, `script.enabled`), another document (`file.new`).
-        "comment.hide" | "fillSign.setDateFormat" | "script.enabled" | "file.new" => Vec::new(),
+        // preference (`fillSign.setDateFormat`), another document (`file.new`).
+        "comment.hide" | "fillSign.setDateFormat" | "file.new" => Vec::new(),
         // Writes whose objects carry all they rest on.
         "comment.add"
         | "page.addText"

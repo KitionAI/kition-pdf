@@ -64,8 +64,6 @@ const ADDRESS_ALLOW: &[(&str, &str, &str)] = &[
         "index",
         "an index naming no link holds the window of the page's links where one at it would be, the same for every place between two links",
     ),
-    ("script.run", "field", "only the event's target, which is not looked up: the write holds every field"),
-    ("script.set", "name", "the write holds every document script: it rewrites the whole tree of them"),
     ("file.new", "from", "makes another document: the write holds nothing of this one"),
     ("file.new", "name", "makes another document: the write holds nothing of this one"),
     ("file.new", "pages", "makes another document: the write holds nothing of this one"),
@@ -438,7 +436,6 @@ fn expected() -> Vec<Expected> {
             &[("page:1", G)],
             &["field"],
         ),
-        ("form.setScript", json!({ "field": "F1", "event": "calculate", "script": "1" }), &[("field:F1", &["actions", "name"])], &[]),
         // lib.rs page tools: the pages named by number.
         ("page.rotate", json!({ "pages": [2], "degrees": 90 }), &[("page:2", &["rotation"])], &[]),
         ("page.delete", json!({ "pages": [1] }), &[("page:1", &["*"])], &[]),

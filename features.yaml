@@ -528,11 +528,11 @@ features:
     cases: [regressions/issue-1, regressions/issue-pdf-fonts-build-input, regressions/issue-japanese-faces-for-japanese-text, regressions/issue-control-characters-from-faces]
     since: "2026-11-17"
   - id: pdf.forms
-    title: "Forms: fields, fill, reset, add, properties, tab order, detection, actions and scripts"
+    title: "Forms: fields, fill, reset, add, properties, tab order, detection and actions"
     dimension: [function, data-safety]
     priority: P1
     status: partial
-    commands: [form.reset, form.setProps, form.setTabOrder, form.deleteField, form.setScript, form.detectFields, form.listActions, form.setActions]
+    commands: [form.reset, form.setProps, form.setTabOrder, form.deleteField, form.detectFields, form.listActions, form.setActions]
     paths: [bindings/wasm/src/collab.rs, crates/engine/automation/src/signing.rs, crates/engine/forms/src/author.rs, bindings/wasm/tests/engine_regressions.rs]
     target: "Adobe Acrobat"
     gap: "The engine has these commands; no case yet shows the area working end to end in the editor and surviving save and reopen."
@@ -594,16 +594,6 @@ features:
     priority: P1
     status: partial
     commands: [accessibility.check, accessibility.fix, accessibility.listFigures, accessibility.setAlt]
-    paths: [web/src/commandIcons.ts]
-    target: "Adobe Acrobat"
-    gap: "The engine has these commands; no case yet shows the area working end to end in the editor and surviving save and reopen."
-    since: "2026-11-17"
-  - id: pdf.javascript
-    title: "Document JavaScript: run, list, set, enable"
-    dimension: [function, security]
-    priority: P2
-    status: partial
-    commands: [script.run, script.list, script.set, script.enabled]
     paths: [web/src/commandIcons.ts]
     target: "Adobe Acrobat"
     gap: "The engine has these commands; no case yet shows the area working end to end in the editor and surviving save and reopen."

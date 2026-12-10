@@ -265,7 +265,7 @@ pub fn as_agent(doc: &PdfDocument, step: &Value) -> Value {
             };
             params.insert("ids".into(), Value::Array(names.iter().map(field_id).collect()));
         }
-        "form.deleteField" | "form.setScript" | "form.listActions" | "form.setTabOrder" | "script.run" | "form.setActions" => {
+        "form.deleteField" | "form.listActions" | "form.setTabOrder" | "form.setActions" => {
             if let Some(name) = params.remove("field") {
                 params.insert("id".into(), field_id(&name));
             }

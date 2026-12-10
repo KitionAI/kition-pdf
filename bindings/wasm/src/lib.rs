@@ -98,7 +98,6 @@ const MENUS: &[(&str, &str)] = &[
     ("accessibility", "Accessibility"),
     ("object", "Edit PDF"),
     ("fillSign", "Forms"),
-    ("script", "Tools"),
     ("pdfa", "Tools"),
     ("action", "Tools"),
     ("ocr", "Tools"),

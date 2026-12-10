@@ -322,7 +322,7 @@ pub(crate) fn params(command: &str, params: Value, objects: &Projection) -> Resu
                 };
             }
         }
-        "form.deleteField" | "form.setScript" | "form.listActions" | "form.setTabOrder" | "script.run" => {
+        "form.deleteField" | "form.listActions" | "form.setTabOrder" => {
             convert(&mut map, "id", "field", |value| field_name(objects, value, "id").map(Value::String))?;
         }
         "form.setActions" => {
@@ -1140,11 +1140,11 @@ fn agent_schema(command: &str, schema: &mut Map<String, Value>) {
             schema.remove("field");
             set(schema, "ids", ids_node("The fields to delete, by the ids form.listFields gives.", true));
         }
-        "form.setScript" | "form.listActions" | "form.setActions" => {
+        "form.listActions" | "form.setActions" => {
             schema.remove("field");
             set(schema, "id", id_node(FIELD_ID));
         }
-        "form.setTabOrder" | "script.run" => {
+        "form.setTabOrder" => {
             if schema.remove("field").is_some() {
                 set(schema, "id", json!({ "type": "string", "description": FIELD_ID }));
             }

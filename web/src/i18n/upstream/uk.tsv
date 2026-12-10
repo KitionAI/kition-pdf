@@ -252,8 +252,6 @@
 	Export to Word…	Експортувати у Word…
 	Export to HTML…	Експортувати в HTML…
 	Export to RTF…	Експортувати в RTF…
-	JavaScript console…	Консоль JavaScript…
-	Document JavaScripts…	Сценарії JavaScript документа…
 	Recognize text…	Розпізнати текст…
 	Recognize text in multiple files…	Розпізнати текст у кількох файлах…
 	Check for accessibility…	Перевірити доступність…
@@ -445,11 +443,7 @@
 	Add search index	Додати пошуковий індекс
 	Index	Індекс
 	Manage embedded index	Керувати вбудованим індексом
-	Use JavaScript	Використати JavaScript
 	JavaScript	JavaScript
-	Console	Консоль
-	Document JavaScripts	Сценарії JavaScript документа
-	Document actions	Дії документа
 	AI assistant	ШІ-асистент
 	Bring your own model (off by default)	Додайте власну модель (типово вимкнено)
 	Summarize	Створити зведення
@@ -1823,7 +1817,6 @@
 	Insert pages from {name}	Вставити сторінки з {name}
 	Fill in {name}	Заповнити {name}
 	Set the image of {name}	Задати зображення для {name}
-	Edit script of {name}	Редагувати сценарій {name}
 	Import {name}	Імпортувати {name}
 	Add bookmark	Додати закладку
 	Rename bookmark	Перейменувати закладку
@@ -1848,8 +1841,6 @@
 	Set alternate text	Задати альтернативний текст
 	Mark figure as decorative	Позначити рисунок як декоративний
 	Run JavaScript	Виконати JavaScript
-	Delete document JavaScript	Видалити JavaScript документа
-	Edit document JavaScript	Редагувати JavaScript документа
 	Edit text	Редагувати текст
 	Move image	Перемістити зображення
 	Rotate image	Повернути зображення

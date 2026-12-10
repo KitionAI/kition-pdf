@@ -15,6 +15,10 @@
   allow, and says why.
 - Co-editing: a writing command the lease table does not name locks the pages it names, or the whole
   document; a lease held from a press or a focus is confirmed before its commit writes.
+- No document scripts: `script.run`, `script.list`, `script.set`, `script.enabled` and
+  `form.setScript` are removed, with the editor's JavaScript console and document scripts entries.
+  A script the file holds is kept as it is; `form.listActions` lists one as not run, and
+  `form.setActions` refuses a script.
 
 ## 0.1.0
 

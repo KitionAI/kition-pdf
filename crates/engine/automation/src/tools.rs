@@ -1002,25 +1002,6 @@ pub fn tools() -> Vec<ToolDef> {
         t("form_merge_data", "Merge data files into spreadsheet", "Collect the field values of form data files (FDF, XFDF) or filled-in PDF forms into one CSV file at path: a column per field name, a row per file. Returns the row and column counts.")
             .cmd("form.merge_data")
             .with(schema(json!({ "paths": { "type": "array", "items": { "type": "string" }, "minItems": 1 }, "path": { "type": "string" } }), &["paths", "path"])),
-        t("script.run", "Run JavaScript", "Run Acrobat JavaScript in the document, as the JavaScript console does (or as push button `field`'s Mouse Up script when field is given; on a laid-out XFA form, `field` runs that button's XFA click script instead, JavaScript or FormCalc, which can add and remove rows and show or hide subforms). The form object model is available: this/getField, event, app, util, console, display, color, and the document-level scripts. Field changes and resetForm are applied as one undoable step; returns the script's alerts, console output, requests (print, page, url, submit) and error.")
-            .cmd("tools.js_console")
-            .with(schema(
-                json!({ "doc": doc(), "script": { "type": "string" }, "field": { "type": "string", "description": "Run as this button's Mouse Up event." } }),
-                &["doc", "script"],
-            )),
-        t("script.list", "Document JavaScripts", "List the document-level JavaScripts (name and source), which define functions field scripts use.")
-            .ro()
-            .cmd("tools.document_js")
-            .with(schema(json!({ "doc": doc() }), &["doc"])),
-        t("script.set", "Edit a document JavaScript", "Add or replace the document-level JavaScript `name` with `script`, or delete it (script omitted). Undoable.")
-            .cmd("tools.document_js")
-            .with(schema(json!({ "doc": doc(), "name": { "type": "string", "minLength": 1 }, "script": { "type": "string" } }), &["doc", "name"])),
-        t("form.setScript", "Set a field's JavaScript", "Field Properties ▸ Run custom script: set field's JavaScript for event keystroke, format, validate or calculate (the field's actions; calculated fields join the calculation order) or mouseUp (a button's action). Omit script to remove it. The scripts use the Acrobat JavaScript object model (event.value, event.rc, getField, util.printf, …) and run when the field changes. Undoable.")
-            .cmd("form.prepare")
-            .with(schema(
-                json!({ "doc": doc(), "field": { "type": "string" }, "event": { "type": "string", "enum": ["keystroke", "format", "validate", "calculate", "mouseUp"] }, "script": { "type": "string" } }),
-                &["doc", "field", "event"],
-            )),
         t("doc_export_office", "Export to Word, HTML or RTF", "Export a PDF ▸ Word (.docx), HTML (.html, one file with images inline) or RTF (.rtf), chosen by path's extension: paragraphs in reading order, headings from larger text, bold and italic, images where they fall, a page break between pages.")
             .cmd("export.docx")
             .with(schema(json!({ "doc": doc(), "path": { "type": "string" } }), &["doc", "path"])),
@@ -1059,22 +1040,20 @@ pub fn tools() -> Vec<ToolDef> {
         t("form.detectFields", "Detect form fields", "Prepare a form ▸ automatic field detection: find the blanks a printed form asks to be filled (underscore runs, lines, empty boxes, small squares for check boxes) and name each field from its label. With add (default true) the fields are created as one undoable step; otherwise they are only proposed. Returns page (1-based), kind, name and frame (points from the top-left of the displayed page, as form.addField takes it).")
             .cmd("form.detect")
             .with(schema(json!({ "doc": doc(), "pages": pages("to look at (default: all)"), "add": { "type": "boolean" } }), &["doc"])),
-        t("form.listActions", "Field actions", "Field Properties ▸ Actions: the field's action for each trigger (mouseUp, mouseDown, mouseEnter, mouseExit, onFocus, onBlur).")
+        t("form.listActions", "Field actions", "Field Properties ▸ Actions: the field's action for each trigger (mouseUp, mouseDown, mouseEnter, mouseExit, onFocus, onBlur). A script the file holds is listed as {\"script\": \"not run\"}: Kition keeps it as it is and does not run it.")
             .ro()
             .cmd("form.prepare")
             .with(schema(json!({ "doc": doc(), "field": { "type": "string" } }), &["doc", "field"])),
-        t("form.setActions", "Set field actions", "Field Properties ▸ Actions: replace the field's actions. Each item: trigger (mouseUp, mouseDown, mouseEnter, mouseExit, onFocus, onBlur) and one of javascript (source), url, reset (field names; [] for all), menu (Print, NextPage, PrevPage, FirstPage, LastPage), page (1-based), show / hide (field names), submit (URL). Triggers not listed lose their action. Undoable.")
+        t("form.setActions", "Set field actions", "Field Properties ▸ Actions: replace the field's actions. Each item: trigger (mouseUp, mouseDown, mouseEnter, mouseExit, onFocus, onBlur) and one of url, reset (field names; [] for all), menu (Print, NextPage, PrevPage, FirstPage, LastPage), page (1-based), show / hide (field names), submit (URL). Triggers not listed lose their action, except a script the file holds, which stays as it is; a script is never written. Undoable.")
             .cmd("form.prepare")
             .with(schema(
                 json!({ "doc": doc(), "field": { "type": "string" }, "actions": { "type": "array", "items": { "type": "object", "properties": {
                     "trigger": { "type": "string", "enum": ["mouseUp", "mouseDown", "mouseEnter", "mouseExit", "onFocus", "onBlur"] },
-                    "javascript": { "type": "string" }, "url": { "type": "string" }, "reset": { "type": "array", "items": { "type": "string" } },
+                    "url": { "type": "string" }, "reset": { "type": "array", "items": { "type": "string" } },
                     "menu": { "type": "string" }, "page": { "type": "integer", "minimum": 1 }, "show": { "type": "array", "items": { "type": "string" } },
                     "hide": { "type": "array", "items": { "type": "string" } }, "submit": { "type": "string" } }, "required": ["trigger"] } } }),
                 &["doc", "field", "actions"],
             )),
-        t("script.enabled", "JavaScript on or off", "Preferences ▸ JavaScript ▸ Enable Acrobat JavaScript: set it with `enabled`, or read it. With JavaScript off, field scripts other than the AF calls don't run.")
-            .with(schema(json!({ "enabled": { "type": "boolean" } }), &[])),
         t("ocr.recognize", "Recognize text (OCR)", "Scan & OCR ▸ Recognize text: render pages, read the words in them and add them as invisible text over the page image, so scanned pages become searchable and selectable (a searchable image; the image is not changed). Pages that already have text are skipped unless skipTextPages is false. Returns each page's recognised text, word count or why it was skipped. Needs the OCR models (ocr.status). Undoable as one step.")
             .cmd("ocr.recognize")
             .with(schema(
