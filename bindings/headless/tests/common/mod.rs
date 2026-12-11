@@ -348,10 +348,10 @@ pub fn as_agent(doc: &PdfDocument, step: &Value) -> Value {
             prefixed("comment:", id);
         }
     }
-    if command.starts_with("link.") {
-        if let Some(id) = params.get_mut("id") {
-            prefixed("link:", id);
-        }
+    if command.starts_with("link.")
+        && let Some(id) = params.get_mut("id")
+    {
+        prefixed("link:", id);
     }
     // Several deleted at once, by `ids`; a stroke's width is `strokeWidth`; kinds are the
     // vocabulary's words; a field's flags are its own members; options are {value, label}.
