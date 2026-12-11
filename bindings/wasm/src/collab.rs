@@ -137,6 +137,11 @@ impl PdfDocument {
     /// is this with the local person. An agent's call names objects by the ids the reads answer
     /// ([`crate::agent`]).
     pub fn execute_as(&mut self, command: &str, params: Value, origin: &Origin) -> Result<Value, String> {
+        // An agent runs only the commands it is offered and the shared ones: the kit's own check
+        // is an allow-list ([`crate::agent::OFFERED`]).
+        if origin.kind == kition_kit::kdm::OriginKind::Agent {
+            crate::agent::refuse_unoffered(command)?;
+        }
         let previous = self.auto.session_mut().set_origin(Some(origin.clone()));
         // The forms of the catalogue this process offers: a process that serves agents only lists
         // and takes ids; in the page, every caller writes the editor's forms its catalogue lists.

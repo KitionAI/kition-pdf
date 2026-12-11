@@ -73,7 +73,8 @@ fn declared(params: bool) -> Vec<(String, String)> {
             declared
                 .iter()
                 .filter(|(key, _)| key.contains('#') == params)
-                .map(|(key, instead)| (key.clone(), instead.as_str().unwrap_or_default().to_owned()))
+                // `false` opens a command Kition closes to agents by default: not the editor's.
+                .filter_map(|(key, instead)| instead.as_str().map(|instead| (key.clone(), instead.to_owned())))
                 .collect()
         })
         .unwrap_or_default()
@@ -109,6 +110,124 @@ fn refuse_withheld_params(command: &str, params: &Value) -> Result<(), String> {
         Some((_, param, instead)) => Err(format!("`{param}` of {command} is the editor's, not an agent's parameter: use {instead}")),
         None => Ok(()),
     }
+}
+
+/// Commands an agent runs that are not the kit's own offer but shared with Kition's tools. The
+/// kit has none: the commands Kition closes to agents by default (kition-sdk
+/// `kition_kit::schema::AGENT_CLOSED`) are either worded in `agent.editorOnly` (`file.inspect`)
+/// or opened there with `false` and offered (`file.render`, an agent's picture of one page).
+pub(crate) const SHARED: &[&str] = &[];
+
+/// The commands an agent runs (agent-interface standard, section 4: the kit's own check is an
+/// allow-list). Every engine command is here, in [`SHARED`], or in `agent.editorOnly`, exactly
+/// once; a command new to the engine is a person's until it is listed here.
+pub(crate) const OFFERED: &[&str] = &[
+    "accessibility.check",
+    "accessibility.listFigures",
+    "accessibility.setAlt",
+    "action.list",
+    "bookmark.add",
+    "bookmark.addFromStructure",
+    "bookmark.delete",
+    "bookmark.list",
+    "bookmark.move",
+    "bookmark.rename",
+    "bookmark.setPage",
+    "comment.add",
+    "comment.delete",
+    "comment.edit",
+    "comment.list",
+    "comment.lock",
+    "comment.mark",
+    "comment.move",
+    "comment.reply",
+    "comment.resolve",
+    "comment.setReviewState",
+    "content.delete",
+    "content.list",
+    "content.set",
+    "edit.batch",
+    "edit.redo",
+    "edit.undo",
+    "file.auditSpace",
+    "file.compare",
+    "file.compareMark",
+    "file.flatten",
+    "file.getHiddenInfo",
+    "file.listRevisions",
+    "file.properties",
+    "file.protect",
+    "file.removeHidden",
+    "file.removeMarks",
+    "file.render",
+    "file.setBackground",
+    "file.setHeaderFooter",
+    "file.setInitialView",
+    "file.setWatermark",
+    "file.unprotect",
+    "fillSign.add",
+    "fillSign.setDateFormat",
+    "form.addField",
+    "form.deleteField",
+    "form.detectFields",
+    "form.fill",
+    "form.listActions",
+    "form.listFields",
+    "form.reset",
+    "form.setActions",
+    "form.setProps",
+    "form.setTabOrder",
+    "image.delete",
+    "image.edit",
+    "link.add",
+    "link.addFromUrls",
+    "link.delete",
+    "link.edit",
+    "link.list",
+    "measure.area",
+    "measure.distance",
+    "measure.getInfo",
+    "measure.list",
+    "measure.perimeter",
+    "measure.setScale",
+    "object.list",
+    "object.move",
+    "ocr.recognize",
+    "ocr.status",
+    "page.addText",
+    "page.delete",
+    "page.duplicate",
+    "page.insertBlank",
+    "page.listImages",
+    "page.move",
+    "page.number",
+    "page.rotate",
+    "page.setBox",
+    "pdfa.convert",
+    "pdfa.verify",
+    "redaction.apply",
+    "redaction.mark",
+    "signature.list",
+    "text.edit",
+    "text.extract",
+    "text.find",
+    "text.listLines",
+    "text.listParagraphs",
+];
+
+/// Whether an agent's call of `command` reaches the engine: an offered command or a shared one.
+pub(crate) fn allowed(command: &str) -> bool {
+    OFFERED.contains(&command) || SHARED.contains(&command)
+}
+
+/// Refuses an agent's call of a command that is neither offered to agents nor shared, naming what
+/// an agent uses instead when `agent.editorOnly` says it. Runs before the command.
+pub(crate) fn refuse_unoffered(command: &str) -> Result<(), String> {
+    if allowed(command) {
+        return Ok(());
+    }
+    refuse_withheld(command)?;
+    Err(format!("{command} is not offered to agents: pdf_commands lists the commands an agent runs"))
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -446,7 +565,7 @@ pub(crate) fn params(command: &str, params: Value, objects: &Projection) -> Resu
             if let Some(Value::Array(steps)) = map.get_mut("steps") {
                 for step in steps.iter_mut().filter_map(Value::as_object_mut) {
                     let Some(id) = step.get("command").and_then(Value::as_str).map(str::to_owned) else { continue };
-                    refuse_withheld(&id)?;
+                    refuse_unoffered(&id)?;
                     let inner = step.remove("params").unwrap_or(Value::Null);
                     refuse_withheld_params(&id, &inner)?;
                     step.insert("params".into(), params_of(&id, inner, objects)?);
@@ -1214,6 +1333,12 @@ fn agent_schema(command: &str, schema: &mut Map<String, Value>) {
         if let Some(page) = node.get_mut("properties").and_then(|properties| properties.get_mut("page")) {
             *page = json!({ "type": "string", "description": "The page's id (\"page:…\")." });
         }
+        // An anchor is its page and point, a point its x and y: another member is refused, not
+        // ignored.
+        node.insert("additionalProperties".into(), json!(false));
+        if let Some(point) = node.get_mut("properties").and_then(|properties| properties.get_mut("point")).and_then(Value::as_object_mut) {
+            point.insert("additionalProperties".into(), json!(false));
+        }
     }
     if let Some(actions) =
         schema.get_mut("actions").and_then(|node| node.get_mut("items")).and_then(|items| items.get_mut("properties")).and_then(Value::as_object_mut)
@@ -1490,6 +1615,36 @@ mod tests {
         let batch = json!({ "steps": [{ "command": "link.edit", "params": { "page": "page:p1", "index": 1, "url": "https://example.com" } }] });
         let refused = params("edit.batch", batch, &objects).err().unwrap_or_default();
         assert!(refused.contains("`page` of link.edit") || refused.contains("`index` of link.edit"), "{refused}");
+    }
+
+    /// The kit's own check is an allow-list (agent-interface standard, section 4): every engine
+    /// command is in exactly one of the agent's set ([`OFFERED`]), the shared list ([`SHARED`]) or
+    /// `agent.editorOnly`; every listed command is the engine's; a closed one is not allowed, and a
+    /// command in no list is refused.
+    #[test]
+    fn every_engine_command_is_in_exactly_one_list() {
+        use kition_kit::KitDocument;
+        let closed: BTreeSet<&str> = EDITOR_ONLY.iter().map(|(key, _)| key.as_str()).collect();
+        let doc = crate::PdfDocument::create("Untitled.pdf", 612, 792).unwrap_or_else(|error| panic!("{error}"));
+        let engine: BTreeSet<String> = doc.commands().into_iter().map(|command| command.id).collect();
+        let mut wrong = Vec::new();
+        for id in &engine {
+            let id = id.as_str();
+            let lists = [OFFERED.contains(&id), SHARED.contains(&id), closed.contains(id)];
+            if lists.iter().filter(|listed| **listed).count() != 1 {
+                wrong.push(format!("{id}: {lists:?} (offered, shared, editorOnly)"));
+            }
+        }
+        for id in OFFERED.iter().chain(SHARED).chain(closed.iter()) {
+            if !engine.contains(*id) {
+                wrong.push(format!("{id}: listed, but no engine command"));
+            }
+        }
+        wrong.extend(closed.iter().filter(|id| allowed(id)).map(|id| format!("{id}: closed and allowed")));
+        assert!(wrong.is_empty(), "{} commands:\n{}", wrong.len(), wrong.join("\n"));
+        assert!(refuse_unoffered("page.notInTheEngine").is_err_and(|error| error.contains("not offered to agents")));
+        assert!(refuse_unoffered("edit.find").is_err_and(|error| error.contains("text.find")));
+        assert!(refuse_unoffered("comment.list").is_ok());
     }
 
     #[test]

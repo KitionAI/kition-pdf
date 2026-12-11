@@ -688,8 +688,13 @@ impl Reader {
                 }
                 json!(out)
             }
-            // The document's information dictionary (`/Info`).
-            "info" => json!(self.cos.trailer().get(b"Info").map(|info| deep(&self.cos, info))),
+            // The document's information dictionary (`/Info`), less the time of the last change
+            // (`/ModDate`), which every program's save stamps: a write of the metadata rests on the
+            // metadata, not on when another program last saved.
+            "info" => json!(self.cos.trailer().get(b"Info").and_then(|info| self.cos.dict(info)).map(|mut info| {
+                info.remove(b"ModDate");
+                deep(&self.cos, &kition_pdf_cos::Object::Dict(info))
+            })),
             // How the document opens: its page mode and layout, viewer preferences, language and
             // the page and magnification it opens at (the page by its object number).
             "view" => {

@@ -108,6 +108,7 @@
       "file.inspect": "the pdf_inspect tool for the document, file.properties for its facts and metadata",
       "file.new": "the pdf_create tool, which file.properties names",
       "file.print": "nothing: printing is the host's; file.render shows a page",
+      "file.render": false,
       "page.render": "file.render {page, maxSize}",
       "comment.previewImage": "file.render {page, maxSize}",
       "text.select": "text.extract {pages, area}",

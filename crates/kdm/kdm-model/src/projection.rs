@@ -870,7 +870,12 @@ pub fn project_keyed(doc: &Document, key: &dyn Fn(u32) -> String) -> Projection 
                 _ => "left",
             }),
         );
-        f.insert("actions".into(), json!(kition_kit::session::sha256_hex(format!("{:?} {:?}", field.actions, field.button).as_bytes())));
+        // What its widget does on a trigger (`/A`, `/AA`: form.setActions) counts as its actions too.
+        let triggers = field.widgets.first().and_then(|widget| doc.get(widget.obj).as_dict().cloned()).map(|widget| {
+            let resolved = |key: &[u8]| widget.get(key).map(|action| (*doc.resolve(action)).clone());
+            format!("{:?} {:?}", resolved(b"A"), resolved(b"AA"))
+        });
+        f.insert("actions".into(), json!(kition_kit::session::sha256_hex(format!("{:?} {:?} {triggers:?}", field.actions, field.button).as_bytes())));
         let widgets: Vec<Value> = field
             .widgets
             .iter()
