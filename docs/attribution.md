@@ -4,7 +4,7 @@
 
 Every asset Kition PDF includes, bundles or uses to build its published material, with its author, source and licence. The policy is in [development.md](development.md#asset-policy). The machine-readable list, with SHA-256 hashes, is [attribution.toml](attribution.toml). Licence texts are kept beside the assets and summarised in [NOTICE](../NOTICE).
 
-## In this repository (67)
+## In this repository (68)
 
 | Asset | Title | Author | Licence | Source | Used for |
 |---|---|---|---|---|---|
@@ -58,6 +58,7 @@ Every asset Kition PDF includes, bundles or uses to build its published material
 | `conformance/check-page-count-mismatch.pdf` | KHP conformance fixture check-page-count-mismatch.pdf | Kition authors | Apache-2.0 | Contributor-original: written by bindings/wasm/examples/checks.rs (hand-written PDF objects; check-restricted.pdf through the kit's file.protect tool; previews rendered by the kit's engine) | khp check and agent/checks.json fixtures (bindings/wasm/tests/checks.rs) |
 | `conformance/check-required-field-empty.pdf` | KHP conformance fixture check-required-field-empty.pdf | Kition authors | Apache-2.0 | Contributor-original: written by bindings/wasm/examples/checks.rs (hand-written PDF objects; check-restricted.pdf through the kit's file.protect tool; previews rendered by the kit's engine) | khp check and agent/checks.json fixtures (bindings/wasm/tests/checks.rs) |
 | `conformance/check-restricted.pdf` | KHP conformance fixture check-restricted.pdf | Kition authors | Apache-2.0 | Contributor-original: written by bindings/wasm/examples/checks.rs (hand-written PDF objects; check-restricted.pdf through the kit's file.protect tool; previews rendered by the kit's engine) | khp check and agent/checks.json fixtures (bindings/wasm/tests/checks.rs) |
+| `conformance/check-scripts-not-run.pdf` | KHP conformance fixture check-scripts-not-run.pdf | Kition authors | Apache-2.0 | Contributor-original: written by bindings/wasm/examples/checks.rs (hand-written PDF objects; check-restricted.pdf through the kit's file.protect tool; previews rendered by the kit's engine) | khp check and agent/checks.json fixtures (bindings/wasm/tests/checks.rs) |
 | `conformance/check-text-too-long.pdf` | KHP conformance fixture check-text-too-long.pdf | Kition authors | Apache-2.0 | Contributor-original: written by bindings/wasm/examples/checks.rs (hand-written PDF objects; check-restricted.pdf through the kit's file.protect tool; previews rendered by the kit's engine) | khp check and agent/checks.json fixtures (bindings/wasm/tests/checks.rs) |
 | `conformance/check-truncated.pdf` | KHP conformance fixture check-truncated.pdf | Kition authors | Apache-2.0 | Contributor-original: written by bindings/wasm/examples/checks.rs (hand-written PDF objects; check-restricted.pdf through the kit's file.protect tool; previews rendered by the kit's engine) | khp check and agent/checks.json fixtures (bindings/wasm/tests/checks.rs) |
 | `conformance/expected/basic.png` | Expected preview of conformance/basic.pdf (basic.png) | Kition authors | Apache-2.0 | Contributor-original: written by bindings/wasm/examples/checks.rs (hand-written PDF objects; check-restricted.pdf through the kit's file.protect tool; previews rendered by the kit's engine) | khp check and agent/checks.json fixtures (bindings/wasm/tests/checks.rs) |
