@@ -80,15 +80,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "330a5ed07fa54e4702c9d6c4174f74427fc0ef6e214bbd677ae50a5099946470"
 
 [[package]]
-name = "arbitrary"
-version = "1.5.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "3bc62ac97cc33321f50863d514c3bc38a453947a8f9e781137e47c7401020aed"
-dependencies = [
- "derive_arbitrary",
-]
-
-[[package]]
 name = "arrayvec"
 version = "0.7.8"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -318,6 +309,12 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "4e7648175b45a9a48536d676f68d918270699102aa8dab5496df06904c914600"
 
 [[package]]
+name = "cfg_aliases"
+version = "0.2.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "f079e83a288787bcd14a6aea84cee5c87a67c5a3e660c30f557a3d24761b3527"
+
+[[package]]
 name = "chacha20"
 version = "0.10.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -384,6 +381,15 @@ name = "const-oid"
 version = "0.10.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "a6ef517f0926dd24a1582492c791b6a4818a4d94e789a334894aa15b0d12f55c"
+
+[[package]]
+name = "constant_time_eq"
+version = "0.6.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "144e7f1de087984240b7816d47f698b414979faa6f40839c5b86d6bd47db57b7"
+dependencies = [
+ "rustversion",
+]
 
 [[package]]
 name = "core-foundation"
@@ -574,17 +580,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "derive_arbitrary"
-version = "1.5.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "1b034bd7d5f032402a2479444dcc6f74e36a03f31854d41680fb240ef682a1ac"
-dependencies = [
- "proc-macro2",
- "quote",
- "syn 3.0.6",
-]
-
-[[package]]
 name = "des"
 version = "0.9.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -643,9 +638,9 @@ dependencies = [
 
 [[package]]
 name = "ecdsa"
-version = "0.17.0"
+version = "0.17.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "c0681a4fc24c767085329728d8dfba959af91228aa4610cca4f8ce317ba46ae0"
+checksum = "b31635845eb6b8be1cc614f7362b617641f5cac177e88da15cc759461c832d53"
 dependencies = [
  "der",
  "digest 0.11.3",
@@ -686,9 +681,9 @@ checksum = "252afb9ae5eaa683babdc6a068b3f5726eb19e05070c731f9b2a23a7c3e8ed34"
 
 [[package]]
 name = "elliptic-curve"
-version = "0.14.1"
+version = "0.14.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "9d65aa39b3a5c1c9c1b745c9a019234bb7a21b77abcb4f4d266d706e2d577d65"
+checksum = "900f37e7e18d74a2347389af6cd69e3a30d5cc9e697f40004865679aa75e9c7c"
 dependencies = [
  "base16ct",
  "crypto-bigint",
@@ -1467,7 +1462,7 @@ dependencies = [
 [[package]]
 name = "kition-headless"
 version = "0.2.1"
-source = "git+https://github.com/KitionAI/kition-sdk?rev=942c4e3e77d8b879e4fd8f63b29844a1406b50e7#942c4e3e77d8b879e4fd8f63b29844a1406b50e7"
+source = "git+https://github.com/KitionAI/kition-sdk?rev=1643a2a27dbf34a10f7acc92af193c45f6757bc3#1643a2a27dbf34a10f7acc92af193c45f6757bc3"
 dependencies = [
  "kition-kit",
  "kition-kit-host",
@@ -1480,7 +1475,7 @@ dependencies = [
 [[package]]
 name = "kition-kdm"
 version = "0.2.1"
-source = "git+https://github.com/KitionAI/kition-sdk?rev=942c4e3e77d8b879e4fd8f63b29844a1406b50e7#942c4e3e77d8b879e4fd8f63b29844a1406b50e7"
+source = "git+https://github.com/KitionAI/kition-sdk?rev=1643a2a27dbf34a10f7acc92af193c45f6757bc3#1643a2a27dbf34a10f7acc92af193c45f6757bc3"
 dependencies = [
  "serde",
  "serde_json",
@@ -1492,7 +1487,7 @@ dependencies = [
 [[package]]
 name = "kition-kit"
 version = "0.2.1"
-source = "git+https://github.com/KitionAI/kition-sdk?rev=942c4e3e77d8b879e4fd8f63b29844a1406b50e7#942c4e3e77d8b879e4fd8f63b29844a1406b50e7"
+source = "git+https://github.com/KitionAI/kition-sdk?rev=1643a2a27dbf34a10f7acc92af193c45f6757bc3#1643a2a27dbf34a10f7acc92af193c45f6757bc3"
 dependencies = [
  "js-sys",
  "kition-kdm",
@@ -1506,7 +1501,7 @@ dependencies = [
 [[package]]
 name = "kition-kit-host"
 version = "0.2.1"
-source = "git+https://github.com/KitionAI/kition-sdk?rev=942c4e3e77d8b879e4fd8f63b29844a1406b50e7#942c4e3e77d8b879e4fd8f63b29844a1406b50e7"
+source = "git+https://github.com/KitionAI/kition-sdk?rev=1643a2a27dbf34a10f7acc92af193c45f6757bc3#1643a2a27dbf34a10f7acc92af193c45f6757bc3"
 dependencies = [
  "hex",
  "kition-kit-process-protocol",
@@ -1523,7 +1518,7 @@ dependencies = [
 [[package]]
 name = "kition-kit-process-protocol"
 version = "0.2.1"
-source = "git+https://github.com/KitionAI/kition-sdk?rev=942c4e3e77d8b879e4fd8f63b29844a1406b50e7#942c4e3e77d8b879e4fd8f63b29844a1406b50e7"
+source = "git+https://github.com/KitionAI/kition-sdk?rev=1643a2a27dbf34a10f7acc92af193c45f6757bc3#1643a2a27dbf34a10f7acc92af193c45f6757bc3"
 dependencies = [
  "serde",
  "serde_json",
@@ -1534,7 +1529,7 @@ dependencies = [
 [[package]]
 name = "kition-kit-server"
 version = "0.2.1"
-source = "git+https://github.com/KitionAI/kition-sdk?rev=942c4e3e77d8b879e4fd8f63b29844a1406b50e7#942c4e3e77d8b879e4fd8f63b29844a1406b50e7"
+source = "git+https://github.com/KitionAI/kition-sdk?rev=1643a2a27dbf34a10f7acc92af193c45f6757bc3#1643a2a27dbf34a10f7acc92af193c45f6757bc3"
 dependencies = [
  "kition-kdm",
  "kition-kit-process-protocol",
@@ -1547,7 +1542,7 @@ dependencies = [
 [[package]]
 name = "kition-kits"
 version = "0.2.1"
-source = "git+https://github.com/KitionAI/kition-sdk?rev=942c4e3e77d8b879e4fd8f63b29844a1406b50e7#942c4e3e77d8b879e4fd8f63b29844a1406b50e7"
+source = "git+https://github.com/KitionAI/kition-sdk?rev=1643a2a27dbf34a10f7acc92af193c45f6757bc3#1643a2a27dbf34a10f7acc92af193c45f6757bc3"
 dependencies = [
  "base64",
  "hex",
@@ -1571,7 +1566,7 @@ dependencies = [
 [[package]]
 name = "kition-office-core"
 version = "0.1.0"
-source = "git+https://github.com/KitionAI/kition-sdk?rev=942c4e3e77d8b879e4fd8f63b29844a1406b50e7#942c4e3e77d8b879e4fd8f63b29844a1406b50e7"
+source = "git+https://github.com/KitionAI/kition-sdk?rev=1643a2a27dbf34a10f7acc92af193c45f6757bc3#1643a2a27dbf34a10f7acc92af193c45f6757bc3"
 dependencies = [
  "kition-kdm",
  "kurbo",
@@ -2131,6 +2126,18 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "743fb55ba31b18fb1ecef6bdc9aa2743314978ac084044301a7eee33fb99a20d"
 
 [[package]]
+name = "nix"
+version = "0.32.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "77730ed34f01f4990cb2ea67fec715ecebc6fab9a6396cf83c5529b13f581bdc"
+dependencies = [
+ "bitflags 2.13.2",
+ "cfg-if",
+ "cfg_aliases",
+ "libc",
+]
+
+[[package]]
 name = "nom"
 version = "8.0.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2283,9 +2290,9 @@ dependencies = [
 
 [[package]]
 name = "p521"
-version = "0.14.0"
+version = "0.14.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "4ad64cc32c2dc466317c12ee5853e61f159f9eab1fe7efade0395dc2e7b43449"
+checksum = "8e6634cd83c1e13e476d1ffefb06c9c070ec60c3f556cd6f5191fe495759dc08"
 dependencies = [
  "base16ct",
  "ecdsa",
@@ -3403,7 +3410,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "32497e9a4c7b38532efcdebeef879707aa9f794296a4f0244f6f69e9bc8574bd"
 dependencies = [
  "fastrand",
- "getrandom 0.4.3",
+ "getrandom 0.3.4",
  "once_cell",
  "rustix",
  "windows-sys 0.52.0",
@@ -3555,6 +3562,12 @@ checksum = "db97caf9d906fbde555dd62fa95ddba9eecfd14cb388e4f491a66d74cd5fb79a"
 dependencies = [
  "once_cell",
 ]
+
+[[package]]
+name = "typed-path"
+version = "0.13.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "9ce898823d8cd0f028662d2f349694b1af0a5cc9be83f1d213a00d3147445e1e"
 
 [[package]]
 name = "typeid"
@@ -4045,6 +4058,20 @@ name = "zeroize"
 version = "1.9.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "e13c156562582aa81c60cb29407084cdb54c4164760106ab78e6c5b0858cf64e"
+dependencies = [
+ "zeroize_derive",
+]
+
+[[package]]
+name = "zeroize_derive"
+version = "1.5.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "3c50655cbb0fe3fc43170059e702f1ce5e19b84cec58dc87b037a09935c2f328"
+dependencies = [
+ "proc-macro2",
+ "quote",
+ "syn 2.0.119",
+]
 
 [[package]]
 name = "zerotrie"
@@ -4081,15 +4108,21 @@ dependencies = [
 
 [[package]]
 name = "zip"
-version = "3.0.0"
+version = "9.9.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "12598812502ed0105f607f941c386f43d441e00148fce9dec3ca5ffb0bde9308"
+checksum = "07db37dec4a7c468df4723fba4cadb4822d1d0f10dbea367100b6a6881b2a9c9"
 dependencies = [
- "arbitrary",
+ "constant_time_eq",
  "crc32fast",
  "flate2",
+ "getrandom 0.4.3",
  "indexmap",
+ "libc",
  "memchr",
+ "nix",
+ "typed-path",
+ "windows-sys 0.61.2",
+ "zeroize",
  "zopfli",
 ]
 
