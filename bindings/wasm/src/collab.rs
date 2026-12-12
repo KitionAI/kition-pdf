@@ -143,9 +143,11 @@ impl PdfDocument {
             crate::agent::refuse_unoffered(command)?;
         }
         let previous = self.auto.session_mut().set_origin(Some(origin.clone()));
-        // The forms of the catalogue this process offers: a process that serves agents only lists
-        // and takes ids; in the page, every caller writes the editor's forms its catalogue lists.
-        let agent = crate::agent::agents_only();
+        // The agent's forms (ids) for an agent's call, in the page too (kition-sdk 8dfc553: an
+        // agent's steps through the person's editor, and on its draft, arrive with an agent
+        // origin), and for every call of a process that serves agents only; a person or the host
+        // in the page writes the editor's forms its catalogue lists.
+        let agent = crate::agent::agents_only() || origin.kind == kition_kit::kdm::OriginKind::Agent;
         let result = if agent { self.execute_for_agent(command, params) } else { self.execute(command, params) };
         self.auto.session_mut().set_origin(previous);
         result
@@ -438,7 +440,9 @@ mod tests {
     fn execute_as_records_the_given_origin() {
         let mut doc = PdfDocument::open("Report.pdf", &fixture()).unwrap();
         let agent = Origin::agent("agent:test");
-        doc.execute_as("comment.add", json!({ "page": 1, "kind": "note", "at": [10, 10], "body": "agent" }), &agent).unwrap();
+        // The agent names the page by its id, as its read gives it (the agent's form).
+        let page = doc.agent_inspect().unwrap()["pages"][0]["id"].clone();
+        doc.execute_as("comment.add", json!({ "anchor": { "page": page, "point": { "x": 10, "y": 10 } }, "body": "agent" }), &agent).unwrap();
         assert_eq!(comment_count(&mut doc), 1);
         // Engine rule E14a: canUndo is the person's, who has no step; the agent's undo takes it back.
         assert!(!doc.can_undo());

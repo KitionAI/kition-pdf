@@ -859,81 +859,35 @@ impl KitDocument for PdfDocument {
     /// (`viewRotation`, degrees clockwise: `view.rotate`), and the first pages' text (`text`:
     /// [`PdfDocument::inspect_text`]).
     fn inspect(&self) -> Result<Value, String> {
-        let doc = self.doc().ok_or("the document is not open")?;
-        let mut rows = vec![0; doc.info.pages.len()];
-        for (row, pages) in self.layout.rows(doc.info.pages.len()).iter().enumerate() {
-            for page in pages {
-                if let Some(slot) = rows.get_mut(*page) {
-                    *slot = row;
-                }
-            }
-        }
-        let pages: Vec<Value> = self
-            .areas()
-            .iter()
-            .zip(&doc.info.pages)
-            .enumerate()
-            .map(|(index, (area, page))| {
-                json!({ "index": index, "label": page.label, "row": rows.get(index).copied().unwrap_or(index), "area": { "x": area.x, "y": area.y, "width": area.w, "height": area.h } })
-            })
-            .collect();
-        let inspected = json!({
-            "name": doc.display_name(),
-            "pages": pages,
-            "editable": doc.editable(),
-            "readOnlyReason": doc.read_only_reason,
-            "formFields": doc.form.len(),
-            "navigation": navigation_name(doc.initial_view().navigation),
-            "canUndo": doc.can_undo().is_some(),
-            "canRedo": doc.can_redo().is_some(),
-            "viewRotation": u32::from(self.view_turns()) * 90,
-            "layout": self.layout_answer(),
-            "text": self.inspect_text(doc),
-        });
+        let inspected = self.inspect_editor()?;
         // An agent reads each page by its id ([`agent::inspected`]).
         Ok(if agent::agents_only() { agent::inspected(inspected, &self.objects()) } else { inspected })
     }
 
+    /// The document as an agent reads it through the person's editor (`ai/inspect`, the page's
+    /// `agentInspect`): each page by its id, as the headless `kition-pdf` serves it
+    /// ([`agent::inspected`]), without the editor's canvas layout and view.
+    fn agent_inspect(&self) -> Result<Value, String> {
+        Ok(agent::inspected(self.inspect_editor()?, &self.objects()))
+    }
+
     fn commands(&self) -> Vec<KitCommand> {
-        let mut commands: Vec<KitCommand> = self
-            .tools()
-            .map(|tool| {
-                let menu = menu_of(tool.name).map(|menu| vec![menu.to_owned()]);
-                KitCommand {
-                    id: command_id(tool.name).to_owned(),
-                    title: tool.title.to_owned(),
-                    description: tool.description.to_owned(),
-                    menu,
-                    shortcut: match tool.name {
-                        "edit_undo" => Some("Cmd+Z".into()),
-                        "edit_redo" => Some("Cmd+Shift+Z".into()),
-                        _ => None,
-                    },
-                    params: Some(tool.description.to_owned()),
-                    schema: Some(tool_schema(tool)),
-                    // The tools document their results in prose (`description`), not as a schema.
-                    output_schema: None,
-                    keywords: Vec::new(),
-                    mutates: !tool.read_only,
-                    enabled: match tool.name {
-                        "edit_undo" => self.doc().is_some_and(|doc| doc.can_undo().is_some()),
-                        "edit_redo" => self.doc().is_some_and(|doc| doc.can_redo().is_some()),
-                        _ => self.enabled(tool),
-                    },
-                    ..KitCommand::default()
-                }
-            })
-            .collect();
-        commands.push(view::command());
-        commands.push(layout::command());
-        kition_kit::files::declare(&mut commands, files::FILES);
-        describe::describe(&mut commands);
-        for command in &mut commands {
-            mark_addresses(command);
-        }
+        let mut commands = self.engine_commands();
         if agent::agents_only() {
             agent::offer(&mut commands);
         }
+        commands
+    }
+
+    /// The commands an agent is offered through the person's editor (`ai/commands`, the page's
+    /// `agentCommands`): the allow-list ([`agent::OFFERED`]) in the agent's forms, as the headless
+    /// `kition-pdf` lists them; never the editor's own (`agent.editorOnly`). Its steps arrive as
+    /// `executeAs` with an agent origin and run in the agent's face there
+    /// ([`PdfDocument::execute_as`]), on the document and on a draft alike.
+    fn agent_commands(&self) -> Vec<KitCommand> {
+        let mut commands = self.engine_commands();
+        commands.retain(|command| agent::allowed(&command.id));
+        agent::offer(&mut commands);
         commands
     }
 
@@ -979,6 +933,89 @@ impl KitDocument for PdfDocument {
             self.saved.borrow_mut().take();
             self.saved_revision.set(None);
         }
+    }
+}
+
+impl PdfDocument {
+    /// The document as the person's editor reads it ([`KitDocument::inspect`]): its pages (with
+    /// where each lies on the canvas, as the view shows it), whether it can be edited, undone, and
+    /// redone, the panel it asks to open with, the view's rotation and layout, and the first pages'
+    /// text.
+    fn inspect_editor(&self) -> Result<Value, String> {
+        let doc = self.doc().ok_or("the document is not open")?;
+        let mut rows = vec![0; doc.info.pages.len()];
+        for (row, pages) in self.layout.rows(doc.info.pages.len()).iter().enumerate() {
+            for page in pages {
+                if let Some(slot) = rows.get_mut(*page) {
+                    *slot = row;
+                }
+            }
+        }
+        let pages: Vec<Value> = self
+            .areas()
+            .iter()
+            .zip(&doc.info.pages)
+            .enumerate()
+            .map(|(index, (area, page))| {
+                json!({ "index": index, "label": page.label, "row": rows.get(index).copied().unwrap_or(index), "area": { "x": area.x, "y": area.y, "width": area.w, "height": area.h } })
+            })
+            .collect();
+        let inspected = json!({
+            "name": doc.display_name(),
+            "pages": pages,
+            "editable": doc.editable(),
+            "readOnlyReason": doc.read_only_reason,
+            "formFields": doc.form.len(),
+            "navigation": navigation_name(doc.initial_view().navigation),
+            "canUndo": doc.can_undo().is_some(),
+            "canRedo": doc.can_redo().is_some(),
+            "viewRotation": u32::from(self.view_turns()) * 90,
+            "layout": self.layout_answer(),
+            "text": self.inspect_text(doc),
+        });
+        Ok(inspected)
+    }
+
+    /// Every command of the engine in the editor's forms: [`KitDocument::commands`] of the page,
+    /// and what [`KitDocument::agent_commands`] narrows to the agent's.
+    fn engine_commands(&self) -> Vec<KitCommand> {
+        let mut commands: Vec<KitCommand> = self
+            .tools()
+            .map(|tool| {
+                let menu = menu_of(tool.name).map(|menu| vec![menu.to_owned()]);
+                KitCommand {
+                    id: command_id(tool.name).to_owned(),
+                    title: tool.title.to_owned(),
+                    description: tool.description.to_owned(),
+                    menu,
+                    shortcut: match tool.name {
+                        "edit_undo" => Some("Cmd+Z".into()),
+                        "edit_redo" => Some("Cmd+Shift+Z".into()),
+                        _ => None,
+                    },
+                    params: Some(tool.description.to_owned()),
+                    schema: Some(tool_schema(tool)),
+                    // The tools document their results in prose (`description`), not as a schema.
+                    output_schema: None,
+                    keywords: Vec::new(),
+                    mutates: !tool.read_only,
+                    enabled: match tool.name {
+                        "edit_undo" => self.doc().is_some_and(|doc| doc.can_undo().is_some()),
+                        "edit_redo" => self.doc().is_some_and(|doc| doc.can_redo().is_some()),
+                        _ => self.enabled(tool),
+                    },
+                    ..KitCommand::default()
+                }
+            })
+            .collect();
+        commands.push(view::command());
+        commands.push(layout::command());
+        kition_kit::files::declare(&mut commands, files::FILES);
+        describe::describe(&mut commands);
+        for command in &mut commands {
+            mark_addresses(command);
+        }
+        commands
     }
 }
 

@@ -75,7 +75,9 @@ fn a_reread_keeps_the_sessions_undo_and_the_files_edit() {
 fn an_agents_undo_after_a_reread_keeps_the_other_programs_fill() {
     let mut live = PdfDocument::open(NAME, &fixture()).unwrap();
     let agent = Origin::agent("agent:test");
-    live.execute_as("comment.add", json!({ "page": 2, "kind": "note", "at": [10, 10], "body": "agent" }), &agent).unwrap();
+    // The agent names the page by its id, as its read gives it (the agent's form).
+    let page = live.agent_inspect().unwrap()["pages"][1]["id"].clone();
+    live.execute_as("comment.add", json!({ "anchor": { "page": page, "point": { "x": 10, "y": 10 } }, "body": "agent" }), &agent).unwrap();
     let saved = live.save(None).unwrap();
     live.mark_saved();
     let (_, fresh) = reread(&saved, |other| {
