@@ -42,7 +42,7 @@
     "test:dash-unit": "node --test tests/dash-support.test.mjs"
   },
   "dependencies": {
-    "@kition/sdk": "npm:@kitionstage/sdk@0.2.0-stage.23",
+    "@kition/sdk": "0.2.2",
     "@kition/tessera": "0.2.0",
     "react": "^19.3.1",
     "react-dom": "^19.3.1"
