@@ -47,6 +47,20 @@ fn note(page: u32, text: &str) -> Value {
     json!({ "page": page, "kind": "note", "at": [100, 100], "body": text })
 }
 
+/// The same note in the agent's form: the page by the id the agent's read gives it.
+fn agent_note(page: Value, text: &str) -> Value {
+    json!({ "anchor": { "page": page, "point": { "x": 100, "y": 100 } }, "body": text })
+}
+
+/// Page `n`'s id (1-based), as an agent reads it (`text.extract` names each page by its id).
+fn agent_page(kit: &mut Headless<PdfDocument>, id: &str, n: usize) -> Value {
+    let read =
+        kit.execute(id, "text.extract", serde_json::Map::new(), kition_kit_server::protocol::Origin::Agent).unwrap().result.unwrap_or(Value::Null);
+    let page = read["pages"][n - 1]["page"].clone();
+    assert!(page.as_str().is_some_and(|page| page.starts_with("page:")), "{read}");
+    page
+}
+
 /// The room's document, as a collaborator holds it.
 fn peer() -> PdfDocument {
     let mut doc = PdfDocument::create("Report.pdf", 612, 792).unwrap();
@@ -137,7 +151,8 @@ fn a_pdf_opens_from_its_exported_replica_with_its_base() {
     let folder = HostFolder::new(&root).unwrap();
     kit.set_host(folder.host());
     let opened = kit.open(OpenRequest { file: &folder.file("Report.pdf").unwrap(), read_only: false, create: None }).unwrap().id;
-    kit.execute(&opened, "comment.add", params(note(1, "from the agent")), Origin::Agent).unwrap();
+    let page = agent_page(&mut kit, &opened, 1);
+    kit.execute(&opened, "comment.add", params(agent_note(page, "from the agent")), Origin::Agent).unwrap();
 
     let exported = kit.model("model.export", json!({ "documentId": opened })).unwrap();
     assert!(exported["blobs"].is_string(), "the base PDF travels with the changes: {exported}");
@@ -163,7 +178,8 @@ fn a_pdf_opens_from_its_exported_replica_with_its_base() {
     );
 
     // The replica takes edits of its own and leaves the file's document alone.
-    kit.execute(&replica, "comment.add", params(note(2, "in the draft")), Origin::Agent).unwrap();
+    let page = agent_page(&mut kit, &replica, 2);
+    kit.execute(&replica, "comment.add", params(agent_note(page, "in the draft")), Origin::Agent).unwrap();
     let mut draft = notes(&mut saved(&mut kit, &replica));
     draft.sort();
     assert_eq!(draft, ["from the agent", "in the draft"]);

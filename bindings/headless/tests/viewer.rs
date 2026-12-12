@@ -82,12 +82,15 @@ fn a_viewer_reads_the_pages_text_from_inspect() {
     assert_eq!(page(1), "Budget for 2026\nSpending stays within the plan.", "{text}");
     assert_eq!(text["truncated"], json!(false), "{text}");
 
-    let extracted = kit
-        .execute(&id, "text.extract", params(json!({ "pages": [2] })), Origin::Agent)
+    // The agent reads every page's text, each page named by its id (its form; the editor's page
+    // numbers are not an agent's): the second page's is the one inspect gives.
+    let all = kit
+        .execute(&id, "text.extract", params(json!({})), Origin::Agent)
         .unwrap_or_else(|error| panic!("a viewer extracts the text: {error}"))
         .result
         .unwrap_or(Value::Null);
-    assert_eq!(extracted["pages"][0]["text"].as_str().map(str::trim), Some(page(1).as_str()), "inspect and text.extract read the same words");
+    assert!(all["pages"][1]["page"].as_str().is_some_and(|page| page.starts_with("page:")), "{all}");
+    assert_eq!(all["pages"][1]["text"].as_str().map(str::trim), Some(page(1).as_str()), "inspect and text.extract read the same words");
 
     let again = kit.describe(&id).unwrap();
     assert_eq!((again.summary, Value::Object(again.state)), (described.summary, Value::Object(described.state)), "reading changes nothing");

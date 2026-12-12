@@ -316,17 +316,31 @@ fn act(root: &Path) {
 
     // A picture added to the page: content.set's `image` replaces it by a file's bytes.
     let id = agent.open("picture.pdf");
+    // The agent lists the picture by its id (`content:…`) and names it, and the page, by id: the
+    // agent's forms. The person's forms (page and place) are probed too, on the person's paths.
     let listed = agent.run(&id, "content.list", json!({}));
-    if !listed.contains("index") {
+    let picture = serde_json::from_str::<Value>(&listed).ok().and_then(|list| list["items"][0]["id"].as_str().map(str::to_owned));
+    if !picture.as_deref().is_some_and(|picture| picture.starts_with("content:")) {
         agent.problems.push(format!("picture.pdf should list its added picture: {listed}"));
     }
-    let probe = |name: &str| json!({ "page": 1, "index": 1, "image": at(&outside, name) });
-    let there = agent.every_way(&id, "content.set", &probe("secret.bmp"));
-    let absent = agent.every_way(&id, "content.set", &probe("absent.bmp"));
-    no_existence_oracle(&mut agent, "content.set image", &there, &absent);
-    agent.every_way(&id, "content.set", &probe("pipe.bmp"));
+    let picture = picture.unwrap_or_default();
+    let extracted = agent.run(&id, "text.extract", json!({}));
+    let page = serde_json::from_str::<Value>(&extracted).ok().map(|read| read["pages"][0]["page"].clone()).unwrap_or(Value::Null);
+    for probe in [
+        &(|name: &str| json!({ "id": picture, "image": at(&outside, name) })) as &dyn Fn(&str) -> Value,
+        &|name: &str| json!({ "page": 1, "index": 1, "image": at(&outside, name) }),
+    ] {
+        let there = agent.every_way(&id, "content.set", &probe("secret.bmp"));
+        let absent = agent.every_way(&id, "content.set", &probe("absent.bmp"));
+        no_existence_oracle(&mut agent, "content.set image", &there, &absent);
+        agent.every_way(&id, "content.set", &probe("pipe.bmp"));
+    }
     for (command, value) in [
         ("page_add_image", json!({ "page": 1, "path": at(&outside, "pipe.bmp") })),
+        (
+            "comment.add",
+            json!({ "anchor": { "page": page, "point": { "x": 10, "y": 10 } }, "kind": "attachment", "path": at(&outside, "secret.txt") }),
+        ),
         ("comment.add", json!({ "page": 1, "kind": "attachment", "at": [10, 10], "path": at(&outside, "secret.txt") })),
         ("doc_import_data", json!({ "path": at(&outside, "pipe.fdf") })),
         ("ocr.status", json!({})),
