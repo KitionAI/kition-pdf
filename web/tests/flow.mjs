@@ -28,7 +28,9 @@ const until = async (check, tries = 60) => {
   return false
 }
 const inspect = () => page.evaluate(async () => window.devHost.connection().ai.inspect())
-const details = async () => (await inspect()).details
+// The editor's own state (where each page lies on the canvas): its development hook `pdfEditor`;
+// an agent's `ai/inspect` reads the agent's face, pages by id.
+const details = async () => page.frames().find((frame) => frame !== page.mainFrame()).evaluate(async () => (await window.pdfEditor?.inspected())?.details)
 
 try {
   await page.goto(`${origin}/dev.html?modes=classic&locale=zh-CN`)
@@ -138,7 +140,9 @@ try {
   await until(async () => (await ask('form.listFields')).fields[0].value === 'Ada')
   step('fills a form field', (await ask('form.listFields')).fields[0].value === 'Ada')
 
-  const run = await page.evaluate(async () => window.devHost.connection().ai.run([{ command: 'bookmark.add', params: { page: 1, title: 'Agent' } }], false))
+  // The agent names the page by the id its read gives (its form; the editor's page number is not).
+  const first = (await inspect()).details.pages[0].id
+  const run = await page.evaluate(async (first) => window.devHost.connection().ai.run([{ command: 'bookmark.add', params: { page: first, title: 'Agent' } }], false), first)
   await page.waitForTimeout(300)
   step('the agent edits the live document', run.completed[0].changed && (await page.evaluate(() => window.devHost.changes.at(-1).by)) === 'agent')
   await kit.getByTestId('pdf-save').click()

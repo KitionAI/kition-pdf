@@ -21,7 +21,7 @@ const lineMiddle = (i) => 792 - (690 - 15 * (i - 1)) - 4
 const comments = async () => ((await ask('comment.list')).threads ?? []).map(withCorners)
 const rotation = async () => (await inspect()).viewRotation
 const canUndo = async () => (await inspect()).canUndo
-const dirty = () => page.evaluate(async () => { const answer = await window.devHost.connection().ai.inspect(); return answer.dirty ?? answer.details?.dirty })
+const dirty = () => frame().evaluate(async () => { const answer = await window.pdfEditor?.inspected(); return answer?.dirty ?? answer?.details?.dirty })
 /** A user-space rectangle's middle as a page-local point (y down, a 792 pt tall page). */
 const middleOf = (rect) => [(rect[0] + rect[2]) / 2, 792 - (rect[1] + rect[3]) / 2]
 

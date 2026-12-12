@@ -22,16 +22,20 @@ export async function saveScenarios({ page, kit, bytes, manifest, result, snapsh
   const path = 'original-save-fixture.pdf'
   let frame, first, second, held, latest, annotated, rejectedAt, heldRevision
   const inspect = () => page.evaluate(() => window.devHost.connection().ai.inspect())
-  const ask = async (command, params = {}) => {
-    const answer = await page.evaluate(async ({ command, params }) => window.devHost.connection().ai.run([{ command, params }], false), { command, params })
+  // `host` runs a step as the host (`origin: 'system'`), in the editor's forms; without it the step
+  // is the agent's, which names pages by the ids its read gives.
+  const host = { origin: 'system' }
+  const ask = async (command, params = {}, options = {}) => {
+    const answer = await page.evaluate(async ({ command, params, options }) => window.devHost.connection().ai.run([{ command, params }], false, options), { command, params, options })
     assert.equal(answer.completed.length, 1, 'One requested command must complete')
     return answer.completed[0]
   }
-  const outline = async () => (await ask('bookmark.list', { limit: 1000 })).result.bookmarks.map(item => ({ title: item.title, page: item.page, children: item.children ?? [] }))
+  const outline = async () => (await ask('bookmark.list', { limit: 1000 }, host)).result.bookmarks.map(item => ({ title: item.title, page: item.page, children: item.children ?? [] }))
   const expected = count => Array.from({ length: count }, (_, index) => ({ title: `Original save bookmark ${index + 1}`, page: index + 1, children: [] }))
   const bookmarks = async count => assert.deepEqual(await outline(), expected(count))
   const add = async count => {
-    assert.equal((await ask('bookmark.add', { title: expected(count).at(-1).title, page: count })).changed, true)
+    const pageId = (await inspect()).details.pages[count - 1].id
+    assert.equal((await ask('bookmark.add', { title: expected(count).at(-1).title, page: pageId })).changed, true)
     assert.equal((await inspect()).dirty, true)
     await bookmarks(count)
   }
@@ -43,7 +47,8 @@ export async function saveScenarios({ page, kit, bytes, manifest, result, snapsh
     await page.waitForFunction(dirty => window.devHost.changes.at(-1)?.dirty === dirty, dirty)
   }
   const dimensions = async () => {
-    const info = await inspect()
+    // Where each page lies is the editor's state (its development hook `pdfEditor`).
+    const info = await frame.evaluate(() => window.pdfEditor?.inspected())
     assert.deepEqual(info.details.pages.map(item => [item.area.width, item.area.height]), manifest.pages.map(item => [item.width, item.height]))
   }
   const open = async data => {
@@ -84,7 +89,7 @@ export async function saveScenarios({ page, kit, bytes, manifest, result, snapsh
     try { const evidence = await action(); Object.assign(check, { status: 'passed', ...(evidence ?? {}) }) }
     catch (error) { Object.assign(check, { status: 'failed', error: safe(error) }); throw error }
   }
-  await run(0, async () => { await open(bytes); await bookmarks(0); assert.equal((await ask('comment.list')).result.threads.length, 0) })
+  await run(0, async () => { await open(bytes); await bookmarks(0); assert.equal((await ask('comment.list', {}, host)).result.threads.length, 0) })
   await run(1, async () => {
     // The bookmark is the agent's step (ai.run), so it is in the agent's undo scope (KitModel M12a,
     // engine rule E14a): the person's history, which inspect's canUndo and canRedo describe, has
@@ -151,7 +156,7 @@ export async function saveScenarios({ page, kit, bytes, manifest, result, snapsh
   await run(11, async () => { await open(latest.data); await bookmarks(4) })
   const annotation = { page: 1, frame: { x: 170, y: 150, width: 40, height: 30 }, width: 2, color: { rgb: '#ff0000' }, body: 'Original save rectangle' }
   const comment = async () => {
-    const comments = (await ask('comment.list')).result.threads
+    const comments = (await ask('comment.list', {}, host)).result.threads
     assert.equal(comments.length, 1)
     const item = comments[0]
     assert.equal(item.page, annotation.page); assert.equal(item.comments[0].body, annotation.body)
@@ -159,7 +164,7 @@ export async function saveScenarios({ page, kit, bytes, manifest, result, snapsh
     return { page: item.page, frame: item.frame, kind: item.kind, body: item.comments[0].body }
   }
   await run(12, async () => {
-    assert.equal((await ask('comment.add', { ...annotation, kind: 'rectangle' })).changed, true)
+    assert.equal((await ask('comment.add', { ...annotation, kind: 'rectangle' }, host)).changed, true)
     const observed = await comment(); await toolbarSave()
     annotated = await exported('annotation-rectangle', 4, latest, annotation)
     return { annotation: observed }

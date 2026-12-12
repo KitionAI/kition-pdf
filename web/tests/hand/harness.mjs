@@ -76,10 +76,12 @@ export async function openHand(script, which, { query = 'locale=en-US', autosave
     await page.waitForTimeout(600)
   }
 
-  // Reads, not a person's actions: the host's agent connection and the editor's own state.
-  const inspect = () => page.evaluate(async () => (await window.devHost.connection().ai.inspect()).details)
+  // Reads, not a person's actions: the editor's own state (its development hook `pdfEditor`, the
+  // engine's `inspect()`, as the editor reads it) and commands the host runs (`origin: 'system'`,
+  // in the editor's forms). An agent's `ai/inspect` and `ai/run` meet the kit's agent face instead.
+  const inspect = () => frame().evaluate(async () => (await window.pdfEditor?.inspected())?.details)
   const ask = (command, params = {}) => page.evaluate(async ([command, params]) => {
-    const answer = await window.devHost.connection().ai.run([{ command, params }], false)
+    const answer = await window.devHost.connection().ai.run([{ command, params }], false, { origin: 'system' })
     return answer.completed?.[0]?.result ?? answer
   }, [command, params])
   const pages = async () => (await inspect()).pages

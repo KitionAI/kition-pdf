@@ -15,7 +15,7 @@ const remote = (cmd, params) => page.evaluate(([cmd, params]) => window.remoteEd
 const version = () => page.evaluate(async () => Array.from(new Uint8Array(await window.devHost.connection().replica.version())))
 const outputs = () => page.evaluate(async () => {
   const { ai } = window.devHost.connection()
-  return [(await ai.preview(96)).png, (await ai.run([{ command: 'file.print', params: {} }], false)).completed[0].result.data]
+  return [(await ai.preview(96)).png, (await ai.run([{ command: 'file.print', params: {} }], false, { origin: 'system' })).completed[0].result.data]
 })
 try {
   await page.addInitScript(() => {

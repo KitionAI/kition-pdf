@@ -41,6 +41,8 @@ const until = async (check, message) => {
 const shown = async () => kit.getByTestId('pdf-comments-panel-thread').evaluateAll((threads) => threads.map((thread) => (thread.querySelector('[data-testid="pdf-comments-panel-thread-body"]')?.textContent ?? '').trim()))
 const showsText = async (text) => (await shown()).some((item) => item.endsWith(text))
 /** The comments' contents as the engine answers them, sorted (the draft's with `draft`). */
+/** Page `n`'s id (1-based), as the agent's read gives it: the agent's draft names pages by id. */
+const pageId = async (n) => (await page.evaluate(() => window.devHost.connection().ai.inspect())).details.pages[n - 1].id
 const contents = async (draft = false) => ((await run('comment.list', {}, draft ? { draft: true } : {})).threads ?? []).map((item) => item.comments[0]?.body ?? '').sort()
 const version = () => page.evaluate(() => window.devHost.connection().ai.version())
 const fileVersion = () => page.evaluate((path) => window.devHost.files.get(path)?.version ?? 0, path)
@@ -86,7 +88,7 @@ try {
 
   // a. The person comments; the agent's draft comments on another page and is compared.
   await noteByHand(1, 'Person first')
-  await run('comment.add', { page: 2, kind: 'note', at: [40, 40], body: 'From the draft' }, { draft: true })
+  await run('comment.add', { anchor: { page: await pageId(2), point: { x: 40, y: 40 } }, body: 'From the draft' }, { draft: true })
   assert.ok((await contents(true)).includes('From the draft'), 'the draft holds the agent\'s comment')
   const beforeCompare = await version()
   const comparison = await page.evaluate(() => window.devHost.connection().draft.compare({ maxSize: 256 }))
@@ -115,7 +117,7 @@ try {
   console.log(`PASS ${which}: one Undo takes the draft back, Redo brings it again`)
 
   // c. A draft and the person both comment on page 1: the merge is refused and says why.
-  await run('comment.add', { page: 1, kind: 'note', at: [60, 60], body: 'Draft same page' }, { draft: true })
+  await run('comment.add', { anchor: { page: await pageId(1), point: { x: 60, y: 60 } }, body: 'Draft same page' }, { draft: true })
   await noteByHand(1, 'Person same page')
   const listed = await shown()
   const at = await version()

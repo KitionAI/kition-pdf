@@ -40,6 +40,9 @@ const until = async (check, tries = 150) => {
   return false
 }
 const ask = (command, params = {}) => page.evaluate(async ([command, params]) => (await window.devHost.connection().ai.run([{ command, params }], false)).completed[0].result, [command, params])
+// The edits inside Kition are the host's (`origin: 'system'`, in the editor's forms); the reads are
+// the agent's, which name each comment by its typed id, the id of its replica object.
+const edit = (command, params = {}) => page.evaluate(async ([command, params]) => (await window.devHost.connection().ai.run([{ command, params }], false, { origin: 'system' })).completed[0].result, [command, params])
 const titles = async () => (await ask('bookmark.list', { limit: 1000 })).bookmarks.map((item) => item.title)
 const docId = () => page.evaluate(() => window.devHost.connection().replica.info())
 const version = () => page.evaluate(() => window.devHost.connection().ai.version())
@@ -84,9 +87,9 @@ try {
   await until(async () => Array.isArray(await titles()))
 
   // Edit and save inside Kition: a bookmark, then a comment whose replica objects are tracked.
-  await ask('bookmark.add', { page: 1, title: 'Inside' })
+  await edit('bookmark.add', { page: 1, title: 'Inside' })
   const before = await version()
-  await ask('comment.add', { page: 1, kind: 'note', at: [40, 40], body: 'kept' })
+  await edit('comment.add', { page: 1, kind: 'note', at: [40, 40], body: 'kept' })
   const first = await changesSince(before)
   const made = createdIds(first.changes)
   const keptId = async () => (await ask('comment.list')).threads.find((comment) => comment.comments[0].body === 'kept')?.id ?? null
@@ -112,7 +115,7 @@ try {
   step('the document keeps its replica id', (await docId()) === id, String(await docId()))
   step('the outside change moved the replica on', (await version()) !== before)
   // Edited and saved again, the replica it reopened with holds the objects made before the change.
-  await ask('bookmark.add', { page: 1, title: 'After' })
+  await edit('bookmark.add', { page: 1, title: 'After' })
   const stamp = await fileVersion()
   await kit.getByTestId('pdf-save').click()
   await until(async () => (await fileVersion()) > stamp)
@@ -126,7 +129,7 @@ try {
   // 2026-12-04) but starts another history, which does not hold the earlier version.
   await page.evaluate((bytes) => window.devHost.open('Sample.pdf', new Uint8Array(bytes).buffer), Array.from(changed))
   await until(async () => (await titles()).includes('Outside'))
-  await ask('bookmark.add', { page: 1, title: 'Alone' })
+  await edit('bookmark.add', { page: 1, title: 'Alone' })
   const alone = await changesSince(before)
   step('a file opened alone keeps its docId and has no earlier history', (await docId()) === id && alone.changes == null && (!alone.error || /history missing/.test(alone.error)), `${await docId()} ${why(alone)}`)
 } catch (error) {
