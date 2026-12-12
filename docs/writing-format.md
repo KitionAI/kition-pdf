@@ -27,7 +27,6 @@ Themes, layouts and every other parameter that takes one of a fixed list of valu
 
 | Parameter | Values | Commands |
 |---|---|---|
-| `action` | `move`, `rotate`, `flipHorizontal`, `flipVertical`, `replace`, `delete` | `image.edit` |
 | `align` | `left`, `center`, `right` | `form.setProps` |
 | `align` | `left`, `center`, `right`, `justify` | `page.addText`, `content.set`, `text.edit` |
 | `binding` | `left`, `right` | `file.setInitialView` |
@@ -56,7 +55,7 @@ Themes, layouts and every other parameter that takes one of a fixed list of valu
 | `pattern` | `phone`, `email`, `creditCard`, `ssn`, `date` | `redaction.mark` |
 | `printing` | `none`, `low`, `high` | `file.protect` |
 | `reviewState` | `none`, `accepted`, `rejected`, `cancelled`, `completed` | `comment.setReviewState` |
-| `rotation` | `0`, `90`, `180`, `270` | `form.setProps`, `content.set` |
+| `rotation` | `0`, `90`, `180`, `270` | `form.setProps`, `content.set`, `image.edit` |
 | `rule` | `primaryLanguage`, `title`, `tabOrder` | `accessibility.fix` |
 | `scope` | `person`, `agent` | `edit.undo`, `edit.redo` |
 | `spread` | `single`, `two`, `cover` | `view.setLayout` |
@@ -71,8 +70,8 @@ Defaults the engine states in its schemas (other defaults are named in the param
 
 | Command | Parameter | Default |
 |---|---|---|
-| `text.find` | `caseSensitive` | `false` |
-| `text.find` | `wholeWords` | `false` |
+| `text.find` | `matchCase` | `false` |
+| `text.find` | `wholeWord` | `false` |
 | `text.select` | `ends` | `false` |
 | `text.select` | `mode` | `"range"` |
 | `text.select` | `step` | `0` |
@@ -89,7 +88,7 @@ Defaults the engine states in its schemas (other defaults are named in the param
 
 ## Commands
 
-108 commands, by menu.
+109 commands, by menu.
 
 ### Document
 
@@ -98,7 +97,7 @@ Defaults the engine states in its schemas (other defaults are named in the param
 - `file.getHiddenInfo` (reads): What Remove Hidden Information would remove, by category (metadata, attachments, comments, formFields, hiddenText, hiddenLayers, bookmarks, linksActionsScripts, privateData) with counts. No parameters.
 - `file.removeHidden` (writes): Remove the listed categories (see file.getHiddenInfo), or every category when none are listed (Sanitize Document). Form fields are flattened so their values stay visible. The next save rewrites the whole file. Undoable until saved.
   - `categories` string[]
-- `file.protect` (writes): Encrypt the document (applied by the next doc_save, a full rewrite). openPassword is needed to open it. permissionsPassword is needed to change security and lifts the restrictions given by printing/changes/copy/accessibility; those restrictions (and their defaults) apply only when permissionsPassword is given. With openPassword alone the document is encrypted and everything stays allowed, so passing a restriction without permissionsPassword is an error. Passwords are never echoed back. Undoable.
+- `file.protect` (writes): Encrypt the document (written when the document is next saved, as a full rewrite). openPassword is needed to open it. permissionsPassword is needed to change security and lifts the restrictions given by printing/changes/copy/accessibility; those restrictions (and their defaults) apply only when permissionsPassword is given. With openPassword alone the document is encrypted and everything stays allowed, so passing a restriction without permissionsPassword is an error. Passwords are never echoed back. Undoable.
   - `accessibility` boolean, Allow screen readers to read the text (needs permissionsPassword; default true).
   - `changes` string, one of `none` | `pages` | `fillSign` | `commentFillSign` | `anyExceptExtract`, Needs permissionsPassword. Default none.
   - `compatibility` string, one of `aes-256` | `aes-128` | `rc4-128` | `rc4-40`, Default aes-256 (Acrobat X and later).
@@ -107,7 +106,7 @@ Defaults the engine states in its schemas (other defaults are named in the param
   - `openPassword` string, Required to open the document. On its own it restricts nothing. (minLength 1)
   - `permissionsPassword` string, Required to change security; enables printing/changes/copy/accessibility and their defaults. (minLength 1)
   - `printing` string, one of `none` | `low` | `high`, Needs permissionsPassword. Default high.
-- `file.unprotect` (writes): Remove password security (the document must have been opened with its permissions password, or have none). Applied by the next doc_save. Undoable. No parameters.
+- `file.unprotect` (writes): Remove password security (the document must have been opened with its permissions password, or have none). Written when the document is next saved. Undoable. No parameters.
 - `file.setHeaderFooter` (writes): Add a header and/or footer to pages. Text boxes: headerLeft/headerCenter/headerRight, footerLeft/footerCenter/footerRight. Tokens: <<1>> page number, <<n>> page count, <<1 of n>>, <<Page 1 of n>>, <<1/n>>, dates <<m/d/yyyy>> <<yyyy-mm-dd>> <<mmmm d, yyyy>> (and more), Bates <<Bates Number#6#1#PREFIX#SUFFIX>>. replace: true swaps out existing ones (Update). Undoable.
   - `color` object, {"rgb": "#RRGGBB"}.
   - `fontSize` number
@@ -117,7 +116,7 @@ Defaults the engine states in its schemas (other defaults are named in the param
   - `headerCenter` string
   - `headerLeft` string
   - `headerRight` string
-  - `margins` number[], Top, bottom, left, right in points (default 36, 36, 72, 72). (maxItems 4, minItems 4)
+  - `margins` object, The space between the page's edges and the header and footer text {left, top, right, bottom}, in points (default 72, 36, 72, 36).
   - `pages` integer[], 1-based page numbers to mark (default: all). (minItems 1)
   - `replace` boolean
   - `startNumber` integer, (minimum 1)
@@ -170,14 +169,14 @@ Defaults the engine states in its schemas (other defaults are named in the param
   - `magnification` number or string
   - `navigation` string, one of `page` | `bookmarks` | `pages` | `attachments` | `layers`
   - `page` integer, (minimum 1)
-- `file.auditSpace` (reads): How many bytes each kind of content takes and its share of the file (PDF Optimizer ▸ Audit space usage): images, content streams, fonts, forms, comments, structure, bookmarks, … and document overhead. No parameters.
+- `file.auditSpace` (reads): How many bytes each kind of content takes and its share of the file (from 0 to 1) (PDF Optimizer ▸ Audit space usage): images, content streams, fonts, forms, comments, structure, bookmarks, … and document overhead. No parameters.
 - `file.listRevisions` (reads): List the document's saved revisions (oldest first): each incremental update is one. Returns revision number, where it ends in the file and its size, and which signatures sign exactly that revision. No parameters.
 - `file.flatten` (writes): Merge comment and/or form field appearances into the page content, so they print and display everywhere but can no longer be edited. Undoable until saved.
   - `comments` boolean, Flatten comments. Default: true, or the opposite of fields when only fields is given.
   - `fields` boolean, Flatten form fields. Default: true, or the opposite of comments when only comments is given.
 - `file.inspect` (reads): With doc, return the document's details as file.properties answers them; otherwise return information for every open document (empty documents array when none are open). No parameters.
 - `file.print` (reads): The PDF to print, as the host's print dialog takes it: data (the document's current bytes in base64, with every edit, as Save would write them) and extension (pdf). With pages, only those pages. Changes nothing and does not save the document.
-  - `pages` string, The pages to print, a range of page numbers from 1 such as "1-3,5". Default: every page.
+  - `pages` integer[], 1-based page numbers to print (default: every page). (minItems 1)
 
 ### Pages
 
@@ -218,12 +217,12 @@ Defaults the engine states in its schemas (other defaults are named in the param
   - `width` number
 - `page.duplicate` (writes): Insert copies of pages after the last of them (fonts and images are shared, not copied). Undoable.
   - `pages` integer[], required, 1-based page numbers to duplicate. (minItems 1)
-- `page.setBox` (writes): Set a page box (crop by default; also trim, bleed, art, media) on pages: either margins in points from the media box [left, bottom, right, top], or an absolute frame {x, y, width, height} in points from the top-left of the displayed page. Omit both to reset the box to its default. Undoable.
+- `page.setBox` (writes): Set a page box (crop by default; also trim, bleed, art, media) on pages: either margins {left, top, right, bottom} in points from the media box (in the page's own space, before its rotation), or an absolute frame {x, y, width, height} in points from the top-left of the displayed page. Omit both to reset the box to its default. Undoable.
   - `frame` object, The box, on a single page. {x, y, width, height} in points from the top-left of the displayed page (y down).
-  - `margins` number[], (maxItems 4, minItems 4)
+  - `margins` object, Distances from the media box {left, top, right, bottom}, in the page's own space (before its rotation).
   - `pageBox` string, one of `crop` | `trim` | `bleed` | `art` | `media`
   - `pages` integer[], 1-based page numbers to change (default: all). (minItems 1)
-- `page.listImages` (reads): The raster images and grouped Form artwork a page draws (Edit a PDF): number, frame ({x, y, width, height}, top-left-origin points; image.edit move takes it), kind (image/form), pixelWidth and pixelHeight (the bitmap's size in px; 0 for forms) and resource name. Forms include nested graphics and are edited as a whole. Numbers count forms and images together in drawing order, so a page with forms numbers its images differently than before forms were listed: always take numbers from a fresh page.listImages call.
+- `page.listImages` (reads): The raster images and grouped Form artwork a page draws (Edit a PDF): number, frame ({x, y, width, height}, top-left-origin points), rotation, flipH and flipV (as image.edit takes them), kind (image/form), pixelWidth and pixelHeight (the bitmap's size in px; 0 for forms) and resource name. Forms include nested graphics and are edited as a whole. Numbers count forms and images together in drawing order, so a page with forms numbers its images differently than before forms were listed: always take numbers from a fresh page.listImages call.
   - `page` integer, required, (minimum 1)
 
 ### Edit PDF
@@ -236,11 +235,11 @@ Defaults the engine states in its schemas (other defaults are named in the param
   - `offset` number[], required, (maxItems 2, minItems 2)
   - `page` integer, required, (minimum 1)
 - `content.list` (reads): Text and images added with page.addText/page_add_image (or Edit a PDF ▸ Add content), per page with a 1-based index, kind (text or image), frame ({x, y, width, height}, points from the top-left of the page), the text's fontFamily, fontSize, bold and italic, and an image's rotation (degrees, clockwise). No parameters.
-- `content.set` (writes): Move/resize (frame), retype (text) or restyle (fontFamily, fontSize, bold, italic, color, align) an added item (page, index from content.list). Images: rotation (0, 90, 180 or 270 degrees, clockwise, as content.list reads it), flipH / flipV (whether it is mirrored, as content.list reads it), crop [left, bottom, right, top] as fractions trimmed, image (a file that replaces the picture). Undoable.
+- `content.set` (writes): Move/resize (frame), retype (text) or restyle (fontFamily, fontSize, bold, italic, color, align) an added item (page, index from content.list). Images: rotation (0, 90, 180 or 270 degrees, clockwise, as content.list reads it), flipH / flipV (whether it is mirrored, as content.list reads it), crop {left, top, right, bottom} as fractions trimmed, image (a file that replaces the picture). Undoable.
   - `align` string, one of `left` | `center` | `right` | `justify`
   - `bold` boolean
   - `color` object, {"rgb": "#RRGGBB"}.
-  - `crop` number[], (maxItems 4, minItems 4)
+  - `crop` object, Images: the share of the picture trimmed from each side {left, top, right, bottom}, from 0 to under 0.5, as the picture is upright.
   - `flipH` boolean, Whether the image is mirrored left to right, as content.list reads it.
   - `flipV` boolean, Whether the image is mirrored top to bottom, as content.list reads it.
   - `fontFamily` string, helvetica, times, courier, or a document font's family name.
@@ -254,24 +253,28 @@ Defaults the engine states in its schemas (other defaults are named in the param
 - `content.delete` (writes): Delete an added item (page, index from content.list). Undoable.
   - `index` integer, required, (minimum 1)
   - `page` integer, required, (minimum 1)
-- `image.edit` (writes): Change one of a page's images (number from page.listImages): action move (frame: the new {x, y, width, height} in top-left-origin points), rotate (quarters clockwise, default 1), flipHorizontal, flipVertical, replace (path: an image file, drawn in the same place) or delete. Undoable. Form artwork supports move/resize/rotate/flip/delete as a group; replace and image_save only support raster images.
-  - `action` string, required, one of `move` | `rotate` | `flipHorizontal` | `flipVertical` | `replace` | `delete`
-  - `frame` object, move: the image's new frame. {x, y, width, height} in points from the top-left of the displayed page (y down).
+- `image.edit` (writes): Turn, mirror, move or resize one of a page's images (number from page.listImages), as page.listImages reads them: rotation (0, 90, 180 or 270 degrees, clockwise), flipH and flipV (mirrored left to right, top to bottom), on the page as it is displayed, and frame (its {x, y, width, height} in top-left-origin points). Only the given ones change; one undo step. path replaces the picture with an image file, drawn in the same place. Form artwork turns, mirrors and moves as a group; only raster images are replaced.
+  - `flipH` boolean, Whether the image is mirrored left to right, as page.listImages reads it.
+  - `flipV` boolean, Whether the image is mirrored top to bottom, as page.listImages reads it.
+  - `frame` object, The image's frame. {x, y, width, height} in points from the top-left of the displayed page (y down).
   - `image` integer, required, (minimum 1)
   - `page` integer, required, (minimum 1)
-  - `quarters` integer
+  - `rotation` integer, one of `0` | `90` | `180` | `270`, How far the image is turned, clockwise, as page.listImages reads it.
+- `image.delete` (writes): Delete one of a page's images (number from page.listImages) from the page content. Undoable.
+  - `image` integer, required, (minimum 1)
+  - `page` integer, required, (minimum 1)
 
 ### Text
 
 - `text.extract` (reads): Extract the text of some or all pages, in reading order. With area, only the text inside that rectangle on each page, as Column select takes it: one row per visual line, side-by-side pieces (table cells) separated by a tab.
   - `area` object, Column select; a glyph counts when its centre is inside. {x, y, width, height} in points from the top-left of the displayed page (y down).
   - `pages` integer[], 1-based page numbers to extract (default: all). (minItems 1)
-- `text.find` (reads): Find a phrase (whitespace-normalised; case-insensitive unless caseSensitive) and return each match with its page and line rectangles in points (origin top-left). With wholeWords, a match may not touch a letter or digit on either side.
-  - `caseSensitive` boolean, default `false`, Match upper and lower case as written.
+- `text.find` (reads): Find text (whitespace-normalised; case-insensitive unless matchCase) and return each match with its page and line rectangles in points (origin top-left). With wholeWord, a match may not touch a letter or digit on either side.
   - `context` integer, With each match, up to this many characters of the page's text before it (before) and after it (after), for a list of results. (maximum 80, minimum 0)
   - `limit` integer, Maximum matches (default 500). (minimum 1)
-  - `query` string, required, (minLength 1)
-  - `wholeWords` boolean, default `false`, Only matches with no letter or digit right before or after them (in Chinese, Japanese and Thai, which have no spaces between words, any character boundary counts).
+  - `matchCase` boolean, default `false`, Match upper and lower case as written.
+  - `text` string, required, The text to find. (minLength 1)
+  - `wholeWord` boolean, default `false`, Only matches with no letter or digit right before or after them (in Chinese, Japanese and Thai, which have no spaces between words, any character boundary counts).
 - `text.select` (reads): Read text and highlight rectangles between inclusive nearest-glyph endpoints in displayed page-local top-left points (rotation and crop already applied). Range selection normalizes direction and page order; intermediate pages are complete. Column selection includes glyph centers inside the rectangle and requires one page. Returns {text,pages:[{page,text,areas}]} (each area {x, y, width, height}), retaining blank pages and joining page text with a newline. Refuses spans over 64 pages, text over 1 MiB UTF-8 including page separators, or over 16384 rectangles; never returns a partial selection. A range end is a point (anchor, focus) or a glyph index (anchorGlyph, focusGlyph, as a previous answer's ends gave it); unit widens both ends to whole words, lines or the page (double, triple and quadruple clicks); step moves the focus end by stepBy glyphs, words or lines on its page (Shift with the arrow keys). With ends, a range answer also gives its ends: {anchor:{page,glyph},head:{page,glyph}}, null on a page without text.
   - `anchor` number[], Anchor point; or give anchorGlyph. (maxItems 2, minItems 2)
   - `anchorGlyph` integer, The anchor's glyph index on page, in place of anchor (range only). (minimum 0)
@@ -288,13 +291,11 @@ Defaults the engine states in its schemas (other defaults are named in the param
   - `page` integer, required, (minimum 1)
 - `text.listParagraphs` (reads): The paragraphs on a page (lines grouped by font, size, alignment and spacing): number, text, its line numbers, area ({x, y, width, height}, top-left-origin points), baseFont (the font name inside the PDF, which text.edit does not take as fontFamily) and fontSize. Use the number with text.edit's paragraph.
   - `page` integer, required, (minimum 1)
-- `text.edit` (writes): Replace the text of one paragraph (paragraph, from text.listParagraphs: rewrapped to the paragraph's width with its line spacing) or one line (line, from text.listLines) in place, keeping position, size and colour. For a paragraph, also change its formatting: fontFamily (helvetica, times, courier) with bold/italic, fontSize (points), color (#rrggbb), align (left, center, right, justify), underline, lineSpacing (× fontSize), charSpacing (points) and scale (horizontal, 1 is the glyphs' own width), or move it (dx, dy in points; up is +dy) and rewrap it to a new width (points); text may then be omitted. Its own font is reused when it can show every character and no font/weight change is requested; otherwise it uses a standard font matching the source style or, for Japanese and other text no standard font can show (Cyrillic, Greek), real Mincho/Gothic fallback outlines matching the requested/source family and available weight, from a face that has every character (the result shows the font used). Missing Japanese weights use Regular, not synthetic bold; the small web build has only Gothic Regular. Paragraph bold may be set without fontFamily to keep the source family. Text that no available font can show is refused. Undoable.
+- `text.edit` (writes): Replace the text of one paragraph (paragraph, from text.listParagraphs: rewrapped to the paragraph's width with its line spacing) or one line (line, from text.listLines) in place, keeping position, size and colour. For a paragraph, also change its formatting: fontFamily (helvetica, times, courier) with bold/italic, fontSize (points), color ({"rgb": "#RRGGBB"}), align (left, center, right, justify), underline, lineSpacing (× fontSize), charSpacing (points) and scale (horizontal, 1 is the glyphs' own width), or rewrap it to a new width (points); text may then be omitted. object.move moves it. Its own font is reused when it can show every character and no font/weight change is requested; otherwise it uses a standard font matching the source style or, for Japanese and other text no standard font can show (Cyrillic, Greek), real Mincho/Gothic fallback outlines matching the requested/source family and available weight, from a face that has every character (the result shows the font used). Missing Japanese weights use Regular, not synthetic bold; the small web build has only Gothic Regular. Paragraph bold may be set without fontFamily to keep the source family. Text that no available font can show is refused. Undoable.
   - `align` string, one of `left` | `center` | `right` | `justify`
   - `bold` boolean
   - `charSpacing` number
   - `color` object, {"rgb": "#RRGGBB"}.
-  - `dx` number, Paragraph only: move right by this many points (negative: left).
-  - `dy` number, Paragraph only: move up by this many points (negative: down).
   - `fontFamily` string, one of `helvetica` | `times` | `courier`
   - `fontSize` number
   - `italic` boolean
@@ -348,30 +349,30 @@ Defaults the engine states in its schemas (other defaults are named in the param
   - `multiSelect` boolean
   - `multiline` boolean
   - `name` string
-  - `options` string[], Combo box / list box items.
+  - `options` array, Combo box / list box items: each {value, label} (its export value and the text it shows, as form.listFields reads them), or a text that is both.
   - `page` integer, required, (minimum 1)
 - `form.setProps` (writes): Change field properties: give field for one field, or fields for a list of unique field names (1–1000). A bulk change is atomic and one Undo step; an invalid or locked field leaves every field unchanged. Only the given properties change, and partial appearance changes preserve each field's other colours and font. name (rename), frame (position and size) and rotation require a single field. General and Options: tooltip, readOnly, required, multiline, maxLength (0 = no limit), options (combo/list items), fontSize (0 = auto), format, validate, calculate (the standard AF rules). Options: align (left, center, right), default (Reset form's value; check boxes/radio buttons use their on state, "" for off), flags { scroll, richText, password, fileSelect, spellCheck, comb (needs maxLength), sort, editable, multiSelect, commitImmediately }, checkStyle (check boxes/radio buttons: check, circle, cross, diamond, square, star). rotation is 0, 90, 180 or 270 degrees, clockwise, and swaps width/height when the axis changes. Undoable.
   - `align` string, one of `left` | `center` | `right`
-  - `appearance` object, Appearance tab: border, fill, textColor ({"rgb": "#RRGGBB"} or "none"), width (0–12 points; 1 thin, 2 medium, 3 thick), style (solid, dashed, beveled, inset, underline), font (helvetica, times, courier).
-  - `calculate` object or string, Calculate tab: {"operation": "sum"|"product"|"average"|"minimum"|"maximum", "fields": ["a", "b"]}, {"notation": "Price * Qty"} (simplified field notation), or "none".
+  - `appearance` object, Appearance tab: border, fill, textColor ({"rgb": "#RRGGBB"}, or null for none), width (0–12 points; 1 thin, 2 medium, 3 thick), style (solid, dashed, beveled, inset, underline), font (helvetica, times, courier).
+  - `calculate` object or null, Calculate tab: {"operation": "sum"|"product"|"average"|"minimum"|"maximum", "fields": ["a", "b"]}, {"notation": "Price * Qty"} (simplified field notation), or null to remove it.
   - `checkStyle` string, one of `check` | `circle` | `cross` | `diamond` | `square` | `star`, Check boxes and radio buttons: the mark shown when on.
   - `default` string
   - `field` string, The field's current name.
   - `fields` string[], Apply the same changes to these fields in one atomic edit. Use either field or fields. (maxItems 1000, minItems 1)
   - `flags` object
   - `fontSize` number, (minimum 0)
-  - `format` object or string, Format tab: {"kind": "number", "decimals": 2, "currency": "$", "separator": 0-4, "negative": 0-3}, {"kind": "percent"}, {"kind": "date"|"time", "pattern": "mm/dd/yyyy"}, {"kind": "zip"|"zip4"|"phone"|"ssn"}, {"kind": "mask", "mask": "AA-9999"}, or "none".
+  - `format` object or null, Format tab: {"kind": "number", "decimals": 2, "currency": "$", "separator": 0-4, "negative": 0-3}, {"kind": "percent"}, {"kind": "date"|"time", "pattern": "mm/dd/yyyy"}, {"kind": "zip"|"zip4"|"phone"|"ssn"}, {"kind": "mask", "mask": "AA-9999"}, or null to remove it.
   - `frame` object, Move/resize the field's widget. {x, y, width, height} in points from the top-left of the displayed page (y down).
   - `locked` boolean, Lock the field's properties (only unlocking is accepted while locked).
   - `maxLength` integer, (minimum 0)
   - `multiline` boolean
   - `name` string
-  - `options` string[]
+  - `options` array, Combo box / list box items: each {value, label} (its export value and the text it shows, as form.listFields reads them), or a text that is both.
   - `readOnly` boolean
   - `required` boolean
   - `rotation` integer, one of `0` | `90` | `180` | `270`, Widget rotation in degrees, clockwise, as form.listFields reads it. Changing between horizontal and vertical swaps the rectangle around its center.
   - `tooltip` string
-  - `validate` object or string, Validate tab: {"min": 0, "max": 100} (either may be left out) or "none".
+  - `validate` object or null, Validate tab: {"min": 0, "max": 100} (either may be left out), or null to remove it.
 - `form.setTabOrder` (writes): Set the tab order of pages (default all): row (top to bottom, left to right), column, structure, or annotations (unspecified). Or order tabs manually: `field` with `move` earlier|later moves that field one place on its page. Returns the resulting order of fields. Undoable.
   - `field` string
   - `move` string, one of `earlier` | `later`
@@ -550,12 +551,12 @@ Defaults the engine states in its schemas (other defaults are named in the param
   - `locked` boolean, Default true.
 - `comment.hide` (writes): Hide or show every comment on the page (fields and links still draw). A view setting: the file doesn't change.
   - `hidden` boolean, Default true.
-- `comment.edit` (writes): Change a comment's text (`body`; `comment` names a reply of the thread, else the thread's first comment), or the thread's colour, opacity, line width, fill (rectangle/oval/polygon; "none" removes it) or frame (rectangle/oval/text box/stamp). Stamps keep their original appearance when resized. comment.move moves a thread. One undo step.
+- `comment.edit` (writes): Change a comment's text (`body`; `comment` names a reply of the thread, else the thread's first comment), or the thread's colour, opacity, line width, fill (rectangle/oval/polygon; null removes it) or frame (rectangle/oval/text box/stamp). Stamps keep their original appearance when resized. comment.move moves a thread. One undo step.
   - `baseBody` string, Original text of an open draft. Preserve edits received since it opened when posting body.
   - `body` string
   - `color` object or object or object, {"rgb": "#RRGGBB"}, {"gray": g} or {"cmyk": [c, m, y, k]} (fractions from 0 to 1), as comment.list, link.list and the object model read a colour; it is written in the colour space it is given.
   - `comment` string, One comment of the thread (its id in comment.list's comments). Default: the thread's first comment.
-  - `fill` object or string, Interior colour of a rectangle, oval or polygon: {"rgb": "#RRGGBB"}, {"gray": g} or {"cmyk": [c, m, y, k]}, or "none" for none.
+  - `fill` object or null, Interior colour of a rectangle, oval or polygon: {"rgb": "#RRGGBB"}, {"gray": g} or {"cmyk": [c, m, y, k]}, or null for none.
   - `frame` object, Move/resize the comment. {x, y, width, height} in points from the top-left of the displayed page (y down).
   - `id` string, required, The thread's id (from comment.list): its annotation's /NM, or for one without, the id the object model gives it.
   - `opacity` number, (maximum 1, minimum 0)
@@ -645,42 +646,19 @@ Defaults the engine states in its schemas (other defaults are named in the param
 
 From [`agent/guide.md`](../agent/guide.md).
 
-### Example 1: rotate a page and add a title
+### Example: remove a dead link
+
+`pdf_check` on `link.pdf` answers
 
 ```json
-pdf_run { "path": "report.pdf", "steps": [{ "command": "page.rotate", "params": { "pages": [1], "degrees": 90 } }] }
+{ "code": "pdf.broken-link", "severity": "error", "target": { "objectId": "link:a6", "part": "page:p1" },
+  "fix": { "command": "link.delete", "params": { "ids": ["link:a6"] } } }
 ```
 
-It answers `"rotated": 1`, and `pdf_inspect` then reports page 1 as 792 × 612. On an upright copy:
+Run the fix as it is:
 
 ```json
-pdf_run {
-  "path": "report.pdf",
-  "steps": [{ "command": "page.addText", "params": { "page": 1, "at": [72, 60], "text": "Quarterly report", "fontSize": 24, "bold": true } }]
-}
-```
-
-Then `pdf_run` with `{ "command": "text.extract", "params": { "pages": [1] } }` answers
-`{ "pages": [{ "page": 1, "text": "Quarterly report" }] }`.
-
-### Example 2: fill a required field and remove a dead link
-
-`pdf_check` on a form answers
-`{ "code": "pdf.required-field-empty", "message": "The required field \"name\" is empty.", "target": { "page": 1, "path": "field:name" } }`.
-[`form.listFields`](/kits/pdf/commands/form.listFields/) confirms the field is
-`{ "name": "name", "kind": "text", "required": true, "value": null }`.
-
-```json
-pdf_run { "path": "form.pdf", "steps": [{ "command": "form.fill", "params": { "values": { "name": "Ada Lovelace" } } }] }
-```
-
-It answers `"filled": 1`, and `pdf_check` no longer reports the field.
-
-On a file where `pdf_check` answers `pdf.broken-link` with
-`"fix": { "command": "link.delete", "params": { "page": 1, "index": 1 } }`, run that fix:
-
-```json
-pdf_run { "path": "link.pdf", "steps": [{ "command": "link.delete", "params": { "page": 1, "index": 1 } }] }
+pdf_run { "path": "link.pdf", "steps": [{ "command": "link.delete", "params": { "ids": ["link:a6"] } }] }
 ```
 
 `pdf_check` then reports no error.
