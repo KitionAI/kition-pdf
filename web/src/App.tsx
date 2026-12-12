@@ -48,7 +48,7 @@ import { PagesTab } from './ribbon/PagesTab'
 import type { PageActions } from './Thumbnails'
 import type { BookmarkDraft } from './Bookmarks'
 import { currentAfterDelete, moveParams, orderAfterDrop, pageTargets, placeAfterMove } from './organize'
-import { STATUSES, commentItem, commentRef, sameComment, shownDate, statusOf, type CommentItem, type Thread } from './comments'
+import { STATUSES, commentItem, commentItems, commentRef, sameComment, shownDate, statusOf, type CommentItem, type Thread } from './comments'
 import { ParamsDialog, paramLabel, type Asking } from './ParamsDialog'
 import { shownValue } from './params'
 import { pickedValue, type PickSpec } from './page/pick'
@@ -133,6 +133,23 @@ export function App({ host, phrase }: { host: HostConnection; phrase: Phrases })
   const editor = useKitEditorState(session, host, t, 'pdf', phrase, defaults)
   const { state } = session
   const { doc } = session
+  // The document as the person's editor reads it now (the engine's `inspect()`, read afresh: where
+  // each page lies, the view's rotation and layout, pages by number), in `ai/inspect`'s shape. The
+  // browser tests read the editor's state here: an agent's `ai/inspect` answers the agent's face
+  // (`agentInspect`).
+  const docNow = useRef(doc)
+  docNow.current = doc
+  useEffect(() => {
+    const hook = window as unknown as { pdfEditor?: { inspected: () => Promise<Record<string, unknown> | null> } }
+    hook.pdfEditor = {
+      inspected: async () => {
+        const open = docNow.current
+        if (!open) return null
+        const { revision, dirty, canUndo, canRedo, inspected } = await open.refreshInfo()
+        return { revision, dirty, canUndo, canRedo, details: inspected }
+      },
+    }
+  }, [])
   const scene = usePdfCollaboration(host, doc, session.change.revision)
   const { objects, lines, pageQuery, refreshThread } = usePageObjects(doc, session.change.revision, session.change.gesture === true, editor.query)
   // A command that rewrites the whole file takes the whole document's lease while it runs, and no
@@ -184,7 +201,7 @@ export function App({ host, phrase }: { host: HostConnection; phrase: Phrases })
   // The params a New Comment started from the selection takes (`newCommentAt`).
   const newCommentAt = useRef<() => Record<string, unknown>>(() => ({}))
   const pendingNew = useRef<Record<string, unknown> | null>(null)
-  const applyRef = useRef<(params: Record<string, unknown>) => void>(() => undefined)
+  const applyRef = useRef<(params: Record<string, unknown>) => Promise<void> | void>(() => undefined)
   const afterDelete = useCallback((command: string, params: Record<string, unknown> | undefined, result: string | null) => {
     if (result == null || command !== 'comment.delete' || !params?.id || (params.comment && params.comment !== params.id)) return
     if (chosenRef.current?.id === params.id) {
@@ -259,7 +276,7 @@ export function App({ host, phrase }: { host: HostConnection; phrase: Phrases })
           if (FRAME_OPENS.has(id) && !(params && Object.keys(params).length)) return editor.run(id)
           // Applying redactions removes what is under the marks: the person confirms it first.
           if (id === 'redaction.apply' && editor.enabledByEngine(id)) {
-            applyRef.current(params ?? {})
+            void applyRef.current(params ?? {})
             return null
           }
           const fixed = target(id, params)
@@ -1945,10 +1962,13 @@ export function App({ host, phrase }: { host: HostConnection; phrase: Phrases })
 
   // Applying redactions removes what is under the marks for good once saved: the person confirms
   // first, the button naming the action (KitCommon CM-S6).
-  applyRef.current = (params) => {
-    const marks = objects.comments.filter((item) => item.kind === 'redaction').length
+  // The marks are counted from the engine as it is now: the comments the page holds are read again
+  // only once a row of changes pauses, so a mark made a moment before would be left out.
+  applyRef.current = async (params) => {
     const confirm = confirmRef.current
     if (!confirm) return
+    const listed = await pageQuery<unknown>('comment.list', {})
+    const marks = (listed == null ? objects.comments : commentItems(listed)).filter((item) => item.kind === 'redaction').length
     void confirm({
       title: t('applyRedactionsTitle'),
       message: marks === 1 ? t('applyRedactionsOne') : t('applyRedactionsMany', { count: String(marks) }),

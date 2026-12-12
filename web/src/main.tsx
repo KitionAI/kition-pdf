@@ -19,7 +19,10 @@ const alone = window.setTimeout(() => {
 // The upstream editor's translations of its English labels and command titles, and this editor's own.
 const UPSTREAM = import.meta.glob('./i18n/upstream/*.tsv', { query: '?raw', import: 'default' })
 
-void connectHost({ id: 'kit.pdf', version: '0.2.0', capabilities: ['ai', 'replica', 'lease', 'presence', 'history-authors'], brand: manifest.ui.brand, display: manifest.ui.display }).then(async (host) => {
+// `agent`: the kit's agent declarations, so the editor refuses on the agent path the parameters the
+// kit keeps for a person (`agent.editorOnly` `<command>#<parameter>`), as its headless kit does.
+const kit = { id: 'kit.pdf', version: '0.2.0', capabilities: ['ai', 'replica', 'lease', 'presence', 'history-authors'], brand: manifest.ui.brand, display: manifest.ui.display, agent: manifest.agent }
+void connectHost(kit).then(async (host) => {
   window.clearTimeout(alone)
   // Comments are the PDF's annotations on every host, Kition One too (no `comment-anchors`).
   keepCommentsInFile(host)
