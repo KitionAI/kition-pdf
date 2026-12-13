@@ -1,6 +1,6 @@
 {
   "$schema": "https://github.com/KitionAI/kition-sdk/schemas/kit.schema.json",
-  "khp": "1.0",
+  "khp": "202612",
   "level": "basic",
   "common": "1.0",
   "id": "kit.pdf",

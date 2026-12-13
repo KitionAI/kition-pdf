@@ -8,7 +8,7 @@ Pages · Comments and replies · Forms · Bookmarks and links · Redaction · Ag
 
 [![License: Apache-2.0](https://img.shields.io/badge/license-Apache--2.0-5645d4)](LICENSE)
 [![npm: @kition/sdk](https://img.shields.io/npm/v/@kition/sdk?label=%40kition%2Fsdk&color=5645d4)](https://www.npmjs.com/package/@kition/sdk)
-[![KHP 1.0](https://img.shields.io/badge/KHP-1.0-5645d4)](https://github.com/kitharness/kitharness)
+[![KHP 202612](https://img.shields.io/badge/KHP-202612-5645d4)](https://github.com/kitharness/kitharness)
 [![Engine: Rust](https://img.shields.io/badge/engine-Rust%20%2B%20WebAssembly-5645d4)](bindings/wasm)
 
 [Use it in Kition](https://kition.ai) · [Embed it](#embed-it-in-your-app) · [Give it to your agent](#give-it-to-your-agent) · [Showcase](https://github.com/KitionAI/kition-showcase/tree/main/pdf) · [Developer docs](https://developer.kition.ai) · [KHP](https://github.com/kitharness/kitharness)
@@ -180,7 +180,7 @@ PDF, where any reader that shows comments sees them. The agent's guide is
 
 ## Maturity
 
-Version 0.2.2 · KHP 1.0, conformance level `basic`.
+Version 0.2.2 · KHP 202612, conformance level `basic`.
 
 | Works today | Partly there | Not yet |
 | --- | --- | --- |
