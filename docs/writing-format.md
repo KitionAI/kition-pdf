@@ -21,8 +21,7 @@ pdf_run { "path": "<file>", "steps": [{ "command": "<command id>", "params": { â
 A run is one step in the document's history. `pdf_commands` finds commands by words; the
 lists below are the whole catalogue. A parameter marked required must be given; a parameter left out
 takes the engine's default (listed where the engine states one). Commands marked (reads) answer
-without changing the document. Every time and duration is a number of seconds (`1.5`), as the
-parameters marked seconds below say; Kition converts it to the kit's own ticks.
+without changing the document.
 
 ## Value lists
 
@@ -76,7 +75,7 @@ Defaults the engine states in its schemas (other defaults are named in the param
 
 ### Document
 
-- `file.properties` (writes): The file's facts and metadata; a new PDF file is made with the pdf_create tool, not a command. Without set, answers facts (file size, PDF version, pages, page size, tagged, security, producer, creator and what the document holds), metadata (title, author, subject and keywords), how the document opens (initialView, in the words file.setInitialView takes) and the document's details; with set, changes the metadata it names as one undo step and answers the new properties.
+- `file.properties` (reads, writes with `set`): The file's facts and metadata; a new PDF file is made with the pdf_create tool, not a command. Without set, answers facts (file size, PDF version, pages, page size, tagged, security, producer, creator and what the document holds), metadata (title, author, subject and keywords), how the document opens (initialView, in the words file.setInitialView takes) and the document's details; with set, changes the metadata it names as one undo step and answers the new properties.
   - `set` object, The metadata to change, each a string: title, author, subject, keywords (as metadata names them). Other keys are refused.
 - `file.getHiddenInfo` (reads): What Remove Hidden Information would remove, by category (metadata, attachments, comments, formFields, hiddenText, hiddenLayers, bookmarks, linksActionsScripts, privateData) with counts. No parameters.
 - `file.removeHidden` (writes): Remove the listed categories (see file.getHiddenInfo), or every category when none are listed (Sanitize Document). Form fields are flattened so their values stay visible. The next save rewrites the whole file. Undoable until saved.
