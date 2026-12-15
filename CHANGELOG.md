@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.2.3
+
 - The manifest declares KHP 202612. The document format is unchanged.
 
 ## 0.2.2
