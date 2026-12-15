@@ -26,7 +26,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "ee2b2e91eb5db869ce567ad25f44ac14e1e3d1017d9866214b4314c108909860"
 dependencies = [
  "cfg-if",
- "getrandom 0.3.4",
  "getrandom 0.4.3",
  "once_cell",
  "serde",
@@ -755,7 +754,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "39cab71617ae0d63f51a36d69f866391735b51691dbda63cf6f96d042b63efeb"
 dependencies = [
  "libc",
- "windows-sys 0.52.0",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -1461,8 +1460,8 @@ dependencies = [
 
 [[package]]
 name = "kition-headless"
-version = "0.2.2"
-source = "git+https://github.com/KitionAI/kition-sdk?rev=20532264f15c48392cb7f179d166873a11d82a84#20532264f15c48392cb7f179d166873a11d82a84"
+version = "0.2.3"
+source = "git+https://github.com/KitionAI/kition-sdk?rev=58cf84238ae69dcc39a62cefe378cee61241fae0#58cf84238ae69dcc39a62cefe378cee61241fae0"
 dependencies = [
  "kition-kit",
  "kition-kit-host",
@@ -1474,8 +1473,8 @@ dependencies = [
 
 [[package]]
 name = "kition-kdm"
-version = "0.2.2"
-source = "git+https://github.com/KitionAI/kition-sdk?rev=20532264f15c48392cb7f179d166873a11d82a84#20532264f15c48392cb7f179d166873a11d82a84"
+version = "0.2.3"
+source = "git+https://github.com/KitionAI/kition-sdk?rev=58cf84238ae69dcc39a62cefe378cee61241fae0#58cf84238ae69dcc39a62cefe378cee61241fae0"
 dependencies = [
  "serde",
  "serde_json",
@@ -1486,8 +1485,8 @@ dependencies = [
 
 [[package]]
 name = "kition-kit"
-version = "0.2.2"
-source = "git+https://github.com/KitionAI/kition-sdk?rev=20532264f15c48392cb7f179d166873a11d82a84#20532264f15c48392cb7f179d166873a11d82a84"
+version = "0.2.3"
+source = "git+https://github.com/KitionAI/kition-sdk?rev=58cf84238ae69dcc39a62cefe378cee61241fae0#58cf84238ae69dcc39a62cefe378cee61241fae0"
 dependencies = [
  "js-sys",
  "kition-kdm",
@@ -1500,8 +1499,8 @@ dependencies = [
 
 [[package]]
 name = "kition-kit-host"
-version = "0.2.2"
-source = "git+https://github.com/KitionAI/kition-sdk?rev=20532264f15c48392cb7f179d166873a11d82a84#20532264f15c48392cb7f179d166873a11d82a84"
+version = "0.2.3"
+source = "git+https://github.com/KitionAI/kition-sdk?rev=58cf84238ae69dcc39a62cefe378cee61241fae0#58cf84238ae69dcc39a62cefe378cee61241fae0"
 dependencies = [
  "hex",
  "kition-kit-process-protocol",
@@ -1517,8 +1516,8 @@ dependencies = [
 
 [[package]]
 name = "kition-kit-process-protocol"
-version = "0.2.2"
-source = "git+https://github.com/KitionAI/kition-sdk?rev=20532264f15c48392cb7f179d166873a11d82a84#20532264f15c48392cb7f179d166873a11d82a84"
+version = "0.2.3"
+source = "git+https://github.com/KitionAI/kition-sdk?rev=58cf84238ae69dcc39a62cefe378cee61241fae0#58cf84238ae69dcc39a62cefe378cee61241fae0"
 dependencies = [
  "serde",
  "serde_json",
@@ -1528,8 +1527,8 @@ dependencies = [
 
 [[package]]
 name = "kition-kit-server"
-version = "0.2.2"
-source = "git+https://github.com/KitionAI/kition-sdk?rev=20532264f15c48392cb7f179d166873a11d82a84#20532264f15c48392cb7f179d166873a11d82a84"
+version = "0.2.3"
+source = "git+https://github.com/KitionAI/kition-sdk?rev=58cf84238ae69dcc39a62cefe378cee61241fae0#58cf84238ae69dcc39a62cefe378cee61241fae0"
 dependencies = [
  "kition-kdm",
  "kition-kit-process-protocol",
@@ -1541,8 +1540,8 @@ dependencies = [
 
 [[package]]
 name = "kition-kits"
-version = "0.2.2"
-source = "git+https://github.com/KitionAI/kition-sdk?rev=20532264f15c48392cb7f179d166873a11d82a84#20532264f15c48392cb7f179d166873a11d82a84"
+version = "0.2.3"
+source = "git+https://github.com/KitionAI/kition-sdk?rev=58cf84238ae69dcc39a62cefe378cee61241fae0#58cf84238ae69dcc39a62cefe378cee61241fae0"
 dependencies = [
  "base64",
  "hex",
@@ -1565,13 +1564,13 @@ dependencies = [
 
 [[package]]
 name = "kition-media-bitstream"
-version = "0.2.2"
-source = "git+https://github.com/KitionAI/kition-sdk?rev=20532264f15c48392cb7f179d166873a11d82a84#20532264f15c48392cb7f179d166873a11d82a84"
+version = "0.2.3"
+source = "git+https://github.com/KitionAI/kition-sdk?rev=58cf84238ae69dcc39a62cefe378cee61241fae0#58cf84238ae69dcc39a62cefe378cee61241fae0"
 
 [[package]]
 name = "kition-media-isobmff"
-version = "0.2.2"
-source = "git+https://github.com/KitionAI/kition-sdk?rev=20532264f15c48392cb7f179d166873a11d82a84#20532264f15c48392cb7f179d166873a11d82a84"
+version = "0.2.3"
+source = "git+https://github.com/KitionAI/kition-sdk?rev=58cf84238ae69dcc39a62cefe378cee61241fae0#58cf84238ae69dcc39a62cefe378cee61241fae0"
 dependencies = [
  "kition-media-bitstream",
  "thiserror",
@@ -1580,7 +1579,7 @@ dependencies = [
 [[package]]
 name = "kition-office-core"
 version = "0.1.0"
-source = "git+https://github.com/KitionAI/kition-sdk?rev=20532264f15c48392cb7f179d166873a11d82a84#20532264f15c48392cb7f179d166873a11d82a84"
+source = "git+https://github.com/KitionAI/kition-sdk?rev=58cf84238ae69dcc39a62cefe378cee61241fae0#58cf84238ae69dcc39a62cefe378cee61241fae0"
 dependencies = [
  "kition-kdm",
  "kurbo",
@@ -1625,6 +1624,7 @@ name = "kition-pdf-annot"
 version = "0.2.3"
 dependencies = [
  "hayro-syntax",
+ "kition-kit",
  "kition-pdf-cos",
  "kition-pdf-fonts",
  "kition-pdf-model",
@@ -2999,7 +2999,7 @@ dependencies = [
  "errno",
  "libc",
  "linux-raw-sys",
- "windows-sys 0.52.0",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -3427,10 +3427,10 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "32497e9a4c7b38532efcdebeef879707aa9f794296a4f0244f6f69e9bc8574bd"
 dependencies = [
  "fastrand",
- "getrandom 0.3.4",
+ "getrandom 0.4.3",
  "once_cell",
  "rustix",
- "windows-sys 0.52.0",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]

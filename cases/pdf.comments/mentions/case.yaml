@@ -1,0 +1,17 @@
+format: 1
+id: pdf.comments/mentions
+feature: pdf.comments
+intent: >-
+  comment.add, comment.reply and comment.edit take the people a comment mentions, `mentions: [{person, name, start, length}]` (the shared kdm.CommentMentions, start and length in UTF-16 units of the body), only where the body says "@" + the name, and refuse any other without changing the document; comment.list answers each comment's mentions (left out when it has none), to the editor and to an agent; an edit with mentions replaces them ([] removes them), an edit without keeps each mention whose text it did not touch, moved with the text, and one undo step takes back the text and its mentions together.
+layer: gate
+source: { kind: synthetic, from: bindings/wasm/tests/comment_mentions.rs, license: owned }
+input: []
+steps:
+  - cargo-test: { package: kition-pdf-kit, test: comment_mentions, filter: a_mention_the_body_does_not_say_is_refused }
+  - cargo-test: { package: kition-pdf-kit, test: comment_mentions, filter: an_edit_replaces_the_mentions_it_gives_and_keeps_those_its_text_leaves_alone }
+  - cargo-test: { package: kition-pdf-kit, test: comment_mentions, filter: the_comment_commands_declare_mentions_as_the_shared_type }
+  - cargo-test: { package: kition-pdf-kit, test: comment_mentions, filter: an_agent_mentions_people_and_reads_them_back }
+expected:
+  - actual: out:exit
+    compare: exit
+since: "2026-12-15"
