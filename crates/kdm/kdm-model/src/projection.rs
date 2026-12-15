@@ -173,7 +173,8 @@ pub struct ThreadComment {
     /// The id of its annotation ([`CommentView::id`]).
     pub id: String,
     /// The `Comment` object's fields: `author`, `name` (when the file names one), `body` (the
-    /// text of its `text` field), `created` and `annotation`.
+    /// text of its `text` field), `created`, `mentions` (when the body mentions someone) and
+    /// `annotation`.
     pub fields: Map<String, Value>,
 }
 
@@ -810,6 +811,12 @@ pub fn project_keyed(doc: &Document, key: &dyn Fn(u32) -> String) -> Projection 
             written.insert("body".into(), json!(contents.clone().unwrap_or_default()));
             if let Some(modified) = &modified {
                 written.insert("created".into(), json!(modified));
+            }
+            // The people the body mentions (`kdm.CommentMentions`), from the annotation's private
+            // key where the body still says them; left out when none.
+            let mentions = kition_pdf_annot::annotation_mentions(doc, annot);
+            if !mentions.is_empty() {
+                written.insert("mentions".into(), json!(mentions));
             }
             written.insert("annotation".into(), json!(comment_tool_id(&comment.id)));
             entries.push(ThreadEntry {

@@ -105,8 +105,9 @@ pub use kdm_model::projection;
 pub use kition_pdf_annot::appearance as annot_text;
 pub use kition_pdf_annot::links::{Highlight as LinkHighlight, LinkAction, LinkItem, LinkStyle};
 pub use kition_pdf_annot::{
-    AttachIcon, DeviceColor, FillMark, LineEnding, Markup, NOTE_SIZE, NewAnnotation, NoteIcon, OverlayFont, OverlayLook, Props as CommentProps,
-    ReviewState, Rgb, Shape, StampGroup, StampKind, Style, callout_knee, callout_knee_inside, rect_quad,
+    AttachIcon, CommentMention, DeviceColor, FillMark, LineEnding, Markup, NOTE_SIZE, NewAnnotation, NoteIcon, OverlayFont, OverlayLook,
+    Props as CommentProps, ReviewState, Rgb, Shape, StampGroup, StampKind, Style, callout_knee, callout_knee_inside, mention_problem, moved_mentions,
+    rect_quad,
 };
 pub use kition_pdf_edit::appearance_placement;
 pub use kition_pdf_forms::detect;
@@ -181,6 +182,7 @@ fn scope_of(edit: &Edit) -> Scope {
         | Edit::DeleteAnnotation { .. }
         | Edit::SetAnnotationContents { .. }
         | Edit::ReplyToAnnotation { .. }
+        | Edit::SetAnnotationMentions { .. }
         | Edit::SetAnnotationStatus { .. }
         | Edit::MarkAnnotation { .. }
         | Edit::LockAnnotation { .. }
@@ -192,6 +194,7 @@ fn scope_of(edit: &Edit) -> Scope {
         | Edit::FillAnnotation { .. }
         | Edit::SetAnnotationInfo { .. } => Scope::Comments,
         Edit::SetFieldValue { .. } | Edit::ResetForm { .. } | Edit::SetFieldImage { .. } => Scope::Form,
+        Edit::WithMentions { edit, .. } => scope_of(edit),
         Edit::Batch { edits, .. } => {
             let mut scopes = edits.iter().map(scope_of);
             let first = scopes.next().unwrap_or(Scope::Full);
@@ -998,6 +1001,20 @@ pub enum Edit {
         text: String,
         author: String,
     },
+    /// Set the people the comment at `index` mentions, replacing its mentions, checked against its
+    /// text (`kition_pdf_annot::set_mentions`); none removes them.
+    SetAnnotationMentions {
+        page: usize,
+        index: usize,
+        mentions: Vec<kition_pdf_annot::CommentMention>,
+    },
+    /// `edit` (a new comment, a reply, or a comment's new text), then the people the comment it
+    /// writes mentions, replacing the comment's, checked against its text
+    /// (`kition_pdf_annot::set_mentions`): one step.
+    WithMentions {
+        edit: Box<Edit>,
+        mentions: Vec<kition_pdf_annot::CommentMention>,
+    },
     /// Set status (a state reply by `author`).
     SetAnnotationStatus {
         page: usize,
@@ -1313,6 +1330,7 @@ impl Edit {
             Edit::DeleteAnnotation { .. } => "Delete comment".into(),
             Edit::SetAnnotationContents { .. } => "Edit comment".into(),
             Edit::ReplyToAnnotation { .. } => "Reply".into(),
+            Edit::SetAnnotationMentions { .. } => "Edit comment".into(),
             Edit::SetAnnotationStatus { state, .. } => format!("Set status {}", state.name()),
             Edit::ReplaceText { .. } => "Replace text".into(),
             Edit::EraseInk { .. } => "Erase".into(),
@@ -1375,6 +1393,7 @@ impl Edit {
             Edit::FlattenFillSign => "Flatten Fill & Sign".into(),
             Edit::Protect(_) => "Protect with password".into(),
             Edit::RemoveProtection => "Remove security".into(),
+            Edit::WithMentions { edit, .. } => edit.label(),
             Edit::Batch { label, .. } => label.clone(),
         }
     }
@@ -1460,6 +1479,7 @@ fn check_permission(edit: &Edit, p: &kition_pdf_cos::Permissions) -> Result<(), 
         | Edit::DeleteAnnotation { .. }
         | Edit::SetAnnotationContents { .. }
         | Edit::ReplyToAnnotation { .. }
+        | Edit::SetAnnotationMentions { .. }
         | Edit::SetAnnotationStatus { .. }
         | Edit::MarkAnnotation { .. }
         | Edit::ReplaceText { .. }
@@ -1534,6 +1554,7 @@ fn check_permission(edit: &Edit, p: &kition_pdf_cos::Permissions) -> Result<(), 
                 Err(EditError::NotPermitted("changes to the document"))
             }
         }
+        Edit::WithMentions { edit, .. } => check_permission(edit, p),
         Edit::Batch { edits, .. } => edits.iter().try_for_each(|e| check_permission(e, p)),
     }
 }
@@ -1672,6 +1693,7 @@ fn run_edit(doc: &mut kition_pdf_cos::Document, edit: &Edit, cx: &mut EditCtx) -
         Edit::ReplyToAnnotation { page, index, text, author } => {
             kition_pdf_annot::add_reply(doc, *page, *index, text, author, &cx.meta())?;
         }
+        Edit::SetAnnotationMentions { page, index, mentions } => kition_pdf_annot::set_mentions(doc, *page, *index, mentions, &cx.meta())?,
         Edit::SetAnnotationStatus { page, index, state, author } => {
             kition_pdf_annot::set_review_state(doc, *page, *index, *state, author, &cx.meta())?;
         }
@@ -1876,6 +1898,25 @@ fn run_edit(doc: &mut kition_pdf_cos::Document, edit: &Edit, cx: &mut EditCtx) -
                 return Err(EditError::Protection("the document isn't protected".into()));
             }
             doc.remove_encryption();
+        }
+        Edit::WithMentions { edit, mentions } => {
+            let meta = cx.meta();
+            let (page, index) = match &**edit {
+                Edit::AddAnnotation(a) => (a.page, kition_pdf_annot::add_annotation(doc, a, &meta)?),
+                Edit::ReplyToAnnotation { page, index, text, author } => {
+                    (*page, kition_pdf_annot::add_reply(doc, *page, *index, text, author, &meta)?)
+                }
+                Edit::SetAnnotationContents { page, index, text } => {
+                    kition_pdf_annot::set_contents(doc, *page, *index, text, &meta)?;
+                    (*page, *index)
+                }
+                _ => {
+                    return Err(
+                        kition_pdf_annot::AnnotError::Invalid("mentions go with a new comment, a reply or a comment's new text".into()).into()
+                    );
+                }
+            };
+            kition_pdf_annot::set_mentions(doc, page, index, mentions, &meta)?;
         }
         Edit::Batch { edits, .. } => {
             for e in edits {

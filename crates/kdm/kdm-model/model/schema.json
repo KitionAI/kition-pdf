@@ -127,6 +127,13 @@
         "name": { "kind": "string", "optional": true, "label": "author's name" },
         "body": { "kind": "text", "label": "text" },
         "created": { "kind": "string", "optional": true, "label": "date, ISO 8601 UTC (left out when the file gives none)" },
+        "mentions": {
+          "kind": "json",
+          "type": "kdm.CommentMentions",
+          "optional": true,
+          "label": "the people the body mentions",
+          "description": "Each person's id and name and the \"@Name\" it covers in the body, in UTF-16 units; read from the annotation's private key /KitionMentions where the body still says them, left out when none."
+        },
         "annotation": { "kind": "string", "optional": true, "readOnly": true, "label": "its annotation's id (`comment:…`), which the comment commands take", "sample": false }
       }
     },

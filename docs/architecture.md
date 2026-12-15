@@ -79,6 +79,11 @@ editor turns the host connection's `commentAnchors` off before it draws (`web/sr
 The author's display name is `/T`; the identity the host gives (`author` beside `name`, KitCommon
 CM-C5) is written beside it as the private key `/KitionAuthor` (`kition_pdf_annot::AUTHOR_ID_KEY`),
 and `comment.list` answers it as `author` (the name for a comment without one).
+The people a comment mentions (KitCommon CM-C11, the shared `kdm.CommentMentions`) are taken by
+`comment.add`, `comment.reply` and `comment.edit` (`mentions`) only where the text says "@" + their
+name; the text stays the plain "@Name" in `/Contents`, and the people and their ranges are the
+private key `/KitionMentions` (`kition_pdf_annot::MENTIONS_KEY`, [format.md](format.md#round-trip)),
+read back only where the text still says them.
 
 The PDF file stays the store. The object model reads it three ways, all read-only projections the
 kit keeps in step with the file on every change (`crates/kdm/kdm-model/src/projection.rs`), as it

@@ -95,6 +95,11 @@ file (an image to place, a PDF to insert, a file to attach) is not offered.
 - **Comments and links** are named by `"comment:…"` and `"link:…"`, as `comment.list` and
   `link.list` give them (their annotation's `/NM` after the prefix). `comment.*` and `link.edit`
   take it as `id`, `comment.delete` and `link.delete` as `ids`; `comment` names one reply.
+- **Mentions:** `comment.add`, `comment.reply` and `comment.edit` take
+  `mentions: [{person, name, start, length}]`, the people the body mentions, each where the body
+  says "@" + their name, `start` and `length` in UTF-16 units of the body (as a JavaScript string
+  counts); any other is refused. `comment.list` reads them back on each comment. An edit with
+  `mentions` replaces them (`[]` removes them); one without keeps those whose text it leaves alone.
 - **Form fields** are named by `"field:…"`, as `form.listFields` gives it: `form.fill`'s `values`
   keys, `form.reset` and `form.setProps` `ids`, `id` elsewhere. `name` is a property (its fully
   qualified name), which `form.setProps` can change.
@@ -174,7 +179,7 @@ are the ones the commands take:
 | `Page` (in the root's `pages`, in order) | `page:<id>` | `label`, `width`, `height` (displayed size in points), `rotation`, `boxes` (`media`, `crop`, `bleed`, `trim`, `art`, each a frame), `annotations`, `links` |
 | `Annotation` (a comment's annotation, in its page's `annotations`) | `comment:<id>`, as `comment.list` gives it | `kind`, `body`, `author` (the person's identity, else the name), `name`, `modified`, `frame`, `color`, `fill`, `opacity`, `strokeWidth`, `locked`, `reviewState`, `marked`, `replyTo` (a `comment:…`), `state` |
 | `CommentThread` (in the root's `comments`) | `thread:<id of its annotation>` | `anchor` (`page`, the page's id, `point` and `label`), `resolved`, `comments`, `annotation` (the `comment:…` the comment commands take) |
-| `Comment` (in its thread's `comments`; a part of its thread) | none of its own | `author`, `name`, `body`, `created` (each left out when the file has none), `annotation` |
+| `Comment` (in its thread's `comments`; a part of its thread) | none of its own | `author`, `name`, `body`, `created`, `mentions` (each left out when the file has none), `annotation` |
 | `Link` (in its page's `links`) | `link:<id>`, as `link.list` gives it | `frame`, one of `url`, `toPage` (the page's id) and `other` (another action), `border`, `color`, `strokeWidth`, `highlight` |
 | `Field` (in the root's `fields`) | `field:<id>` | `name` (fully qualified), `kind`, `value`, `default`, `readOnly`, `required` and the flags of its kind (as `form.listFields` reads them), `maxLength`, `options`, `tooltip`, `appearance`, `align`, `actions`, `widgets` (each `page`, `frame`, `state`, `onState`, `locked`, `hidden`, `rotation`) |
 | `Bookmark` (in the root's `bookmarks`, its children in `children`) | `bookmark:<id>` | `title`, `page` (the page's id), `expanded` |

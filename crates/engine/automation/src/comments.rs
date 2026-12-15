@@ -8,7 +8,8 @@
 //! y down. It is converted to PDF user space (crop box, `/Rotate`) here.
 
 use kition_pdf_engine::{
-    DeviceColor, Edit, LineEnding, Markup, NOTE_SIZE, NewAnnotation, NoteIcon, ReviewState, Rgb, Shape, StampGroup, StampKind, Style, SummarySort,
+    CommentMention, DeviceColor, Edit, LineEnding, Markup, NOTE_SIZE, NewAnnotation, NoteIcon, ReviewState, Rgb, Shape, StampGroup, StampKind, Style,
+    SummarySort, mention_problem, moved_mentions,
 };
 use kition_pdf_render::{Annotation, PageInfo};
 use serde_json::{Value, json};
@@ -57,6 +58,34 @@ fn post_body(base: &str, current: &str, draft: &str) -> String {
         }
     }
     result
+}
+
+/// The people a comment's text mentions, as `comment.add`, `comment.reply` and `comment.edit`
+/// take them: `mentions: [{person, name, start, length}]` (the shared `kdm.CommentMentions`,
+/// `start` and `length` in UTF-16 units of the text). `None` when the command gives none; refused
+/// unless it is such a list, and, when `body` is given, unless each mention covers "@" + its name
+/// there and none covers another.
+fn mentions_param(a: &Args, body: Option<&str>) -> Result<Option<Vec<CommentMention>>> {
+    const MEMBERS: [&str; 4] = ["person", "name", "start", "length"];
+    let value = match a.get("mentions") {
+        None | Some(Value::Null) => return Ok(None),
+        Some(value) => value,
+    };
+    let how = "a list of {person, name, start, length}: the person's id and name (strings), and where the text says \"@\" + the name (whole numbers of UTF-16 units)";
+    let list = value.as_array().ok_or_else(|| ToolError::InvalidArgs(format!("`mentions` is {value}: {how}")))?;
+    let mut mentions = Vec::with_capacity(list.len());
+    for (i, item) in list.iter().enumerate() {
+        let wrong = || ToolError::InvalidArgs(format!("`mentions[{i}]` is {item}: {how}"));
+        let members = item.as_object().ok_or_else(wrong)?;
+        if members.keys().any(|key| !MEMBERS.contains(&key.as_str())) {
+            return Err(wrong());
+        }
+        mentions.push(serde_json::from_value::<CommentMention>(item.clone()).map_err(|_| wrong())?);
+    }
+    if let Some(problem) = body.and_then(|body| mention_problem(body, &mentions)) {
+        return Err(ToolError::InvalidArgs(format!("`mentions`: {problem}")));
+    }
+    Ok(Some(mentions))
 }
 
 /// How a colour parameter is written, for the refusals.
@@ -672,9 +701,13 @@ impl Automation {
             style.width = w.max(0.0);
         }
         let contents = a.opt_str("body")?.unwrap_or_default().to_string();
+        let mentions = mentions_param(a, Some(&contents))?.unwrap_or_default();
         let author = author_of(a)?;
         // Replace Text: the struck-out text and a grouped caret holding `contents`.
         if kind == "replace" {
+            if !mentions.is_empty() {
+                return Err(ToolError::InvalidArgs("`mentions` go with a comment's text; replace's `body` is the replacement text".into()));
+            }
             let Shape::TextMarkup { quads, .. } = shape else {
                 return Err(ToolError::InvalidArgs("replace marks text: give it text to replace".into()));
             };
@@ -696,7 +729,7 @@ impl Automation {
             _ => None,
         };
         let before = self.comment_names(a)?;
-        let mut out = self.apply(a, Edit::AddAnnotation(NewAnnotation { page, shape, style, contents, author }))?;
+        let mut out = self.apply(a, with_mentions(Edit::AddAnnotation(NewAnnotation { page, shape, style, contents, author }), mentions))?;
         let added = self.added_since(a, &before, |c| c.page == page)?;
         out["comment"] = json!({ "id": added.as_ref().map(|c| c.0.clone()), "page": page + 1, "index": added.map(|c| c.1 + 1) });
         if let Some(n) = marked {
@@ -802,8 +835,10 @@ impl Automation {
     pub(crate) fn comment_reply(&mut self, a: &Args) -> Result<Value> {
         let (page, index) = self.comment_target(a)?;
         let author = author_of(a)?;
+        let text = a.str("body")?.to_string();
+        let mentions = mentions_param(a, Some(&text))?.unwrap_or_default();
         let before = self.comment_names(a)?;
-        let mut out = self.apply(a, Edit::ReplyToAnnotation { page, index, text: a.str("body")?.to_string(), author })?;
+        let mut out = self.apply(a, with_mentions(Edit::ReplyToAnnotation { page, index, text, author }, mentions))?;
         let added = self.added_since(a, &before, |c| c.page == page && c.in_reply_to.is_some())?;
         out["comment"] = json!({ "id": added.map(|c| c.0) });
         Ok(out)
@@ -892,8 +927,12 @@ impl Automation {
         let (page, index) = self.comment_in_thread(a)?;
         let info = self.doc(a)?.info.pages[page].clone();
         let mut edits = Vec::new();
-        if let Some(text) = a.opt_str("body")? {
-            let text = if let Some(base) = a.opt_str("baseBody")? {
+        let body = a.opt_str("body")?;
+        // Given with a new text, the mentions are where that text says them; without one, where
+        // the comment's text does (the edit checks them there).
+        let mentions = mentions_param(a, body)?;
+        if let Some(text) = body {
+            let posted = if let Some(base) = a.opt_str("baseBody")? {
                 let current = self
                     .doc(a)?
                     .info
@@ -906,7 +945,15 @@ impl Automation {
             } else {
                 text.to_owned()
             };
-            edits.push(Edit::SetAnnotationContents { page, index, text });
+            // Text received while the draft was open moves the draft's mentions with it.
+            let mentions = mentions.map(|given| if posted == text { given } else { moved_mentions(text, &posted, &given) });
+            let edit = Edit::SetAnnotationContents { page, index, text: posted };
+            edits.push(match mentions {
+                Some(mentions) => Edit::WithMentions { edit: Box::new(edit), mentions },
+                None => edit,
+            });
+        } else if let Some(mentions) = mentions {
+            edits.push(Edit::SetAnnotationMentions { page, index, mentions });
         }
         let (color, opacity, width) = (a.color("color")?, a.opt_num("opacity")?, a.opt_num("width")?);
         if color.is_some() || opacity.is_some() || width.is_some() {
@@ -921,7 +968,7 @@ impl Automation {
             edits.push(Edit::ResizeAnnotation { page, index, rect: rect_to_user(&info, r) });
         }
         if edits.is_empty() {
-            return Err(ToolError::InvalidArgs("nothing to change: pass body, color, opacity, width, fill or frame".into()));
+            return Err(ToolError::InvalidArgs("nothing to change: pass body, mentions, color, opacity, width, fill or frame".into()));
         }
         let edit = if edits.len() == 1 { edits.remove(0) } else { Edit::Batch { label: "Edit comment".into(), edits } };
         self.apply(a, edit)
@@ -1001,6 +1048,11 @@ impl Automation {
         };
         self.apply(a, edit)
     }
+}
+
+/// `edit`, which writes a comment's text, with the people that text mentions (none: `edit` alone).
+fn with_mentions(edit: Edit, mentions: Vec<CommentMention>) -> Edit {
+    if mentions.is_empty() { edit } else { Edit::WithMentions { edit: Box::new(edit), mentions } }
 }
 
 /// Whether a review state closes a thread (`comment.list`'s `resolved`).

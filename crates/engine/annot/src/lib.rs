@@ -18,6 +18,11 @@ use kition_pdf_cos::{Dict, Document, ObjRef, Object, PdfString};
 
 pub mod appearance;
 pub mod links;
+mod mentions;
+
+pub use mentions::{
+    CommentMention, MAX_MENTIONS, MENTIONS_KEY, annotation_mentions, fitting_mentions, mention_problem, moved_mentions, set_mentions,
+};
 
 #[cfg(test)]
 mod tests;
@@ -1460,6 +1465,7 @@ pub fn delete_annotation(doc: &mut Document, page: usize, index: usize) -> Resul
 pub fn set_contents(doc: &mut Document, page: usize, index: usize, text: &str, meta: &Meta) -> Result<(), AnnotError> {
     let (_, r) = annot_ref(doc, page, index)?;
     let free_text = annot_dict(doc, r).name(b"Subtype") == Some(b"FreeText");
+    let old = mentions::text_of(doc, r);
     doc.update_dict(r, |d| {
         d.set(b"Contents".to_vec(), PdfString::text(text));
         // The rich-text version follows the new plain text (text boxes), or would contradict it.
@@ -1470,6 +1476,8 @@ pub fn set_contents(doc: &mut Document, page: usize, index: usize, text: &str, m
         }
         touch(d, meta);
     })?;
+    // The people the text mentions follow it: those the change leaves alone move with the text.
+    mentions::follow_text(doc, r, &old)?;
     if free_text {
         // The box grows and shrinks with the text instead of clipping it. A locked box keeps its
         // text editable, so the re-fit ignores the lock.

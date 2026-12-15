@@ -1055,6 +1055,8 @@ fn comment_edit_fields(params: &Value, free_text: bool) -> Vec<&'static str> {
     for (param, field) in [
         ("body", "body"),
         ("body", "kind"),
+        // Mentions are checked against the comment's text.
+        ("mentions", "body"),
         ("color", "color"),
         ("opacity", "opacity"),
         ("width", "strokeWidth"),

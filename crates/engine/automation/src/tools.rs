@@ -122,6 +122,27 @@ fn comment_ref(mut extra: Value) -> Value {
     extra
 }
 
+/// The people a comment's text mentions: the shared `kdm.CommentMentions`, `start` and `length` in
+/// UTF-16 units of the text (`comments::mentions_param`).
+fn mentions(what: &str) -> Value {
+    json!({
+        "type": "array",
+        "description": what,
+        "x-khp-type": "kdm.CommentMentions",
+        "items": {
+            "type": "object",
+            "properties": {
+                "person": { "type": "string", "minLength": 1, "description": "The person's id, as the host names people." },
+                "name": { "type": "string", "minLength": 1, "description": "The person's display name, as the text says it after \"@\"." },
+                "start": { "type": "integer", "minimum": 0, "description": "Where \"@\" + name starts in the text, in UTF-16 units (as a JavaScript string counts)." },
+                "length": { "type": "integer", "minimum": 1, "description": "The length of \"@\" + name, in UTF-16 units." },
+            },
+            "required": ["person", "name", "start", "length"],
+            "additionalProperties": false,
+        },
+    })
+}
+
 /// A place in the document a comment thread is on (`KitCommon` anchor): the page, and a point on it.
 fn anchor() -> Value {
     json!({
@@ -700,7 +721,7 @@ pub fn tools() -> Vec<ToolDef> {
             .ro().cmd("measure.snap").with(schema(json!({"doc":doc(),"page":{"type":"integer","minimum":1},"at":point(),"tolerance":{"type":"number","minimum":0,"maximum":10000},"endpoints":{"type":"boolean"},"midpoints":{"type":"boolean"},"intersections":{"type":"boolean"},"paths":{"type":"boolean"}}), &["doc","page","at"])),
         t("measure_export", "Export measurements as CSV", "Atomically write saved measurement values, labels, authors and scale ratios as spreadsheet-safe CSV. Returns how many unsupported measurements were left out.")
             .cmd("measure.export").with(schema(json!({"doc":doc(),"out":path_arg()}), &["doc","out"])),
-        t("comment.list", "List comments", "Every comment thread (an annotation other than links, form widgets, pop-ups and replies) in document order: its id, anchor { page, point, label } (page as a string, point the top-left of its rectangle), resolved (its review state is accepted, rejected, cancelled or completed), comments (the thread's first comment, then its replies, each with id, author, name, body and created: ISO 8601 UTC, empty when the file gives no date), and this kit's own page, index, kind (the word comment.add takes: note, highlight, rectangle, oval, arrow, textbox, callout, cloud, replace…; redaction for a redaction mark), frame ({x, y, width, height}), areas (one page-local rectangle per visible text markup quad), color (a text box's text colour, else the annotation's) and fill (a rectangle's, oval's or polygon's interior), each one object told apart by its member in the colour space the file writes it in: {\"rgb\": \"#RRGGBB\"}, {\"gray\": g} or {\"cmyk\": [c, m, y, k]} with fractions from 0 to 1, as comment.edit takes them, reviewState (none, accepted, rejected, cancelled or completed; left out when no reply set one), marked and locked. A member the thread does not have is left out.")
+        t("comment.list", "List comments", "Every comment thread (an annotation other than links, form widgets, pop-ups and replies) in document order: its id, anchor { page, point, label } (page as a string, point the top-left of its rectangle), resolved (its review state is accepted, rejected, cancelled or completed), comments (the thread's first comment, then its replies, each with id, author, name, body, created: ISO 8601 UTC, empty when the file gives no date, and mentions: the people the body mentions, [{person, name, start, length}] in UTF-16 units of the body, left out when none), and this kit's own page, index, kind (the word comment.add takes: note, highlight, rectangle, oval, arrow, textbox, callout, cloud, replace…; redaction for a redaction mark), frame ({x, y, width, height}), areas (one page-local rectangle per visible text markup quad), color (a text box's text colour, else the annotation's) and fill (a rectangle's, oval's or polygon's interior), each one object told apart by its member in the colour space the file writes it in: {\"rgb\": \"#RRGGBB\"}, {\"gray\": g} or {\"cmyk\": [c, m, y, k]} with fractions from 0 to 1, as comment.edit takes them, reviewState (none, accepted, rejected, cancelled or completed; left out when no reply set one), marked and locked. A member the thread does not have is left out.")
             .ro()
             .with(schema(
                 json!({
@@ -714,7 +735,7 @@ pub fn tools() -> Vec<ToolDef> {
         t(
             "comment.add",
             "New Comment",
-            "Start a comment thread: by default a note (kind note) with `body` at `anchor` { page, point }; `page` and `at` say the same. kind picks another kind of markup this kit makes. Geometry is in points with the origin at the top-left of the displayed page, y down (as in page.render images at 72 dpi and text.find areas). \
+            "Start a comment thread: by default a note (kind note) with `body` at `anchor` { page, point }; `page` and `at` say the same. `mentions` are the people `body` mentions, each where it says \"@\" + their name. kind picks another kind of markup this kit makes. Geometry is in points with the origin at the top-left of the displayed page, y down (as in page.render images at 72 dpi and text.find areas). \
              note: `at` [x, y] (icon top-left). stamp: `at` [x, y] (its centre) and `stamp`: approved, completed, confidential, draft, final, forComment, forPublicRelease, informationOnly, notApproved, notForPublicRelease, preliminaryResults, void, accepted, initialHere, rejected, signHere, witness; dynamic: true for the dynamic approved/confidential/received/reviewed/revised stamps with a By … at … line. highlight/underline/strikeout/squiggly: `find` (text on the page to mark; every match with all: true) or `quads`. \
              rectangle/oval/textbox: `frame` {x, y, width, height}. line/arrow: `from`, `to`. Optional `endings` (two names: start, end) for a line, arrow or polyline, or one name for a callout: none, square, circle, diamond, openArrow, closedArrow, butt, reverseOpenArrow, reverseClosedArrow, slash. An arrow without endings is none then openArrow. ink: `strokes` [[[x, y], …], …]. \
              polygon/cloud/polyline (connected lines): `points` [[x, y], …]. callout: `frame` (its text box), `to` (the point the arrow touches), optional `knee` (where the leader bends before it runs into the side of the box facing it; outside the box, else placed for you). caret (inserted text): `at`, the insertion point on the baseline. replace (Replace Text): `find` or `quads` like highlight, `body` the replacement. attachment: `path` (the file), `at`, optional `icon` (pushPin, paperclip, graph, tag). Undoable.",
@@ -729,6 +750,7 @@ pub fn tools() -> Vec<ToolDef> {
                 "points": { "type": "array", "items": point(), "minItems": 2 },
                 "knee": point(),
                 "body": { "type": "string", "description": "The comment's text (what a text box shows)." },
+                "mentions": mentions("The people the text mentions, each where the body says \"@\" + their name; refused otherwise. Not for replace."),
                 "author": { "type": "string" },
                 "name": name_arg(),
                 "at": point(),
@@ -751,8 +773,13 @@ pub fn tools() -> Vec<ToolDef> {
             }),
             &["doc"],
         )),
-        t("comment.reply", "Reply to a comment", "Add a reply to a thread; answers the reply's id. Undoable.").with(schema(
-            comment_ref(json!({ "body": { "type": "string", "minLength": 1 }, "author": { "type": "string" }, "name": name_arg() })),
+        t("comment.reply", "Reply to a comment", "Add a reply to a thread; answers the reply's id. `mentions` are the people the body mentions. Undoable.").with(schema(
+            comment_ref(json!({
+                "body": { "type": "string", "minLength": 1 },
+                "mentions": mentions("The people the reply mentions, each where the body says \"@\" + their name; refused otherwise."),
+                "author": { "type": "string" },
+                "name": name_arg(),
+            })),
             &["doc", "id", "body"],
         )),
         t("comment.resolve", "Resolve a comment", "Resolve a thread (resolved true, the default) or reopen it (false). Resolving records the review state completed, unless the thread already has a resolving state (accepted, rejected, cancelled, completed); reopening records none. Undoable.").with(schema(
@@ -827,11 +854,12 @@ pub fn tools() -> Vec<ToolDef> {
                 json!({ "doc": doc(), "sort": { "type": "string", "enum": ["page", "author", "date", "type"] }, "out": save_out, "open": open }),
                 &["doc"],
             )),
-        t("comment.edit", "Edit a comment", "Change a comment's text (`body`; `comment` names a reply of the thread, else the thread's first comment), or the thread's colour, opacity, line width, fill (rectangle/oval/polygon; null removes it) or frame (rectangle/oval/text box/stamp). Stamps keep their original appearance when resized. comment.move moves a thread. One undo step.").with(schema(
+        t("comment.edit", "Edit a comment", "Change a comment's text (`body`; `comment` names a reply of the thread, else the thread's first comment) or the people it mentions (`mentions`), or the thread's colour, opacity, line width, fill (rectangle/oval/polygon; null removes it) or frame (rectangle/oval/text box/stamp). Stamps keep their original appearance when resized. comment.move moves a thread. One undo step.").with(schema(
             comment_ref(json!({
                 "comment": comment_in_thread(),
                 "body": { "type": "string" },
                 "baseBody": { "type": "string", "description": "Original text of an open draft. Preserve edits received since it opened when posting body." },
+                "mentions": mentions("The people the text mentions, replacing the comment's ([] removes them), where body (else the comment's text) says \"@\" + their name. Without it an edit of the text keeps each mention it leaves alone, moved with the text."),
                 "color": color(),
                 "opacity": { "type": "number", "unit": "ratio", "minimum": 0, "maximum": 1 },
                 "width": { "type": "number", "unit": "pt", "minimum": 0 },

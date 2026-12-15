@@ -10,6 +10,8 @@ license.workspace = true
 workspace = true
 
 [dependencies]
+# The shared comment types (`kdm.CommentMentions`).
+kition-kit = { workspace = true, features = ["session"] }
 kition-pdf-cos = { workspace = true }
 kition-pdf-fonts = { workspace = true }
 kition-pdf-model = { workspace = true }
