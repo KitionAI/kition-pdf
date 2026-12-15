@@ -15,8 +15,8 @@ mod structure;
 pub mod text;
 
 pub use inspect::{
-    Annotation, Attachment, AttachmentSource, DestView, DocInfo, Field, FieldKind, FontInfo, Layer, LayerOp, Link, LinkTarget, OutlineItem, PageInfo,
-    Xfa, attachment_data, inspect, inspect_with_authenticated_source, pretty_date,
+    Annotation, Attachment, AttachmentSource, DestView, DocInfo, EmbeddedMedia, Field, FieldKind, FontInfo, Layer, LayerOp, Link, LinkTarget,
+    OutlineItem, PageInfo, Xfa, attachment_data, inspect, inspect_with_authenticated_source, pretty_date,
 };
 pub use pixels::Pixels;
 pub use raster::{

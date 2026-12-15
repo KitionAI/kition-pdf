@@ -1,0 +1,14 @@
+format: 1
+id: pdf.media.inspect/embedded
+feature: pdf.media.inspect
+intent: Report embedded track headers on the right page in both views, ignore external data and bound repeated references.
+layer: gate
+dimension: function
+source: { kind: synthetic, from: Generated two-page documents and track tables, license: owned }
+input: []
+steps:
+  - cargo-test: { package: kition-pdf-kit, test: media, filter: embedded_tracks_stay_on_their_page_in_both_views }
+  - cargo-test: { package: kition-pdf-kit, test: media, filter: repeated_screens_have_a_document_limit }
+expected:
+  - { actual: exit, compare: exit, value: 0 }
+since: "2026-12-14"

@@ -18,6 +18,9 @@ use kition_pdf_cos::page_labels::{
 };
 use lopdf::{Dictionary, Document, LoadOptions, Object, ObjectId};
 
+mod media;
+pub use media::EmbeddedMedia;
+
 use crate::OpenError;
 use crate::structure::{LazyStructure, Structure};
 
@@ -63,6 +66,7 @@ pub struct DocInfo {
     /// The outline has bookmarks that `outline` leaves out (see `OUTLINE_WINDOW`, `OUTLINE_DEPTH`).
     pub outline_more: bool,
     pub annotations: Vec<Annotation>,
+    pub media: Vec<EmbeddedMedia>,
     pub fields: Vec<Field>,
     pub links: Vec<Link>,
     pub layers: Vec<Layer>,
@@ -891,12 +895,23 @@ impl<'a> Inspector<'a> {
     // ── annotations ─────────────────────────────────────────────────────────────────────────
 
     fn annotations(&self, info: &mut DocInfo) {
-        for (&id, &page) in &self.page_index {
+        // Spend the inspection budget in document order, even when references are repeated.
+        let mut remaining = 16_usize << 20;
+        let mut screens = 32_usize;
+        let mut pages: Vec<_> = self.page_index.iter().collect();
+        pages.sort_unstable_by_key(|&(_, &page)| page);
+        for (&id, &page) in pages {
             let Ok(page_dict) = self.doc.get_dictionary(id) else { continue };
             let Ok(Object::Array(annots)) = page_dict.get(b"Annots").map(|o| self.resolve(o)) else { continue };
             for (index, a) in annots.iter().enumerate() {
                 let Some(d) = self.dict(a) else { continue };
                 let Some(subtype) = self.name(d, b"Subtype") else { continue };
+                if subtype == "Screen" && screens > 0 && remaining > 0 {
+                    screens -= 1;
+                    if let Some(clip) = self.embedded_media(page, d, &mut remaining) {
+                        info.media.push(clip);
+                    }
+                }
                 if subtype == "FileAttachment"
                     && let Ok(fs) = d.get(b"FS")
                 {

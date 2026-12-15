@@ -10,6 +10,7 @@ license.workspace = true
 workspace = true
 
 [dependencies]
+kition-media-isobmff = { workspace = true }
 kition-pdf-cos = { workspace = true }
 kition-pdf-model = { workspace = true }
 kition-pdf-fonts = { workspace = true }

@@ -1099,9 +1099,13 @@ pub(crate) fn inspected(mut inspect: Value, objects: &Projection) -> Value {
         let pages: Vec<Value> = objects
             .pages
             .iter()
-            .map(|view| {
+            .enumerate()
+            .map(|(index, view)| {
                 let mut page = Map::new();
                 page.insert("id".into(), json!(projection::page_tool_id(&view.id)));
+                if let Some(media) = map.get("pages").and_then(|pages| pages.get(index)).and_then(|p| p.get("media")) {
+                    page.insert("media".into(), media.clone());
+                }
                 for key in ["label", "width", "height", "rotation"] {
                     if let Some(value) = view.fields.get(key) {
                         page.insert(key.into(), value.clone());

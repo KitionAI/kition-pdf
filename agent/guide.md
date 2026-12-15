@@ -15,6 +15,10 @@ parameters, `pdf_query {"path": …, "describe": "Field"}` a type's members.
 ### The loop
 
 1. `pdf_inspect {"path": …}`: each page's `id` and size, and the first pages' text.
+   A page's optional `media` lists embedded MP4, MOV and M4A Screen renditions by `name`, `mime`,
+   `durationMs` (null if unknown), `video` (width and height) and `audio` (channels and sampleRate in Hz).
+   An absent track is null. Inspection reads unfiltered embedded data only, up to 32 screens and
+   16 MiB per document. It does not play a clip, run an action or open an external file.
 2. Read what you change: `form.listFields`, `comment.list`, `link.list`, `bookmark.list`, `object.list {page}`.
 3. `pdf_run` with the last `revision` as `basis`; steps name their pages in their parameters.
    `"as": "x"` names a step's answer, and a later step writes `"$x"` for its `id`.

@@ -1,6 +1,6 @@
 format: 1
 kit: pdf
-updated: "2026-12-01"
+updated: "2026-12-14"
 gate_budget_s: 600
 protected: []
 features:
@@ -647,3 +647,12 @@ features:
     target: "Adobe Acrobat"
     gap: "The engine has these commands; no case yet shows the area working end to end in the editor and surviving save and reopen."
     since: "2026-11-17"
+  - id: pdf.media.inspect
+    title: Inspect an embedded Screen rendition on its page
+    dimension: [function]
+    priority: P2
+    status: partial
+    paths: [crates/render/render/src/inspect/media.rs, bindings/wasm/src/agent.rs, bindings/wasm/src/lib.rs]
+    cases: [pdf.media.inspect/embedded]
+    gap: Only unfiltered embedded MP4, MOV and M4A Screen renditions are inspected. Playback is unavailable.
+    since: "2026-12-14"

@@ -32,6 +32,9 @@ serde = { workspace = true }
 serde_json = { workspace = true }
 
 [dev-dependencies]
+# Generate embedded screen renditions for inspection tests.
+kition-media-isobmff = { workspace = true }
+lopdf = { workspace = true }
 # Counted ids for the tests that save the same bytes twice (tests/deterministic_save.rs, with
 # `KITION_REPRODUCIBLE_IDS`): the KDM's ids and the engine's comment names. Never in a shipped build.
 kition-kit = { workspace = true, features = ["session", "reproducible-ids"] }

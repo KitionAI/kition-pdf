@@ -15,6 +15,15 @@ pub(crate) trait Structure {
     fn get_object(&self, id: ObjectId) -> Result<&Object>;
     fn encrypted(&self) -> bool;
 
+    /// Only a local, unfiltered embedded stream is suitable for passive inspection.
+    fn embedded_file(&self, id: ObjectId, limit: usize) -> Option<kition_pdf_cos::Bytes> {
+        let Object::Stream(s) = self.get_object(id).ok()? else { return None };
+        if !s.dict.has_type(b"EmbeddedFile") || s.dict.has(b"Filter") || s.dict.has(b"F") || s.content.len() > limit {
+            return None;
+        }
+        Some(s.content.clone().into())
+    }
+
     fn dereference<'a>(&'a self, mut object: &'a Object) -> Result<(Option<ObjectId>, &'a Object)> {
         let mut id = None;
         for _ in 0..128 {
@@ -169,6 +178,18 @@ impl Structure for LazyStructure {
     }
     fn encrypted(&self) -> bool {
         self.source.security().is_some() || self.trailer.has(b"Encrypt")
+    }
+    fn embedded_file(&self, id: ObjectId, limit: usize) -> Option<kition_pdf_cos::Bytes> {
+        // Avoid copying a whole movie into the adapter's object cache just to check its length.
+        if self.source.generation(id.0) != id.1 {
+            return None;
+        }
+        let object = self.source.try_get(id.0).ok()?;
+        let CosObject::Stream(s) = object.as_ref() else { return None };
+        if s.dict.name(b"Type")? != b"EmbeddedFile" || s.dict.contains(b"Filter") || s.dict.contains(b"F") || s.raw.len() > limit {
+            return None;
+        }
+        Some(s.raw.clone())
     }
     fn get_object(&self, id: ObjectId) -> Result<&Object> {
         let missing = || Error::ObjectNotFound(id);

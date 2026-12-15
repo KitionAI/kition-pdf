@@ -951,7 +951,7 @@ impl PdfDocument {
                 }
             }
         }
-        let pages: Vec<Value> = self
+        let mut pages: Vec<Value> = self
             .areas()
             .iter()
             .zip(&doc.info.pages)
@@ -960,6 +960,17 @@ impl PdfDocument {
                 json!({ "index": index, "label": page.label, "row": rows.get(index).copied().unwrap_or(index), "area": { "x": area.x, "y": area.y, "width": area.w, "height": area.h } })
             })
             .collect();
+        for clip in &doc.info.media {
+            if let Some(page) = pages.get_mut(clip.page).and_then(Value::as_object_mut)
+                && let Some(clips) = page.entry("media").or_insert_with(|| json!([])).as_array_mut()
+            {
+                clips.push(json!({
+                    "name": clip.name, "mime": clip.mime, "durationMs": clip.duration_ms,
+                    "video": clip.video.map(|(width, height)| json!({ "width": width, "height": height })),
+                    "audio": clip.audio.map(|(channels, rate)| json!({ "channels": channels, "sampleRate": rate })),
+                }));
+            }
+        }
         let inspected = json!({
             "name": doc.display_name(),
             "pages": pages,
