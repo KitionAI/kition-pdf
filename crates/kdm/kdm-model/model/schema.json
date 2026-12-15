@@ -129,9 +129,16 @@
         "created": { "kind": "string", "optional": true, "label": "date, ISO 8601 UTC (left out when the file gives none)" },
         "mentions": {
           "kind": "json",
-          "type": "kdm.CommentMentions",
           "optional": true,
           "label": "the people the body mentions",
+          "items": {
+            "members": {
+              "person": { "kind": "string", "description": "The person's id, as the host names people." },
+              "name": { "kind": "string", "description": "The person's display name: the body says \"@\" + it at the range." },
+              "start": { "kind": "integer", "description": "Where the range starts in the body, in UTF-16 units.", "minimum": 0 },
+              "length": { "kind": "integer", "description": "The range's length, in UTF-16 units.", "minimum": 1 }
+            }
+          },
           "description": "Each person's id and name and the \"@Name\" it covers in the body, in UTF-16 units; read from the annotation's private key /KitionMentions where the body still says them, left out when none."
         },
         "annotation": { "kind": "string", "optional": true, "readOnly": true, "label": "its annotation's id (`comment:…`), which the comment commands take", "sample": false }

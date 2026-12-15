@@ -271,7 +271,8 @@ fn value_node(node: &Value) -> Value {
     let mut notes: Vec<String> = Vec::new();
     for (key, value) in object {
         match key.as_str() {
-            "description" | "title" | "default" | "examples" | "const" => {
+            // `x-khp-type`: the shared type the value is (`kdm.CommentMentions`, `office.Sides`).
+            "description" | "title" | "default" | "examples" | "const" | "x-khp-type" => {
                 out.insert(key.clone(), value.clone());
             }
             "enum" if value.as_array().is_some_and(|list| !list.is_empty() && list.iter().all(|choice| enum_fits(&kind, choice))) => {

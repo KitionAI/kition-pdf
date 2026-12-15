@@ -201,7 +201,7 @@ fn the_comment_commands_declare_mentions_as_the_shared_type() {
     for id in ["comment.add", "comment.reply", "comment.edit"] {
         let command = commands.iter().find(|c| c.id == id).unwrap_or_else(|| panic!("no {id}"));
         let schema = command.schema.as_ref().unwrap_or_else(|| panic!("{id} has no schema"));
-        let mentions = &schema["properties"]["mentions"];
+        let mentions = &schema["mentions"];
         assert_eq!(mentions["x-khp-type"], json!("kdm.CommentMentions"), "{id}: {mentions}");
         assert_eq!(mentions["type"], json!("array"), "{id}: {mentions}");
         let items = &mentions["items"];

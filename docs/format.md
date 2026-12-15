@@ -244,8 +244,17 @@ read-only (kept as read).
 | `author` | string |  | optional, "author: the person's identity, else the name (left out when the file names none)" |
 | `body` | text | plain text | "text" |
 | `created` | string |  | optional, "date, ISO 8601 UTC (left out when the file gives none)" |
-| `mentions` | json | [`kdm.CommentMentions`](https://github.com/KitionAI/kition-sdk/blob/main/docs/platform/shared-types.md#kdmcommentmentions) | optional, "the people the body mentions", Each person's id and name and the "@Name" it covers in the body, in UTF-16 units; read from the annotation's private key /KitionMentions where the body still says them, left out when none. |
+| `mentions` | json | array of object: `person`, `name`, `start`, `length` | optional, "the people the body mentions", Each person's id and name and the "@Name" it covers in the body, in UTF-16 units; read from the annotation's private key /KitionMentions where the body still says them, left out when none. |
 | `name` | string |  | optional, "author's name" |
+
+`Comment.mentions[]` members:
+
+| Member | Value | Unit | Default | Meaning |
+| --- | --- | --- | --- | --- |
+| `person` | string |  | required | The person's id, as the host names people. |
+| `name` | string |  | required | The person's display name: the body says "@" + it at the range. |
+| `start` | integer (≥ 0) |  | required | Where the range starts in the body, in UTF-16 units. |
+| `length` | integer (≥ 1) |  | required | The range's length, in UTF-16 units. |
 
 ### `CommentThread`
 
@@ -399,7 +408,6 @@ The shared types this format stores, defined in kition-sdk:
 - [`kdm.AssetRef`](https://github.com/KitionAI/kition-sdk/blob/main/docs/platform/shared-types.md#kdmassetref)
 - [`kdm.Color`](https://github.com/KitionAI/kition-sdk/blob/main/docs/platform/shared-types.md#kdmcolor)
 - [`kdm.CommentAnchor`](https://github.com/KitionAI/kition-sdk/blob/main/docs/platform/shared-types.md#kdmcommentanchor)
-- [`kdm.CommentMentions`](https://github.com/KitionAI/kition-sdk/blob/main/docs/platform/shared-types.md#kdmcommentmentions)
 - [`office.Frame`](https://github.com/KitionAI/kition-sdk/blob/main/docs/platform/shared-types.md#officeframe)
 
 ## Not yet described
