@@ -1725,6 +1725,7 @@ dependencies = [
  "icu_properties",
  "idna",
  "image",
+ "js-sys",
  "kdm-model",
  "kition-pdf-a11y",
  "kition-pdf-annot",

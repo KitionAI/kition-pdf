@@ -2324,6 +2324,9 @@ impl Session {
         Moment { now: self.now(), ids: self.counted_ids(), today: self.today() }
     }
 
+    /// Now, in seconds since the Unix epoch: the fixed time, else the system's clock, in a page the
+    /// page's (`Date.now()`), so what the editor writes (a comment's `/M` and `/CreationDate`, a
+    /// save's `/ModDate`) says when, as the headless kit's does.
     fn now(&self) -> Option<i64> {
         if let Some(t) = self.fixed_now() {
             return Some(t);
@@ -2331,7 +2334,7 @@ impl Session {
         #[cfg(not(target_arch = "wasm32"))]
         return std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).ok().map(|d| d.as_secs() as i64);
         #[cfg(target_arch = "wasm32")]
-        return None;
+        return Some((js_sys::Date::now() / 1000.0).floor() as i64);
     }
 
     /// Today's date in local time: (year, month, day). With an injected clock (tests) the clock
