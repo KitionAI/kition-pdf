@@ -92,6 +92,19 @@ people the host finds (`people.mention`), and the host is told whom a posted com
 search or a filter hides ends. A comment made in the editor carries the time it was written (the
 page's clock), so the panel shows it and orders by it.
 
+A comment on selected text is a highlight with the comment as its contents (the format's own way),
+written by one field beside the selection (`web/src/SelectionBar.tsx`): the selection's Add
+comment, the panel's New, Mod+Alt+M and the context menu's New Comment all open it while text is
+selected (`commentOptions.onNew`). It quotes the selected text, offers the host's people after
+"@", keeps the selection marked until the comment is posted or cancelled, and posts through the
+panel's path (`useComments`' `add`, so the mentions and the host's `people.notify` are the
+panel's). A selection across pages takes no comment: the button is off and says why, and the other
+entries say the same. With nothing selected, New Comment opens the panel's field for a note where
+the page was last pressed. The marks on commented text show with every tool (only the Select tool
+lets them be pressed); pressing one shows its thread beside it (`markers: 'kit'`). Pressing a
+thread's row in the panel shows its page, also when it is the selected thread already. When the
+panel's new thread field closes, the pages take the keyboard back.
+
 The PDF file stays the store. The object model reads it three ways, all read-only projections the
 kit keeps in step with the file on every change (`crates/kdm/kdm-model/src/projection.rs`), as it
 does pages, links, fields and bookmarks:
@@ -112,8 +125,10 @@ does pages, links, fields and bookmarks:
 
 `comment.list`, `comment.goto`, `comment.next` and `comment.previous` answer these threads (the same
 `ThreadView`s the replica holds) with this kit's own members beside them (`page`, `index`, `kind`,
-`frame`, `areas`, `color`, `reviewState`, `marked`, `locked`). They are written only through the
-`comment.*` commands, which change the annotations.
+`frame`, `areas`, `color`, `reviewState`, `marked`, `locked`). A text markup thread's anchor also
+has its `quote`: the page text under its quads, read when the list is made (whitespace runs as one
+space, at most 200 characters); the file keeps only the quads, and the replica's anchor has none.
+They are written only through the `comment.*` commands, which change the annotations.
 
 A PDF's comments are the file's annotations, so commenting on a PDF needs the right to edit it: a
 commenter (a person who may only comment) cannot add, reply to or resolve comments on a PDF. So

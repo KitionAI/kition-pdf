@@ -1,0 +1,23 @@
+format: 1
+id: regressions/issue-hand-one-comment-field
+feature: pdf.editor.comments-by-hand
+intent: >-
+  A comment on selected text had two fields: the selection's Add comment opened a small box of its own (no quote, no "@" people, the people mentioned never told), and New Comment from the panel, Mod+Alt+M or the context menu opened the panel's field, which commented only the first page of a selection across pages without a word. Now every entry opens the one field beside the selection, with the quote and the host's people, and posts through the panel's path (the same highlight, the same mentions, the host told); a selection across pages takes no comment, and every entry says why. web/tests/comments-by-hand.mjs, steps 2-start, 3-posted and 9-entries.
+layer: gate
+dimension: function
+source:
+  kind: issue
+  from: comments-by-hand-1216, the by-hand pictures of 2026-12-16
+  license: owned
+input: []
+steps:
+  - exec:
+      cmd: [pnpm, --dir, web, exec, node, tests/comments-by-hand.mjs, chromium]
+expected:
+  - actual: out:exec
+    compare: exit
+    value: 0
+requires: [chromium]
+tags: [browser]
+timeout_s: 600
+since: "2026-12-16"

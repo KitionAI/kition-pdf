@@ -1,0 +1,23 @@
+format: 1
+id: regressions/issue-hand-new-comment-keeps-selection
+feature: pdf.editor.comments-by-hand
+intent: >-
+  New Comment let the selected text go the moment it was pressed (the panel's New, Mod+Alt+M, the context menu's New Comment): the person wrote the comment with nothing marked on the page, and the field did not say what it was about. Now every entry keeps the selection marked until the comment is posted or cancelled, and the field beside the selection quotes it. web/tests/comments-by-hand.mjs, steps 2-start and 9-entries.
+layer: gate
+dimension: function
+source:
+  kind: issue
+  from: comments-by-hand-1216, the by-hand pictures of 2026-12-16
+  license: owned
+input: []
+steps:
+  - exec:
+      cmd: [pnpm, --dir, web, exec, node, tests/comments-by-hand.mjs, chromium]
+expected:
+  - actual: out:exec
+    compare: exit
+    value: 0
+requires: [chromium]
+tags: [browser]
+timeout_s: 600
+since: "2026-12-16"

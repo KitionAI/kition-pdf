@@ -1,0 +1,23 @@
+format: 1
+id: regressions/issue-hand-panel-row-to-place
+feature: pdf.editor.comments-by-hand
+intent: >-
+  Choosing a thread in the Comments panel with the mouse did not bring the view back to it when the thread was the selected one already (pressed on the page before, then the view scrolled away): the selection did not change, so nothing moved. Now pressing a thread's row shows its page and its text marked stronger whether or not it was selected. web/tests/comments-by-hand.mjs, step 5-panel-to-place.
+layer: gate
+dimension: function
+source:
+  kind: issue
+  from: comments-by-hand-1216, the by-hand pictures of 2026-12-16
+  license: owned
+input: []
+steps:
+  - exec:
+      cmd: [pnpm, --dir, web, exec, node, tests/comments-by-hand.mjs, chromium]
+expected:
+  - actual: out:exec
+    compare: exit
+    value: 0
+requires: [chromium]
+tags: [browser]
+timeout_s: 600
+since: "2026-12-16"

@@ -6,6 +6,7 @@
  * selection), Select All, the fit and view-turn rows, Find, and a comment's Copy text; the rows that
  * edit are left out, not shown off.
  */
+import type { ReactNode } from 'react'
 import { ColorGrid, ContextMenu, MenuItem, MenuSeparator, TesseraIcons, useKitEditor, useReadOnly, type ContextMenuPoint } from '@kition/sdk/editor'
 import type { MarkupType } from '../markup'
 import type { PageComment } from './geometry'
@@ -66,7 +67,8 @@ export function PageMenu({ target, onClose, actions, hasSelection, pageCount, ha
   const newComment = (at?: { page: number; point: [number, number] }) => (
     <MenuItem icon={TesseraIcons.MessageSquarePlusIcon} label={t('commonNewComment')} shortcut={mac ? '⌥⌘M' : 'Ctrl+Alt+M'} onSelect={() => actions.newComment(at)} disabled={!canMark} testId="pdf-menu-new-comment" />
   )
-  const rows = readOnly ? <ReaderRows target={target} actions={actions} hasSelection={hasSelection} onClose={onClose} mod={mod} /> : (() => {
+  // A person who may only comment (the document read-only, comments allowed) has New Comment too.
+  const rows = readOnly ? <ReaderRows target={target} actions={actions} hasSelection={hasSelection} onClose={onClose} mod={mod} newComment={canMark ? newComment : null} /> : (() => {
     switch (target.kind) {
       case 'comment':
         return <CommentMenuRows comment={target.comment} actions={actions} onClose={onClose} />
@@ -123,8 +125,18 @@ export function PageMenu({ target, onClose, actions, hasSelection, pageCount, ha
   )
 }
 
-/** A read-only document's rows for `target`: what reads, selects, finds or changes the view only. */
-function ReaderRows({ target, actions, hasSelection, onClose, mod }: { target: PageMenuTarget; actions: PageMenuActions; hasSelection: boolean; onClose: () => void; mod: string }) {
+/**
+ * A read-only document's rows for `target`: what reads, selects, finds or changes the view only, and
+ * New Comment for a person who may comment (`newComment`).
+ */
+function ReaderRows({ target, actions, hasSelection, onClose, mod, newComment }: {
+  target: PageMenuTarget
+  actions: PageMenuActions
+  hasSelection: boolean
+  onClose: () => void
+  mod: string
+  newComment: ((at?: { page: number; point: [number, number] }) => ReactNode) | null
+}) {
   const { t } = useKitEditor()
   const copy = <MenuItem icon={TesseraIcons.CopyIcon} label={t('copy')} shortcut={`${mod}C`} onSelect={actions.copy} testId="pdf-menu-copy" />
   const selectAll = <MenuItem label={t('selectAll')} shortcut={`${mod}A`} onSelect={actions.selectAll} testId="pdf-menu-select-all" />
@@ -136,6 +148,7 @@ function ReaderRows({ target, actions, hasSelection, onClose, mod }: { target: P
         <>
           {copy}
           {selectAll}
+          {newComment ? <><MenuSeparator />{newComment()}</> : null}
           <MenuSeparator />
           <MenuItem icon={TesseraIcons.SearchIcon} label={t('menuFindSelection')} onSelect={actions.findSelection} testId="pdf-menu-find-selection" />
         </>
@@ -148,6 +161,7 @@ function ReaderRows({ target, actions, hasSelection, onClose, mod }: { target: P
           <MenuSeparator />
           {hasSelection ? copy : null}
           {selectAll}
+          {newComment ? <><MenuSeparator />{newComment({ page: target.page, point: target.point })}</> : null}
           <MenuSeparator />
           <MenuItem label={t('fitPage')} shortcut={`${mod}0`} onSelect={() => actions.fit('page')} testId="pdf-menu-fit-page" />
           <MenuItem label={t('fitWidth')} shortcut={`${mod}2`} onSelect={() => actions.fit('width')} testId="pdf-menu-fit-width" />

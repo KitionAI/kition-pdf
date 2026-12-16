@@ -1,0 +1,25 @@
+format: 1
+id: pdf.editor.comments-by-hand/select-and-comment
+feature: pdf.editor.comments-by-hand
+intent: >-
+  A person selects text and comments on exactly that, by hand, with every entry: the selection's own button, the panel's New, Mod+Alt+M and the context menu's New Comment all open the one field beside the selection, which quotes the selected text, offers the host's people after "@" and keeps the selection marked while the comment is written; the comment is a highlight on exactly the selected text whose thread quotes it; pressing its mark shows the thread beside it with the panel closed; choosing the thread in the panel (also the one selected already) brings the view back to it, marked stronger; saved and opened again it is the same; with nothing selected, New Comment puts a note where the page was clicked; after sending and after Escape the next key is the document's; a person who may only view sees and opens the marks and has no New. web/tests/comments-by-hand.mjs, rules H1-H10 of comments-by-hand-1216; the commenter's step is the one that fails today (see the feature's gap).
+layer: gate
+dimension: function
+source:
+  kind: probe
+  from: web/tests/comments-by-hand.mjs
+  license: owned
+input: []
+steps:
+  - exec:
+      cmd: [pnpm, --dir, web, exec, node, tests/comments-by-hand.mjs, chromium]
+  - exec:
+      cmd: [pnpm, --dir, web, exec, node, tests/comments-by-hand.mjs, webkit]
+expected:
+  - actual: out:exec
+    compare: exit
+    value: 0
+requires: [chromium, webkit]
+tags: [browser]
+timeout_s: 600
+since: "2026-12-16"

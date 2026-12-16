@@ -1,13 +1,19 @@
 /**
- * The bar beside a text selection once the drag is let go: Add comment (a highlight with a note),
- * Highlight, Underline, Strikethrough, Mark for redaction and Copy. A markup marks the selection at once, each page of
- * it, and clears it; Copy copies and puts the bar away, keeping the selection. Hidden while the
- * mouse is held; Add comment is off for a selection across pages. It is a layer of Tessera's stack:
- * while its note box is open, Escape there closes the box (and only that), after any menu above it.
+ * The bar beside a text selection once the drag is let go: Add comment (a highlight with a comment),
+ * Highlight, Underline, Strikethrough, Mark for redaction and Copy. A markup marks the selection at
+ * once, each page of it, and clears it; Copy copies and puts the bar away, keeping the selection.
+ * Hidden while the mouse is held. A person who may only comment sees Add comment and Copy.
+ *
+ * Add comment opens the editor's one field for a comment on selected text, beside the selection
+ * (New Comment from the panel, the shortcut and the context menu open it too: `composing`): the
+ * quoted text above it, "@" offering the host's people, the selection still marked while it is
+ * written. A selection across pages takes no comment: the button is off and says why (`refused`).
+ * It is a layer of Tessera's stack: while its field is open, Escape there closes the field (and
+ * only that), after any menu above it.
  */
-import { useRef, useState } from 'react'
-import { Button, IconButton, TesseraIcons, Textarea, useKitEditor, type KitCanvasView } from '@kition/sdk/editor'
-import { useLayer } from '@kition/tessera/ui'
+import { useLayoutEffect, useRef } from 'react'
+import { IconButton, TesseraIcons, useKitEditor, type KitCanvasView } from '@kition/sdk/editor'
+import { CommentComposer, useLayer, type CommentMention, type CommentPerson } from '@kition/tessera/ui'
 import type { PdfInfo } from './pdf'
 import type { SelectionResult } from './textSelection'
 import { selectionEnd, type MarkupType } from './markup'
@@ -25,31 +31,43 @@ const GAP = 6
 const BAR_WIDTH = 226
 const BAR_HEIGHT = 44
 
-export function SelectionBar({ selected, pages, view, onMark, onRedact, onCopy }: {
+export function SelectionBar({ selected, pages, view, onMark, onRedact, onCopy, composing, onCompose, onComment, quote, refused, searchPeople, commentOnly }: {
   selected: SelectionResult
   pages: PdfInfo['pages']
   view: KitCanvasView | null
-  onMark: (type: MarkupType, contents?: string) => void
+  onMark: (type: MarkupType) => void
   /** Marks the selection for redaction (each page of it). */
   onRedact: () => void
   onCopy: () => void
+  /** The comment field is open. */
+  composing: boolean
+  /** Opens (Add comment) or closes (Cancel, Escape) the comment field. */
+  onCompose: (open: boolean) => void
+  /** Posts the comment on the selection, with the people it mentions. */
+  onComment: (body: string, mentions?: CommentMention[]) => void
+  /** The selected text, as the thread will quote it. */
+  quote: string
+  /** Why the selection takes no comment (it runs across pages), or null. */
+  refused: string | null
+  searchPeople?: (query: string) => Promise<CommentPerson[]>
+  /** The person may only comment: no markup and no redaction. */
+  commentOnly: boolean
 }) {
   const { t, enabled } = useKitEditor()
-  const [composing, setComposing] = useState(false)
-  const [note, setNote] = useState('')
   const bar = useRef<HTMLDivElement>(null)
-  // The bar itself leaves Escape to the editor (it lets the selection go); its note box takes it.
-  const layer = useLayer(true, bar, { onEscape: composing ? () => setComposing(false) : undefined, escapeFrom: 'inside' })
+  // The bar itself leaves Escape to the editor (it lets the selection go); its field takes it.
+  const layer = useLayer(true, bar, { onEscape: composing ? () => onCompose(false) : undefined, escapeFrom: 'inside' })
+  // The field and its Post button keep the names the editor's tests know them by.
+  useLayoutEffect(() => {
+    const box = bar.current
+    if (!composing || !box) return
+    box.querySelector('[data-testid="pdf-selection-composer-input"]')?.setAttribute('data-testid', 'pdf-selection-note')
+    box.querySelector('[data-testid="pdf-selection-composer-send"]')?.setAttribute('data-testid', 'pdf-selection-post')
+  })
   const end = selectionEnd(selected)
   const box = end ? searchScreenRects(pages[end.page - 1]?.area, [end.rect], view)[0] : undefined
   if (!box) return null
   const canMark = enabled('comment.add')
-  const onePage = selected.pages.filter((item) => item.rects.length).length === 1
-  const post = () => {
-    onMark('highlight', note.trim() || undefined)
-    setComposing(false)
-    setNote('')
-  }
   // Below the selection's end, its right edge on the line's (above it at the view's foot).
   const below = box.top + box.height + GAP
   const top = view && below + BAR_HEIGHT > view.height ? box.top - GAP - BAR_HEIGHT : below
@@ -59,38 +77,32 @@ export function SelectionBar({ selected, pages, view, onMark, onRedact, onCopy }
       onPointerDown={(event) => event.stopPropagation()} onKeyDown={layer.onKeyDown}>
       {composing ? (
         <div className="pdf-selection-compose" data-testid="pdf-selection-compose">
-          <Textarea
-            size="xs"
-            value={note}
+          {quote ? <q className="kui-comment-quote pdf-selection-quote" data-testid="pdf-selection-quote">{quote}</q> : null}
+          <CommentComposer
             autoFocus
-            rows={3}
+            cancelButton
             placeholder={t('commentPlaceholder')}
-            aria-label={t('addComment')}
-            onChange={(event) => setNote(event.target.value)}
-            onKeyDown={(event) => {
-              if (event.key === 'Enter' && (event.metaKey || event.ctrlKey)) {
-                event.preventDefault()
-                post()
-              }
-            }}
-            data-testid="pdf-selection-note"
+            submitLabel={t('post')}
+            searchPeople={searchPeople}
+            onCancel={() => onCompose(false)}
+            onSubmit={(body, mentions) => onComment(body, mentions)}
+            testId="pdf-selection-composer"
           />
-          <div className="pdf-selection-compose-actions">
-            <Button onClick={() => setComposing(false)}>{t('cancel')}</Button>
-            <Button variant="primary" onClick={post} data-testid="pdf-selection-post">{t('post')}</Button>
-          </div>
         </div>
       ) : (
         <>
-          <IconButton icon={Comment} label={t('addComment')} title={t('addComment')} disabled={!canMark || !onePage} onClick={() => setComposing(true)} data-testid="pdf-bar-comment" />
-          <IconButton icon={Highlighter} label={t('highlight')} title={t('highlight')} disabled={!canMark} onClick={() => onMark('highlight')} data-testid="pdf-bar-highlight" />
-          <IconButton icon={Underline} label={t('underline')} title={t('underline')} disabled={!canMark} onClick={() => onMark('underline')} data-testid="pdf-bar-underline" />
-          <IconButton icon={Strikethrough} label={t('strikethrough')} title={t('strikethrough')} disabled={!canMark} onClick={() => onMark('strikeout')} data-testid="pdf-bar-strikeout" />
-          <IconButton icon={Redact} label={t('markRedaction')} title={t('markRedaction')} disabled={!enabled('redaction.mark')} onClick={onRedact} data-testid="pdf-bar-redact" />
+          <IconButton icon={Comment} label={t('addComment')} title={refused ?? t('addComment')} disabled={!canMark || !!refused} onClick={() => onCompose(true)} data-testid="pdf-bar-comment" />
+          {commentOnly ? null : (
+            <>
+              <IconButton icon={Highlighter} label={t('highlight')} title={t('highlight')} disabled={!canMark} onClick={() => onMark('highlight')} data-testid="pdf-bar-highlight" />
+              <IconButton icon={Underline} label={t('underline')} title={t('underline')} disabled={!canMark} onClick={() => onMark('underline')} data-testid="pdf-bar-underline" />
+              <IconButton icon={Strikethrough} label={t('strikethrough')} title={t('strikethrough')} disabled={!canMark} onClick={() => onMark('strikeout')} data-testid="pdf-bar-strikeout" />
+              <IconButton icon={Redact} label={t('markRedaction')} title={t('markRedaction')} disabled={!enabled('redaction.mark')} onClick={onRedact} data-testid="pdf-bar-redact" />
+            </>
+          )}
           <IconButton icon={Copy} label={t('copy')} title={t('copy')} onClick={onCopy} data-testid="pdf-bar-copy" />
         </>
       )}
     </div>
   )
 }
-

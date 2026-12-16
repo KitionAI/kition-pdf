@@ -236,16 +236,22 @@ async function write(field, text, person) {
   return offered
 }
 /** Sends the open field with Mod+Enter and waits for the thread whose first comment starts with `body`. */
+let lastToast = ''
 async function send(body) {
   await page.keyboard.press(`${mod}+Enter`)
   let made = null
-  await until(async () => { made = await saying(body); return !!made }, 80)
+  lastToast = ''
+  await until(async () => {
+    lastToast = (await toast()) || lastToast
+    made = await saying(body)
+    return !!made
+  }, 80)
   return made
 }
 /** Waits for the thread on line `i` of page `index` posted from `body`, and checks where it is. */
 async function postedOn(id, label, body, index, i, before) {
   const made = await send(body)
-  check(id, `${label}: the comment is posted`, !!made, (await toast()) || 'no thread with that text')
+  check(id, `${label}: the comment is posted`, !!made, lastToast || (await toast()) || 'no thread with that text')
   if (!made) return null
   check(id, `${label}: it is a highlight on page ${index + 1}`, made.kind === 'highlight' && made.page === index + 1, JSON.stringify([made.kind, made.page]))
   const shown = areasOf(made)
@@ -363,9 +369,13 @@ try {
     check('7-commenter', 'a commenter selects text', before.length > 0)
     const button = kit.getByTestId('pdf-bar-comment')
     const offered = (await bar().count()) === 1 && (await button.count()) === 1 && (await button.isEnabled())
-    check('7-commenter', "a commenter has the selection's comment button", offered)
-    if (offered) await button.click()
-    else await page.keyboard.press(MOD_ALT_M)
+    if (!offered) {
+      // The kit declares no comment commands for a commenter (kit.json collaboration.comments): a
+      // PDF comment is an annotation in the file, which a read-only session may not change.
+      missing('7-commenter', "a person who may only comment cannot comment on a PDF: a comment is an annotation in the file, so comment.add changes the replica's overlay, its page and its Annotation objects besides the CommentThread and Comment objects, which the SDK's comment backstop refuses in a read-only session; kit.json declares no collaboration.comments")
+      return
+    }
+    await button.click()
     await until(async () => !!(await openField()), 40)
     const field = await openField()
     check('7-commenter', 'a comment field opens', !!field)
@@ -440,6 +450,32 @@ try {
         await postedOn('9-entries', 'the context menu', 'From the context menu', 0, 18, before)
       }
     } else await page.keyboard.press('Escape')
+    await closePanel()
+    // A selection across pages takes no comment, and every entry says why.
+    await kit.getByTestId('kit-zoom').click()
+    await page.keyboard.press(`${mod}+a`)
+    await page.keyboard.type('40')
+    await page.keyboard.press('Enter')
+    await settle(400)
+    await showPage(1)
+    const from = await toScreen(0, 72.5, lineMiddle(25))
+    const to = await toScreen(1, 200, lineMiddle(2))
+    await page.mouse.move(from.x, from.y)
+    await page.mouse.down()
+    await page.mouse.move(to.x, to.y, { steps: 12 })
+    await page.mouse.up()
+    await until(async () => (await bar().count()) === 1, 40)
+    const pagesSelected = await frame().evaluate(() => new Set([...document.querySelectorAll('[data-testid="pdf-selection-highlight"]')].map((item) => item.getAttribute('data-page'))).size)
+    check('9-entries', '(setup) the selection runs across two pages', pagesSelected === 2, String(pagesSelected))
+    const across = kit.getByTestId('pdf-bar-comment')
+    check('9-entries', "across pages: the selection's button is off and says why", (await across.isDisabled()) && /one page/i.test((await across.getAttribute('title')) ?? ''), await across.getAttribute('title'))
+    await page.keyboard.press(MOD_ALT_M)
+    let said = ''
+    await until(async () => { said = await toast(); return /one page/i.test(said) }, 30)
+    check('9-entries', 'across pages: New Comment says why and opens no field', /one page/i.test(said) && !(await openField()), said)
+    await page.keyboard.press('Escape')
+    await page.keyboard.press(`${mod}+0`)
+    await settle(400)
     await closePanel()
     // The selection's button.
     before = await selectLine(0, 20)

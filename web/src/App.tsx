@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useId, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent as ReactMouseEvent, type RefObject } from 'react'
-import { CommentComposer, Scrollbar, ZoomControl, type CommentComposerProps, type CommentFilter, type CommentThreadData } from '@kition/tessera/ui'
+import { CommentComposer, Scrollbar, ZoomControl, type CommentComposerProps, type CommentFilter, type CommentMention, type CommentThreadData } from '@kition/tessera/ui'
 import {
   Button,
   CommandTab,
@@ -48,7 +48,7 @@ import { PagesTab } from './ribbon/PagesTab'
 import type { PageActions } from './Thumbnails'
 import type { BookmarkDraft } from './Bookmarks'
 import { currentAfterDelete, moveParams, orderAfterDrop, pageTargets, placeAfterMove } from './organize'
-import { STATUSES, commentItem, commentItems, commentRef, sameComment, shownDate, statusOf, type CommentItem, type Thread } from './comments'
+import { STATUSES, commentItem, commentItems, commentRef, quoteOf, sameComment, shownDate, statusOf, type CommentItem, type Thread } from './comments'
 import { ParamsDialog, paramLabel, type Asking } from './ParamsDialog'
 import { shownValue } from './params'
 import { pickedValue, type PickSpec } from './page/pick'
@@ -201,6 +201,8 @@ export function App({ host, phrase }: { host: HostConnection; phrase: Phrases })
   // The params a New Comment started from the selection takes (`newCommentAt`).
   const newCommentAt = useRef<() => Record<string, unknown>>(() => ({}))
   const pendingNew = useRef<Record<string, unknown> | null>(null)
+  // Lets the selection go once a comment on it is posted (the selection stays marked while it is written).
+  const clearSelectionRef = useRef<() => void>(() => undefined)
   const applyRef = useRef<(params: Record<string, unknown>) => Promise<void> | void>(() => undefined)
   const afterDelete = useCallback((command: string, params: Record<string, unknown> | undefined, result: string | null) => {
     if (result == null || command !== 'comment.delete' || !params?.id || (params.comment && params.comment !== params.id)) return
@@ -228,13 +230,17 @@ export function App({ host, phrase }: { host: HostConnection; phrase: Phrases })
     ...session,
     run: async (command: string, params: Record<string, unknown> = {}, damage?: RasterRect | null, options?: Parameters<typeof session.run>[3]) => {
       let given = params
+      let onSelection = false
       if (command === 'comment.add' && !('kind' in params) && params.page === undefined && params.anchor === undefined) {
         given = { ...(pendingNew.current ?? newCommentAt.current()), ...params }
         pendingNew.current = null
+        onSelection = given.kind === 'highlight'
       }
       const work = session.run(command, given, damage, options)
       if (!command.startsWith('comment.') || !editor.byId.get(command)?.mutates) return work
-      return commentWrite(command, given, work)
+      const result = await commentWrite(command, given, work)
+      if (onSelection && result != null) clearSelectionRef.current()
+      return result
     },
   }), [session, editor.byId, commentWrite])
   const leased = useMemo(
@@ -543,6 +549,9 @@ export function App({ host, phrase }: { host: HostConnection; phrase: Phrases })
     runAsOneStep(runs.map((run) => ({ command: 'comment.add', params: { kind: type, page: run.page, quads: run.quads, ...(body ? { body } : {}), ...styleParams(type, stylesRef.current[type]) } })))
   // The selection's bar shows once the drag is let go, until Copy puts it away.
   const [barHidden, setBarHidden] = useState<unknown>(null)
+  // The comment field beside the selection is open (its Add comment, or New Comment with text selected).
+  const [composing, setComposing] = useState(false)
+  useEffect(() => setComposing(false), [selection.selected])
   const showBar = !!selection.selected?.text && !selection.dragging && barHidden !== selection.selected && toolId === 'select' && !picking && !fillMark
 
   // The current page: the one in the middle of the view.
@@ -1205,6 +1214,23 @@ export function App({ host, phrase }: { host: HostConnection; phrase: Phrases })
       }).catch(() => undefined)
     }
   }, [doc, selectLocalComment])
+  /**
+   * The panel's new thread field closed (sent, or cancelled with Escape): the pages take the keyboard
+   * back, so the next key is the document's (H10), unless the person has gone on to another control.
+   */
+  const keyboardBackFromPanel = useCallback(() => {
+    window.setTimeout(() => {
+      const active = document.activeElement
+      if (keyboardLost() || active?.classList.contains('kui-app') || active?.closest('[data-testid="pdf-comments-panel"]')) focusPages()
+    }, 0)
+  }, [])
+  /** A thread's place shown again (its row pressed while it is the selected one): the page it is on, the thread chosen there. */
+  const revealThread = useCallback((id: string) => {
+    const found = objectsRef.current.comments.find((item) => item.id === id)
+    if (!found) return
+    selectLocalComment(found)
+    jumpRef.current(found.page - 1, found.rect ?? null)
+  }, [selectLocalComment])
   /** One `comment.edit` for a resize's end; a refused or failed one puts the frame back. */
   const editComment = useCallback((item: PageComment, change: Record<string, unknown>) => {
     return leased.run('comment.edit', { ...commentRef(item), ...change, ...(typeof change.color === 'string' ? { color: rgb(change.color) } : {}) }).then((done) => { if (done == null) setDrag(null) }, () => setDrag(null))
@@ -1983,16 +2009,38 @@ export function App({ host, phrase }: { host: HostConnection; phrase: Phrases })
   }
   // A New Comment (the frame's Mod+Alt+M, its panel, a menu's New Comment) goes on what is selected:
   // the selected text as a highlight with the comment, else a sticky note where the page was last
-  // pressed (or near the current page's top-left).
+  // pressed (or near the current page's top-left). The selection stays until the comment is posted.
+  clearSelectionRef.current = selection.clear
   newCommentAt.current = () => {
     const runs = selection.selected?.text ? selectionRuns(selection.selected) : []
     if (runs.length) {
-      selection.clear()
       return { kind: 'highlight', page: runs[0].page, quads: runs[0].quads, ...styleParams('highlight', stylesRef.current.highlight) }
     }
     const click = where.current.click
     const page = click?.page ?? current + 1
     return { kind: 'note', page, at: click && click.page === page ? click.point.map(round2) : [72, 72], ...styleParams('note', stylesRef.current.note) }
+  }
+  // A comment on selected text goes on one page: a selection across pages takes none, and every
+  // entry (the selection's button, the panel's New, Mod+Alt+M, the menus) says so.
+  const commentRefused = selection.selected?.text && selection.selected.pages.filter((item) => item.rects.length).length > 1 ? t('commentOnePage') : null
+  const selectedQuote = quoteOf(selection.selected?.text ?? '')
+  /** New Comment with text selected: the field beside the selection, or why there is none. */
+  const composeOnSelection = () => {
+    if (commentRefused) {
+      toast('info', commentRefused)
+      return
+    }
+    setBarHidden(null)
+    setComposing(true)
+  }
+  /** The field beside the selection posts: one comment.add on the selection, the people it mentions told, as the panel posts. */
+  const postOnSelection = (body: string, mentions?: readonly CommentMention[]) => {
+    pendingNew.current = newCommentAt.current()
+    setComposing(false)
+    const frame = frameComments.current
+    if (frame) void frame.add(body, undefined, mentions)
+    else void mark('highlight', body)
+    focusPages()
   }
   // The frame's comments (KitCommon CM-C): the selection's place names the new thread's field, and
   // fixes where it goes (the selection may be gone by the time the comment is sent); the times as
@@ -2027,9 +2075,11 @@ export function App({ host, phrase }: { host: HostConnection; phrase: Phrases })
       const at = newCommentAt.current()
       pendingNew.current = at
       const page = Number(at.page)
-      const quote = selection.selected?.text?.replace(/\s+/g, ' ').trim()
-      return { label: t('commentPlace', { page }), ...(quote ? { quote: quote.slice(0, 200) } : {}) }
+      return { label: t('commentPlace', { page }), ...(selectedQuote && at.kind === 'highlight' ? { quote: selectedQuote } : {}) }
     },
+    // With text selected, New Comment (the panel's New, Mod+Alt+M, the menus) opens the one field
+    // for a comment on it, beside the selection; with none, the panel's field for a note.
+    ...(selection.selected?.text ? { onNew: () => { pendingNew.current = null; composeOnSelection() } } : {}),
     formatTime: (created: string) => shownDate(created, host.init.locale) || created,
     // A PDF's comments are anyone's to change: what the engine allows (a locked one keeps its look).
     canEdit: () => leased.enabled('comment.edit'),
@@ -2163,7 +2213,7 @@ export function App({ host, phrase }: { host: HostConnection; phrase: Phrases })
       >
         <ConfirmWatch into={confirmRef} />
         <FindHandle into={frameFind} />
-        <CommentsWatch into={frameComments} onSelected={panelSelected} />
+        <CommentsWatch into={frameComments} onSelected={panelSelected} onRowPressed={revealThread} onNewClosed={keyboardBackFromPanel} />
         {fieldsBar && !fullScreen ? (
           // Above the pages, not over them: the view is shorter while it shows, so it hides no line
           // of a page and takes no press meant for one.
@@ -2179,8 +2229,10 @@ export function App({ host, phrase }: { host: HostConnection; phrase: Phrases })
               <PdfCollaboration scene={scene} pages={pages} view={canvasView} local={presence} />
               <SelectionHighlights selected={selection.selected} pages={pages} view={canvasView} />
               {picking?.page != null ? <PickMarks area={pages[picking.page - 1]?.area} points={picking.points} view={canvasView} /> : null}
-              {toolId === 'select' && !reading && !picking && !fillMark && !viewTool ? (
-                <RangeMarkers items={objects.comments} pages={pages} view={canvasView} onPress={selectLocalComment} />
+              {!reading ? (
+                // The commented text shows with every tool; only the Select tool lets them be pressed
+                // (another tool, a pick or a view tool needs the pointer for itself).
+                <RangeMarkers items={objects.comments} pages={pages} view={canvasView} onPress={selectLocalComment} inert={toolId !== 'select' || !!picking || !!fillMark || !!viewTool} />
               ) : null}
               <FormFields
                 fields={objects.fields}
@@ -2236,19 +2288,32 @@ export function App({ host, phrase }: { host: HostConnection; phrase: Phrases })
                   }}
                 />
               ) : null}
-              {showBar && !readOnly && selection.selected ? (
+              {showBar && (!readOnly || leased.enabled('comment.add')) && selection.selected ? (
                 <SelectionBar
                   key={JSON.stringify(selection.selected.pages.map((item) => item.rects))}
                   selected={selection.selected}
                   pages={pages}
                   view={canvasView}
-                  onMark={(type, contents) => void mark(type, contents)}
+                  onMark={(type) => void mark(type)}
                   onRedact={redactSelection}
                   onCopy={() => {
                     selection.copy()
                     setBarHidden(selection.selected)
                     focusPages()
                   }}
+                  composing={composing}
+                  onCompose={(open) => {
+                    if (open) composeOnSelection()
+                    else {
+                      setComposing(false)
+                      focusPages()
+                    }
+                  }}
+                  onComment={postOnSelection}
+                  quote={selectedQuote}
+                  refused={commentRefused}
+                  searchPeople={frameComments.current?.panelProps.searchPeople}
+                  commentOnly={readOnly}
                 />
               ) : null}
             </KitDocumentCanvas>
@@ -2355,13 +2420,30 @@ function ConfirmWatch({ into }: { into: RefObject<ReturnType<typeof useConfirm> 
  * The editor frame's comments (`useFrameComments`), handed to the editor: its page acts on the
  * thread selected in the panel, and selects there the comment chosen on the page.
  */
-function CommentsWatch({ into, onSelected }: { into: RefObject<CommentsController | null>; onSelected: (id: string | null) => void }) {
+function CommentsWatch({ into, onSelected, onRowPressed, onNewClosed }: {
+  into: RefObject<CommentsController | null>
+  onSelected: (id: string | null) => void
+  /** A thread's row pressed while it is the selected one already: its place is shown again (H7). */
+  onRowPressed: (id: string) => void
+  /** The panel's new thread field closed (sent or cancelled): the keyboard goes back to the pages (H10). */
+  onNewClosed: () => void
+}) {
   const comments = useFrameComments()
   into.current = comments
   const selected = comments?.selected ?? null
   const report = useRef(onSelected)
   report.current = onSelected
   useEffect(() => report.current(selected), [selected])
+  const pressed = useRef(onRowPressed)
+  pressed.current = onRowPressed
+  const closed = useRef(onNewClosed)
+  closed.current = onNewClosed
+  const composing = !!comments?.panelProps.newThread
+  const wasComposing = useRef(composing)
+  useEffect(() => {
+    if (wasComposing.current && !composing) closed.current()
+    wasComposing.current = composing
+  }, [composing])
   const shown = comments?.available && comments.shown
   useEffect(() => {
     const panel = shown ? document.querySelector<HTMLElement>('[data-testid="pdf-comments-panel"]') : null
@@ -2387,10 +2469,15 @@ function CommentsWatch({ into, onSelected }: { into: RefObject<CommentsControlle
         }
         return
       }
+      const inField = !!event.target.closest('textarea, input, select, button, [role="menu"]')
       const row = event.target.closest<HTMLElement>('[data-thread][data-compact]')
-      if (row?.dataset.thread && !event.target.closest('textarea, input, select, button, [role="menu"]')) {
+      if (row?.dataset.thread && !inField) {
         first = { id: row.dataset.thread, x: event.clientX, y: event.clientY, at: event.timeStamp }
       }
+      // Choosing the thread that is selected already (its row open) changes no selection: its place
+      // is shown here.
+      const thread = event.target.closest<HTMLElement>('[data-thread]')?.dataset.thread
+      if (thread && !inField && frame?.selected === thread) pressed.current(thread)
     }
     const twice = (event: MouseEvent) => { if (activated) event.stopPropagation() }
     panel.addEventListener('click', click, true)

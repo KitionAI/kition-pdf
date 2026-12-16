@@ -103,10 +103,10 @@ features:
     priority: P0
     status: has
     commands: [comment.list, comment.add, comment.reply, comment.edit, comment.resolve, comment.setReviewState, comment.move, comment.delete, comment.goto, comment.next, comment.previous, comment.mark, comment.lock, comment.previewImage, comment.hide, view.comments]
-    paths: [bindings/wasm/src/collab.rs, bindings/wasm/tests/comment_authors.rs, bindings/wasm/tests/comment_mentions.rs, bindings/wasm/tests/deleted_comments.rs, crates/engine/annot/src/lib.rs, web/src/hostComments.ts, web/tests/hand/annotation-tools.mjs, web/tests/hand/annotations.mjs, web/tests/hand/markup.mjs]
+    paths: [bindings/wasm/src/collab.rs, bindings/wasm/tests/comment_authors.rs, bindings/wasm/tests/comment_mentions.rs, bindings/wasm/tests/deleted_comments.rs, crates/engine/annot/src/lib.rs, crates/engine/automation/tests/comment_quote.rs, web/src/hostComments.ts, web/tests/hand/annotation-tools.mjs, web/tests/hand/annotations.mjs, web/tests/hand/markup.mjs]
     gap: "In the editor comments are drawn with the rail's tools, chosen, moved, resized, recoloured and deleted on the page, and edited, replied to, given a status and deleted in the Comments panel (web/tests/hand/annotation-tools.mjs, annotations.mjs, markup.mjs); marking, locking and hiding a comment go only through the parameters dialog."
     target: "Adobe Acrobat"
-    cases: [pdf.comments/incremental-save-reopen, pdf.comments/save-reopen, regressions/issue-2, regressions/issue-4, regressions/issue-pdf-random-ids, pdf.comments/annotation-authors, pdf.comments/mentions, pdf.comments/mentions-saved, regressions/issue-pdf-deleted-comment-saved]
+    cases: [pdf.comments/incremental-save-reopen, pdf.comments/save-reopen, regressions/issue-2, regressions/issue-4, regressions/issue-pdf-random-ids, pdf.comments/annotation-authors, pdf.comments/mentions, pdf.comments/mentions-saved, regressions/issue-pdf-deleted-comment-saved, pdf.comments/marked-text-quote]
     since: "2026-11-17"
   - id: pdf.pages.organize
     title: "Inserted, duplicated, rotated and moved pages, crop boxes and page labels survive saving and reopening"
@@ -306,6 +306,16 @@ features:
     paths: [web/src/App.tsx, crates/engine/engine/src/lib.rs, web/tests/comments.mjs, web/tests/host/comments.html, web/tests/host/comments.ts, web/tests/hand/harness.mjs]
     gap: "While a thread is selected in the panel, a filter that would hide it does not take: the panel goes back to All (Tessera's CommentsPanel shows a selected thread a filter hides), and the editor keeps a thread selected once one is chosen. A thread chosen on the page while the search hides it is not shown in the panel until the search is cleared. People are offered only by a host that finds them (people.mention); dev.html offers none. Measured in a mocked host (web/tests/host/comments.html)."
     cases: [pdf.editor.comments-panel/search-filter-sort, pdf.editor.comments-panel/mentions, pdf.editor.comments-panel/thread-life, pdf.editor.comments-panel/with-kit-actions]
+    since: "2026-12-16"
+  - id: pdf.editor.comments-by-hand
+    title: "A person selects text and comments on exactly that: the selection's button, the panel's New, Mod+Alt+M and the context menu open one field beside the selection that quotes it and offers the host's people, the selection stays marked while it is written, the comment is a highlight on exactly that text whose thread quotes it, its mark shows with every tool and opens the thread beside it, the panel brings the view back to it, and the keyboard goes back to the document after sending and after Escape"
+    dimension: [function]
+    priority: P1
+    status: partial
+    commands: [comment.add, comment.list, comment.goto]
+    paths: [web/src/App.tsx, web/src/SelectionBar.tsx, web/src/page/PageOverlays.tsx, web/src/page/PageMenu.tsx, web/src/comments.ts, crates/engine/automation/src/comments.rs, web/tests/comments-by-hand.mjs, web/tests/host/comments.ts]
+    gap: "A person who may only comment cannot comment on a PDF: a comment is an annotation in the file, so comment.add changes the replica's overlay, its page and its Annotation objects besides the CommentThread and Comment objects, and the SDK's comment backstop refuses that in a read-only session; kit.json declares no collaboration.comments. A comment on text is a highlight over fixed places on the page, so editing the page's text does not move it. A selection across pages takes no comment."
+    cases: [pdf.editor.comments-by-hand/select-and-comment, regressions/issue-hand-new-comment-keeps-selection, regressions/issue-hand-panel-row-to-place, regressions/issue-hand-one-comment-field]
     since: "2026-12-16"
   - id: pdf.editor.params-and-fields
     title: "Editing without JSON: the parameters dialog names its fields as people do (in the editor's language), takes pages as 3, 3, 5 or 2-4 and points and rectangles as numbers with commas, starts on the selection's or the current page, the last press on it and the selected text, refuses a value it cannot use at its field and keeps the dialog and everything typed when the command fails, the error under the field it names; the form fields panel draws each field for its type (drop-down options by name, radio groups, check boxes), with its label, type and whether it is required, and shows the value an undo brings back"

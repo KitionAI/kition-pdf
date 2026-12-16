@@ -67,6 +67,19 @@ export function commentItems(answer: unknown): CommentItem[] {
   return Array.isArray(threads) ? (threads as Thread[]).filter((thread) => thread && typeof thread.page === 'number').map(commentItem) : []
 }
 
+/** The most characters of a quote (the engine's `comment.list` gives the same). */
+export const QUOTE_CHARS = 200
+
+/**
+ * Selected text as a thread quotes it, as the engine's `comment.list` reads it from the page:
+ * whitespace runs as one space, at most `QUOTE_CHARS` characters, with "…" when there is more.
+ */
+export function quoteOf(text: string): string {
+  const quote = text.replace(/\s+/g, ' ').trim()
+  const chars = [...quote]
+  return chars.length <= QUOTE_CHARS ? quote : `${chars.slice(0, QUOTE_CHARS).join('')}…`
+}
+
 /** The review states `comment.setReviewState` takes, in its order. */
 export const STATUSES = ['none', 'accepted', 'rejected', 'cancelled', 'completed'] as const
 
