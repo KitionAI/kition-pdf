@@ -100,6 +100,9 @@ file (an image to place, a PDF to insert, a file to attach) is not offered.
   says "@" + their name, `start` and `length` in UTF-16 units of the body (as a JavaScript string
   counts); any other is refused. `comment.list` reads them back on each comment. An edit with
   `mentions` replaces them (`[]` removes them); one without keeps those whose text it leaves alone.
+- **Quotes:** a highlight's, underline's, strikethrough's or squiggly line's thread in
+  `comment.list` and `comment.goto` has `anchor.quote`, the page text it marks (at most 200
+  characters), read from the page; `comment.add` needs none (`find` or `quads` say where).
 - **Form fields** are named by `"field:…"`, as `form.listFields` gives it: `form.fill`'s `values`
   keys, `form.reset` and `form.setProps` `ids`, `id` elsewhere. `name` is a property (its fully
   qualified name), which `form.setProps` can change.

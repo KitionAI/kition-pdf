@@ -80,6 +80,9 @@ down, after its rotation) and a label:
 { "page": "page:p3", "point": { "x": 72, "y": 72 }, "label": "Page 1" }
 ```
 
+`comment.list` and `comment.goto` add a text markup thread's `quote`, the page text under its quads
+(`"quote": "We spent 1,840 on seed"`); it is read from the page, not stored.
+
 An **overlay entry** (`Pdf.overlay`), keyed by the object's number in the base (`"12"`), by
 `<actor>.<n>` for an object added since (the adding replica's actor id in hexadecimal and a
 counter), or `trailer`. An object, a freed object, an added annotation its page no longer lists,

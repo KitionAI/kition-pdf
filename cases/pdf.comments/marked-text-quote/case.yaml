@@ -1,0 +1,14 @@
+format: 1
+id: pdf.comments/marked-text-quote
+feature: pdf.comments
+intent: >-
+  A comment on marked text carries the text it marks: comment.list and comment.goto give a highlight's, underline's, strikeout's or squiggly line's thread the anchor member quote (the shared kdm.CommentAnchor), read from the page text under its quads when the list is made, on turned and cropped pages alike (whitespace runs as one space, at most 200 characters); a note has none, and nothing is added to the file.
+layer: gate
+source: { kind: synthetic, from: crates/engine/automation/tests/comment_quote.rs, license: owned }
+input: []
+steps:
+  - cargo-test: { package: kition-pdf-automation, test: comment_quote, filter: a_text_markup_thread_quotes_the_text_under_it }
+expected:
+  - actual: out:exit
+    compare: exit
+since: "2026-12-16"

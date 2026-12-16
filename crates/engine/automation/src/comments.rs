@@ -370,7 +370,61 @@ impl Automation {
     /// object model's `CommentThread` and `Comment` objects (`kition_pdf_engine::projection`,
     /// `ThreadView`), and this kit's own members of the thread's annotation (`page`, `index`,
     /// `kind`, `frame` and the text marks' `areas` in view space, `color`, `fill`, `reviewState`, `marked`, `locked`).
-    fn threads(&self, a: &Args) -> Result<Vec<Value>> {
+    fn threads(&mut self, a: &Args) -> Result<Vec<Value>> {
+        let mut threads = self.thread_entries(a)?;
+        self.quote_marked_text(a, &mut threads)?;
+        Ok(threads)
+    }
+
+    /// The text a text markup thread marks (a highlight, an underline, a strikeout, a squiggly
+    /// line), read from the page under its quads when the list is made, as its anchor's `quote`
+    /// (the shared `kdm.CommentAnchor`): the file keeps only the quads. Whitespace runs are one
+    /// space; at most [`QUOTE_CHARS`] characters, with "…" when there is more.
+    fn quote_marked_text(&mut self, a: &Args, threads: &mut [Value]) -> Result<()> {
+        let doc = self.doc(a)?;
+        let id = doc.id;
+        let marked: Vec<(usize, usize, Vec<[f32; 4]>)> = {
+            let all = self.comments(a)?;
+            threads
+                .iter()
+                .enumerate()
+                .filter_map(|(at, thread)| {
+                    let page = thread["page"].as_u64()?.checked_sub(1)? as usize;
+                    let index = thread["index"].as_u64()?.checked_sub(1)? as usize;
+                    let c = all.iter().find(|c| c.page == page && c.index == index)?;
+                    if !matches!(c.subtype.as_str(), "Highlight" | "Underline" | "StrikeOut" | "Squiggly") || c.quads.is_empty() {
+                        return None;
+                    }
+                    let info = doc.info.pages.get(page)?;
+                    let rects = c
+                        .quads
+                        .iter()
+                        .map(|&[ax, ay, bx, by, cx, cy, dx, dy]| {
+                            rect_to_view(
+                                info,
+                                [ax.min(bx).min(cx).min(dx), ay.min(by).min(cy).min(dy), ax.max(bx).max(cx).max(dx), ay.max(by).max(cy).max(dy)],
+                            )
+                        })
+                        .collect();
+                    Some((at, page, rects))
+                })
+                .collect()
+        };
+        for (at, page, rects) in marked {
+            // A page whose text cannot be read gives no quote; the thread is listed all the same.
+            let Ok(mut texts) = self.page_texts(id, &[page]) else { continue };
+            let Some(text) = texts.pop() else { continue };
+            let quote = marked_text(&text, &rects);
+            if !quote.is_empty()
+                && let Some(anchor) = threads.get_mut(at).and_then(|thread| thread.get_mut("anchor")).and_then(Value::as_object_mut)
+            {
+                anchor.insert("quote".into(), json!(quote));
+            }
+        }
+        Ok(())
+    }
+
+    fn thread_entries(&self, a: &Args) -> Result<Vec<Value>> {
         let doc = self.doc(a)?;
         let all = self.comments(a)?;
         let objects = doc.projection().unwrap_or_default();
@@ -437,7 +491,7 @@ impl Automation {
             .collect())
     }
 
-    pub(crate) fn comment_list(&self, a: &Args) -> Result<Value> {
+    pub(crate) fn comment_list(&mut self, a: &Args) -> Result<Value> {
         let only = a.opt_int("page")?.map(|p| p.max(1) as u64);
         let resolved = a.opt_bool("resolved")?;
         let author = a.opt_str("author")?;
@@ -453,7 +507,7 @@ impl Automation {
 
     /// `comment.goto`, `comment.next` and `comment.previous`: the thread to show (`step` 0, 1 or -1
     /// from the one `id` names, round the document's threads).
-    pub(crate) fn comment_go(&self, a: &Args, step: i64) -> Result<Value> {
+    pub(crate) fn comment_go(&mut self, a: &Args, step: i64) -> Result<Value> {
         let threads = self.threads(a)?;
         let id = a.opt_str("id")?;
         let at = match id {
@@ -1051,6 +1105,39 @@ impl Automation {
 }
 
 /// `edit`, which writes a comment's text, with the people that text mentions (none: `edit` alone).
+/// The most characters of a marked text a thread's `quote` gives.
+pub(crate) const QUOTE_CHARS: usize = 200;
+
+/// The page text whose glyphs lie inside `rects` (view space), in reading order: a space between
+/// words and between lines, whitespace runs as one space, cut to [`QUOTE_CHARS`] characters with
+/// "…" when longer.
+fn marked_text(text: &kition_pdf_render::PageText, rects: &[[f32; 4]]) -> String {
+    let mut glyphs: Vec<usize> = rects.iter().flat_map(|rect| text.glyphs_in(*rect)).collect();
+    glyphs.sort_unstable();
+    glyphs.dedup();
+    let mut out = String::new();
+    let mut previous: Option<usize> = None;
+    for i in glyphs {
+        let Some(glyph) = text.glyphs.get(i) else { continue };
+        if let Some(p) = previous {
+            let apart = text.line_of.get(p) != text.line_of.get(i) || text.space_before.get(i).copied().unwrap_or(false) || p + 1 != i;
+            if apart {
+                out.push(' ');
+            }
+        }
+        out.push_str(&glyph.text);
+        previous = Some(i);
+    }
+    let words: Vec<&str> = out.split_whitespace().collect();
+    let joined = words.join(" ");
+    if joined.chars().count() <= QUOTE_CHARS {
+        return joined;
+    }
+    let mut cut: String = joined.chars().take(QUOTE_CHARS).collect();
+    cut.push('…');
+    cut
+}
+
 fn with_mentions(edit: Edit, mentions: Vec<CommentMention>) -> Edit {
     if mentions.is_empty() { edit } else { Edit::WithMentions { edit: Box::new(edit), mentions } }
 }
