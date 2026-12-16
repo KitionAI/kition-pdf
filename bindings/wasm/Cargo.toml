@@ -32,6 +32,9 @@ serde = { workspace = true }
 serde_json = { workspace = true }
 
 [dev-dependencies]
+# An independent decoder for the tests that search saved bytes, compressed streams included
+# (tests/deleted_comments.rs).
+flate2 = { workspace = true }
 # Generate embedded screen renditions for inspection tests.
 kition-media-isobmff = { workspace = true }
 lopdf = { workspace = true }

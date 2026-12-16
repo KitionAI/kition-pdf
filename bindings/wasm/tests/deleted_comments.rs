@@ -1,0 +1,191 @@
+//! A deleted comment is not in the saved file (office-comments-1214, pdf deleted-comment).
+//!
+//! Kition PDF saves incrementally: the file as opened (or last saved) stays byte for byte and the
+//! edits are appended as a new revision. A comment made and deleted before a save, a reply deleted
+//! before a save, and everything that belonged to them (pop-up, appearance, the private
+//! `/KitionMentions`) must not be in the appended revision: not as an object nothing refers to,
+//! and not inside a compressed stream. A comment that was already in the opened file is gone from
+//! the saved document (no page lists it, `comment.list` of the reopened file does not answer it),
+//! and the appended revision does not repeat its text; its bytes stay in the earlier revision, which
+//! an incremental save never rewrites.
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
+
+use std::io::Read;
+
+use kition_kit::KitDocument;
+use kition_pdf_kit::PdfDocument;
+use serde_json::{Value, json};
+
+/// A mention of `name` at UTF-16 unit `start`, covering "@" + `name`.
+fn mention(person: &str, name: &str, start: usize) -> Value {
+    json!({ "person": person, "name": name, "start": start, "length": name.encode_utf16().count() + 1 })
+}
+
+/// Every way a writer may put `text` into a PDF: as bytes (a literal string in PDFDocEncoding),
+/// as UTF-16BE (a text string), and both as hexadecimal strings in either case.
+fn spellings(text: &str) -> Vec<Vec<u8>> {
+    let plain = text.as_bytes().to_vec();
+    let wide: Vec<u8> = text.encode_utf16().flat_map(u16::to_be_bytes).collect();
+    let hex = |bytes: &[u8], upper: bool| -> Vec<u8> {
+        bytes.iter().map(|b| if upper { format!("{b:02X}") } else { format!("{b:02x}") }).collect::<String>().into_bytes()
+    };
+    vec![hex(&plain, true), hex(&plain, false), hex(&wide, true), hex(&wide, false), plain, wide]
+}
+
+fn contains(haystack: &[u8], needle: &[u8]) -> bool {
+    !needle.is_empty() && haystack.windows(needle.len()).any(|w| w == needle)
+}
+
+/// `bytes` and the decoded content of every Flate stream in them (object streams included),
+/// found by scanning for `stream` … `endstream` rather than through any cross-reference section,
+/// so objects nothing refers to and earlier revisions are searched too.
+fn searchable(bytes: &[u8]) -> Vec<Vec<u8>> {
+    let mut out = vec![bytes.to_vec()];
+    let mut at = 0;
+    while let Some(start) = bytes[at..].windows(6).position(|w| w == b"stream").map(|p| at + p) {
+        let mut body = start + 6;
+        if bytes.get(body) == Some(&b'\r') {
+            body += 1;
+        }
+        if bytes.get(body) == Some(&b'\n') {
+            body += 1;
+        }
+        let Some(end) = bytes[body..].windows(9).position(|w| w == b"endstream").map(|p| body + p) else { break };
+        let mut decoded = Vec::new();
+        if flate2::read::ZlibDecoder::new(&bytes[body..end]).read_to_end(&mut decoded).is_ok() || !decoded.is_empty() {
+            out.push(decoded);
+        }
+        at = end + 9;
+    }
+    out
+}
+
+/// Whether `bytes` hold `text` in any spelling, in the raw bytes or in a decoded stream.
+fn holds(bytes: &[u8], text: &str) -> bool {
+    let parts = searchable(bytes);
+    spellings(text).iter().any(|needle| parts.iter().any(|part| contains(part, needle)))
+}
+
+/// Every comment body of the document, in list order.
+fn bodies(doc: &mut PdfDocument) -> Vec<String> {
+    let listed = doc.execute("comment.list", json!({})).unwrap();
+    listed["threads"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .flat_map(|thread| thread["comments"].as_array().unwrap().clone())
+        .map(|c| c["body"].as_str().unwrap().to_owned())
+        .collect()
+}
+
+/// The thread id of the comment whose first body is `body`.
+fn thread_of(doc: &mut PdfDocument, body: &str) -> Value {
+    let listed = doc.execute("comment.list", json!({})).unwrap();
+    listed["threads"].as_array().unwrap().iter().find(|t| t["comments"][0]["body"] == json!(body)).unwrap_or_else(|| panic!("no {body:?}"))["id"]
+        .clone()
+}
+
+/// A note on page 1 at `at` with `body` and one mention of `name` at `start`; answers its id.
+fn note(doc: &mut PdfDocument, at: [f64; 2], body: &str, person: &str, name: &str, start: usize) -> Value {
+    let out =
+        doc.execute("comment.add", json!({ "page": 1, "kind": "note", "at": at, "body": body, "mentions": [mention(person, name, start)] })).unwrap();
+    out["comment"]["id"].clone()
+}
+
+/// The file a person opens: one thread that stays and one that this session deletes, each with a
+/// mention, saved once.
+fn opened_file() -> Vec<u8> {
+    let mut doc = PdfDocument::create("Review.pdf", 612, 792).unwrap();
+    note(&mut doc, [80.0, 700.0], "Kept thread for @Ada", "user:ada", "Ada", 16);
+    note(&mut doc, [80.0, 600.0], "Earlier Wolfram text for @Odile Brask", "user:odile", "Odile Brask", 25);
+    doc.save(None).unwrap()
+}
+
+#[test]
+fn a_comment_deleted_before_saving_is_not_in_the_saved_file() {
+    let original = opened_file();
+    let mut doc = PdfDocument::open("Review.pdf", &original).unwrap();
+
+    // A note with a mention and a reply with its own mention, then the whole thread deleted.
+    let gone = note(&mut doc, [300.0, 500.0], "Zephyrine quokka 4417 for @Quillon Vex", "user:quillon", "Quillon Vex", 26);
+    doc.execute(
+        "comment.reply",
+        json!({ "id": gone, "body": "Marzipan reply 9031 to @Tamsin Holt", "mentions": [mention("user:tamsin", "Tamsin Holt", 23)] }),
+    )
+    .unwrap();
+    // A highlight with a comment on it, deleted.
+    let highlight = doc
+        .execute(
+            "comment.add",
+            json!({ "page": 1, "kind": "highlight", "quads": [[100, 100, 300, 100, 100, 120, 300, 120]], "body": "Highlighted Xylander 5520" }),
+        )
+        .unwrap()["comment"]["id"]
+        .clone();
+    // A reply deleted from a thread that stays.
+    let kept = thread_of(&mut doc, "Kept thread for @Ada");
+    let reply = doc
+        .execute(
+            "comment.reply",
+            json!({ "id": kept, "body": "Withdrawn Pelagia 6684 by @Ursel Kamp", "mentions": [mention("user:ursel", "Ursel Kamp", 26)] }),
+        )
+        .unwrap()["comment"]["id"]
+        .clone();
+    doc.execute("comment.reply", json!({ "id": kept, "body": "Stays as a reply" })).unwrap();
+
+    doc.execute("comment.delete", json!({ "id": gone })).unwrap();
+    doc.execute("comment.delete", json!({ "id": highlight })).unwrap();
+    doc.execute("comment.delete", json!({ "id": kept, "comment": reply })).unwrap();
+    // The thread that was in the opened file, deleted.
+    let earlier = thread_of(&mut doc, "Earlier Wolfram text for @Odile Brask");
+    doc.execute("comment.delete", json!({ "id": earlier })).unwrap();
+    assert_eq!(bodies(&mut doc), ["Kept thread for @Ada", "Stays as a reply"]);
+
+    let saved = doc.save(None).unwrap();
+    assert!(saved.starts_with(&original), "Kition PDF saves incrementally: the opened file's bytes come first");
+
+    // Made and deleted in this session: nowhere in the saved file, its mentions neither.
+    for text in [
+        "Zephyrine quokka 4417",
+        "Quillon Vex",
+        "user:quillon",
+        "Marzipan reply 9031",
+        "Tamsin Holt",
+        "user:tamsin",
+        "Highlighted Xylander 5520",
+        "Withdrawn Pelagia 6684",
+        "Ursel Kamp",
+        "user:ursel",
+    ] {
+        assert!(!holds(&saved, text), "the saved file still holds {text:?}, which was deleted before saving");
+    }
+    // In the opened file and deleted: the appended revision does not repeat it; the opened file's
+    // own bytes keep it (an incremental save never rewrites them).
+    let appended = &saved[original.len()..];
+    for text in ["Earlier Wolfram text", "Odile Brask", "user:odile"] {
+        assert!(holds(&original, text), "the opened file holds {text:?}");
+        assert!(!holds(appended, text), "the appended revision repeats {text:?}, which was deleted");
+    }
+    // What stays is saved.
+    assert!(holds(&saved, "Kept thread for @Ada") && holds(&saved, "Stays as a reply"));
+
+    let mut reopened = PdfDocument::open("Review.pdf", &saved).unwrap();
+    assert_eq!(bodies(&mut reopened), ["Kept thread for @Ada", "Stays as a reply"], "the reopened file lists only what stays");
+}
+
+#[test]
+fn undoing_a_deletion_after_a_save_brings_the_comment_back_into_the_next_save() {
+    let original = opened_file();
+    let mut doc = PdfDocument::open("Review.pdf", &original).unwrap();
+    let gone = note(&mut doc, [300.0, 500.0], "Zephyrine quokka 4417 for @Quillon Vex", "user:quillon", "Quillon Vex", 26);
+    doc.execute("comment.delete", json!({ "id": gone })).unwrap();
+    let saved = doc.save(None).unwrap();
+    doc.mark_saved();
+    assert!(!holds(&saved, "Zephyrine quokka 4417"), "deleted before the save");
+
+    doc.execute("edit.undo", json!({})).unwrap();
+    assert!(bodies(&mut doc).iter().any(|b| b == "Zephyrine quokka 4417 for @Quillon Vex"), "undo brings the comment back");
+    let again = doc.save(None).unwrap();
+    assert!(holds(&again, "Zephyrine quokka 4417") && holds(&again, "user:quillon"), "a comment back by undo is saved with its mentions");
+    let mut reopened = PdfDocument::open("Review.pdf", &again).unwrap();
+    assert!(bodies(&mut reopened).iter().any(|b| b == "Zephyrine quokka 4417 for @Quillon Vex"));
+}

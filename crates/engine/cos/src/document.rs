@@ -869,6 +869,58 @@ impl Document {
         })
     }
 
+    /// Frees what the edits added for `taken` and nothing else refers to any more: the objects
+    /// `taken` names and those they reach through other added objects (numbers the file does not
+    /// define), unless the trailer, an object of the file the edits changed, or an added object
+    /// those reach still refers to one. For an edit that takes added objects out again (a comment
+    /// made and then deleted before saving, with its replies, pop-up, appearance and mentions): a
+    /// freed object is not written by a save, so the file never holds what was deleted before it
+    /// was saved. Objects of the file are left alone (an incremental save keeps their bytes in
+    /// the earlier revision whatever is done here). An unchanged object of the file refers only to
+    /// the file's own numbers, so only the edits are walked. Answers how many were freed.
+    pub fn free_unreferenced_additions(&mut self, taken: &[ObjRef]) -> usize {
+        let added = |num: &u32| matches!(self.overlay.get(num), Some(Slot::Set(..))) && !self.entries.contains_key(num);
+        // Through added objects only, from `start`: the added numbers reached.
+        let reach = |start: Vec<Arc<Object>>, seen: &mut HashSet<u32>| {
+            let mut queue = start;
+            while let Some(object) = queue.pop() {
+                crate::writer::collect_refs(&object, &mut |r| {
+                    if added(&r.num)
+                        && seen.insert(r.num)
+                        && let Some(Slot::Set(_, next)) = self.overlay.get(&r.num)
+                    {
+                        queue.push(next.clone());
+                    }
+                });
+            }
+        };
+        let mut candidates: HashSet<u32> = taken.iter().map(|r| r.num).filter(|num| added(num)).collect();
+        let start: Vec<Arc<Object>> = candidates
+            .iter()
+            .filter_map(|num| match self.overlay.get(num) {
+                Some(Slot::Set(_, object)) => Some(object.clone()),
+                _ => None,
+            })
+            .collect();
+        reach(start, &mut candidates);
+        if candidates.is_empty() {
+            return 0;
+        }
+        let mut kept: HashSet<u32> = HashSet::new();
+        let mut roots = vec![Arc::new(Object::Dict(self.trailer.clone()))];
+        roots.extend(self.overlay.iter().filter_map(|(num, slot)| match slot {
+            Slot::Set(_, object) if self.entries.contains_key(num) => Some(object.clone()),
+            _ => None,
+        }));
+        reach(roots, &mut kept);
+        let mut freed = 0;
+        for num in candidates.difference(&kept).copied().collect::<Vec<_>>() {
+            self.free(ObjRef::new(num, self.generation(num)));
+            freed += 1;
+        }
+        freed
+    }
+
     /// The number the next [`Document::add`] takes. Freshly opened, it is one past the highest
     /// number the file uses (cross-reference entries or `/Size`).
     pub fn next_num(&self) -> u32 {

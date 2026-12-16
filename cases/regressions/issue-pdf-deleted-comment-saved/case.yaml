@@ -1,0 +1,26 @@
+format: 1
+id: regressions/issue-pdf-deleted-comment-saved
+feature: pdf.comments
+intent: >-
+  A comment deleted before saving is not in the saved file: a note with a mention and its reply
+  with a mention, a highlight comment, and a reply deleted from a thread that stays, all made and
+  deleted in the session, are nowhere in the saved bytes (their text, the mentioned names and
+  people, in any object, also inside a compressed stream), and a comment back by undo is saved
+  again. Kition PDF saves incrementally: the opened file's bytes stay as they are and the edits are
+  appended. So a comment that was already in the opened file (or in a revision saved earlier) and
+  is deleted is gone from the saved document (no page lists it, the reopened file does not list it,
+  the appended revision does not repeat its text), but its bytes stay in that earlier revision;
+  what a person can rely on is that no reader showing the document shows it, not that the bytes
+  are gone. Before, the deleted comment's objects were written into the appended revision with
+  their text and /KitionMentions, only left out of the page's /Annots.
+layer: gate
+tags: [data-safety]
+source: { kind: synthetic, from: bindings/wasm/tests/deleted_comments.rs, license: owned }
+input: []
+steps:
+  - cargo-test: { package: kition-pdf-kit, test: deleted_comments, filter: a_comment_deleted_before_saving_is_not_in_the_saved_file }
+  - cargo-test: { package: kition-pdf-kit, test: deleted_comments, filter: undoing_a_deletion_after_a_save_brings_the_comment_back_into_the_next_save }
+expected:
+  - actual: out:exit
+    compare: exit
+since: "2026-12-16"

@@ -1420,7 +1420,8 @@ fn touch(d: &mut Dict, meta: &Meta) {
     }
 }
 
-/// Delete a comment together with its pop-up and its replies (and theirs).
+/// Delete a comment together with its pop-up and its replies (and theirs). What the edits made
+/// for them and nothing else uses is freed ([`Document::free_unreferenced_additions`]).
 pub fn delete_annotation(doc: &mut Document, page: usize, index: usize) -> Result<(), AnnotError> {
     let p = page_ref(doc, page)?;
     let list = annots(doc, p);
@@ -1457,7 +1458,11 @@ pub fn delete_annotation(doc: &mut Document, page: usize, index: usize) -> Resul
     }
     let kept: Vec<Object> =
         list.into_iter().enumerate().filter(|(i, e)| *i != index && !e.as_ref().is_some_and(|r| doomed.contains(&r))).map(|(_, e)| e).collect();
-    set_annots(doc, p, kept)
+    set_annots(doc, p, kept)?;
+    // What this session made for them (the annotations, their appearances, their mentions) is
+    // freed, so a save does not write the text of a comment deleted before it was saved.
+    doc.free_unreferenced_additions(&doomed);
+    Ok(())
 }
 
 /// Change a comment's text. Text boxes are redrawn to show it, and their rectangle follows the

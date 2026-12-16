@@ -1797,6 +1797,7 @@ dependencies = [
 name = "kition-pdf-kit"
 version = "0.2.4"
 dependencies = [
+ "flate2",
  "image",
  "kdm-model",
  "kition-kit",
