@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useId, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent as ReactMouseEvent, type RefObject } from 'react'
-import { CommentComposer, Scrollbar, ZoomControl } from '@kition/tessera/ui'
+import { CommentComposer, Scrollbar, ZoomControl, type CommentComposerProps, type CommentFilter, type CommentThreadData } from '@kition/tessera/ui'
 import {
   Button,
   CommandTab,
@@ -2034,29 +2034,44 @@ export function App({ host, phrase }: { host: HostConnection; phrase: Phrases })
     // A PDF's comments are anyone's to change: what the engine allows (a locked one keeps its look).
     canEdit: () => leased.enabled('comment.edit'),
     canDelete: () => leased.enabled('comment.delete'),
+    // The panel's search, its filters (open, resolved, all, the person's own and those that
+    // mention them) and its order (the document's, or newest first); all threads at first.
+    searchable: true,
+    filters: ['open', 'resolved', 'all', 'mine'] as CommentFilter[],
+    sort: 'position' as const,
     // The selected thread's review state (and its text edited in place after a double-click on its
     // row), and the comment's own menu on a right-click: what the page's comment menu has.
-    threadActions: (thread: { id: string }) => {
+    threadActions: (thread: CommentThreadData) => {
       // A read-only document's thread has no review state to set and no text to edit.
       if (readOnly || chosen?.id !== thread.id) return null
       const item = chosen
+      // The text edited in place is the thread's first comment: its mentions move with the text,
+      // and "@" offers the host's people as in the panel's own fields (KitCommon CM-C11).
+      const first = thread.comments[0]
       return (
         <>
           <select className="kui-select pdf-comment-status" aria-label={t('commentStatus')} value={statusOf(item)} disabled={!leased.enabled('comment.setReviewState')} onChange={(event) => void leased.run('comment.setReviewState', { ...commentRef(item), reviewState: event.target.value })} data-testid="pdf-comment-set-status">
             {STATUSES.map((status) => <option key={status} value={status}>{t(`status_${status}`)}</option>)}
           </select>
           {rowEditing === thread.id ? (
-            <CommentComposer
+            <InPlaceEdit
               key={item.id}
+              onGone={() => setRowEditing((id) => (id === thread.id ? null : id))}
               autoFocus
               cancelButton
               initialValue={item.contents ?? ''}
+              initialMentions={first?.mentions ?? []}
+              searchPeople={frameComments.current?.panelProps.searchPeople}
               placeholder={t('editComment')}
               submitLabel={t('save')}
               onCancel={() => setRowEditing(null)}
-              onSubmit={(body) => {
+              onSubmit={(body, mentions) => {
                 setRowEditing(null)
-                if (body !== item.contents) void leased.run('comment.edit', { ...commentRef(item), body })
+                if (body === item.contents) return
+                // As the panel's own Edit: with the mentions, and the people the edit adds told.
+                const frame = frameComments.current
+                if (frame && first) void frame.edit(thread.id, first.id, body, mentions)
+                else void leased.run('comment.edit', { ...commentRef(item), body })
               }}
               testId="pdf-comment-edit"
             />
@@ -2386,6 +2401,19 @@ function CommentsWatch({ into, onSelected }: { into: RefObject<CommentsControlle
     }
   }, [into, shown])
   return null
+}
+
+/**
+ * A thread's text edited in place in the Comments panel (a double-click on its row). When its row
+ * goes away before the edit is sent or cancelled (a search or a filter hides it, another thread is
+ * chosen), the edit ends: the row comes back without the field, which would otherwise take the
+ * keyboard from wherever the person is typing.
+ */
+function InPlaceEdit({ onGone, ...composer }: CommentComposerProps & { onGone: () => void }) {
+  const gone = useRef(onGone)
+  gone.current = onGone
+  useEffect(() => () => gone.current(), [])
+  return <CommentComposer {...composer} />
 }
 
 /** No pages selected (one array, so the selection keeps its identity between renders). */
