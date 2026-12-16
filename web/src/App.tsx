@@ -634,6 +634,9 @@ export function App({ host, phrase }: { host: HostConnection; phrase: Phrases })
       }
       const target = searchPanTarget(page.area, rect, view, { width: region.current?.clientWidth ?? window.innerWidth, height: region.current?.clientHeight ?? window.innerHeight })
       canvas.current?.panTo(target.x, target.y)
+      // A bar that comes with the jump (choosing a comment shows the options bar) keeps the place
+      // jumped to, even when the canvas tells of its new size before it tells of the jump.
+      lastView.current = canvas.current?.view() ?? lastView.current
       setCurrent(to)
     },
     [pages],
