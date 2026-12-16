@@ -1,0 +1,25 @@
+format: 1
+id: pdf.editor.comments-panel/with-kit-actions
+feature: pdf.editor.comments-panel
+intent: >-
+  The panel's search, filters and order work with the editor's own thread actions: typing in the search field changes no tool, deletes no comment and leaves the field being edited in place as it is; a search that hides the row being edited ends that edit, so the field does not come back and take the keyboard; under a filter the edit in place edits its own row; a comment chosen on the page that the filter hides is shown, chosen, with its review state, which sets that comment's; Next in the newest order chooses the next thread on the page too; resolving the chosen thread under Open keeps it chosen and shown.
+layer: gate
+dimension: function
+source:
+  kind: probe
+  from: web/tests/comments.mjs
+  license: owned
+input: []
+steps:
+  - exec:
+      cmd: [pnpm, --dir, web, exec, node, tests/comments.mjs, chromium]
+  - exec:
+      cmd: [pnpm, --dir, web, exec, node, tests/comments.mjs, webkit]
+expected:
+  - actual: out:exec
+    compare: exit
+    value: 0
+requires: [chromium, webkit]
+tags: [browser]
+timeout_s: 600
+since: "2026-12-16"

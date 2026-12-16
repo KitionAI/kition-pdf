@@ -1,0 +1,25 @@
+format: 1
+id: pdf.editor.comments-panel/mentions
+feature: pdf.editor.comments-panel
+intent: >-
+  Typing "@" in a new comment, a reply, the panel's Edit and a row's edit in place offers the people the host finds (people.mention); the comment is posted with each person mentioned and where (comment.list), the panel marks them, and the host is told once with the people mentioned (an edit: only those it adds). Saved, each such annotation's /Contents says "@Name" and its /KitionMentions holds the person, name, start and length; opened again, comment.list gives the same mentions and the panel marks them.
+layer: gate
+dimension: collab
+source:
+  kind: probe
+  from: web/tests/comments.mjs
+  license: owned
+input: []
+steps:
+  - exec:
+      cmd: [pnpm, --dir, web, exec, node, tests/comments.mjs, chromium]
+  - exec:
+      cmd: [pnpm, --dir, web, exec, node, tests/comments.mjs, webkit]
+expected:
+  - actual: out:exec
+    compare: exit
+    value: 0
+requires: [chromium, webkit]
+tags: [browser]
+timeout_s: 600
+since: "2026-12-16"

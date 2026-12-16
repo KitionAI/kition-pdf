@@ -84,6 +84,13 @@ The people a comment mentions (KitCommon CM-C11, the shared `kdm.CommentMentions
 name; the text stays the plain "@Name" in `/Contents`, and the people and their ranges are the
 private key `/KitionMentions` (`kition_pdf_annot::MENTIONS_KEY`, [format.md](format.md#round-trip)),
 read back only where the text still says them.
+The panel is the SDK's (`commentOptions` in `web/src/App.tsx`): a search, the filters Open,
+Resolved, All and Mine, and the document's order or newest first; "@" in its fields offers the
+people the host finds (`people.mention`), and the host is told whom a posted comment mentions
+(`people.notify`). The editor adds the chosen thread's review state and its text edited in place
+(a double-click on its row), which mentions people the same way; an edit in place whose row a
+search or a filter hides ends. A comment made in the editor carries the time it was written (the
+page's clock), so the panel shows it and orders by it.
 
 The PDF file stays the store. The object model reads it three ways, all read-only projections the
 kit keeps in step with the file on every change (`crates/kdm/kdm-model/src/projection.rs`), as it

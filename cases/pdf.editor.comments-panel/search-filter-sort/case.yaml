@@ -1,0 +1,25 @@
+format: 1
+id: pdf.editor.comments-panel/search-filter-sort
+feature: pdf.editor.comments-panel
+intent: >-
+  The Comments panel has a search field, the filters Open, Resolved, All and Mine with All first, and a sort: typed words list only the threads whose text, authors' names or page say every one of them; Open, Resolved, All and Mine (the person's own threads and those that mention the person) each list their threads; Newest lists them by their latest comment and Position in the document's order again. A comment made in the editor says when it was written, so Newest can order it.
+layer: gate
+dimension: function
+source:
+  kind: probe
+  from: web/tests/comments.mjs
+  license: owned
+input: []
+steps:
+  - exec:
+      cmd: [pnpm, --dir, web, exec, node, tests/comments.mjs, chromium]
+  - exec:
+      cmd: [pnpm, --dir, web, exec, node, tests/comments.mjs, webkit]
+expected:
+  - actual: out:exec
+    compare: exit
+    value: 0
+requires: [chromium, webkit]
+tags: [browser]
+timeout_s: 600
+since: "2026-12-16"

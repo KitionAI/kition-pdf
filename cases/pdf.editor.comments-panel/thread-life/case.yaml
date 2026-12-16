@@ -1,0 +1,25 @@
+format: 1
+id: pdf.editor.comments-panel/thread-life
+feature: pdf.editor.comments-panel
+intent: >-
+  A thread's whole life in the Comments panel, by hand: made, replied to, edited, gone to (its page shows), resolved, given a review state, another deleted; saved and opened again, every thread is there with its comments, authors, texts, mentions and state.
+layer: gate
+dimension: function
+source:
+  kind: probe
+  from: web/tests/comments.mjs
+  license: owned
+input: []
+steps:
+  - exec:
+      cmd: [pnpm, --dir, web, exec, node, tests/comments.mjs, chromium]
+  - exec:
+      cmd: [pnpm, --dir, web, exec, node, tests/comments.mjs, webkit]
+expected:
+  - actual: out:exec
+    compare: exit
+    value: 0
+requires: [chromium, webkit]
+tags: [browser]
+timeout_s: 600
+since: "2026-12-16"

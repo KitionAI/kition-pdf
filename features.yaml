@@ -1,6 +1,6 @@
 format: 1
 kit: pdf
-updated: "2026-12-15"
+updated: "2026-12-16"
 gate_budget_s: 600
 protected: []
 features:
@@ -297,6 +297,16 @@ features:
     gap: "Comments are made from text selections, the find bar and the Comments panel (and a note from the page's menu): the tools that draw on the page are pdf.editor.annotation-tools; choosing, moving and resizing on the page is pdf.editor.annotation-select. A selection across pages makes one comment per page, all one undo step (edit.batch). Measured in dev.html only."
     cases: [regressions/issue-hand-highlight-selection, regressions/issue-hand-delete-comment, regressions/issue-hand-comment-rows, regressions/issue-hand-one-step-across-pages]
     since: "2026-11-27"
+  - id: pdf.editor.comments-panel
+    title: "The Comments panel finds, filters and orders threads and mentions people: a search over the comments' text, their authors' names and their page; the filters Open, Resolved, All (at first) and Mine (the person's own threads and those that mention them); the document's order or newest first; \"@\" in a new comment, a reply, the panel's Edit and a row's edit in place offers the host's people, the comment keeps whom it mentions and where (in the file too), the panel marks them and the host is told; the editor's review state and edit in place work with the search, the filters and the order"
+    dimension: [function, collab]
+    priority: P1
+    status: has
+    commands: [comment.list, comment.add, comment.reply, comment.edit, comment.resolve, comment.setReviewState, comment.delete, comment.goto]
+    paths: [web/src/App.tsx, crates/engine/engine/src/lib.rs, web/tests/comments.mjs, web/tests/host/comments.html, web/tests/host/comments.ts, web/tests/hand/harness.mjs]
+    gap: "While a thread is selected in the panel, a filter that would hide it does not take: the panel goes back to All (Tessera's CommentsPanel shows a selected thread a filter hides), and the editor keeps a thread selected once one is chosen. A thread chosen on the page while the search hides it is not shown in the panel until the search is cleared. People are offered only by a host that finds them (people.mention); dev.html offers none. Measured in a mocked host (web/tests/host/comments.html)."
+    cases: [pdf.editor.comments-panel/search-filter-sort, pdf.editor.comments-panel/mentions, pdf.editor.comments-panel/thread-life, pdf.editor.comments-panel/with-kit-actions]
+    since: "2026-12-16"
   - id: pdf.editor.params-and-fields
     title: "Editing without JSON: the parameters dialog names its fields as people do (in the editor's language), takes pages as 3, 3, 5 or 2-4 and points and rectangles as numbers with commas, starts on the selection's or the current page, the last press on it and the selected text, refuses a value it cannot use at its field and keeps the dialog and everything typed when the command fails, the error under the field it names; the form fields panel draws each field for its type (drop-down options by name, radio groups, check boxes), with its label, type and whether it is required, and shows the value an undo brings back"
     dimension: [function]

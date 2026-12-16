@@ -1,0 +1,99 @@
+/**
+ * A mocked host for `tests/comments.mjs`: a person (`user:mia`, Mia Reviewer) who may comment,
+ * and the host services that find people to mention (`people.mention`) and tell the people a
+ * posted comment mentions (`people.notify`), each call recorded. A PDF chosen in the page's file
+ * input opens in the editor (as in dev.html: the hand tests' `openFixture`), and the bytes of the
+ * last write (a save) are kept, so a test reads the saved file and opens it again.
+ */
+import { mountKit, type KitConnection } from '@kition/sdk/host'
+
+type Person = { id: string; name: string }
+
+declare global {
+  interface Window {
+    mock: {
+      /** The people the host knows: `people.mention` finds them by a part of their name. */
+      people: Person[]
+      /** Each `people.mention` asked, and each `people.notify` told. */
+      mentioned: Array<{ query: string; limit?: number }>
+      notified: Array<{ people: string[]; message: string; anchor?: unknown }>
+      /** The bytes of the last write (a save), base64; null before one. */
+      written: string | null
+    }
+    /** As dev.html's host: the open document's connection, for the hand tests' reads. */
+    devHost: { connection: () => KitConnection | null }
+  }
+}
+
+const ME: Person = { id: 'user:mia', name: 'Mia Reviewer' }
+const mock: Window['mock'] = {
+  people: [ME, { id: 'user:ada', name: 'Ada Lovelace' }, { id: 'user:bo', name: 'Bo Chen' }],
+  mentioned: [],
+  notified: [],
+  written: null,
+}
+window.mock = mock
+let connection: KitConnection | null = null
+window.devHost = { connection: () => connection }
+
+const frame = document.getElementById('kit') as HTMLIFrameElement
+const status = document.getElementById('status') as HTMLElement
+const picker = document.getElementById('file') as HTMLInputElement
+const theme = { colorScheme: 'light' as const, tokens: { '--kit-primary': '#5645d4', '--kit-surface': '#ffffff', '--kit-surface-muted': '#fafaf9', '--kit-canvas': '#f6f5f4', '--kit-text': '#1a1a1a', '--kit-text-muted': '#5d5b54', '--kit-border': '#e5e3df' } }
+
+const base64 = (bytes: ArrayBuffer) => {
+  const view = new Uint8Array(bytes)
+  let text = ''
+  for (let at = 0; at < view.length; at += 0x8000) text += String.fromCharCode(...view.subarray(at, at + 0x8000))
+  return btoa(text)
+}
+
+async function open(name: string, bytes: ArrayBuffer) {
+  connection?.close()
+  connection = null
+  status.textContent = `opening ${name}…`
+  let file = bytes
+  let version = 1
+  frame.src = `/index.html?${Date.now()}`
+  connection = await mountKit(frame, {
+    origin: location.origin,
+    host: { name: 'Comment people host', version: '1' },
+    document: { path: name, name, bytes: bytes.slice(0), version: '1', comments: { me: ME.id, name: ME.name, canComment: true, othersReadOnly: false } },
+    theme,
+    locale: 'en-US',
+    shortcuts: [],
+    ui: { hide: [], modes: { allowed: ['classic'], default: 'classic' } },
+    handlers: {
+      read: () => ({ bytes: file.slice(0), version: String(version), size: file.byteLength }),
+      stamp: () => ({ version: String(version) }),
+      write: ({ bytes: written }) => {
+        file = written.slice(0)
+        mock.written = base64(written)
+        version += 1
+        return { path: name, version: String(version) }
+      },
+      changed: () => {},
+      notify: (notice) => {
+        status.textContent = `${notice.level}: ${notice.title}`
+      },
+      services: {
+        'people.mention': ({ query, limit }) => {
+          mock.mentioned.push({ query, ...(limit !== undefined ? { limit } : {}) })
+          const wanted = query.toLowerCase()
+          return { people: mock.people.filter((person) => person.name.toLowerCase().includes(wanted)).slice(0, limit ?? 20) }
+        },
+        'people.notify': ({ people, message, anchor }) => {
+          mock.notified.push({ people: [...people], message, ...(anchor ? { anchor } : {}) })
+          return { notified: [...people] }
+        },
+      },
+    },
+  })
+  status.textContent = `${name} open in ${connection.kit.id} ${connection.kit.version}`
+}
+
+picker.addEventListener('change', async () => {
+  const chosen = picker.files?.[0]
+  if (chosen) await open(chosen.name, await chosen.arrayBuffer())
+})
+status.textContent = 'ready'

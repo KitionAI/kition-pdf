@@ -13,8 +13,13 @@ export const FILE = 'hand.pdf'
 /** The page's switch that turns the editor's autosave off (kit-editor's `autosaveSwitch('kit.pdf')`), read as it loads. */
 export const AUTOSAVE_OFF = () => window.localStorage.setItem('kit.pdf.autosave', 'off')
 
-/** Opens the hand PDF in `which` browser. The editor's autosave is off unless `autosave`: the tests keep their edits unsaved until they save. */
-export async function openHand(script, which, { query = 'locale=en-US', autosave = false } = {}) {
+/**
+ * Opens the hand PDF in `which` browser. The editor's autosave is off unless `autosave`: the tests
+ * keep their edits unsaved until they save. `host` is the page that hosts the editor: dev.html, or
+ * a test's mocked host with the same status line and file input (`tests/host/comments.html`),
+ * which says `ready` before a file is opened in it.
+ */
+export async function openHand(script, which, { query = 'locale=en-US', autosave = false, host = 'dev.html' } = {}) {
   const server = await createServer({ configFile: new URL('../../vite.config.ts', import.meta.url).pathname, server: { port: 0, host: '127.0.0.1' }, logLevel: 'error' })
   await server.listen()
   const origin = `http://127.0.0.1:${server.httpServer.address().port}`
@@ -59,8 +64,8 @@ export async function openHand(script, which, { query = 'locale=en-US', autosave
     process.exit(failures ? 1 : 0)
   }
 
-  await page.goto(`${origin}/dev.html?${query}`)
-  await page.waitForFunction(() => document.getElementById('status')?.textContent?.includes(' open in '), null, { timeout: 90_000 })
+  await page.goto(`${origin}/${host}?${query}`)
+  await page.waitForFunction(() => { const text = document.getElementById('status')?.textContent; return text === 'ready' || !!text?.includes(' open in ') }, null, { timeout: 90_000 })
   const kit = page.frameLocator('#kit')
   const frame = () => page.frames().find((candidate) => candidate !== page.mainFrame())
   const mod = (await page.evaluate(() => /Mac|iPhone|iPad/i.test(navigator.platform))) ? 'Meta' : 'Control'
