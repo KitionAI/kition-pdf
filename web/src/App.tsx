@@ -549,6 +549,8 @@ export function App({ host, phrase }: { host: HostConnection; phrase: Phrases })
     runAsOneStep(runs.map((run) => ({ command: 'comment.add', params: { kind: type, page: run.page, quads: run.quads, ...(body ? { body } : {}), ...styleParams(type, stylesRef.current[type]) } })))
   // The selection's bar shows once the drag is let go, until Copy puts it away.
   const [barHidden, setBarHidden] = useState<unknown>(null)
+  // The thread shown beside its mark on the page (its id): the markup's own bar keeps out of its way.
+  const [threadBeside, setThreadBeside] = useState<string | null>(null)
   // The comment field beside the selection is open (its Add comment, or New Comment with text selected).
   const [composing, setComposing] = useState(false)
   useEffect(() => setComposing(false), [selection.selected])
@@ -2232,7 +2234,7 @@ export function App({ host, phrase }: { host: HostConnection; phrase: Phrases })
               {!reading ? (
                 // The commented text shows with every tool; only the Select tool lets them be pressed
                 // (another tool, a pick or a view tool needs the pointer for itself).
-                <RangeMarkers items={objects.comments} pages={pages} view={canvasView} onPress={selectLocalComment} inert={toolId !== 'select' || !!picking || !!fillMark || !!viewTool} />
+                <RangeMarkers items={objects.comments} pages={pages} view={canvasView} onPress={selectLocalComment} inert={toolId !== 'select' || !!picking || !!fillMark || !!viewTool} open={threadBeside} onOpen={setThreadBeside} />
               ) : null}
               <FormFields
                 fields={objects.fields}
@@ -2269,7 +2271,7 @@ export function App({ host, phrase }: { host: HostConnection; phrase: Phrases })
                   onCancel={() => { setCard(null); focusPages() }}
                 />
               ) : null}
-              {!readOnly && toolId === 'select' && chosen && MARKUPS.has(chosen.kind) && !drag && !menu && !card && !picking && !fillMark && !selection.selected?.text ? (
+              {!readOnly && toolId === 'select' && chosen && MARKUPS.has(chosen.kind) && !drag && !menu && !card && !picking && !fillMark && !selection.selected?.text && !threadBeside ? (
                 <MarkupBar
                   comment={chosen as PageComment}
                   pages={pages}

@@ -16,13 +16,16 @@ import type { Dragging, Hovering } from './usePageTool'
  * A discussion on marked text follows its individual lines as the page turns or zooms. It shows with
  * every tool; `inert` while a tool needs the pointer for itself.
  */
-export function RangeMarkers({ items, pages, view, onPress, inert = false }: {
+export function RangeMarkers({ items, pages, view, onPress, inert = false, open, onOpen }: {
   items: CommentItem[]
   pages: PdfInfo['pages']
   view: KitCanvasView | null
   onPress: (item: CommentItem) => void
   /** Shown but not pressed: the pointer is the tool's (presses go through to the page). */
   inert?: boolean
+  /** The thread shown beside its mark (its id), and its opening and closing. */
+  open: string | null
+  onOpen: (id: string | null) => void
 }) {
   const comments = useFrameComments()
   if (!comments?.available || !view) return null
@@ -36,7 +39,8 @@ export function RangeMarkers({ items, pages, view, onPress, inert = false }: {
     const marker = comments.markerProps(item.id, { variant: 'range', rects, style: { position: 'absolute', ...origin, ...(inert ? { pointerEvents: 'none' as const } : {}) } })
     // A resolved thread's mark shows only while its thread is selected (in the panel or beside it).
     if (!marker || (marker.resolved && !marker.selected)) return null
-    return <CommentMarker key={item.id} {...marker} onPress={(event) => {
+    const id = item.id
+    return <CommentMarker key={id} {...marker} threadOpen={open === id} onThreadOpenChange={(shown) => onOpen(shown ? id : open === id ? null : open)} onPress={(event) => {
       onPress(item)
       marker.onPress?.(event)
     }} />

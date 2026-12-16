@@ -67,6 +67,8 @@ export function SelectionBar({ selected, pages, view, onMark, onRedact, onCopy, 
   const end = selectionEnd(selected)
   const box = end ? searchScreenRects(pages[end.page - 1]?.area, [end.rect], view)[0] : undefined
   if (!box) return null
+  // Scrolled out of view, the selection's bar goes with it (an open field stays, keeping its text).
+  if (!composing && view && (box.top + box.height < 0 || box.top > view.height)) return null
   const canMark = enabled('comment.add')
   // Below the selection's end, its right edge on the line's (above it at the view's foot).
   const below = box.top + box.height + GAP

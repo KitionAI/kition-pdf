@@ -135,6 +135,18 @@ function missing(id, note) {
   results.get(id).missing = note
   console.log(`MISSING ${id}: ${note}`)
 }
+/** The picture of the step's most telling moment, when it is not the step's end (`<id>-<what>.png`). */
+const SHOTS = { '9-entries': '9-entries-menu.png' }
+/** A picture of the moment a step's result is on screen, as `<name>.png`, while recording. */
+async function snap(name) {
+  if (!record) return
+  await page.waitForTimeout(450)
+  await page.screenshot({ path: `${record}/${name}.png` }).catch(() => undefined)
+}
+/** Closes the notices still showing, so the next picture shows only what its step did. */
+async function dismissNotices() {
+  for (const close of await kit.locator('.kui-toast button').all()) await close.click().catch(() => undefined)
+}
 /** Runs step `id`; a step that throws fails and the next one still runs; the page is pictured after it. */
 async function stepOf(id, body) {
   try {
@@ -142,7 +154,10 @@ async function stepOf(id, body) {
   } catch (error) {
     check(id, 'ran to the end', false, error instanceof Error ? error.message.split('\n').slice(0, 4).join(' / ') : String(error))
   }
-  if (record) await page.screenshot({ path: `${record}/${id}.png` }).catch(() => undefined)
+  if (record) {
+    await page.waitForTimeout(450)
+    await page.screenshot({ path: `${record}/${id}.png` }).catch(() => undefined)
+  }
 }
 
 const MOD_ALT_M = `${mod}+Alt+KeyM`
@@ -409,6 +424,7 @@ try {
     await kit.getByTestId('pdf-comments-panel-new').click()
     await until(async () => !!(await openField()), 40)
     let field = await openField()
+    await snap('9-entries-panel-new')
     check('9-entries', "panel New: the field shows the quoted text", (await fieldText(field)).includes(norm(lineText(0, 14)).slice(0, 40)), await fieldText(field))
     check('9-entries', 'panel New: the selected text stays marked', (await highlights().count()) > 0)
     if (field) {
@@ -422,6 +438,7 @@ try {
     await page.keyboard.press(MOD_ALT_M)
     await until(async () => !!(await openField()), 40)
     field = await openField()
+    await snap('9-entries-shortcut')
     check('9-entries', 'the shortcut: a field opens with the quoted text', !!field && (await fieldText(field)).includes(norm(lineText(0, 16)).slice(0, 40)), await fieldText(field))
     check('9-entries', 'the shortcut: the selected text stays marked', (await highlights().count()) > 0)
     if (field) {
@@ -442,6 +459,7 @@ try {
       await row.click()
       await until(async () => !!(await openField()), 40)
       field = await openField()
+      await snap('9-entries-menu-field')
       check('9-entries', 'the context menu: a field opens with the quoted text', !!field && (await fieldText(field)).includes(norm(lineText(0, 18)).slice(0, 40)), await fieldText(field))
       check('9-entries', 'the context menu: the selected text stays marked', (await highlights().count()) > 0)
       if (field) {
@@ -473,6 +491,8 @@ try {
     let said = ''
     await until(async () => { said = await toast(); return /one page/i.test(said) }, 30)
     check('9-entries', 'across pages: New Comment says why and opens no field', /one page/i.test(said) && !(await openField()), said)
+    await snap('9-entries-across-pages')
+    await dismissNotices()
     await page.keyboard.press('Escape')
     await page.keyboard.press(`${mod}+0`)
     await settle(400)
@@ -482,6 +502,7 @@ try {
     await kit.getByTestId('pdf-bar-comment').click()
     await until(async () => !!(await openField()), 40)
     field = await openField()
+    await snap('9-entries-button')
     check('9-entries', "the selection's button: a field opens with the quoted text", !!field && (await fieldText(field)).includes(norm(lineText(0, 20)).slice(0, 40)), await fieldText(field))
     if (field) {
       await write(field, "From the selection's button ")
@@ -499,6 +520,7 @@ try {
     await page.keyboard.press(MOD_ALT_M)
     await until(async () => !!(await openField()), 40)
     const field = await openField()
+    await snap('10-nothing-field')
     check('10-nothing', 'New Comment with nothing selected opens a field', !!field)
     if (!field) return
     if ((await keyboardAt()) !== field) await kit.getByTestId(field).click()
@@ -523,6 +545,7 @@ try {
     await page.keyboard.press('End')
     const afterSend = await until(async () => (await pageNumber()) === 3, 30)
     check('11-keyboard', 'after sending, the next key goes to the document', afterSend, `${await status()}, keyboard at ${await keyboardAt()}`)
+    await snap('11-keyboard-after-send')
     await page.keyboard.press('Home')
     await until(async () => (await pageNumber()) === 1, 30)
     await settle(300)
@@ -555,6 +578,7 @@ try {
       const popover = kit.locator('.kui-comment-popover')
       await until(async () => (await popover.count()) === 1, 30)
       check('12-viewer', 'a viewer opens the thread from its mark', (await popover.count()) === 1)
+      await snap('12-viewer-thread')
       await page.keyboard.press('Escape')
     }
     await selectLine(0, 12).catch(() => [])
@@ -581,7 +605,7 @@ const steps = [...results.values()].map(({ id, rule, title, checks, missing: gap
   const failed = checks.filter((item) => !item.ok)
   const status = gap ? 'missing' : !checks.length || failed.length ? 'fail' : 'pass'
   const note = gap ?? (failed.length ? failed.map((item) => item.what).join('; ') : !checks.length ? 'the step did not run' : undefined)
-  return { id, rule, title, status, ...(note ? { note } : {}), shot: `${id}.png` }
+  return { id, rule, title, status, ...(note ? { note } : {}), shot: SHOTS[id] ?? `${id}.png` }
 })
 if (record) writeFileSync(`${record}/result.json`, `${JSON.stringify({ kit: 'pdf', browser: which, commit, steps }, null, 2)}\n`)
 const failed = steps.filter((item) => item.status !== 'pass' && item.status !== 'missing')
