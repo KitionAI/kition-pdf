@@ -1,5 +1,6 @@
 /**
- * A mocked host for `tests/comments.mjs`: a person (`user:mia`, Mia Reviewer) who may comment,
+ * A mocked host for `tests/comments.mjs` and `tests/comments-by-hand.mjs`: a person (`user:mia`,
+ * Mia Reviewer) who may edit and comment (or, with `mock.role`, only comment or only view),
  * and the host services that find people to mention (`people.mention`) and tell the people a
  * posted comment mentions (`people.notify`), each call recorded. A PDF chosen in the page's file
  * input opens in the editor (as in dev.html: the hand tests' `openFixture`), and the bytes of the
@@ -19,6 +20,12 @@ declare global {
       notified: Array<{ people: string[]; message: string; anchor?: unknown }>
       /** The bytes of the last write (a save), base64; null before one. */
       written: string | null
+      /**
+       * Who the next file opened is opened for: `editor` (the default), `commenter` (the document is
+       * read-only for its content and takes comments) or `viewer` (read-only, no comments), as the
+       * development host's `role`.
+       */
+      role: 'editor' | 'commenter' | 'viewer'
     }
     /** As dev.html's host: the open document's connection, for the hand tests' reads. */
     devHost: { connection: () => KitConnection | null }
@@ -31,6 +38,7 @@ const mock: Window['mock'] = {
   mentioned: [],
   notified: [],
   written: null,
+  role: 'editor',
 }
 window.mock = mock
 let connection: KitConnection | null = null
@@ -58,7 +66,14 @@ async function open(name: string, bytes: ArrayBuffer) {
   connection = await mountKit(frame, {
     origin: location.origin,
     host: { name: 'Comment people host', version: '1' },
-    document: { path: name, name, bytes: bytes.slice(0), version: '1', comments: { me: ME.id, name: ME.name, canComment: true, othersReadOnly: false } },
+    document: {
+      path: name,
+      name,
+      bytes: bytes.slice(0),
+      version: '1',
+      ...(mock.role === 'editor' ? {} : { readOnly: true }),
+      comments: { me: ME.id, name: ME.name, canComment: mock.role !== 'viewer', othersReadOnly: false },
+    },
     theme,
     locale: 'en-US',
     shortcuts: [],
