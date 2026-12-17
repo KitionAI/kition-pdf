@@ -280,6 +280,11 @@ try {
 
   let t1 = null
   await part('a new comment mentions a person', async () => {
+    // A press on page 1 first gives the new comment its place (a field with nothing chosen waits
+    // for one: plan 5.2 D5).
+    const place = await toScreen(0, 72, 72)
+    await page.mouse.click(place.x, place.y)
+    await settle(200)
     await kit.getByTestId('pdf-comments-panel-new').click()
     const field = kit.getByTestId('pdf-comments-panel-composer-input')
     await field.waitFor({ timeout: 10_000 })

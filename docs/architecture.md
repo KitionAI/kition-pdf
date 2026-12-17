@@ -100,10 +100,13 @@ selected (`commentOptions.onNew`). It quotes the selected text, offers the host'
 panel's path (`useComments`' `add`, so the mentions and the host's `people.notify` are the
 panel's). A selection across pages takes no comment: the button is off and says why, and the other
 entries say the same. With nothing selected, New Comment opens the panel's field for a note where
-the page was last pressed. The marks on commented text show with every tool (only the Select tool
-lets them be pressed); pressing one shows its thread beside it (`markers: 'kit'`). Pressing a
-thread's row in the panel shows its page, also when it is the selected thread already. When the
-panel's new thread field closes, the pages take the keyboard back.
+the page was last pressed; with no page pressed yet, the field opens at once and says to click a
+page, and its Send is held (Mod+Enter sends nothing) until a press on a page or a selection gives it
+a place; Escape cancels it. A comment never goes where the person did not point. The marks on
+commented text show with every tool (only the Select tool lets them be pressed); pressing one shows
+its thread beside it (`markers: 'kit'`). Pressing a thread's row in the panel shows its page, also
+when it is the selected thread already. When the panel's new thread field closes, the pages take
+the keyboard back.
 
 The PDF file stays the store. The object model reads it three ways, all read-only projections the
 kit keeps in step with the file on every change (`crates/kdm/kdm-model/src/projection.rs`), as it

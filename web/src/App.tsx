@@ -198,9 +198,18 @@ export function App({ host, phrase }: { host: HostConnection; phrase: Phrases })
     const refuse = onRefuse ?? ((holder: string) => toast('info', t('rewriting', { name: holder || t('someone') })))
     return withRewriteLease(leases, scope, command?.mutates ?? true, edit, refuse)
   }, [doc, editor.byId, leases, t])
-  // The params a New Comment started from the selection takes (`newCommentAt`).
-  const newCommentAt = useRef<() => Record<string, unknown>>(() => ({}))
+  // The params a New Comment started from the selection takes (`newCommentAt`); null while nothing
+  // is chosen (no text selected, no press on a page).
+  const newCommentAt = useRef<() => Record<string, unknown> | null>(() => null)
   const pendingNew = useRef<Record<string, unknown> | null>(null)
+  // A New Comment with nothing chosen opens the panel's field at once without a place (plan 5.2 D5):
+  // `placing` while that field is open, `placeless` while it still has no place (its Send is held);
+  // each press on a page (`placeAsk`) or a selection made meanwhile gives it one.
+  const [placing, setPlacing] = useState(false)
+  const [placeless, setPlaceless] = useState(false)
+  const placingRef = useRef(false)
+  placingRef.current = placing
+  const [placeAsk, setPlaceAsk] = useState(0)
   // Lets the selection go once a comment on it is posted (the selection stays marked while it is written).
   const clearSelectionRef = useRef<() => void>(() => undefined)
   const applyRef = useRef<(params: Record<string, unknown>) => Promise<void> | void>(() => undefined)
@@ -232,7 +241,10 @@ export function App({ host, phrase }: { host: HostConnection; phrase: Phrases })
       let given = params
       let onSelection = false
       if (command === 'comment.add' && !('kind' in params) && params.page === undefined && params.anchor === undefined) {
-        given = { ...(pendingNew.current ?? newCommentAt.current()), ...params }
+        // No place chosen: nothing is sent (the field's Send is held until there is one).
+        const at = pendingNew.current ?? newCommentAt.current()
+        if (!at) return null
+        given = { ...at, ...params }
         pendingNew.current = null
         onSelection = given.kind === 'highlight'
       }
@@ -496,8 +508,25 @@ export function App({ host, phrase }: { host: HostConnection; phrase: Phrases })
       // the next match is a Cmd+G away.
       setChosen(null)
       where.current.click = at
+      // The panel's field waits for a place: this press gives it one.
+      if (placingRef.current) setPlaceAsk((asked) => asked + 1)
     },
   })
+  // While the panel's field opened without a place is open, a press on a page or a selection gives
+  // it its place: the field is opened again on it (its label and quote; what was typed stays) and
+  // takes the keyboard back.
+  const placeSeen = useRef({ asked: placeAsk, text: '' })
+  const selectedText = selection.selected?.text ?? ''
+  useEffect(() => {
+    const seen = placeSeen.current
+    placeSeen.current = { asked: placeAsk, text: selectedText }
+    if (!placing || (seen.asked === placeAsk && (seen.text === selectedText || !selectedText))) return
+    const comments = frameComments.current
+    if (!comments) return
+    void Promise.resolve(comments.startNew()).then(() => {
+      window.setTimeout(() => document.querySelector<HTMLTextAreaElement>(`${NEW_THREAD} textarea`)?.focus(), 0)
+    })
+  }, [placeAsk, selectedText, placing])
   // A parameters dialog starts from what is in front of the person (`commandDefaults`).
   const bounds = selectionBounds(selection.selected)
   where.current.current = current
@@ -1229,6 +1258,12 @@ export function App({ host, phrase }: { host: HostConnection; phrase: Phrases })
       if (keyboardLost() || active?.classList.contains('kui-app') || active?.closest('[data-testid="pdf-comments-panel"]')) focusPages()
     }, 0)
   }, [])
+  /** The panel's new thread field closed: a place it waited for is not waited for any more. */
+  const newClosed = useCallback(() => {
+    setPlacing(false)
+    setPlaceless(false)
+    keyboardBackFromPanel()
+  }, [keyboardBackFromPanel])
   /** A thread's place shown again (its row pressed while it is the selected one): the page it is on, the thread chosen there. */
   const revealThread = useCallback((id: string) => {
     const found = objectsRef.current.comments.find((item) => item.id === id)
@@ -2014,7 +2049,8 @@ export function App({ host, phrase }: { host: HostConnection; phrase: Phrases })
   }
   // A New Comment (the frame's Mod+Alt+M, its panel, a menu's New Comment) goes on what is selected:
   // the selected text as a highlight with the comment, else a sticky note where the page was last
-  // pressed (or near the current page's top-left). The selection stays until the comment is posted.
+  // pressed; with neither there is no place yet (null), and the field waits for one (plan 5.2 D5):
+  // never a place the person did not point at. The selection stays until the comment is posted.
   clearSelectionRef.current = selection.clear
   newCommentAt.current = () => {
     const runs = selection.selected?.text ? selectionRuns(selection.selected) : []
@@ -2022,8 +2058,8 @@ export function App({ host, phrase }: { host: HostConnection; phrase: Phrases })
       return { kind: 'highlight', page: runs[0].page, quads: runs[0].quads, ...styleParams('highlight', stylesRef.current.highlight) }
     }
     const click = where.current.click
-    const page = click?.page ?? current + 1
-    return { kind: 'note', page, at: click && click.page === page ? click.point.map(round2) : [72, 72], ...styleParams('note', stylesRef.current.note) }
+    if (!click) return null
+    return { kind: 'note', page: click.page, at: click.point.map(round2), ...styleParams('note', stylesRef.current.note) }
   }
   // A comment on selected text goes on one page: a selection across pages takes none, and every
   // entry (the selection's button, the panel's New, Mod+Alt+M, the menus) says so.
@@ -2077,14 +2113,26 @@ export function App({ host, phrase }: { host: HostConnection; phrase: Phrases })
       setRowEditing(thread.id)
     },
     selectionAnchor: (): CommentAnchor | null => {
-      const at = newCommentAt.current()
+      // A selection across pages gives the field waiting for a place none (it says why); without
+      // such a field, `onNew` follows this and says it.
+      const refused = placingRef.current ? commentRefused : null
+      if (refused) toast('info', refused)
+      const at = refused ? null : newCommentAt.current()
       pendingNew.current = at
+      if (!at) {
+        // Nothing chosen: the field opens at once and says to click a page; Send waits for a place.
+        setPlacing(true)
+        setPlaceless(true)
+        return { label: t('commentPlaceField') }
+      }
+      setPlaceless(false)
       const page = Number(at.page)
       return { label: t('commentPlace', { page }), ...(selectedQuote && at.kind === 'highlight' ? { quote: selectedQuote } : {}) }
     },
     // With text selected, New Comment (the panel's New, Mod+Alt+M, the menus) opens the one field
-    // for a comment on it, beside the selection; with none, the panel's field for a note.
-    ...(selection.selected?.text ? { onNew: () => { pendingNew.current = null; composeOnSelection() } } : {}),
+    // for a comment on it, beside the selection; with none, the panel's field for a note. While the
+    // panel's field waits for a place, a selection gives it its place instead.
+    ...(selection.selected?.text && !placing ? { onNew: () => { pendingNew.current = null; composeOnSelection() } } : {}),
     formatTime: (created: string) => shownDate(created, host.init.locale) || created,
     // A PDF's comments are anyone's to change: what the engine allows (a locked one keeps its look).
     canEdit: () => leased.enabled('comment.edit'),
@@ -2218,7 +2266,7 @@ export function App({ host, phrase }: { host: HostConnection; phrase: Phrases })
       >
         <ConfirmWatch into={confirmRef} />
         <FindHandle into={frameFind} />
-        <CommentsWatch into={frameComments} onSelected={panelSelected} onRowPressed={revealThread} onNewClosed={keyboardBackFromPanel} />
+        <CommentsWatch into={frameComments} onSelected={panelSelected} onRowPressed={revealThread} onNewClosed={newClosed} holdSend={placing && placeless} />
         {fieldsBar && !fullScreen ? (
           // Above the pages, not over them: the view is shorter while it shows, so it hides no line
           // of a page and takes no press meant for one.
@@ -2421,20 +2469,61 @@ function ConfirmWatch({ into }: { into: RefObject<ReturnType<typeof useConfirm> 
   return null
 }
 
+/** The comments panel's new thread and its Send button. */
+const NEW_THREAD = '[data-testid="pdf-comments-panel-new-thread"]'
+const NEW_SEND = `${NEW_THREAD} [data-testid$="-composer-send"]`
+
+/**
+ * While the panel's new thread has no place (plan 5.2 D5), its Send is held: disabled (again
+ * whenever the panel draws it enabled, as typing does), and Mod+Enter in the field sends nothing;
+ * the field's own Escape cancels it (it keeps the keyboard: a press on a page gives it back). The
+ * panel has no prop for this, so the editor holds the button itself. Once a place is chosen, Send
+ * is as the text says.
+ */
+function useHoldSend(hold: boolean) {
+  useEffect(() => {
+    if (!hold) return undefined
+    const disable = () => {
+      const send = document.querySelector<HTMLButtonElement>(NEW_SEND)
+      if (send && !send.disabled) send.disabled = true
+    }
+    disable()
+    const watch = new MutationObserver(disable)
+    watch.observe(document.body, { subtree: true, childList: true, attributes: true, attributeFilter: ['disabled'] })
+    const keys = (event: globalThis.KeyboardEvent) => {
+      if (event.key === 'Enter' && (event.metaKey || event.ctrlKey) && event.target instanceof Element && event.target.closest(NEW_THREAD)) {
+        event.preventDefault()
+        event.stopPropagation()
+      }
+    }
+    window.addEventListener('keydown', keys, true)
+    return () => {
+      watch.disconnect()
+      window.removeEventListener('keydown', keys, true)
+      const send = document.querySelector<HTMLButtonElement>(NEW_SEND)
+      const field = document.querySelector<HTMLTextAreaElement>(`${NEW_THREAD} textarea`)
+      if (send) send.disabled = !field?.value.trim()
+    }
+  }, [hold])
+}
+
 /**
  * The editor frame's comments (`useFrameComments`), handed to the editor: its page acts on the
  * thread selected in the panel, and selects there the comment chosen on the page.
  */
-function CommentsWatch({ into, onSelected, onRowPressed, onNewClosed }: {
+function CommentsWatch({ into, onSelected, onRowPressed, onNewClosed, holdSend }: {
   into: RefObject<CommentsController | null>
   onSelected: (id: string | null) => void
   /** A thread's row pressed while it is the selected one already: its place is shown again (H7). */
   onRowPressed: (id: string) => void
   /** The panel's new thread field closed (sent or cancelled): the keyboard goes back to the pages (H10). */
   onNewClosed: () => void
+  /** The panel's new thread field has no place yet: its Send is held (plan 5.2 D5). */
+  holdSend: boolean
 }) {
   const comments = useFrameComments()
   into.current = comments
+  useHoldSend(holdSend)
   const selected = comments?.selected ?? null
   const report = useRef(onSelected)
   report.current = onSelected

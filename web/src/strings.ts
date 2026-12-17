@@ -5,6 +5,8 @@ const enUS: Catalog = {
   pageOf: 'Page {page} of {pages}',
   file: 'File',
   commentPlace: 'Page {page}',
+  // The new comment's field while nothing is chosen (its Send waits for a click on a page).
+  commentPlaceField: 'Click a page to place the comment',
   commentOnePage: 'A comment goes on text on one page: select text on one page',
   page: 'Page',
   onPage: 'Page {page}',
@@ -256,6 +258,7 @@ const zhCN: Catalog = {
   pageOf: '第 {page} 页，共 {pages} 页',
   file: '文件',
   commentPlace: '第 {page} 页',
+  commentPlaceField: '在页面上点一下放批注',
   commentOnePage: '批注只能加在一页的文字上：请只选一页上的文字',
   page: '页',
   onPage: '第 {page} 页',

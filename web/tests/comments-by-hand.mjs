@@ -114,7 +114,7 @@ const STEPS = [
   ['7-commenter', ['H9'], 'reopens as a person who may only comment and comments on a line'],
   ['8-reopen', ['H5'], 'saves and opens the file again'],
   ['9-entries', ['H3', 'H4'], "comments with the panel's New, the shortcut, the context menu and the selection's button"],
-  ['10-nothing', ['H2'], 'presses New Comment with nothing selected, after a click on the page'],
+  ['10-nothing', ['H2'], 'presses New Comment with nothing chosen, then clicks the page'],
   ['11-keyboard', ['H10'], 'types after sending and after Escape'],
   ['12-viewer', ['H9'], 'opens as a person who may only view'],
 ]
@@ -136,7 +136,7 @@ function missing(id, note) {
   console.log(`MISSING ${id}: ${note}`)
 }
 /** The picture of the step's most telling moment, when it is not the step's end (`<id>-<what>.png`). */
-const SHOTS = { '9-entries': '9-entries-menu.png' }
+const SHOTS = { '9-entries': '9-entries-menu.png', '10-nothing': '10-nothing-field.png' }
 /** A picture of the moment a step's result is on screen, as `<name>.png`, while recording. */
 async function snap(name) {
   if (!record) return
@@ -511,20 +511,45 @@ try {
   })
 
   await stepOf('10-nothing', async () => {
+    // The file opened again: no text selected, no comment chosen, no press on a page.
+    await openFixture(saved ?? memoPdf())
+    await page.keyboard.press(`${mod}+0`)
+    await settle(400)
     await closePanel()
+    const count = (await threads()).length
+    const SEND = 'pdf-comments-panel-composer-send'
+    /** The label above the panel's new thread field (its place). */
+    const label = async () => norm(await kit.getByTestId('pdf-comments-panel-new-thread').locator('.kui-comment-anchor-label').textContent({ timeout: 2000 }).catch(() => ''))
+    // New Comment with nothing chosen opens the field at once, without a place (plan 5.2 D5);
+    // Escape cancels it.
+    await page.keyboard.press(MOD_ALT_M)
+    await until(async () => !!(await openField()), 40)
+    check('10-nothing', 'New Comment with nothing chosen opens a field at once', (await openField()) === 'pdf-comments-panel-composer-input', String(await openField()))
     await page.keyboard.press('Escape')
-    // A click on the page's foot (no text there), then New Comment.
-    const at = await toScreen(0, 420, 760)
-    await page.mouse.click(at.x, at.y)
-    await settle(200)
+    await until(async () => !(await openField()), 30)
+    check('10-nothing', 'Escape cancels the field that waits for a place', !(await openField()) && (await threads()).length === count, String(await openField()))
     await page.keyboard.press(MOD_ALT_M)
     await until(async () => !!(await openField()), 40)
     const field = await openField()
-    await snap('10-nothing-field')
-    check('10-nothing', 'New Comment with nothing selected opens a field', !!field)
+    check('10-nothing', 'New Comment opens the field again', field === 'pdf-comments-panel-composer-input', String(field))
     if (!field) return
+    // Before a place is chosen: the field says to click a page, and nothing sends it.
+    check('10-nothing', 'the field says to click a page to place the comment', (await label()) === 'Click a page to place the comment', await label())
     if ((await keyboardAt()) !== field) await kit.getByTestId(field).click()
     await write(field, 'A note at the foot of the page ')
+    check('10-nothing', 'Send is disabled before a place is chosen', await kit.getByTestId(SEND).isDisabled())
+    await page.keyboard.press(`${mod}+Enter`)
+    await page.waitForTimeout(400)
+    check('10-nothing', 'Mod+Enter makes no thread before a place is chosen', (await threads()).length === count && (await openField()) === field, JSON.stringify([(await threads()).length, count, await openField()]))
+    await snap('10-nothing-field')
+    // A click on the page's foot (no text there) places it.
+    const at = await toScreen(0, 420, 760)
+    await page.mouse.click(at.x, at.y)
+    await until(async () => (await label()) === 'Page 1' && !(await kit.getByTestId(SEND).isDisabled()), 40)
+    check('10-nothing', 'the click gives the field its page, and Send is on', (await label()) === 'Page 1' && !(await kit.getByTestId(SEND).isDisabled()), await label())
+    check('10-nothing', 'the field keeps the keyboard and what was typed', (await keyboardAt()) === field && (await kit.getByTestId(field).inputValue()).startsWith('A note at the foot of the page'), await keyboardAt())
+    await snap('10-nothing-placed')
+    if ((await keyboardAt()) !== field) await kit.getByTestId(field).click()
     const made = await send('A note at the foot of the page')
     check('10-nothing', 'the comment is posted', !!made, await toast())
     const frameOf = made?.frame
