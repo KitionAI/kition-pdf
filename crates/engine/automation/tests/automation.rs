@@ -3169,6 +3169,140 @@ fn field_actions_through_tools() {
     assert_eq!(ok(&mut a, "form.listActions", json!({ "doc": doc, "field": "Go" }))["actions"], r["actions"]);
 }
 
+/// An action in a form the command does not read is refused, naming where it is, what came and
+/// what to send, before anything changes: `reset: "Go"` (a name, not a list) once cleared every
+/// field, and an item with two actions kept the first one only.
+#[test]
+fn field_actions_in_a_wrong_form_are_refused() {
+    let dir = workdir("field-actions-strict");
+    let mut a = auto(&dir);
+    let doc = ok(&mut a, "doc_open", json!({ "path": "a.pdf" }))["doc"].as_u64().unwrap();
+    for (name, y) in [("Go", 20), ("Name", 60)] {
+        ok(
+            &mut a,
+            "form.addField",
+            json!({ "doc": doc, "page": 1, "kind": "text", "frame": { "x": 20, "y": y, "width": 100, "height": 22 }, "name": name }),
+        );
+    }
+    let before = ok(&mut a, "form.setActions", json!({ "doc": doc, "field": "Go", "actions": [{ "trigger": "mouseUp", "reset": ["Name"] }] }));
+    for (action, says) in [
+        (json!({ "trigger": "mouseUp", "reset": "Name" }), "actions[0].reset"),
+        (json!({ "trigger": "mouseUp", "reset": [5] }), "actions[0].reset[0]"),
+        (json!({ "trigger": "mouseUp", "hide": "Name" }), "actions[0].hide"),
+        (json!({ "trigger": "mouseUp", "show": ["Nobody"] }), "actions[0].show[0]"),
+        (json!({ "trigger": "mouseUp", "url": "https://x.test", "hide": ["Name"] }), "actions[0]"),
+        (json!({ "trigger": "mouseUp", "url": "https://x.test", "newWindow": true }), "actions[0].newWindow"),
+        (json!({ "trigger": "mouseUp", "url": 5 }), "actions[0].url"),
+        (json!({ "trigger": "mouseUp", "page": 0 }), "actions[0].page"),
+        (json!({ "trigger": "mouseUp", "page": "2" }), "actions[0].page"),
+        (json!({ "trigger": 1, "page": 1 }), "actions[0].trigger"),
+        (json!("mouseUp"), "actions[0]"),
+    ] {
+        let err = a.call("form.setActions", &json!({ "doc": doc, "field": "Go", "actions": [action] })).unwrap_err().to_string();
+        assert!(err.contains(says), "{action}: {err}");
+        assert_eq!(ok(&mut a, "form.listActions", json!({ "doc": doc, "field": "Go" }))["actions"], before["actions"], "{action} changed nothing");
+    }
+    let twice = json!([{ "trigger": "mouseUp", "page": 1 }, { "trigger": "mouseUp", "url": "https://x.test" }]);
+    let err = a.call("form.setActions", &json!({ "doc": doc, "field": "Go", "actions": twice })).unwrap_err().to_string();
+    assert!(err.contains("actions[1].trigger"), "{err}");
+    // An empty list still resets every field, as the description says.
+    let all = ok(&mut a, "form.setActions", json!({ "doc": doc, "field": "Go", "actions": [{ "trigger": "mouseUp", "reset": [] }] }));
+    assert_eq!(all["actions"], json!([{ "trigger": "mouseUp", "reset": [] }]));
+}
+
+/// Format, validate and calculate refuse a member they do not read, and a member's value in a
+/// form they do not read, instead of leaving it out or taking a default.
+#[test]
+fn field_rules_in_a_wrong_form_are_refused() {
+    let dir = workdir("field-rules-strict");
+    let mut a = auto(&dir);
+    let doc = ok(&mut a, "doc_open", json!({ "path": "a.pdf" }))["doc"].as_u64().unwrap();
+    for (name, y) in [("Price", 20), ("Qty", 60), ("Total", 100)] {
+        ok(
+            &mut a,
+            "form.addField",
+            json!({ "doc": doc, "page": 1, "kind": "text", "frame": { "x": 20, "y": y, "width": 160, "height": 22 }, "name": name }),
+        );
+    }
+    let total = |a: &mut Automation| {
+        let f = ok(a, "form.listFields", json!({ "doc": doc }));
+        f["fields"].as_array().unwrap().iter().find(|x| x["name"] == "Total").unwrap().clone()
+    };
+    let untouched = total(&mut a);
+    for (props, says) in [
+        (json!({ "format": { "kind": "number", "decimal": 0 } }), "format.decimal"),
+        (json!({ "format": { "kind": "number", "decimals": "2" } }), "format.decimals"),
+        (json!({ "format": { "kind": "number", "separator": 9 } }), "format.separator"),
+        (json!({ "format": { "kind": "number", "negative": -1 } }), "format.negative"),
+        (json!({ "format": { "kind": "number", "currencyAfter": "yes" } }), "format.currencyAfter"),
+        (json!({ "format": { "kind": "date", "patern": "yyyy-mm-dd" } }), "format.patern"),
+        (json!({ "format": { "kind": "percent", "currency": "$" } }), "format.currency"),
+        (json!({ "format": { "decimals": 2 } }), "format.kind"),
+        (json!({ "format": "number" }), "format"),
+        (json!({ "validate": { "min": 0, "maximum": 10 } }), "validate.maximum"),
+        (json!({ "validate": { "min": "0" } }), "validate.min"),
+        (json!({ "calculate": { "operation": "sum", "fields": ["Price", 5] } }), "calculate.fields[1]"),
+        (json!({ "calculate": { "operation": "sum", "fields": ["Nobody"] } }), "calculate.fields[0]"),
+        (json!({ "calculate": { "operation": "sum", "fields": "Price" } }), "calculate.fields"),
+        (json!({ "calculate": { "operation": "sum", "fields": ["Price"], "notation": "Price" } }), "calculate"),
+        (json!({ "calculate": { "notation": 5 } }), "calculate.notation"),
+        (json!({ "calculate": { "operation": "sum", "fields": ["Price"], "round": 2 } }), "calculate.round"),
+    ] {
+        let mut args = props.clone();
+        args["doc"] = json!(doc);
+        args["field"] = json!("Total");
+        let err = a.call("form.setProps", &args).unwrap_err();
+        assert!(matches!(err, ToolError::InvalidArgs(_)), "{props}: {err}");
+        assert!(err.to_string().contains(says), "{props}: {err}");
+        assert_eq!(total(&mut a), untouched, "{props} changed nothing");
+    }
+    // What form.listFields reads is taken back as it is.
+    ok(
+        &mut a,
+        "form.setProps",
+        json!({ "doc": doc, "field": "Total", "format": { "kind": "number", "decimals": 2, "currency": "$" }, "validate": { "min": 0, "max": null },
+                "calculate": { "operation": "sum", "fields": ["Price", "Qty"] } }),
+    );
+    let read = total(&mut a);
+    let again = json!({ "doc": doc, "field": "Total", "format": read["format"], "validate": read["validate"], "calculate": read["calculate"] });
+    ok(&mut a, "form.setProps", again);
+    assert_eq!(total(&mut a)["calculate"], read["calculate"]);
+}
+
+/// Optimizer image settings, the initial view's page and an action's steps refuse a value in a
+/// form they do not read instead of dropping it, clamping it or taking a default.
+#[test]
+fn settings_in_a_wrong_form_are_refused() {
+    let dir = workdir("settings-strict");
+    let mut a = auto(&dir);
+    let doc = ok(&mut a, "doc_open", json!({ "path": "a.pdf" }))["doc"].as_u64().unwrap();
+    for (color, says) in [
+        (json!({ "downsample": "yes" }), "color.downsample"),
+        (json!({ "resolution": "150" }), "color.resolution"),
+        (json!({ "resolution": 5000 }), "color.resolution"),
+        (json!({ "quality": 0 }), "color.quality"),
+        (json!({ "compression": "zip", "quality": 50 }), "color.quality"),
+        (json!({ "dpi": 150 }), "color.dpi"),
+        (json!([150]), "color"),
+    ] {
+        let err = a.call("doc_optimize", &json!({ "doc": doc, "path": "x.pdf", "color": color })).unwrap_err().to_string();
+        assert!(err.contains(says), "{color}: {err}");
+    }
+    assert!(!dir.join("x.pdf").exists(), "nothing was written");
+    let view = ok(&mut a, "file.setInitialView", json!({ "doc": doc }));
+    let err = a.call("file.setInitialView", &json!({ "doc": doc, "page": 0 })).unwrap_err().to_string();
+    assert!(err.contains("page"), "{err}");
+    assert_eq!(ok(&mut a, "file.setInitialView", json!({ "doc": doc })), view, "nothing changed");
+    for (step, says) in [
+        (json!({ "step": "set_title", "arg": 5 }), "steps[0].arg"),
+        (json!({ "step": "set_title", "argument": "Hello" }), "steps[0].argument"),
+        (json!({ "arg": "Hello" }), "steps[0].step"),
+    ] {
+        let err = a.call("action_run", &json!({ "steps": [step], "paths": ["a.pdf"], "folder": "out3" })).unwrap_err().to_string();
+        assert!(err.contains(says), "{step}: {err}");
+    }
+}
+
 #[test]
 fn detecting_form_fields_through_tools() {
     let dir = workdir("detect-fields");

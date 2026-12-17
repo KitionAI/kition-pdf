@@ -866,7 +866,10 @@ impl Automation {
             Some(_) => return Err(bad("magnification is a name or a percentage".into())),
         }
         if let Some(p) = a.opt_int("page")? {
-            v.page = (p.max(1) - 1) as usize;
+            if p < 1 {
+                return Err(bad(format!("page: got {p}; use a page number from 1")));
+            }
+            v.page = (p - 1) as usize;
         }
         for (k, f) in [
             ("fitWindow", &mut v.fit_window),
@@ -921,25 +924,63 @@ impl Automation {
         let mut settings = Settings::default();
         let images = |key: &str, base: ImageSettings| -> Result<ImageSettings> {
             let Some(v) = a.get(key) else { return Ok(base) };
+            let bad = |m: String| ToolError::InvalidArgs(m);
+            const MEMBERS: [&str; 5] = ["downsample", "resolution", "resampleAbove", "compression", "quality"];
+            let o = v
+                .as_object()
+                .ok_or_else(|| bad(format!("`{key}`: got {v}; send {{downsample, resolution, resampleAbove, compression, quality}}")))?;
+            if let Some(member) = o.keys().find(|k| !MEMBERS.contains(&k.as_str())) {
+                return Err(bad(format!("`{key}.{member}` is not a member of {key}: its members are {}", MEMBERS.join(", "))));
+            }
+            let given = |k: &str| o.get(k).filter(|v| !v.is_null());
+            let ppi = |k: &str| -> Result<Option<f64>> {
+                given(k)
+                    .map(|v| {
+                        v.as_f64()
+                            .filter(|p| (9.0..=2400.0).contains(p))
+                            .ok_or_else(|| bad(format!("`{key}.{k}`: got {v}; use a resolution in ppi from 9 to 2400")))
+                    })
+                    .transpose()
+            };
             let mut s = base;
-            if let Some(d) = v.get("downsample").and_then(Value::as_bool) {
-                s.downsample = d;
+            if let Some(d) = given("downsample") {
+                s.downsample = d.as_bool().ok_or_else(|| bad(format!("`{key}.downsample`: got {d}; use true or false")))?;
             }
-            if let Some(p) = v.get("resolution").and_then(Value::as_f64) {
-                s.target_ppi = p.clamp(9.0, 2400.0);
+            if let Some(p) = ppi("resolution")? {
+                s.target_ppi = p;
             }
-            if let Some(p) = v.get("resampleAbove").and_then(Value::as_f64) {
-                s.above_ppi = p.clamp(9.0, 2400.0);
+            if let Some(p) = ppi("resampleAbove")? {
+                s.above_ppi = p;
             }
             s.above_ppi = s.above_ppi.max(s.target_ppi);
-            if let Some(c) = v.get("compression").and_then(Value::as_str) {
-                let q = v.get("quality").and_then(Value::as_u64).unwrap_or(60).clamp(1, 100) as u8;
-                s.compression = match c {
-                    "jpeg" => Compression::Jpeg(q),
-                    "zip" | "flate" => Compression::Flate,
-                    "retain" => Compression::Retain,
-                    other => return Err(ToolError::InvalidArgs(format!("unknown compression {other:?} (jpeg, zip, retain)"))),
-                };
+            let quality = given("quality")
+                .map(|q| {
+                    q.as_u64()
+                        .filter(|q| (1..=100).contains(q))
+                        .map(|q| q as u8)
+                        .ok_or_else(|| bad(format!("`{key}.quality`: got {q}; use a whole number from 1 to 100")))
+                })
+                .transpose()?;
+            let compression = given("compression")
+                .map(|c| c.as_str().ok_or_else(|| bad(format!("`{key}.compression`: got {c}; use one of jpeg, zip, retain"))))
+                .transpose()?;
+            match (compression, quality) {
+                (Some(c), q) => {
+                    s.compression = match c {
+                        "jpeg" => Compression::Jpeg(q.unwrap_or(60)),
+                        "zip" | "flate" | "retain" if q.is_some() => {
+                            return Err(bad(format!("`{key}.quality` is JPEG's; give it with compression jpeg, not {c}")));
+                        }
+                        "zip" | "flate" => Compression::Flate,
+                        "retain" => Compression::Retain,
+                        other => return Err(ToolError::InvalidArgs(format!("unknown compression {other:?} (jpeg, zip, retain)"))),
+                    };
+                }
+                (None, Some(q)) => match s.compression {
+                    Compression::Jpeg(_) => s.compression = Compression::Jpeg(q),
+                    _ => return Err(bad(format!("`{key}.quality` is JPEG's; give it with compression jpeg"))),
+                },
+                (None, None) => {}
             }
             Ok(s)
         };

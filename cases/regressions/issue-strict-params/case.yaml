@@ -1,0 +1,26 @@
+format: 1
+id: regressions/issue-strict-params
+feature: pdf.agent.recover
+intent: >-
+  A command never answers OK for something it did not do: a value in a form it does not read is
+  refused before anything changes, naming the parameter path, what was given and the form to send.
+  form.setActions refuses `reset`, `show` or `hide` given as a name instead of a list (`reset:
+  "b"` once cleared every field), a list item that is not a field's name, an item with two
+  actions or a member it does not read (`newWindow`), page 0 and a trigger given twice;
+  form.setProps refuses a format, validate or calculate member its kind does not take
+  (`decimal`, `maximum`, `patern`), a member's value of another kind (`"2"`, `"yes"`), a number
+  out of its range (separator 9) and a calculation naming no field; doc_optimize's color and gray
+  settings, file.setInitialView's page and action_run's steps do the same. A member left out
+  still takes its default, and what form.listFields reads goes back unchanged.
+layer: gate
+source:
+  kind: probe
+  from: the silent-parameter audit (vocab-clear-1215)
+  license: owned
+input: []
+steps:
+  - cargo-test: { package: kition-pdf-automation, test: automation }
+expected:
+  - actual: out:exit
+    compare: exit
+since: "2026-12-16"

@@ -70,34 +70,89 @@ fn options_arg(v: Option<&Value>) -> Result<Option<Vec<(String, String)>>> {
         .map(Some)
 }
 
+/// A short form of a value received, for a refusal.
+fn shown(v: &Value) -> String {
+    let text = v.to_string();
+    if text.chars().count() > 60 { format!("{}…", text.chars().take(60).collect::<String>()) } else { text }
+}
+
+/// Refuses a member of `object` (at `path`) that is not one of `members`.
+fn only_members(object: &serde_json::Map<String, Value>, path: &str, what: &str, members: &[&str]) -> Result<()> {
+    match object.keys().find(|key| !members.contains(&key.as_str())) {
+        Some(key) => Err(bad(format!("`{path}.{key}` is not a member of {what}: its members are {}", members.join(", ")))),
+        None => Ok(()),
+    }
+}
+
+/// The members each format kind takes.
+const FORMAT_KINDS: [(&str, &[&str]); 9] = [
+    ("number", &["kind", "decimals", "separator", "negative", "currency", "currencyAfter"]),
+    ("percent", &["kind", "decimals", "separator"]),
+    ("date", &["kind", "pattern"]),
+    ("time", &["kind", "pattern"]),
+    ("zip", &["kind"]),
+    ("zip4", &["kind"]),
+    ("phone", &["kind"]),
+    ("ssn", &["kind"]),
+    ("mask", &["kind", "mask"]),
+];
+
 /// `{"kind": "number", "decimals": 2, "currency": "$"}`, `{"kind": "date", "pattern": "mm/dd/yyyy"}`,
-/// `{"kind": "phone"}`, `{"kind": "mask", "mask": "AA-9999"}`; `null` removes the format.
+/// `{"kind": "phone"}`, `{"kind": "mask", "mask": "AA-9999"}`; `null` removes the format. A member
+/// the kind does not take, or a value in another form, is refused; a member left out (or null)
+/// takes its default.
 fn format_arg(v: &Value) -> Result<Format> {
     if v.is_null() {
         return Ok(Format::None);
     }
-    let o = v.as_object().ok_or_else(|| bad("format must be an object such as {\"kind\": \"number\", \"decimals\": 2}, or null for none"))?;
-    let num = |k: &str, d: u64| o.get(k).and_then(Value::as_u64).unwrap_or(d).min(255) as u8;
-    let s = |k: &str| o.get(k).and_then(Value::as_str).map(str::to_owned);
-    Ok(match o.get("kind").and_then(Value::as_str).unwrap_or("") {
+    let kinds = || FORMAT_KINDS.iter().map(|(kind, _)| *kind).collect::<Vec<_>>().join(", ");
+    let o = v.as_object().ok_or_else(|| {
+        bad(format!("`format`: got {}; send an object such as {{\"kind\": \"number\", \"decimals\": 2}}, or null for none", shown(v)))
+    })?;
+    let kind = match o.get("kind") {
+        Some(Value::String(kind)) => kind.as_str(),
+        None | Some(Value::Null) => return Err(bad(format!("`format.kind` is missing; give one of {}", kinds()))),
+        Some(other) => return Err(bad(format!("`format.kind`: got {}; use one of {}", shown(other), kinds()))),
+    };
+    let members = FORMAT_KINDS
+        .iter()
+        .find(|(word, _)| *word == kind)
+        .map(|(_, members)| *members)
+        .ok_or_else(|| bad(format!("`format.kind`: unknown format {kind:?}; use one of {}", kinds())))?;
+    only_members(o, "format", &format!("a {kind} format"), members)?;
+    let given = |k: &str| o.get(k).filter(|v| !v.is_null());
+    let num = |k: &str, d: u8, max: u8| -> Result<u8> {
+        match given(k) {
+            None => Ok(d),
+            Some(v) => v
+                .as_u64()
+                .filter(|n| *n <= u64::from(max))
+                .map(|n| n as u8)
+                .ok_or_else(|| bad(format!("`format.{k}`: got {}; use a whole number from 0 to {max}", shown(v)))),
+        }
+    };
+    let s = |k: &str| -> Result<Option<String>> {
+        given(k).map(|v| v.as_str().map(str::to_owned).ok_or_else(|| bad(format!("`format.{k}`: got {}; use a string", shown(v))))).transpose()
+    };
+    Ok(match kind {
         "number" => Format::Number {
-            decimals: num("decimals", 2),
-            sep: num("separator", 0).min(4),
-            neg: num("negative", 0).min(3),
-            currency: s("currency").unwrap_or_default(),
-            prepend: !o.get("currencyAfter").and_then(Value::as_bool).unwrap_or(false),
+            decimals: num("decimals", 2, 255)?,
+            sep: num("separator", 0, 4)?,
+            neg: num("negative", 0, 3)?,
+            currency: s("currency")?.unwrap_or_default(),
+            prepend: !given("currencyAfter")
+                .map(|v| v.as_bool().ok_or_else(|| bad(format!("`format.currencyAfter`: got {}; use true or false", shown(v)))))
+                .transpose()?
+                .unwrap_or(false),
         },
-        "percent" => Format::Percent { decimals: num("decimals", 2), sep: num("separator", 0).min(4) },
-        "date" => Format::Date(s("pattern").unwrap_or_else(|| "mm/dd/yyyy".into())),
-        "time" => Format::Time(s("pattern").unwrap_or_else(|| "HH:MM".into())),
+        "percent" => Format::Percent { decimals: num("decimals", 2, 255)?, sep: num("separator", 0, 4)? },
+        "date" => Format::Date(s("pattern")?.unwrap_or_else(|| "mm/dd/yyyy".into())),
+        "time" => Format::Time(s("pattern")?.unwrap_or_else(|| "HH:MM".into())),
         "zip" => Format::Special(0),
         "zip4" => Format::Special(1),
         "phone" => Format::Special(2),
         "ssn" => Format::Special(3),
-        "mask" => Format::Mask(s("mask").ok_or_else(|| bad("mask needs \"mask\""))?),
-        t => {
-            return Err(bad(format!("format.kind: unknown format {t:?}; use one of none, number, percent, date, time, zip, zip4, phone, ssn, mask")));
-        }
+        _ => Format::Mask(s("mask")?.ok_or_else(|| bad("`format.mask` is missing; a mask format needs one, such as \"AA-9999\""))?),
     })
 }
 
@@ -153,13 +208,25 @@ fn look_arg(v: &Value) -> Result<kition_pdf_engine::FieldLookPatch> {
     })
 }
 
-/// `{"min": 0, "max": 100}`; `null` removes the validation.
+/// `{"min": 0, "max": 100}`; `null` removes the validation. A bound left out or null is no
+/// bound (form.listFields reads it as null).
 fn validate_arg(v: &Value) -> Result<Validate> {
     if v.is_null() {
         return Ok(Validate::None);
     }
-    let o = v.as_object().ok_or_else(|| bad("validate must be {\"min\": …, \"max\": …} or null for none"))?;
-    let (min, max) = (o.get("min").and_then(Value::as_f64), o.get("max").and_then(Value::as_f64));
+    let o = v.as_object().ok_or_else(|| bad(format!("`validate`: got {}; send {{\"min\": …, \"max\": …}}, or null for none", shown(v))))?;
+    only_members(o, "validate", "validate", &["min", "max"])?;
+    let bound = |k: &str| -> Result<Option<f64>> {
+        match o.get(k) {
+            None | Some(Value::Null) => Ok(None),
+            Some(v) => v
+                .as_f64()
+                .filter(|n| n.is_finite())
+                .map(Some)
+                .ok_or_else(|| bad(format!("`validate.{k}`: got {}; use a number, or leave it out for no bound", shown(v)))),
+        }
+    };
+    let (min, max) = (bound("min")?, bound("max")?);
     if min.is_none() && max.is_none() {
         return Err(bad("validate needs min, max or both"));
     }
@@ -175,27 +242,57 @@ fn operation_word(op: CalcOp) -> &'static str {
 }
 
 /// `{"operation": "sum", "fields": ["a", "b"]}`, `{"notation": "Price * Qty"}`; `null` removes the
-/// calculation.
-fn calculate_arg(v: &Value) -> Result<Calculate> {
+/// calculation. `is_field` says whether a name names a field of the document (or a field above
+/// some).
+fn calculate_arg(v: &Value, is_field: &dyn Fn(&str) -> bool) -> Result<Calculate> {
     if v.is_null() {
         return Ok(Calculate::None);
     }
-    let o = v.as_object().ok_or_else(|| bad("calculate must be {\"operation\": …, \"fields\": […]}, {\"notation\": …} or null for none"))?;
-    if let Some(n) = o.get("notation").and_then(Value::as_str) {
-        return Ok(Calculate::Notation(n.to_string()));
+    let forms = "{\"operation\": …, \"fields\": […]}, {\"notation\": …} or null for none";
+    let o = v.as_object().ok_or_else(|| bad(format!("`calculate`: got {}; send {forms}", shown(v))))?;
+    if o.contains_key("notation") {
+        if o.len() > 1 {
+            return Err(bad(format!(
+                "`calculate` gives notation with {}; send {forms}",
+                o.keys().filter(|k| *k != "notation").cloned().collect::<Vec<_>>().join(", ")
+            )));
+        }
+        return match &o["notation"] {
+            Value::String(n) => Ok(Calculate::Notation(n.clone())),
+            other => Err(bad(format!("`calculate.notation`: got {}; use a string such as \"Price * Qty\"", shown(other)))),
+        };
     }
+    only_members(o, "calculate", "calculate", &["operation", "fields"])?;
     let given = o.get("operation").and_then(Value::as_str).unwrap_or("");
     let op = OPERATIONS
         .iter()
         .find(|(word, _)| *word == given)
         .map(|(_, op)| *op)
         .ok_or_else(|| bad(format!("calculate.operation: got {given:?}; use one of sum, product, average, minimum, maximum")))?;
-    let fields: Vec<String> =
-        o.get("fields").and_then(Value::as_array).map(|a| a.iter().filter_map(|x| x.as_str().map(str::to_owned)).collect()).unwrap_or_default();
+    let fields = match o.get("fields") {
+        None | Some(Value::Null) => return Err(bad("calculate needs fields")),
+        Some(Value::Array(list)) => list,
+        Some(other) => return Err(bad(format!("`calculate.fields`: got {}; use a list of field names such as [\"Price\", \"Qty\"]", shown(other)))),
+    };
+    let fields = fields
+        .iter()
+        .enumerate()
+        .map(|(i, name)| match name.as_str() {
+            Some(name) if is_field(name) => Ok(name.to_owned()),
+            Some(name) => Err(bad(format!("`calculate.fields[{i}]`: {name:?} names no field; use the field names form.listFields reads"))),
+            None => Err(bad(format!("`calculate.fields[{i}]`: got {}; use a field's name (a string)", shown(name)))),
+        })
+        .collect::<Result<Vec<_>>>()?;
     if fields.is_empty() {
         return Err(bad("calculate needs fields"));
     }
     Ok(Calculate::Simple { op, fields })
+}
+
+/// Whether `name` names a field of `form`, or a field above some (`group` of `group.a`), as an
+/// action or a calculation may name it.
+pub(crate) fn names_field(form: &[FormField], name: &str) -> bool {
+    form.iter().any(|f| f.name == name || f.name.strip_prefix(name).is_some_and(|rest| rest.starts_with('.')))
 }
 
 fn format_json(f: &Format) -> Value {
@@ -532,7 +629,7 @@ impl Automation {
             // `null` given (not left out) removes each.
             format: a.0.get("format").map(format_arg).transpose()?,
             validate: a.0.get("validate").map(validate_arg).transpose()?,
-            calculate: a.0.get("calculate").map(calculate_arg).transpose()?,
+            calculate: a.0.get("calculate").map(|v| calculate_arg(v, &|n| names_field(&doc.form, n))).transpose()?,
             quadding: match a.opt_str("align")? {
                 None => None,
                 Some("left") => Some(0),

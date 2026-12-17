@@ -281,9 +281,25 @@ impl Automation {
             let items = a.get("steps").and_then(Value::as_array).ok_or_else(|| ToolError::InvalidArgs("give action or steps".into()))?;
             let steps = items
                 .iter()
-                .map(|it| {
-                    let id = it["step"].as_str().unwrap_or("");
-                    Step::from_id(id, it["arg"].as_str().unwrap_or("")).ok_or_else(|| ToolError::InvalidArgs(format!("unknown step {id:?}")))
+                .enumerate()
+                .map(|(i, it)| {
+                    let bad = |m: String| ToolError::InvalidArgs(m);
+                    let o = it.as_object().ok_or_else(|| bad(format!("`steps[{i}]`: got {it}; send {{\"step\": …, \"arg\": …}}")))?;
+                    if let Some(member) = o.keys().find(|k| *k != "step" && *k != "arg") {
+                        return Err(bad(format!("`steps[{i}].{member}` is not a member of a step: its members are step and arg")));
+                    }
+                    let id = match o.get("step") {
+                        Some(Value::String(id)) => id.as_str(),
+                        other => {
+                            return Err(bad(format!("`steps[{i}].step`: got {}; use a step id from action.list", other.unwrap_or(&Value::Null))));
+                        }
+                    };
+                    let arg = match o.get("arg") {
+                        None | Some(Value::Null) => "",
+                        Some(Value::String(arg)) => arg.as_str(),
+                        Some(other) => return Err(bad(format!("`steps[{i}].arg`: got {other}; use a string"))),
+                    };
+                    Step::from_id(id, arg).ok_or_else(|| ToolError::InvalidArgs(format!("unknown step {id:?}")))
                 })
                 .collect::<Result<Vec<_>>>()?;
             Action { name: "Custom".into(), description: String::new(), steps, builtin: false }
@@ -438,34 +454,66 @@ impl Automation {
 
     pub(crate) fn form_set_actions(&mut self, a: &Args) -> Result<Value> {
         use kition_pdf_engine::{FieldAction as A, FieldTrigger as T};
+        /// What an item may do, one per item.
+        const DOES: [&str; 7] = ["url", "reset", "menu", "page", "show", "hide", "submit"];
         let items = a.get("actions").and_then(Value::as_array).ok_or_else(|| ToolError::InvalidArgs("actions must be an array".into()))?;
         let bad = |m: String| ToolError::InvalidArgs(m);
-        let names = |v: &Value| -> Vec<String> {
-            v.as_array().map(|x| x.iter().filter_map(|s| s.as_str().map(str::to_string)).collect()).unwrap_or_default()
-        };
-        let mut acts = Vec::new();
-        for it in items {
-            let tid = it["trigger"].as_str().unwrap_or("");
-            let t = T::from_id(tid).ok_or_else(|| bad(format!("unknown trigger {tid:?}")))?;
-            if it.get("javascript").is_some() || it.get("script").is_some() {
+        let triggers = || T::ALL.iter().map(|t| t.id()).collect::<Vec<_>>().join(", ");
+        let doc = self.doc(a)?;
+        let mut acts: Vec<(T, A)> = Vec::new();
+        for (i, it) in items.iter().enumerate() {
+            let at = format!("actions[{i}]");
+            let o = it.as_object().ok_or_else(|| {
+                bad(format!("`{at}`: got {it}; send an object with a trigger and one action, such as {{\"trigger\": \"mouseUp\", \"reset\": []}}"))
+            })?;
+            if o.contains_key("javascript") || o.contains_key("script") {
                 return Err(bad(kition_pdf_engine::SCRIPT_REFUSED.into()));
             }
-            let act = if let Some(u) = it["url"].as_str() {
-                A::Uri(u.into())
-            } else if it.get("reset").is_some() {
-                A::Reset(names(&it["reset"]))
-            } else if let Some(m) = it["menu"].as_str() {
-                A::Named(m.into())
-            } else if let Some(p) = it["page"].as_u64() {
-                A::GoTo((p.max(1) - 1) as usize)
-            } else if it.get("show").is_some() {
-                A::ShowHide { fields: names(&it["show"]), hide: false }
-            } else if it.get("hide").is_some() {
-                A::ShowHide { fields: names(&it["hide"]), hide: true }
-            } else if let Some(u) = it["submit"].as_str() {
-                A::Submit(u.into())
-            } else {
-                return Err(bad(format!("{tid}: give one action (url, reset, menu, page, show, hide or submit)")));
+            if let Some(key) = o.keys().find(|k| *k != "trigger" && !DOES.contains(&k.as_str())) {
+                return Err(bad(format!("`{at}.{key}` is not a member of an action: its members are trigger and one of {}", DOES.join(", "))));
+            }
+            let tid = match o.get("trigger") {
+                Some(Value::String(tid)) => tid.as_str(),
+                None => return Err(bad(format!("`{at}.trigger` is missing; give one of {}", triggers()))),
+                Some(other) => return Err(bad(format!("`{at}.trigger`: got {other}; use one of {}", triggers()))),
+            };
+            let t = T::from_id(tid).ok_or_else(|| bad(format!("`{at}.trigger`: unknown trigger {tid:?}; use one of {}", triggers())))?;
+            if acts.iter().any(|(seen, _)| *seen == t) {
+                return Err(bad(format!("`{at}.trigger`: {tid} has an action already; give each trigger one item")));
+            }
+            let given: Vec<&str> = DOES.iter().copied().filter(|k| o.contains_key(*k)).collect();
+            let does = match given.as_slice() {
+                [one] => *one,
+                [] => return Err(bad(format!("`{at}`: {tid}: give one action ({})", DOES.join(", ")))),
+                more => return Err(bad(format!("`{at}` gives {}; give one action per item (one item per trigger)", more.join(" and ")))),
+            };
+            let v = &o[does];
+            let text = |what: &str| v.as_str().map(str::to_owned).ok_or_else(|| bad(format!("`{at}.{does}`: got {v}; use {what}")));
+            let names = || -> Result<Vec<String>> {
+                let all = if does == "reset" { " ([] for every field)" } else { "" };
+                let list = v.as_array().ok_or_else(|| bad(format!("`{at}.{does}`: got {v}; use a list of field names such as [\"Name\"]{all}")))?;
+                list.iter()
+                    .enumerate()
+                    .map(|(j, name)| match name.as_str() {
+                        Some(name) if crate::forms::names_field(&doc.form, name) => Ok(name.to_owned()),
+                        Some(name) => Err(bad(format!("`{at}.{does}[{j}]`: {name:?} names no field; use the field names form.listFields reads"))),
+                        None => Err(bad(format!("`{at}.{does}[{j}]`: got {name}; use a field's name (a string)"))),
+                    })
+                    .collect()
+            };
+            let act = match does {
+                "url" => A::Uri(text("a URL (a string)")?),
+                "reset" => A::Reset(names()?),
+                "menu" => A::Named(text("a menu item such as \"Print\" (a string)")?),
+                "page" => A::GoTo(
+                    v.as_u64()
+                        .filter(|p| *p >= 1)
+                        .map(|p| (p - 1) as usize)
+                        .ok_or_else(|| bad(format!("`{at}.page`: got {v}; use a page number from 1")))?,
+                ),
+                "show" => A::ShowHide { fields: names()?, hide: false },
+                "hide" => A::ShowHide { fields: names()?, hide: true },
+                _ => A::Submit(text("a URL (a string)")?),
             };
             acts.push((t, act));
         }

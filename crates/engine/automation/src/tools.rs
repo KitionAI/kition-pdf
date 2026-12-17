@@ -509,9 +509,47 @@ pub fn tools() -> Vec<ToolDef> {
                 "frame": rect_param("Move/resize the field's widget."),
                 "rotation": { "type": "integer", "unit": "deg", "enum": [0, 90, 180, 270], "description": "Widget rotation in degrees, clockwise, as form.listFields reads it. Changing between horizontal and vertical swaps the rectangle around its center." },
                 "appearance": { "type": "object", "description": "Appearance tab: border, fill, textColor ({\"rgb\": \"#RRGGBB\"}, or null for none), width (0–12 points; 1 thin, 2 medium, 3 thick), style (solid, dashed, beveled, inset, underline), font (helvetica, times, courier)." },
-                "format": { "oneOf": [{ "type": "object" }, { "type": "null" }], "description": "Format tab: {\"kind\": \"number\", \"decimals\": 2, \"currency\": \"$\", \"separator\": 0-4, \"negative\": 0-3}, {\"kind\": \"percent\"}, {\"kind\": \"date\"|\"time\", \"pattern\": \"mm/dd/yyyy\"}, {\"kind\": \"zip\"|\"zip4\"|\"phone\"|\"ssn\"}, {\"kind\": \"mask\", \"mask\": \"AA-9999\"}, or null to remove it." },
-                "validate": { "oneOf": [{ "type": "object" }, { "type": "null" }], "description": "Validate tab: {\"min\": 0, \"max\": 100} (either may be left out), or null to remove it." },
-                "calculate": { "oneOf": [{ "type": "object" }, { "type": "null" }], "description": "Calculate tab: {\"operation\": \"sum\"|\"product\"|\"average\"|\"minimum\"|\"maximum\", \"fields\": [\"a\", \"b\"]}, {\"notation\": \"Price * Qty\"} (simplified field notation), or null to remove it." },
+                "format": { "oneOf": [{
+                    "type": "object",
+                    "description": "{kind, …} with only the members its kind takes",
+                    "properties": {
+                        "kind": { "type": "string", "enum": ["number", "percent", "date", "time", "zip", "zip4", "phone", "ssn", "mask"] },
+                        "decimals": { "type": "integer", "minimum": 0, "maximum": 255 },
+                        "separator": { "type": "integer", "minimum": 0, "maximum": 4 },
+                        "negative": { "type": "integer", "minimum": 0, "maximum": 3 },
+                        "currency": { "type": "string" },
+                        "currencyAfter": { "type": "boolean" },
+                        "pattern": { "type": "string" },
+                        "mask": { "type": "string" }
+                    },
+                    "required": ["kind"],
+                    "additionalProperties": false
+                }, { "type": "null" }], "description": "Format tab: {\"kind\": \"number\", \"decimals\": 2, \"currency\": \"$\", \"separator\": 0-4, \"negative\": 0-3}, {\"kind\": \"percent\"}, {\"kind\": \"date\"|\"time\", \"pattern\": \"mm/dd/yyyy\"}, {\"kind\": \"zip\"|\"zip4\"|\"phone\"|\"ssn\"}, {\"kind\": \"mask\", \"mask\": \"AA-9999\"}, or null to remove it." },
+                "validate": { "oneOf": [{
+                    "type": "object",
+                    "description": "{min?, max?}, at least one a number",
+                    "properties": {
+                        "min": { "oneOf": [{ "type": "number" }, { "type": "null" }] },
+                        "max": { "oneOf": [{ "type": "number" }, { "type": "null" }] }
+                    },
+                    "additionalProperties": false
+                }, { "type": "null" }], "description": "Validate tab: {\"min\": 0, \"max\": 100} (either may be left out or null), or null to remove it." },
+                "calculate": { "oneOf": [{
+                    "type": "object",
+                    "description": "{operation, fields}",
+                    "properties": {
+                        "operation": { "type": "string", "enum": ["sum", "product", "average", "minimum", "maximum"] },
+                        "fields": { "type": "array", "items": { "type": "string" }, "minItems": 1 }
+                    },
+                    "required": ["operation", "fields"],
+                    "additionalProperties": false
+                }, {
+                    "type": "object",
+                    "description": "{notation}",
+                    "properties": { "notation": { "type": "string" } },
+                    "required": ["notation"],
+                    "additionalProperties": false
+                }, { "type": "null" }], "description": "Calculate tab: {\"operation\": \"sum\"|\"product\"|\"average\"|\"minimum\"|\"maximum\", \"fields\": [\"a\", \"b\"]}, {\"notation\": \"Price * Qty\"} (simplified field notation), or null to remove it. fields are the names form.listFields reads." },
             }),
             &["doc"],
         );
