@@ -179,6 +179,9 @@ export function App({ host, phrase }: { host: HostConnection; phrase: Phrases })
   const frameComments = useRef<CommentsController | null>(null)
   // The thread whose text is edited in place in the Comments panel (a double-click on its row).
   const [rowEditing, setRowEditing] = useState<string | null>(null)
+  // Set while a double-click or Enter on a row is being handled: the frame's `onActivate` also
+  // runs for a thread chosen in the panel (pressed, Previous, Next), which edits nothing.
+  const activatingRow = useRef(false)
   // Whether the frame's find bar is open (it shows the matches on the pages while it is).
   const [finding, setFinding] = useState(false)
   // F4 puts the side panels away and brings them back; Shift+F4 the tool rail (session state).
@@ -2108,6 +2111,10 @@ export function App({ host, phrase }: { host: HostConnection; phrase: Phrases })
     revisionKey: session.info?.revision,
     markers: 'kit' as const,
     onActivate: (thread: { id: string }) => {
+      // A thread chosen in the panel: comment.goto has shown its place. Only a double-click or
+      // Enter on its row edits its text in place.
+      if (!activatingRow.current) return
+      activatingRow.current = false
       if (!editor.enabled('comment.edit')) return
       frameComments.current?.select(thread.id)
       setRowEditing(thread.id)
@@ -2266,7 +2273,7 @@ export function App({ host, phrase }: { host: HostConnection; phrase: Phrases })
       >
         <ConfirmWatch into={confirmRef} />
         <FindHandle into={frameFind} />
-        <CommentsWatch into={frameComments} onSelected={panelSelected} onRowPressed={revealThread} onNewClosed={newClosed} holdSend={placing && placeless} />
+        <CommentsWatch into={frameComments} activating={activatingRow} onSelected={panelSelected} onRowPressed={revealThread} onNewClosed={newClosed} holdSend={placing && placeless} />
         {fieldsBar && !fullScreen ? (
           // Above the pages, not over them: the view is shorter while it shows, so it hides no line
           // of a page and takes no press meant for one.
@@ -2511,8 +2518,10 @@ function useHoldSend(hold: boolean) {
  * The editor frame's comments (`useFrameComments`), handed to the editor: its page acts on the
  * thread selected in the panel, and selects there the comment chosen on the page.
  */
-function CommentsWatch({ into, onSelected, onRowPressed, onNewClosed, holdSend }: {
+function CommentsWatch({ into, activating, onSelected, onRowPressed, onNewClosed, holdSend }: {
   into: RefObject<CommentsController | null>
+  /** Set while a double-click or Enter on a row is handled, so `onActivate` edits it in place. */
+  activating: { current: boolean }
   onSelected: (id: string | null) => void
   /** A thread's row pressed while it is the selected one already: its place is shown again (H7). */
   onRowPressed: (id: string) => void
@@ -2558,7 +2567,12 @@ function CommentsWatch({ into, onSelected, onRowPressed, onNewClosed, holdSend }
         if (thread && frame.panelProps.onActivate) {
           event.preventDefault()
           event.stopPropagation()
-          frame.panelProps.onActivate(thread)
+          activating.current = true
+          try {
+            frame.panelProps.onActivate(thread)
+          } finally {
+            activating.current = false
+          }
           activated = true
         }
         return
@@ -2573,14 +2587,32 @@ function CommentsWatch({ into, onSelected, onRowPressed, onNewClosed, holdSend }
       const thread = event.target.closest<HTMLElement>('[data-thread]')?.dataset.thread
       if (thread && !inField && frame?.selected === thread) pressed.current(thread)
     }
-    const twice = (event: MouseEvent) => { if (activated) event.stopPropagation() }
+    // A double-click on a row (not in a field) and Enter on a row itself activate it: the panel's
+    // `onActivate` runs while this event is handled and edits the row in place. It also runs for a
+    // thread chosen in the panel, later, which must not edit it.
+    const byHand = () => {
+      activating.current = true
+      setTimeout(() => { activating.current = false })
+    }
+    const twice = (event: MouseEvent) => {
+      if (activated) {
+        event.stopPropagation()
+        return
+      }
+      if (event.target instanceof Element && event.target.closest('[data-thread]') && !event.target.closest('textarea, input, button, [role="menu"]')) byHand()
+    }
+    const key = (event: globalThis.KeyboardEvent) => {
+      if (event.key === 'Enter' && !event.isComposing && event.target instanceof HTMLElement && event.target.dataset.thread !== undefined) byHand()
+    }
     panel.addEventListener('click', click, true)
     panel.addEventListener('dblclick', twice, true)
+    panel.addEventListener('keydown', key, true)
     return () => {
       panel.removeEventListener('click', click, true)
       panel.removeEventListener('dblclick', twice, true)
+      panel.removeEventListener('keydown', key, true)
     }
-  }, [into, shown])
+  }, [activating, into, shown])
   return null
 }
 
