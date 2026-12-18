@@ -1,0 +1,19 @@
+format: 1
+id: pdf.images/save-reopen
+feature: pdf.images
+intent: >-
+  Form artwork on a page that was turned, mirrored and moved with image.edit survives saving and
+  reopening: the page lists it with the same rotation, mirroring and frame, and the page draws the
+  same.
+layer: unit
+source:
+  kind: synthetic
+  from: bindings/wasm/tests/round_trip.rs (edited_images_survive_save_and_reopen)
+  license: Apache-2.0
+input: []
+steps:
+  - cargo-test: { package: kition-pdf-kit, test: round_trip, filter: edited_images_survive_save_and_reopen }
+expected:
+  - actual: out:exit
+    compare: exit
+since: "2026-12-18"

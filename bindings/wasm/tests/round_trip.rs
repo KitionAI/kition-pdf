@@ -502,3 +502,339 @@ fn cleared_redaction_marks_survive_save_and_reopen() {
     assert!(reopened.execute("redaction.clear", json!({})).is_err(), "no mark comes back after reopening");
     assert_round_trip(&mut doc);
 }
+
+#[test]
+fn edited_images_survive_save_and_reopen() {
+    let mut doc = new_doc();
+    run(&mut doc, "page.addText", json!({ "page": 1, "text": "Images", "at": [20, 20], "fontSize": 12 }));
+    // A flattened rectangle comment is drawn as Form artwork, which page.listImages lists and
+    // image.edit turns, mirrors and moves as a whole.
+    run(&mut doc, "comment.add", json!({ "page": 1, "kind": "rectangle", "frame": { "x": 20, "y": 60, "width": 80, "height": 40 } }));
+    run(&mut doc, "file.flatten", json!({}));
+    let images = |doc: &mut PdfDocument| run(doc, "page.listImages", json!({ "page": 1 }));
+    let listed = images(&mut doc);
+    assert_eq!(listed["count"], 1, "{listed}");
+    assert_eq!(listed["images"][0]["kind"], "form", "{listed}");
+    assert_eq!(listed["images"][0]["frame"], json!({ "x": 20.0, "y": 60.0, "width": 80.0, "height": 40.0 }), "{listed}");
+    run(&mut doc, "image.edit", json!({ "page": 1, "image": 1, "rotation": 90 }));
+    let turned = images(&mut doc);
+    assert_eq!(turned["images"][0]["rotation"], 90, "{turned}");
+    assert_eq!(turned["images"][0]["frame"], json!({ "x": 40.0, "y": 40.0, "width": 40.0, "height": 80.0 }), "turned about its centre: {turned}");
+    run(&mut doc, "image.edit", json!({ "page": 1, "image": 1, "flipH": true }));
+    run(&mut doc, "image.edit", json!({ "page": 1, "image": 1, "frame": { "x": 120, "y": 100, "width": 40, "height": 60 } }));
+    let edited = images(&mut doc);
+    let image = &edited["images"][0];
+    assert_eq!((image["rotation"].clone(), image["flipH"].clone(), image["flipV"].clone()), (json!(90), json!(true), json!(false)), "{edited}");
+    assert_eq!(image["frame"], json!({ "x": 120.0, "y": 100.0, "width": 40.0, "height": 60.0 }), "{edited}");
+    let mut reopened = reopen(&doc);
+    assert_eq!(images(&mut reopened), edited, "the images after saving and reopening");
+    assert_round_trip(&mut doc);
+}
+
+#[test]
+fn content_edits_and_deletions_survive_save_and_reopen() {
+    let mut doc = new_doc();
+    run(&mut doc, "page.insertBlank", json!({ "at": 2 }));
+    run(&mut doc, "page.addText", json!({ "page": 1, "text": "First item", "at": [20, 30], "fontSize": 12 }));
+    run(&mut doc, "page.addText", json!({ "page": 1, "text": "Second item", "at": [20, 80], "fontSize": 12 }));
+    run(&mut doc, "page.addText", json!({ "page": 2, "text": "Other page", "at": [20, 30], "fontSize": 12 }));
+    assert_eq!(run(&mut doc, "content.list", json!({}))["count"], 3);
+    run(
+        &mut doc,
+        "content.set",
+        json!({
+            "page": 1, "index": 1, "text": "Updated item", "frame": { "x": 30, "y": 40, "width": 160, "height": 30 },
+            "fontFamily": "times", "fontSize": 14, "bold": true, "italic": true, "color": { "rgb": "#C02020" }, "align": "center",
+        }),
+    );
+    run(&mut doc, "content.delete", json!({ "page": 1, "index": 2 }));
+    let content = run(&mut doc, "content.list", json!({}));
+    assert_eq!(content["count"], 2, "{content}");
+    let first = &content["items"][0];
+    assert_eq!((first["page"].clone(), first["index"].clone(), first["text"].clone()), (json!(1), json!(1), json!("Updated item")), "{content}");
+    assert_eq!(
+        (first["fontFamily"].clone(), first["bold"].clone(), first["italic"].clone()),
+        (json!("Times"), json!(true), json!(true)),
+        "{content}"
+    );
+    assert_eq!(first["fontSize"].as_f64(), Some(14.0), "{content}");
+    // The text box keeps the new place and width; its height follows the font size.
+    for (key, value) in [("x", 30.0), ("y", 40.0), ("width", 160.0)] {
+        assert_eq!(first["frame"][key].as_f64(), Some(value), "{key}: {content}");
+    }
+    assert_eq!((content["items"][1]["page"].clone(), content["items"][1]["text"].clone()), (json!(2), json!("Other page")), "{content}");
+    let text = run(&mut doc, "text.extract", json!({})).to_string();
+    assert!(text.contains("Updated item") && !text.contains("First item") && !text.contains("Second item"), "{text}");
+    let mut reopened = reopen(&doc);
+    assert_eq!(run(&mut reopened, "content.list", json!({})), content, "the added content after saving and reopening");
+    assert_round_trip(&mut doc);
+}
+
+#[test]
+fn measurements_and_scale_survive_save_and_reopen() {
+    let mut doc = new_doc();
+    // The background is a page-sized rectangle: vector paths for measure.setSnap.
+    run(&mut doc, "file.setBackground", json!({ "color": { "rgb": "#F0F0F0" } }));
+    let scale = run(
+        &mut doc,
+        "measure.setScale",
+        json!({ "page": 1, "points": [[20, 180], [92, 180]], "distance": 2.54, "unit": "cm", "name": "Plan" }),
+    )["scale"]
+        .clone();
+    assert_eq!((scale["unit"].clone(), scale["areaUnit"].clone()), (json!("cm"), json!("cm²")), "{scale}");
+    assert!(scale["x"].as_f64().is_some_and(|x| (x - 2.54 / 72.0).abs() < 1e-9), "72 points are 2.54 cm: {scale}");
+    run(&mut doc, "measure.distance", json!({ "page": 1, "points": [[20, 40], [164, 40]], "label": "Width", "author": "Ana" }));
+    run(&mut doc, "measure.perimeter", json!({ "page": 1, "points": [[20, 60], [92, 60], [92, 132], [20, 60]], "label": "Edge" }));
+    let square = json!([[110, 60], [182, 60], [182, 132], [110, 132]]);
+    run(&mut doc, "measure.area", json!({ "page": 1, "points": square.clone(), "label": "Bed" }));
+    // The reads: the saved measurements, the scale at a point, a live reading and a snap.
+    let reads = |doc: &mut PdfDocument| {
+        json!({
+            "list": run(doc, "measure.list", json!({})),
+            "scale": run(doc, "measure.setScale", json!({ "page": 1, "at": [50, 50] })),
+            "info": run(doc, "measure.getInfo", json!({ "page": 1, "kind": "area", "points": square })),
+            "snap": run(doc, "measure.setSnap", json!({ "page": 1, "at": [3, 3] })),
+        })
+    };
+    let before = reads(&mut doc);
+    assert_eq!(before["list"]["count"], 3, "{before}");
+    let measurement = |label: &str| {
+        before["list"]["measurements"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|m| m["label"] == label)
+            .cloned()
+            .unwrap_or_else(|| panic!("{label}: {before}"))
+    };
+    assert_eq!(measurement("Width")["reading"]["label"], "5.08 cm", "{before}");
+    assert_eq!(measurement("Width")["author"], "Ana", "{before}");
+    assert_eq!(measurement("Edge")["reading"]["label"], "8.67 cm", "{before}");
+    assert_eq!(measurement("Bed")["reading"]["label"], "6.45 cm²", "{before}");
+    for label in ["Width", "Edge", "Bed"] {
+        assert_eq!(measurement(label)["scale"], scale, "{label} uses the scale: {before}");
+    }
+    assert_eq!(before["scale"]["scale"], scale, "{before}");
+    assert_eq!(before["info"]["reading"], measurement("Bed")["reading"], "{before}");
+    assert_eq!(before["snap"]["snap"]["kind"], "endpoint", "{before}");
+    assert_eq!(before["snap"]["snap"]["point"], json!([0.0, 0.0]), "{before}");
+    let mut reopened = reopen(&doc);
+    assert_eq!(reads(&mut reopened), before, "the reads after saving and reopening");
+    assert_round_trip(&mut doc);
+}
+
+#[test]
+fn permissions_and_signature_fields_survive_save_and_reopen() {
+    let mut doc = new_doc();
+    run(&mut doc, "page.addText", json!({ "page": 1, "text": "Protected", "at": [20, 40], "fontSize": 14 }));
+    run(
+        &mut doc,
+        "form.addField",
+        json!({ "page": 1, "kind": "signature", "name": "Approval", "frame": { "x": 20, "y": 100, "width": 120, "height": 40 } }),
+    );
+    let signatures = run(&mut doc, "signature.list", json!({}));
+    assert_eq!(signatures["count"], 1, "{signatures}");
+    assert_eq!((signatures["signatures"][0]["field"].clone(), signatures["signatures"][0]["status"].clone()), (json!("Approval"), json!("unsigned")));
+    let protect =
+        json!({ "permissionsPassword": "owner-test", "printing": "low", "changes": "commentFillSign", "copy": false, "accessibility": true });
+    let security = run(&mut doc, "file.protect", protect)["security"].clone();
+    let restricted = json!({
+        "protected": true, "method": "AES, 256-bit", "printing": "low", "modify": false, "assemble": false, "copy": false,
+        "annotate": true, "fillForms": true, "accessibility": true,
+    });
+    for (key, value) in restricted.as_object().unwrap() {
+        assert_eq!(&security[key], value, "{key}: {security}");
+    }
+    // The save writes the protection (a full rewrite): until then the session reports it pending. The
+    // reopened file, opened without a password, keeps every restriction.
+    assert_eq!(security["pending"], true, "{security}");
+    let mut reopened = reopen(&doc);
+    let security = run(&mut reopened, "file.inspect", json!({}))["security"].clone();
+    for (key, value) in restricted.as_object().unwrap() {
+        assert_eq!(&security[key], value, "{key} after saving and reopening: {security}");
+    }
+    assert_eq!((security["pending"].clone(), security["openedAsOwner"].clone()), (json!(false), json!(false)), "{security}");
+    assert_eq!(run(&mut reopened, "signature.list", json!({})), signatures, "the signature field after saving and reopening");
+    assert!(run(&mut reopened, "text.extract", json!({})).to_string().contains("Protected"));
+    let refused = reopened.execute("file.unprotect", json!({})).unwrap_err();
+    assert!(refused.contains("owner password"), "the security stays without the permissions password: {refused}");
+    // Across the save the document differs only in that flag; the saved file is then compared whole
+    // from its reopening.
+    let (before, after) = (lasting(&mut doc), lasting(&mut reopened));
+    let mut changed = Vec::new();
+    differences("", &before, &after, &mut changed);
+    assert_eq!(changed, ["/inspect/security/pending: true != false"], "the document after saving and reopening");
+    assert!(pixels(&reopened) == pixels(&doc), "the pages' pixels after saving and reopening");
+    assert_round_trip(&mut reopened);
+}
+
+#[test]
+fn security_removals_survive_save_and_reopen() {
+    let mut doc = new_doc();
+    run(&mut doc, "page.addText", json!({ "page": 1, "text": "Open to all", "at": [20, 40], "fontSize": 14 }));
+    run(&mut doc, "file.protect", json!({ "permissionsPassword": "owner-test", "copy": false }));
+    assert_eq!(run(&mut doc, "file.unprotect", json!({}))["security"], json!({ "protected": false }));
+    let saved = doc.save(None).unwrap();
+    assert!(!saved.windows(8).any(|bytes| bytes == b"/Encrypt"), "the saved file is not encrypted");
+    let mut reopened = reopen(&doc);
+    let inspected = run(&mut reopened, "file.inspect", json!({}));
+    assert_eq!(
+        (inspected["security"].clone(), inspected["document"]["encrypted"].clone()),
+        (json!({ "protected": false }), json!(false)),
+        "{inspected}"
+    );
+    assert_round_trip(&mut doc);
+}
+
+#[test]
+fn headers_footers_watermarks_and_backgrounds_survive_save_and_reopen() {
+    let mut doc = new_doc();
+    run(&mut doc, "page.insertBlank", json!({ "at": 2 }));
+    run(&mut doc, "page.addText", json!({ "page": 1, "text": "Body one", "at": [20, 80], "fontSize": 12 }));
+    run(
+        &mut doc,
+        "file.setHeaderFooter",
+        json!({ "headerLeft": "Report <<1 of n>>", "footerRight": "<<Page 1 of n>>", "fontSize": 8, "margins": { "left": 20, "top": 12, "right": 20, "bottom": 12 } }),
+    );
+    run(
+        &mut doc,
+        "file.setWatermark",
+        json!({ "pages": [2], "text": "CONFIDENTIAL", "opacity": 0.4, "rotation": -30, "color": { "rgb": "#C02020" } }),
+    );
+    run(&mut doc, "file.setBackground", json!({ "color": { "rgb": "#20C040" } }));
+    run(&mut doc, "file.removeMarks", json!({ "kind": "background", "pages": [2] }));
+    let page =
+        |doc: &mut PdfDocument, number: u32| run(doc, "text.extract", json!({ "pages": [number] }))["pages"][0]["text"].as_str().unwrap().to_owned();
+    assert_eq!(page(&mut doc, 1), "Report 1 of 2\nBody one\nPage 1 of 2");
+    assert_eq!(page(&mut doc, 2), "Report 2 of 2\nCONFIDENTIAL\nPage 2 of 2");
+    // A pixel near each page's corner (RGBA): page 1 keeps its background, page 2 has none.
+    let corners = |doc: &PdfDocument| {
+        let at = (5 * W as usize + 5) * 4;
+        pixels(doc).iter().map(|page| page[at..at + 4].to_vec()).collect::<Vec<_>>()
+    };
+    assert_eq!(corners(&doc), [vec![0x20_u8, 0xC0, 0x40, 0xFF], vec![0xFF_u8, 0xFF, 0xFF, 0xFF]]);
+    let mut reopened = reopen(&doc);
+    assert_eq!(
+        (page(&mut reopened, 1), page(&mut reopened, 2)),
+        (page(&mut doc, 1), page(&mut doc, 2)),
+        "the marks' text after saving and reopening"
+    );
+    assert_eq!(corners(&reopened), corners(&doc), "the background after saving and reopening");
+    assert_round_trip(&mut doc);
+}
+
+#[test]
+fn accessibility_fixes_survive_save_and_reopen() {
+    let mut doc = new_doc();
+    run(&mut doc, "page.addText", json!({ "page": 1, "text": "Accessible", "at": [20, 40], "fontSize": 14 }));
+    // A page with an annotation needs a tab order.
+    run(&mut doc, "comment.add", json!({ "page": 1, "kind": "note", "at": [30, 30], "body": "Read me" }));
+    let status = |report: &Value, rule: &str| {
+        report["results"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|row| row["rule"] == rule)
+            .map(|row| row["status"].clone())
+            .unwrap_or_else(|| panic!("{rule}: {report}"))
+    };
+    let rules = ["primaryLanguage", "title", "tabOrder"];
+    let check = run(&mut doc, "accessibility.check", json!({}));
+    for rule in rules {
+        assert_eq!(status(&check, rule), "failed", "{rule} before the fix");
+    }
+    for params in [
+        json!({ "rule": "primaryLanguage", "value": "en-US" }),
+        json!({ "rule": "title", "value": "Accessible report" }),
+        json!({ "rule": "tabOrder" }),
+    ] {
+        let fixed = run(&mut doc, "accessibility.fix", params.clone());
+        assert_eq!(fixed, json!({ "rule": params["rule"], "status": "passed" }), "{params}");
+    }
+    let reads = |doc: &mut PdfDocument| {
+        let view = run(doc, "file.setInitialView", json!({}))["initialView"].clone();
+        json!({
+            "check": run(doc, "accessibility.check", json!({})),
+            "figures": run(doc, "accessibility.listFigures", json!({})),
+            "title": run(doc, "file.properties", json!({}))["metadata"]["title"],
+            "language": view["language"],
+            "displayTitle": view["displayTitle"],
+        })
+    };
+    let before = reads(&mut doc);
+    for rule in rules {
+        assert_eq!(status(&before["check"], rule), "passed", "{rule} after the fix");
+    }
+    assert_eq!(
+        (before["title"].clone(), before["language"].clone(), before["displayTitle"].clone()),
+        (json!("Accessible report"), json!("en-US"), json!(true))
+    );
+    assert_eq!(before["figures"]["count"], 0, "{before}");
+    let mut reopened = reopen(&doc);
+    assert_eq!(reads(&mut reopened), before, "the reads after saving and reopening");
+    assert_round_trip(&mut doc);
+}
+
+#[test]
+fn pdfa_conversions_survive_save_and_reopen() {
+    let mut doc = new_doc();
+    run(&mut doc, "page.addText", json!({ "page": 1, "text": "Archive", "at": [20, 40], "fontSize": 14 }));
+    run(&mut doc, "comment.add", json!({ "page": 1, "kind": "note", "at": [30, 30], "body": "Note" }));
+    let unconverted = run(&mut doc, "pdfa.verify", json!({}));
+    assert_eq!(unconverted["compliant"], false, "{unconverted}");
+    assert!(count(&unconverted, "issues") > 0, "{unconverted}");
+    let converted = run(&mut doc, "pdfa.convert", json!({ "level": "2b" }));
+    assert_eq!(converted["compliant"], true, "{converted}");
+    assert_eq!(converted["declared"]["pdfa"], "PDF/A-2b", "{converted}");
+    assert_eq!(converted["declared"]["outputIntents"], json!(["sRGB IEC61966-2.1"]), "{converted}");
+    let reads = |doc: &mut PdfDocument| {
+        json!({
+            "2b": run(doc, "pdfa.verify", json!({})),
+            "3b": run(doc, "pdfa.verify", json!({ "level": "3b" })),
+        })
+    };
+    let before = reads(&mut doc);
+    assert_eq!(before["2b"], converted, "{before}");
+    assert_eq!(before["3b"]["declared"]["pdfa"], "PDF/A-2b", "the file declares the level it was converted to: {before}");
+    let mut reopened = reopen(&doc);
+    assert_eq!(reads(&mut reopened), before, "the reads after saving and reopening");
+    assert_round_trip(&mut doc);
+}
+
+#[test]
+fn fill_and_sign_marks_survive_save_and_reopen() {
+    // A fixed clock, 2026-03-14 12:00 UTC, for the dates.
+    let mut doc = new_doc().with_clock(|| 1_773_489_600);
+    let format = run(&mut doc, "fillSign.setDateFormat", json!({ "format": "yyyy-mm-dd" }));
+    assert_eq!((format["format"].clone(), format["today"].clone()), (json!("yyyy-mm-dd"), json!("2026-03-14")), "{format}");
+    for mut params in [
+        json!({ "kind": "text", "at": [20, 30], "text": "Ana Lopez", "author": "Ana" }),
+        json!({ "kind": "date", "at": [20, 60] }),
+        json!({ "kind": "date", "at": [20, 90], "format": "dd.mm.yyyy" }),
+        json!({ "kind": "check", "at": [150, 30] }),
+        json!({ "kind": "cross", "at": [170, 30] }),
+        json!({ "kind": "dot", "at": [190, 30] }),
+        json!({ "kind": "line", "at": [150, 60] }),
+        json!({ "kind": "signature", "at": [20, 140], "text": "Ana Lopez" }),
+        json!({ "kind": "initials", "at": [150, 140], "text": "AL" }),
+    ] {
+        params["page"] = json!(1);
+        run(&mut doc, "fillSign.add", params);
+    }
+    let comments = run(&mut doc, "comment.list", json!({}));
+    assert_eq!(comments["count"], 9, "{comments}");
+    let bodies: Vec<&str> = comments["threads"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .flat_map(|thread| thread["comments"].as_array().unwrap())
+        .filter_map(|comment| comment["body"].as_str())
+        .collect();
+    // The date takes the format set with fillSign.setDateFormat, unless the mark names its own.
+    for body in ["Ana Lopez", "2026-03-14", "14.03.2026"] {
+        assert!(bodies.contains(&body), "{body}: {comments}");
+    }
+    let mut reopened = reopen(&doc);
+    assert_eq!(run(&mut reopened, "comment.list", json!({})), comments, "the marks after saving and reopening");
+    assert_round_trip(&mut doc);
+}

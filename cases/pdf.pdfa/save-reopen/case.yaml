@@ -1,0 +1,18 @@
+format: 1
+id: pdf.pdfa/save-reopen
+feature: pdf.pdfa
+intent: >-
+  A document converted to PDF/A-2b survives saving and reopening as PDF/A-2b: verifying it reads the
+  same afterwards, at level 2b and at level 3b.
+layer: unit
+source:
+  kind: synthetic
+  from: bindings/wasm/tests/round_trip.rs (pdfa_conversions_survive_save_and_reopen)
+  license: Apache-2.0
+input: []
+steps:
+  - cargo-test: { package: kition-pdf-kit, test: round_trip, filter: pdfa_conversions_survive_save_and_reopen }
+expected:
+  - actual: out:exit
+    compare: exit
+since: "2026-12-18"
