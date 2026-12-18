@@ -190,7 +190,7 @@ features:
     priority: P1
     status: partial
     commands: [file.properties, file.inspect, file.new, file.setInitialView, file.auditSpace, file.listRevisions, file.getHiddenInfo, file.removeHidden, file.flatten, file.removeMarks, action.list]
-    cases: [regressions/issue-remove-marks-selected-pages]
+    cases: [regressions/issue-remove-marks-selected-pages, pdf.document/save-reopen]
     paths: [bindings/wasm/src/lib.rs, bindings/wasm/tests/marks_regression.rs]
     target: "Adobe Acrobat"
     gap: "The engine has these commands; no case yet shows the area working end to end in the editor and surviving save and reopen."
@@ -514,6 +514,7 @@ features:
     priority: P1
     status: partial
     commands: [text.find, text.select, text.listLines, text.listParagraphs]
+    cases: [pdf.text/save-reopen]
     paths: [crates/engine/automation/src/text_selection.rs]
     target: "Adobe Acrobat"
     gap: "The engine has these commands; no case yet shows the area working end to end in the editor and surviving save and reopen."
@@ -524,6 +525,7 @@ features:
     priority: P1
     status: partial
     commands: [page.delete]
+    cases: [pdf.pages/save-reopen]
     paths: [bindings/wasm/src/collab.rs]
     target: "Adobe Acrobat"
     gap: "The engine has these commands; no case yet shows the area working end to end in the editor and surviving save and reopen."
@@ -556,7 +558,7 @@ features:
     paths: [bindings/wasm/src/collab.rs, crates/engine/automation/src/signing.rs, crates/engine/forms/src/author.rs, bindings/wasm/tests/engine_regressions.rs]
     target: "Adobe Acrobat"
     gap: "The engine has these commands; no case yet shows the area working end to end in the editor and surviving save and reopen."
-    cases: [regressions/issue-3, regressions/issue-rename-field-sibling-collision, regressions/issue-delete-field-calculation-order]
+    cases: [regressions/issue-3, regressions/issue-rename-field-sibling-collision, regressions/issue-delete-field-calculation-order, pdf.forms/save-reopen]
     since: "2026-11-17"
   - id: pdf.redact
     title: "Redaction: mark, apply, clear"
@@ -564,6 +566,7 @@ features:
     priority: P1
     status: partial
     commands: [redaction.clear]
+    cases: [pdf.redact/save-reopen]
     paths: [web/src/commandIcons.ts, bindings/wasm/src/lib.rs]
     target: "Adobe Acrobat"
     gap: "The engine has these commands; no case yet shows the area working end to end in the editor and surviving save and reopen."
@@ -574,6 +577,7 @@ features:
     priority: P1
     status: partial
     commands: [link.edit, link.delete, link.addFromUrls, link.removeAll]
+    cases: [pdf.links/save-reopen]
     paths: [bindings/wasm/src/check.rs]
     target: "Adobe Acrobat"
     gap: "The engine has these commands; no case yet shows the area working end to end in the editor and surviving save and reopen."

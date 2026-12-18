@@ -1,0 +1,18 @@
+format: 1
+id: pdf.text/save-reopen
+feature: pdf.text
+intent: >-
+  Finding, selecting and listing the lines and paragraphs of text added with engine commands answer
+  the same after the document is saved and reopened.
+layer: unit
+source:
+  kind: synthetic
+  from: bindings/wasm/tests/round_trip.rs (text_reads_survive_save_and_reopen)
+  license: Apache-2.0
+input: []
+steps:
+  - cargo-test: { package: kition-pdf-kit, test: round_trip, filter: text_reads_survive_save_and_reopen }
+expected:
+  - actual: out:exit
+    compare: exit
+since: "2026-12-18"

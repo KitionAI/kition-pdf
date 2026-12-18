@@ -1,0 +1,23 @@
+format: 1
+id: pdf.document/save-reopen
+feature: pdf.document
+intent: >-
+  A document's metadata and initial view, flattened comments and fields, removed headers, footers and
+  watermarks, and removed hidden information survive saving and reopening. Its properties, hidden
+  information and actions read the same afterwards, the space audit lists the same categories, and the
+  revision list keeps every earlier revision.
+layer: unit
+source:
+  kind: synthetic
+  from: bindings/wasm/tests/round_trip.rs (document_properties_and_initial_view_survive_save_and_reopen, flattened_comments_and_fields_survive_save_and_reopen, removed_marks_survive_save_and_reopen, hidden_information_removals_survive_save_and_reopen)
+  license: Apache-2.0
+input: []
+steps:
+  - cargo-test: { package: kition-pdf-kit, test: round_trip, filter: document_properties_and_initial_view_survive_save_and_reopen }
+  - cargo-test: { package: kition-pdf-kit, test: round_trip, filter: flattened_comments_and_fields_survive_save_and_reopen }
+  - cargo-test: { package: kition-pdf-kit, test: round_trip, filter: removed_marks_survive_save_and_reopen }
+  - cargo-test: { package: kition-pdf-kit, test: round_trip, filter: hidden_information_removals_survive_save_and_reopen }
+expected:
+  - actual: out:exit
+    compare: exit
+since: "2026-12-18"
