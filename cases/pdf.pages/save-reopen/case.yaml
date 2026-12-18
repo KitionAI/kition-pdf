@@ -1,0 +1,18 @@
+format: 1
+id: pdf.pages/save-reopen
+feature: pdf.pages
+intent: >-
+  Deleted pages stay deleted after saving and reopening: the remaining pages keep their order, size
+  and text.
+layer: unit
+source:
+  kind: synthetic
+  from: bindings/wasm/tests/round_trip.rs (page_deletions_survive_save_and_reopen)
+  license: Apache-2.0
+input: []
+steps:
+  - cargo-test: { package: kition-pdf-kit, test: round_trip, filter: page_deletions_survive_save_and_reopen }
+expected:
+  - actual: out:exit
+    compare: exit
+since: "2026-12-18"

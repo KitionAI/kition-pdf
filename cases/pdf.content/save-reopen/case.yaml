@@ -1,0 +1,19 @@
+format: 1
+id: pdf.content/save-reopen
+feature: pdf.content
+intent: >-
+  Added text that was retyped, moved and restyled, and added text that was deleted, survive saving
+  and reopening: the page lists the same added content with the same text, frame and style, and the
+  deleted item stays gone.
+layer: unit
+source:
+  kind: synthetic
+  from: bindings/wasm/tests/round_trip.rs (content_edits_and_deletions_survive_save_and_reopen)
+  license: Apache-2.0
+input: []
+steps:
+  - cargo-test: { package: kition-pdf-kit, test: round_trip, filter: content_edits_and_deletions_survive_save_and_reopen }
+expected:
+  - actual: out:exit
+    compare: exit
+since: "2026-12-18"

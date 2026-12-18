@@ -1,0 +1,18 @@
+format: 1
+id: pdf.page-marks/save-reopen
+feature: pdf.page-marks
+intent: >-
+  Headers and footers with page numbers, a watermark and a background survive saving and reopening,
+  and so does a background removed from one page: each page shows the same marks afterwards.
+layer: unit
+source:
+  kind: synthetic
+  from: bindings/wasm/tests/round_trip.rs (headers_footers_watermarks_and_backgrounds_survive_save_and_reopen)
+  license: Apache-2.0
+input: []
+steps:
+  - cargo-test: { package: kition-pdf-kit, test: round_trip, filter: headers_footers_watermarks_and_backgrounds_survive_save_and_reopen }
+expected:
+  - actual: out:exit
+    compare: exit
+since: "2026-12-18"
