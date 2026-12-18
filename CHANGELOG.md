@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+## 0.2.5
+
+- Changes since 0.2.4.
+
 ## 0.2.4
 
 - Changes since 0.2.3.

@@ -180,7 +180,7 @@ PDF, where any reader that shows comments sees them. The agent's guide is
 
 ## Maturity
 
-Version 0.2.4 · KHP 202612, conformance level `basic`.
+Version 0.2.5 · KHP 202612, conformance level `basic`.
 
 | Works today | Partly there | Not yet |
 | --- | --- | --- |
