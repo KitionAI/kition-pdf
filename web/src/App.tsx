@@ -768,10 +768,10 @@ export function App({ host, phrase }: { host: HostConnection; phrase: Phrases })
    * Turns the view a quarter, clockwise (90) or back (-90): the file stays as it was (not unsaved, no undo step), the current page stays in
    * view, and a fit the view keeps fits the turned pages.
    */
-  const rotateView = (degrees: 90 | -90) => {
+  const rotateView = (angle: 90 | -90) => {
     const before = state?.pages
     const page = current
-    void editor.session.run('view.rotate', { degrees }, null, { reads: true }).then((done) => {
+    void editor.session.run('view.rotate', { angle }, null, { reads: true }).then((done) => {
       if (done != null) setPendingPage({ index: page, before, refit: true })
     })
     focusPages()
@@ -1737,7 +1737,7 @@ export function App({ host, phrase }: { host: HostConnection; phrase: Phrases })
     rotatePage: (page, degrees) => void leased.run('page.rotate', { pages: [page], degrees }),
     deletePage: (page) => void leased.run('page.delete', { pages: [page] }),
     fit: (to) => zoomTo(to),
-    rotateView: (degrees) => rotateView(degrees),
+    rotateView: (angle) => rotateView(angle),
     find: () => openFind(),
     selectAll: () => selection.selectAll(current),
     newComment: (at) => {

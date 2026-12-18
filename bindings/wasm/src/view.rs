@@ -16,7 +16,7 @@ pub const ROTATE: &str = "view.rotate";
 /// The parameter schema of `view.rotate`.
 fn schema() -> Value {
     json!({
-        "degrees": {
+        "angle": {
             "type": "integer",
             "unit": "deg",
             "description": "How far to turn the view: a multiple of 90, clockwise; negative turns it counterclockwise (-90 is a quarter turn back). Defaults to 90.",
@@ -33,7 +33,7 @@ pub(super) fn command() -> KitCommand {
         description: "Turns how the pages are shown by a multiple of 90 degrees, clockwise or back, without changing the file: no page is rotated, nothing becomes unsaved and there is no undo step. Answers the view's rotation now.".to_owned(),
         menu: None,
         shortcut: None,
-        params: Some("degrees?: integer".to_owned()),
+        params: Some("angle?: integer".to_owned()),
         schema: Some(schema()),
         output_schema: Some(json!({
             "type": "object",
@@ -65,18 +65,18 @@ impl PdfDocument {
         };
         if args.contains_key("doc") {
             return Err(format!(
-                "{ROTATE}: unknown argument \"doc\": a command runs on the document it is called on, not one a parameter names; leave `doc` out (expected: degrees)"
+                "{ROTATE}: unknown argument \"doc\": a command runs on the document it is called on, not one a parameter names; leave `doc` out (expected: angle)"
             ));
         }
         kition_kit::schema::refuse_unknown(ROTATE, &schema(), &Value::Object(args.clone()))?;
-        let degrees = match args.get("degrees") {
+        let degrees = match args.get("angle") {
             None | Some(Value::Null) => 90,
             Some(value) => {
-                value.as_i64().ok_or_else(|| format!("{ROTATE}: `degrees` must be a whole number of degrees, a multiple of 90 (got {value})"))?
+                value.as_i64().ok_or_else(|| format!("{ROTATE}: `angle` must be a whole number of degrees, a multiple of 90 (got {value})"))?
             }
         };
         if degrees % 90 != 0 {
-            return Err(format!("{ROTATE}: `degrees` must be a multiple of 90 (90, 180, 270, -90, ...); got {degrees}"));
+            return Err(format!("{ROTATE}: `angle` must be a multiple of 90 (90, 180, 270, -90, ...); got {degrees}"));
         }
         let quarters = (degrees / 90).rem_euclid(4) as u8;
         self.view_turns = (self.view_turns + quarters) % 4;
@@ -131,18 +131,24 @@ mod tests {
         assert_eq!((doc.revision(), doc.dirty(), doc.inspect().unwrap()["canUndo"].clone()), (revision, dirty, undo));
         assert_eq!(doc.save(None).unwrap(), saved, "the file is the same");
         // Back again, and round.
-        doc.execute("view.rotate", json!({ "degrees": -90 })).unwrap();
+        doc.execute("view.rotate", json!({ "angle": -90 })).unwrap();
         assert_eq!(doc.inspect().unwrap()["viewRotation"], json!(0));
-        assert_eq!(doc.execute("view.rotate", json!({ "degrees": -90 })).unwrap(), json!({ "rotation": 270 }));
-        assert_eq!(doc.execute("view.rotate", json!({ "degrees": 450 })).unwrap(), json!({ "rotation": 0 }));
+        assert_eq!(doc.execute("view.rotate", json!({ "angle": -90 })).unwrap(), json!({ "rotation": 270 }));
+        assert_eq!(doc.execute("view.rotate", json!({ "angle": 450 })).unwrap(), json!({ "rotation": 0 }));
     }
 
     #[test]
     fn refuses_what_is_not_a_quarter_turn() {
         let mut doc = document();
-        for params in
-            [json!({ "degrees": 45 }), json!({ "degrees": "90" }), json!({ "degrees": 1.5 }), json!({ "turns": 1 }), json!({ "doc": 1 }), json!(3)]
-        {
+        for params in [
+            json!({ "angle": 45 }),
+            json!({ "angle": "90" }),
+            json!({ "angle": 1.5 }),
+            json!({ "turns": 1 }),
+            json!({ "degrees": 90 }),
+            json!({ "doc": 1 }),
+            json!(3),
+        ] {
             assert!(doc.execute("view.rotate", params.clone()).is_err(), "{params}");
         }
         assert_eq!(doc.inspect().unwrap()["viewRotation"], json!(0));
@@ -188,9 +194,9 @@ mod tests {
         let mut doc = document();
         let width = doc.width();
         let before = doc.render(0.0, 0.0, 1.0, width, 300).unwrap();
-        doc.execute("view.rotate", json!({ "degrees": 180 })).unwrap();
+        doc.execute("view.rotate", json!({ "angle": 180 })).unwrap();
         let _ = doc.render(0.0, 0.0, 1.0, doc.width(), 300).unwrap();
-        doc.execute("view.rotate", json!({ "degrees": 180 })).unwrap();
+        doc.execute("view.rotate", json!({ "angle": 180 })).unwrap();
         assert_eq!(doc.render(0.0, 0.0, 1.0, width, 300).unwrap(), before);
     }
 }
