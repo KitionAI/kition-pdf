@@ -260,7 +260,7 @@ features:
     priority: P1
     status: has
     paths: [web/src/App.tsx, web/tests/replica.mjs, crates/engine/engine/src/kdm_bridge.rs, crates/engine/engine/tests/kdm_bridge.rs]
-    cases: [pdf.editor.replica-merges-file/outside-change]
+    cases: [pdf.editor.replica-merges-file/outside-change, regressions/issue-pdf-commenter-thread-reopen]
     since: "2026-11-24"
   - id: pdf.editor.host-theme
     title: "The editor follows the host's light or dark theme, live: the pasteboard the engine paints around the PDF's pages is the host's canvas color, and the pages stay white"

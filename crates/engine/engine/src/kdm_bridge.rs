@@ -607,6 +607,8 @@ impl Session {
     /// it; otherwise the file wins, recorded onto the replica as one `import` rebase (not an undo
     /// step) under the replica's own identity, so collaborators get it as ordinary changes.
     /// Empty `file`: there is no file yet, only the replica. The document opens clean either way.
+    /// The file wins in the comments too: [`Session::open_with_replica_keeping`] keeps the
+    /// replica's when the file is unchanged since.
     pub fn open_with_replica(
         &mut self,
         name: impl Into<String>,
@@ -614,6 +616,27 @@ impl Session {
         snapshot: &[u8],
         blobs: MemoryBlobs,
         password: Option<&str>,
+    ) -> Result<DocId, EditError> {
+        self.open_with_replica_keeping(name, file, snapshot, blobs, password, false)
+    }
+
+    /// [`Session::open_with_replica`], with `file_unchanged` (the frame's `fileUnchanged`): the
+    /// file is as it was when the replica was stored, so what the replica holds beyond it is the
+    /// document's and stays. A commenter's comments are such: a comment is an annotation, written
+    /// to the replica alone, since a read-only document's file is never written (Kit UI protocol
+    /// UI-R7); recording the file would delete them. The view is then the file with the
+    /// replica's view written onto it as unsaved edits under the view's numbers
+    /// ([`view_onto_file`]), so the next save appends to the file; nothing is recorded. A file
+    /// the replica's view holds exactly opens as [`Session::open_with_replica`] opens it, and a
+    /// file changed since wins whole, its comments with it.
+    pub fn open_with_replica_keeping(
+        &mut self,
+        name: impl Into<String>,
+        file: &[u8],
+        snapshot: &[u8],
+        blobs: MemoryBlobs,
+        password: Option<&str>,
+        file_unchanged: bool,
     ) -> Result<DocId, EditError> {
         let mut kdm = PdfSession::open_snapshot(snapshot, blobs, password).map_err(replica_error)?;
         let cos = if file.is_empty() {
@@ -627,6 +650,14 @@ impl Session {
                     kdm.adopt_file(opened, &numbering);
                     kdm.document().clone()
                 }
+                None if file_unchanged => match view_onto_file(kdm.document(), &opened) {
+                    Some(view) => {
+                        kdm.adopt_local(view);
+                        kdm.document().clone()
+                    }
+                    // The replica's view as it is: the next save appends to its base instead.
+                    None => kdm.document().clone(),
+                },
                 None => {
                     kdm.record(&Origin::system("import"), &opened).map_err(replica_error)?;
                     opened
@@ -736,6 +767,85 @@ impl Session {
 /// `view` (a clean document) with what `file` changed in it as edits: every object the update
 /// appended to `view`'s bytes wrote or freed, when its value differs (its cross-reference and
 /// object streams aside), and the trailer. `None` when an object of the update cannot be read.
+/// The replica's `view` as unsaved edits on `file`, a file the view was saved to that lacks what
+/// the replica took since (a commenter's comments, [`Session::open_with_replica_keeping`]):
+/// `file` with every object of `view` it does not hold under the same number set, every file
+/// object the view does not have freed, and the view's trailer entries. The objects keep the
+/// view's numbers, the ones the replica's numbering holds, so the document is the view and the
+/// next save appends to the file. Only objects the view edited or the file's updates wrote are
+/// compared: the others are both the base's. `None` for a protected file, or when the view
+/// changed an object stream the file stores objects in (setting it would lose them).
+fn view_onto_file(view: &kition_pdf_cos::Document, file: &kition_pdf_cos::Document) -> Option<kition_pdf_cos::Document> {
+    use std::collections::BTreeSet;
+
+    use kition_pdf_cos::{ObjRef, Object, XrefEntry};
+
+    if file.security().is_some() || view.security().is_some() {
+        return None;
+    }
+    let same_entry = |num: u32| {
+        let entry = file.xref_entry(num);
+        entry == view.xref_entry(num)
+            && match entry {
+                Some(XrefEntry::InStream { stream, .. }) => file.xref_entry(stream) == view.xref_entry(stream),
+                _ => true,
+            }
+    };
+    let in_view: BTreeSet<u32> = view.object_numbers().into_iter().collect();
+    let in_file: BTreeSet<u32> = file.object_numbers().into_iter().collect();
+    let edited: BTreeSet<u32> = view.overlay_entries().map(|(num, _, _)| num).collect();
+    let containers: BTreeSet<u32> = in_file
+        .iter()
+        .filter_map(|num| match file.xref_entry(*num) {
+            Some(XrefEntry::InStream { stream, .. }) => Some(stream),
+            _ => None,
+        })
+        .collect();
+    let mut onto = file.clone();
+    for num in in_view.union(&in_file).copied().filter(|num| edited.contains(num) || !same_entry(*num)) {
+        let live = in_view.contains(&num);
+        if containers.contains(&num) {
+            if live && edited.contains(&num) {
+                return None;
+            }
+            continue;
+        }
+        if live {
+            let object = view.try_get(num).ok()?;
+            let generation = view.generation(num);
+            let held = in_file.contains(&num) && file.generation(num) == generation && file.try_get(num).ok().is_some_and(|held| held == object);
+            if !held {
+                onto.set(ObjRef { num, generation }, (*object).clone());
+            }
+        } else {
+            let held = file.try_get(num).ok()?;
+            // The file's cross-reference and object streams are how it is stored, not content.
+            if matches!(&*held, Object::Stream(stream) if matches!(stream.dict.name(b"Type"), Some(b"XRef" | b"ObjStm"))) {
+                continue;
+            }
+            let generation = if view.is_edited(num) { view.generation(num) } else { file.generation(num).saturating_add(1) };
+            onto.set_freed(num, generation);
+        }
+    }
+    // The view's trailer entries, the file's storage ones (and its /ID, which a save stamped when
+    // the view has none) kept.
+    let storage: &[&[u8]] = &[b"Size", b"Prev", b"XRefStm"];
+    let trailer = onto.trailer_mut();
+    let dropped: Vec<Vec<u8>> = trailer
+        .iter()
+        .map(|(key, _)| key.clone())
+        .filter(|key| !storage.contains(&key.as_slice()) && key.as_slice() != b"ID" && !view.trailer().contains(key))
+        .collect();
+    for key in dropped {
+        trailer.remove(&key);
+    }
+    for (key, value) in view.trailer().iter().filter(|(key, _)| !storage.contains(&key.as_slice())) {
+        trailer.set(key.clone(), value.clone());
+    }
+    onto.raise_next_num(view.next_num());
+    Some(onto)
+}
+
 fn file_difference(view: &kition_pdf_cos::Document, file: &kition_pdf_cos::Document) -> Option<kition_pdf_cos::Document> {
     use std::collections::BTreeSet;
 

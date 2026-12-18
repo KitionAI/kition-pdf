@@ -1390,9 +1390,17 @@ pub mod web {
 
         /// Opens a file with the replica a host stored for it (the Kit UI protocol's `replica`
         /// capability); a replica that does not open is ignored and the file opens plainly.
+        /// `fileUnchanged`: the file is as it was when the replica was stored, so the replica's
+        /// comments (a commenter's among them) stay.
         #[wasm_bindgen(js_name = openWithReplica)]
-        pub fn open_with_replica(name: &str, bytes: &[u8], snapshot: &[u8], blobs: &[u8]) -> Result<WebDocument, JsError> {
-            crate::PdfDocument::open_with_replica(name, bytes, snapshot, blobs).map(Self).map_err(error)
+        pub fn open_with_replica(
+            name: &str,
+            bytes: &[u8],
+            snapshot: &[u8],
+            blobs: &[u8],
+            file_unchanged: Option<bool>,
+        ) -> Result<WebDocument, JsError> {
+            crate::PdfDocument::open_with_replica_keeping(name, bytes, snapshot, blobs, file_unchanged == Some(true)).map(Self).map_err(error)
         }
 
         /// Whether the document has made its replica yet (it makes one on the first edit).

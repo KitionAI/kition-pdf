@@ -293,6 +293,69 @@ fn a_saved_file_reopens_with_its_replica_and_a_changed_file_wins() {
     assert_eq!(comments(&d, did), [(0, "kept".to_string())]);
 }
 
+/// A commenter's comment is an annotation written to the replica alone (the document is
+/// read-only for them, so its file is never written). Reopened with that replica while the file
+/// is unchanged, the comment stays and the next save appends it to the file; with a file changed
+/// since (`file_unchanged` false) the file wins. cases/regressions/issue-pdf-commenter-thread-reopen.
+#[test]
+fn a_commenters_thread_in_the_stored_replica_stays_while_the_file_is_unchanged() {
+    // The editor comments twice and saves; the host keeps the replica with the file.
+    let (mut a, aid) = open(fixture(2));
+    a.apply(aid, note(0, "kept")).unwrap_or_else(|e| panic!("{e}"));
+    a.apply(aid, note(1, "also kept")).unwrap_or_else(|e| panic!("{e}"));
+    let saved = a.save_bytes(aid).unwrap_or_else(|e| panic!("{e}"));
+    a.mark_saved(aid, saved.clone(), None).unwrap_or_else(|e| panic!("{e}"));
+    let snapshot = a.snapshot(aid).unwrap_or_else(|e| panic!("{e}"));
+    let blobs = a.blobs(aid).unwrap_or_else(|e| panic!("{e}"));
+    let editors = [(0, "kept".to_string()), (1, "also kept".to_string())];
+
+    // Unchanged, with nothing beyond the file: as before, and the next save appends.
+    let mut plain = session();
+    let pid = plain.open_with_replica_keeping("doc.pdf", &saved, &snapshot, blobs.clone(), None, true).unwrap_or_else(|e| panic!("{e}"));
+    assert_eq!(comments(&plain, pid), editors);
+    plain.apply(pid, fill("plain")).unwrap_or_else(|e| panic!("{e}"));
+    let next = plain.save_bytes(pid).unwrap_or_else(|e| panic!("{e}"));
+    assert_eq!(&next[..saved.len()], saved.as_slice(), "saving after an unchanged reopen appends to the file");
+
+    // The commenter opens the unchanged file with that replica and comments; only the replica is
+    // kept (no save).
+    let mut b = session();
+    let bid = b.open_with_replica_keeping("doc.pdf", &saved, &snapshot, blobs.clone(), None, true).unwrap_or_else(|e| panic!("{e}"));
+    b.apply(bid, note(1, "the commenter's")).unwrap_or_else(|e| panic!("{e}"));
+    let theirs = b.snapshot(bid).unwrap_or_else(|e| panic!("{e}"));
+    let their_blobs = b.blobs(bid).unwrap_or_else(|e| panic!("{e}"));
+    let their_version = b.version(bid).unwrap_or_else(|e| panic!("{e}"));
+    let all = [(0, "kept".to_string()), (1, "also kept".to_string()), (1, "the commenter's".to_string())];
+
+    // The editor reopens the unchanged file with the commenter's replica: the thread stays,
+    // nothing is recorded, and the document opens clean.
+    let mut c = session();
+    let cid = c.open_with_replica_keeping("doc.pdf", &saved, &theirs, their_blobs.clone(), None, true).unwrap_or_else(|e| panic!("{e}"));
+    assert_eq!(comments(&c, cid), all, "the commenter's thread survives the reopen");
+    assert_eq!(c.version(cid).ok(), Some(their_version), "nothing is recorded onto the replica");
+    assert!(!c.get(cid).is_some_and(|d| d.dirty), "it opens clean");
+
+    // The next save appends to the file and writes the commenter's thread into it.
+    let first = c.save_bytes(cid).unwrap_or_else(|e| panic!("{e}"));
+    assert_eq!(&first[..saved.len()], saved.as_slice(), "the save after the reopen appends to the file");
+    let (back, back_id) = open(first.clone());
+    assert_eq!(comments(&back, back_id), all, "the saved file holds the commenter's thread");
+    c.mark_saved(cid, first.clone(), None).unwrap_or_else(|e| panic!("{e}"));
+    c.apply(cid, fill("after")).unwrap_or_else(|e| panic!("{e}"));
+    let second = c.save_bytes(cid).unwrap_or_else(|e| panic!("{e}"));
+    assert_eq!(&second[..first.len()], first.as_slice(), "and the save after that appends again");
+    let (back, back_id) = open(second);
+    assert_eq!(comments(&back, back_id), all);
+
+    // The four-argument form, and `file_unchanged` false: the file wins, its comments with it.
+    let mut d = session();
+    let did = d.open_with_replica("doc.pdf", &saved, &theirs, their_blobs.clone(), None).unwrap_or_else(|e| panic!("{e}"));
+    assert_eq!(comments(&d, did), editors, "a file that may have changed wins");
+    let mut e = session();
+    let eid = e.open_with_replica_keeping("doc.pdf", &saved, &theirs, their_blobs, None, false).unwrap_or_else(|e| panic!("{e}"));
+    assert_eq!(comments(&e, eid), editors);
+}
+
 #[test]
 fn an_original_object_at_an_appended_offset_reopens_without_a_replica_transaction() {
     use kition_pdf_cos::{Document, SaveOptions, XrefEntry, write_full, write_incremental};

@@ -42,11 +42,24 @@ impl PdfDocument {
     ///
     /// Empty `bytes` mean there is no file yet, only the replica (a host opening a shared
     /// document for the first time from its sync room's snapshot, to save it as a new file).
+    /// The file wins in the comments too: [`PdfDocument::open_with_replica_keeping`] keeps the
+    /// replica's when the file is unchanged since.
     pub fn open_with_replica(name: &str, bytes: &[u8], snapshot: &[u8], blobs: &[u8]) -> Result<Self, String> {
+        Self::open_with_replica_keeping(name, bytes, snapshot, blobs, false)
+    }
+
+    /// [`PdfDocument::open_with_replica`], with `file_unchanged` (the frame's `fileUnchanged`, the
+    /// fifth argument of `openWithReplica`): the file is as it was when the replica was stored, so
+    /// the comments the replica holds beyond it stay, a commenter's among them (a read-only
+    /// document's file is never written, Kit UI protocol UI-R7), and the next save appends them
+    /// to the file (`Session::open_with_replica_keeping`). A file changed since wins whole, its
+    /// comments with it.
+    pub fn open_with_replica_keeping(name: &str, bytes: &[u8], snapshot: &[u8], blobs: &[u8], file_unchanged: bool) -> Result<Self, String> {
         let restored = (|| -> Result<(Automation, kition_pdf_engine::DocId), String> {
             let blobs = decode_blobs(blobs)?;
             let mut auto = Automation::new();
-            let id = auto.session_mut().open_with_replica(name.to_owned(), bytes, snapshot, blobs, None).map_err(engine_error)?;
+            let id =
+                auto.session_mut().open_with_replica_keeping(name.to_owned(), bytes, snapshot, blobs, None, file_unchanged).map_err(engine_error)?;
             Ok((auto, id))
         })();
         match restored {

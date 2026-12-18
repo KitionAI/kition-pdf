@@ -1,0 +1,22 @@
+format: 1
+id: regressions/issue-pdf-commenter-thread-reopen
+feature: pdf.editor.replica-merges-file
+intent: >-
+  A commenter's thread survives reopening the document. A person who may only comment writes
+  their comment (an annotation) to the stored replica alone: the document is read-only for them,
+  so its file is never written. Opened again with that replica while the file is unchanged (the
+  frame's fileUnchanged), the thread is there, nothing is recorded onto the replica, and the next
+  save appends to the file and writes the thread into it; a later save appends again. With a file
+  that may have changed (fileUnchanged false, or the four-argument openWithReplica) the file wins,
+  its comments with it. Before, the reopen found that the file did not hold the replica's view (it
+  lacks the commenter's annotation) and recorded the file as an import, which deleted the thread.
+layer: gate
+tags: [data-safety]
+source: { kind: synthetic, from: crates/engine/engine/tests/kdm_bridge.rs, license: owned }
+input: []
+steps:
+  - cargo-test: { package: kition-pdf-engine, test: kdm_bridge, filter: a_commenters_thread_in_the_stored_replica_stays_while_the_file_is_unchanged }
+expected:
+  - actual: out:exit
+    compare: exit
+since: "2026-12-17"

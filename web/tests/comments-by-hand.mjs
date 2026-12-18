@@ -9,7 +9,7 @@
 // writes <dir>/result.json: { kit, browser, commit, steps: [{ id, rule, title, status, note, shot }] }
 // (`missing`: the kit has no way to do the step at all).
 import { execFileSync } from 'node:child_process'
-import { mkdirSync, writeFileSync } from 'node:fs'
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { openHand } from './hand/harness.mjs'
 
@@ -283,11 +283,29 @@ async function closePanel() {
   }
 }
 
+// The host keeps each document's replica, as a real host does, when the installed SDK keeps a
+// commenter's comment with it: from @kition/sdk 0.2.6 the frame writes a commenter's replica (a
+// read-only document's file is never written, Kit UI protocol UI-R7) and opens a file with its
+// replica's `fileUnchanged`. An older SDK does neither, so a commenter's comment cannot outlive
+// their session and step 8 checks only the editor's thread; this is the guard on that SDK.
+const SDK_VERSION = JSON.parse(readFileSync(new URL('../node_modules/@kition/sdk/package.json', import.meta.url), 'utf8')).version
+const atLeast = (version, wanted) => {
+  const [a, b] = [version, wanted].map((v) => v.split(/[.-]/).slice(0, 3).map(Number))
+  for (let at = 0; at < 3; at += 1) if (a[at] !== b[at]) return a[at] > b[at]
+  return true
+}
+const KEEPS_REPLICAS = atLeast(SDK_VERSION, '0.2.6')
+console.log(`@kition/sdk ${SDK_VERSION}: ${KEEPS_REPLICAS ? 'the host keeps replicas' : "no replicas kept; step 8 cannot check a commenter's thread"}`)
+const COMMENTERS = 'A commenter asks about this line'
+
 let first = null
+/** The thread the commenter of step 7 posted. */
+let commenters = null
 let saved = null
 let firstAreas = null
 let firstBody = ''
 try {
+  if (KEEPS_REPLICAS) await page.evaluate(() => { window.mock.replica = true })
   await openFixture(memoPdf())
   await page.keyboard.press(`${mod}+0`)
   await settle(400)
@@ -396,12 +414,17 @@ try {
     check('7-commenter', 'a comment field opens', !!field)
     check('7-commenter', 'the selected text stays marked', (await highlights().count()) > 0)
     if (!field) return
-    const body = 'A commenter asks about this line '
+    const body = `${COMMENTERS} `
     await write(field, body)
-    await postedOn('7-commenter', 'a commenter', body, 0, 10, before)
+    commenters = await postedOn('7-commenter', 'a commenter', body, 0, 10, before)
   })
 
   await stepOf('8-reopen', async () => {
+    if (KEEPS_REPLICAS && commenters) {
+      // The frame writes the commenter's replica after their comment, under the file's stamp.
+      const kept = await until(async () => page.evaluate(() => Object.values(window.mock.replicas).some((r) => r.role === 'commenter')), 60)
+      check('8-reopen', "(setup) the commenter's replica was kept", !!kept)
+    }
     await page.evaluate(() => { window.mock.role = 'editor' })
     await openFixture(saved ?? memoPdf())
     await page.keyboard.press(`${mod}+0`)
@@ -413,7 +436,21 @@ try {
     check('8-reopen', 'its quote is the same', !!again && norm(again.anchor?.quote) === norm(lineText(0, 6)), JSON.stringify(again?.anchor))
     if (again) await until(async () => (await marker(again.id).count()) === 1, 40)
     check('8-reopen', 'its mark shows', !!again && (await marker(again.id).count()) === 1)
+    const theirs = KEEPS_REPLICAS && commenters ? await saying(COMMENTERS) : null
     first = again ?? first
+    if (KEEPS_REPLICAS && commenters) {
+      // The commenter's comment lives in the replica alone; the file is as the editor saved it.
+      check('8-reopen', "the commenter's thread is kept", !!theirs, JSON.stringify((await threads()).map((t) => t.comments?.[0]?.body)))
+      check('8-reopen', "the commenter's thread: its quote is the same", !!theirs && norm(theirs.anchor?.quote) === norm(lineText(0, 10)), JSON.stringify(theirs?.anchor))
+      if (theirs) await until(async () => (await marker(theirs.id).count()) === 1, 40)
+      check('8-reopen', "the commenter's thread: its mark shows", !!theirs && (await marker(theirs.id).count()) === 1)
+      // The later steps start from the file as the editor saved it, without replicas, as before.
+      await page.evaluate(() => { window.mock.replica = false; window.mock.replicas = {} })
+      await openFixture(saved ?? memoPdf())
+      await page.keyboard.press(`${mod}+0`)
+      await settle(400)
+      first = (await saying(firstBody.trim())) ?? first
+    }
   })
 
   await stepOf('9-entries', async () => {

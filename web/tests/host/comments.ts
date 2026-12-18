@@ -4,7 +4,10 @@
  * and the host services that find people to mention (`people.mention`) and tell the people a
  * posted comment mentions (`people.notify`), each call recorded. A PDF chosen in the page's file
  * input opens in the editor (as in dev.html: the hand tests' `openFixture`), and the bytes of the
- * last write (a save) are kept, so a test reads the saved file and opens it again.
+ * last write (a save) are kept, so a test reads the saved file and opens it again. With
+ * `mock.replica`, read when a file is opened, the host keeps each document's replica by path, as a
+ * real host does (capability `replica`), and a file's stamp is its content's, so a file opened
+ * again as it was saved is unchanged since its replica was stored (the frame's `fileUnchanged`).
  */
 import { mountKit, type KitConnection } from '@kition/sdk/host'
 
@@ -26,6 +29,10 @@ declare global {
        * development host's `role`.
        */
       role: 'editor' | 'commenter' | 'viewer'
+      /** Whether the next file opened keeps its replica in this host (`host/replicaRead`, `host/replicaWrite`). */
+      replica: boolean
+      /** The replicas kept, by path; `role` is who wrote each one last. */
+      replicas: Record<string, { snapshot: ArrayBuffer; blobs: ArrayBuffer; fileStamp: string; role: 'editor' | 'commenter' | 'viewer' }>
     }
     /** As dev.html's host: the open document's connection, for the hand tests' reads. */
     devHost: { connection: () => KitConnection | null }
@@ -39,6 +46,8 @@ const mock: Window['mock'] = {
   notified: [],
   written: null,
   role: 'editor',
+  replica: false,
+  replicas: {},
 }
 window.mock = mock
 let connection: KitConnection | null = null
@@ -56,12 +65,22 @@ const base64 = (bytes: ArrayBuffer) => {
   return btoa(text)
 }
 
+/** A file's stamp from its bytes (FNV-1a and the length): the same bytes, the same stamp. */
+const contentStamp = (bytes: ArrayBuffer) => {
+  let hash = 0x811c9dc5
+  for (const byte of new Uint8Array(bytes)) hash = Math.imul(hash ^ byte, 0x01000193) >>> 0
+  return `${bytes.byteLength}-${hash.toString(16)}`
+}
+
 async function open(name: string, bytes: ArrayBuffer) {
   connection?.close()
   connection = null
   status.textContent = `opening ${name}…`
   let file = bytes
   let version = 1
+  const role = mock.role
+  const keeps = mock.replica
+  const stampOf = () => (keeps ? contentStamp(file) : String(version))
   frame.src = `/index.html?${Date.now()}`
   connection = await mountKit(frame, {
     origin: location.origin,
@@ -70,7 +89,7 @@ async function open(name: string, bytes: ArrayBuffer) {
       path: name,
       name,
       bytes: bytes.slice(0),
-      version: '1',
+      version: stampOf(),
       ...(mock.role === 'editor' ? {} : { readOnly: true }),
       comments: { me: ME.id, name: ME.name, canComment: mock.role !== 'viewer', othersReadOnly: false },
     },
@@ -79,14 +98,25 @@ async function open(name: string, bytes: ArrayBuffer) {
     shortcuts: [],
     ui: { hide: [], modes: { allowed: ['classic'], default: 'classic' } },
     handlers: {
-      read: () => ({ bytes: file.slice(0), version: String(version), size: file.byteLength }),
-      stamp: () => ({ version: String(version) }),
+      read: () => ({ bytes: file.slice(0), version: stampOf(), size: file.byteLength }),
+      stamp: () => ({ version: stampOf() }),
       write: ({ bytes: written }) => {
         file = written.slice(0)
         mock.written = base64(written)
         version += 1
-        return { path: name, version: String(version) }
+        return { path: name, version: stampOf() }
       },
+      ...(keeps
+        ? {
+            replicaRead: ({ path }: { path: string }) => {
+              const kept = mock.replicas[path]
+              return kept ? { snapshot: kept.snapshot.slice(0), blobs: kept.blobs.slice(0), fileStamp: kept.fileStamp } : null
+            },
+            replicaWrite: ({ path, snapshot, blobs, fileStamp }: { path: string; snapshot: ArrayBuffer; blobs: ArrayBuffer; fileStamp: string }) => {
+              mock.replicas[path] = { snapshot: snapshot.slice(0), blobs: blobs.slice(0), fileStamp, role }
+            },
+          }
+        : {}),
       changed: () => {},
       notify: (notice) => {
         status.textContent = `${notice.level}: ${notice.title}`
