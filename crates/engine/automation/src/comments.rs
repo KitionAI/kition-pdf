@@ -7,6 +7,8 @@
 //! Geometry follows the automation convention: points from the top-left of the displayed page,
 //! y down. It is converted to PDF user space (crop box, `/Rotate`) here.
 
+use kition_pdf_engine::kdm_model::kition_kit::comments::{Caller, Role};
+use kition_pdf_engine::kdm_model::kition_kit::kdm::OriginKind;
 use kition_pdf_engine::{
     CommentMention, DeviceColor, Edit, LineEnding, Markup, NOTE_SIZE, NewAnnotation, NoteIcon, ReviewState, Rgb, Shape, StampGroup, StampKind, Style,
     SummarySort, mention_problem, moved_mentions,
@@ -16,9 +18,6 @@ use serde_json::{Value, json};
 
 use crate::{Args, Automation, Content, DEFAULT_DPI, MAX_DPI, Result, ToolError, encode_png, failed};
 
-/// The author a comment-writing tool writes (`/T`): `name` (the author's display name) when given,
-/// else `author`, else none (an empty author leaves `/T` out). The kit has no name of its own
-/// (`KitCommon` CM-C5).
 /// The author's identity a comment-writing tool writes beside their name: `author`, when `name`
 /// (the display name) is given too and differs from it; else none (CM-C5).
 pub(crate) fn author_identity(a: &Args) -> Option<String> {
@@ -52,10 +51,6 @@ const COMMENT_WRITES: &[&str] = &[
     "comment.mark",
     "comment.lock",
 ];
-
-pub(crate) fn author_of(a: &Args) -> Result<String> {
-    Ok(a.opt_str("name")?.or(a.opt_str("author")?).unwrap_or_default().to_string())
-}
 
 /// Compose edits to a posted draft and the text received while it was open. Both diffs
 /// address the same original Unicode scalars. At a shared gap the accepted text comes first.
@@ -692,7 +687,7 @@ impl Automation {
                     let (w, h) = stamp.size();
                     let [x, y] = at("a stamp (its centre)")?;
                     let rect = rect_to_user(&info, [x - w / 2.0, y - h / 2.0, x + w / 2.0, y + h / 2.0]);
-                    let author = author_of(a)?;
+                    let author = self.author_of(a)?;
                     let by = dynamic.then(|| self.session.stamp_by_line(&author));
                     Shape::Stamp { rect, stamp, by }
                 }
@@ -805,7 +800,7 @@ impl Automation {
         }
         let contents = a.opt_str("body")?.unwrap_or_default().to_string();
         let mentions = mentions_param(a, Some(&contents))?.unwrap_or_default();
-        let author = author_of(a)?;
+        let author = self.author_of(a)?;
         // Replace Text: the struck-out text and a grouped caret holding `contents`.
         if kind == "replace" {
             if !mentions.is_empty() {
@@ -876,7 +871,7 @@ impl Automation {
         let info = self.doc(a)?.info.pages[page].clone();
         let [x, y] = a.need::<2>("at", "Fill & Sign")?;
         let at = to_user(&info, x, y);
-        let author = author_of(a)?;
+        let author = self.author_of(a)?;
         let kind = a.str("kind")?;
         if let Some(path) = a.opt_str("path")? {
             if !matches!(kind, "signature" | "initials") || a.opt_str("text")?.is_some() {
@@ -939,7 +934,7 @@ impl Automation {
     /// reply to a reply, `/IRT` to it) or else under the thread's first.
     pub(crate) fn comment_reply(&mut self, a: &Args) -> Result<Value> {
         let (page, index) = self.comment_in_thread(a)?;
-        let author = author_of(a)?;
+        let author = self.author_of(a)?;
         let text = a.str("body")?.to_string();
         let mentions = mentions_param(a, Some(&text))?.unwrap_or_default();
         let before = self.comment_names(a)?;
@@ -973,7 +968,7 @@ impl Automation {
             return Ok(out);
         }
         let state = if resolved { ReviewState::Completed } else { ReviewState::None };
-        let author = author_of(a)?;
+        let author = self.author_of(a)?;
         let mut out = self.apply(a, Edit::SetAnnotationStatus { page, index, state, author })?;
         out["resolved"] = json!(resolved);
         Ok(out)
@@ -984,14 +979,14 @@ impl Automation {
         let name = a.str("reviewState")?;
         let state = ReviewState::from_name(name)
             .ok_or_else(|| ToolError::InvalidArgs(format!("reviewState got {name:?}; it takes none, accepted, rejected, cancelled or completed")))?;
-        let author = author_of(a)?;
+        let author = self.author_of(a)?;
         self.apply(a, Edit::SetAnnotationStatus { page, index, state, author })
     }
 
     pub(crate) fn comment_mark(&mut self, a: &Args) -> Result<Value> {
         let (page, index) = self.comment_target(a)?;
         let marked = a.opt_bool("marked")?.unwrap_or(true);
-        let author = author_of(a)?;
+        let author = self.author_of(a)?;
         self.apply(a, Edit::MarkAnnotation { page, index, marked, author })
     }
 
@@ -1200,6 +1195,22 @@ fn resolves(state: ReviewState) -> bool {
 }
 
 impl Automation {
+    /// The author a comment-writing tool writes (`/T`): `name` (the author's display name) when
+    /// given, else `author`. A call that names no one writes no name (the kit has none of its own,
+    /// CM-C5), but an agent's writes its own (its origin's label), or on a step the editor runs for
+    /// the person (an `ai/run` origin, which names no agent) the person's (`setCommentName`): the
+    /// rule of `kition_kit::comments::Caller::serving`.
+    pub(crate) fn author_of(&self, a: &Args) -> Result<String> {
+        if let Some(given) = a.opt_str("name")?.or(a.opt_str("author")?) {
+            return Ok(given.to_owned());
+        }
+        let origin = self.session.origin();
+        if origin.kind != OriginKind::Agent {
+            return Ok(String::new());
+        }
+        Ok(Caller::serving(&origin, Role::Edit, self.comment_name.as_deref()).name.unwrap_or_default())
+    }
+
     /// Refuses the comment command `command` when the session's [`CommentRole`] does not allow it
     /// (KitCommon CM-C12): every comment write for `view`; in every role, a change of another
     /// person's comment text (`comment.edit` with `body` or `mentions`); for `comment`, also any

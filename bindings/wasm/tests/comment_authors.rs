@@ -101,3 +101,25 @@ fn a_comments_text_is_changed_only_by_its_author_whoever_the_call_names() {
     assert_eq!(bodies.len(), 2, "{bodies:?}");
     assert!(bodies.contains(&json!("Ann's")) && bodies.contains(&json!("Bo's, edited")), "{bodies:?}");
 }
+
+/// A step the editor runs for the person (an `ai/run` origin, `kition_kit::comments::RUN_LABEL`)
+/// names no agent: what it writes carries the person's name (`setCommentName`); any other agent
+/// keeps its own.
+#[test]
+fn a_step_the_editor_runs_for_the_person_carries_their_name() {
+    use kition_kit::comments::{CommentMembers, RUN_LABEL};
+    use kition_kit::kdm::Origin;
+    let mut doc = PdfDocument::create("Steps.pdf", 612, 792).unwrap();
+    doc.set_comment_name("Robin");
+    doc.execute("comment.add", json!({ "page": 1, "kind": "note", "at": [100, 100], "body": "First", "name": "Robin" })).unwrap();
+    let run_step = Origin::agent("person:robin").with_label(RUN_LABEL);
+    let thread = doc.execute_as("comment.list", json!({}), &run_step).unwrap()["threads"][0]["id"].clone();
+    doc.execute_as("comment.reply", json!({ "id": thread, "body": "From the page" }), &run_step).unwrap();
+    let other = Origin::agent("person:robin").with_label("claude-code-x3k9");
+    doc.execute_as("comment.reply", json!({ "id": thread, "body": "From an agent" }), &other).unwrap();
+    let replies: Vec<_> = comments(&mut doc).into_iter().filter(|c| c.0 != "First").collect();
+    assert_eq!(
+        replies,
+        [(json!("From the page"), json!("Robin"), json!("Robin")), (json!("From an agent"), json!("claude-code-x3k9"), json!("claude-code-x3k9"))]
+    );
+}

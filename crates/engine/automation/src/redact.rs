@@ -7,7 +7,6 @@ use kition_pdf_engine::{
 };
 use serde_json::{Value, json};
 
-use crate::comments::author_of;
 use crate::{Args, Automation, Result, ToolError, failed};
 
 /// The most quads one `redaction.mark` with `quads` takes (a selection of that many lines).
@@ -40,7 +39,7 @@ impl Automation {
             (None, None) if a.get("codes").is_some() => return Err(ToolError::InvalidArgs("codes needs codeSet".into())),
             (None, None) => String::new(),
         };
-        let author = author_of(a)?;
+        let author = self.author_of(a)?;
         let mut style = Style::default_for(&Shape::Redact { quads: Vec::new(), overlay: String::new(), look: Default::default() });
         if let Some(c) = a.color("fill")? {
             style.fill = Some(c);

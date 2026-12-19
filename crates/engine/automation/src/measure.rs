@@ -36,7 +36,7 @@ impl Automation {
             scale,
             style: Style { color: kition_pdf_engine::DeviceColor::Rgb([0.0, 0.47, 0.84]), ..Style::default() },
             label: a.opt_str("label")?.unwrap_or("").into(),
-            author: super::comments::author_of(a)?,
+            author: self.author_of(a)?,
         });
         self.apply(a, edit)
     }
