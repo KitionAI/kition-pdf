@@ -59,12 +59,15 @@ fn an_agents_steps_through_the_editor_take_and_answer_ids() {
         .execute_as("comment.add", json!({ "anchor": { "page": page, "point": { "x": 72, "y": 60 } }, "body": "through the editor" }), &agent)
         .unwrap();
     let id = made["id"].as_str().unwrap_or_else(|| panic!("a made comment answers its id: {made}"));
-    assert!(id.starts_with("comment:"), "{made}");
+    assert!(id.starts_with("thread:"), "a thread's id: {made}");
 
     let listed = doc.execute_as("comment.list", json!({}), &agent).unwrap();
     let thread = listed["threads"].as_array().unwrap().iter().find(|thread| thread["id"] == json!(id)).cloned();
     let thread = thread.unwrap_or_else(|| panic!("the agent reads its comment by the id it was given: {listed}"));
     assert_eq!(thread["anchor"]["page"], json!(page), "{thread}");
+    // Its first comment has an id of its own, the annotation's (`comment:…`).
+    let first = thread["comments"][0]["id"].as_str().unwrap_or_default();
+    assert!(first.starts_with("comment:") && first.strip_prefix("comment:") == id.strip_prefix("thread:"), "{thread}");
 
     let refused = doc.execute_as("file.inspect", json!({}), &agent).unwrap_err();
     assert!(refused.contains("is the editor's") && refused.contains("pdf_inspect"), "{refused}");

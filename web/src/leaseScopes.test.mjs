@@ -55,6 +55,8 @@ test('the table still names the objects an edit touches', () => {
   assert.deepEqual(keys('link.edit', { page: 2, index: 1 }), [object('p2', 'l1')])
   // Typing a comment's text merges by character: no lease.
   assert.deepEqual(keys('comment.edit', { id: 'n1', body: 'more' }), [])
+  // One comment of a thread, by its id in comment.list (`comment:<annotation id>`).
+  assert.deepEqual(keys('comment.edit', { id: 'n1', comment: 'comment:n2', color: { rgb: '#FF0000' } }), [object('p1', 'c2')])
 })
 
 test('lease-free commands take nothing, unless someone else rewrites the file', () => {

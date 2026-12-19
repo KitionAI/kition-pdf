@@ -128,7 +128,7 @@ fn caller_name() -> Value {
 fn comment_ref(mut extra: Value) -> Value {
     if let Some(props) = extra.as_object_mut() {
         props.insert("doc".into(), doc());
-        props.insert("id".into(), json!({ "type": "string", "description": "The thread's id (from comment.list): its annotation's /NM, or for one without, the id the object model gives it." }));
+        props.insert("id".into(), json!({ "type": "string", "description": "The thread's id (from comment.list): its annotation's /NM, or for one without, the id the object model gives it. A reply names no thread." }));
     }
     extra
 }
@@ -168,7 +168,7 @@ fn anchor() -> Value {
 
 /// One comment of a thread: its id (from comment.list's `comments`); the thread's first when absent.
 fn comment_in_thread() -> Value {
-    json!({ "type": "string", "description": "One comment of the thread (its id in comment.list's comments). Default: the thread's first comment." })
+    json!({ "type": "string", "description": "One comment of the thread: its id in comment.list's comments (`comment:…`). Default: the thread's first comment." })
 }
 
 /// Four sides, the named object `{left, top, right, bottom}` (vocabulary: the one way to write four
@@ -822,8 +822,9 @@ pub fn tools() -> Vec<ToolDef> {
             }),
             &["doc"],
         )),
-        t("comment.reply", "Reply to a comment", "Add a reply to a thread; answers the reply's id. `mentions` are the people the body mentions. Undoable.").with(schema(
+        t("comment.reply", "Reply to a comment", "Add a reply to a thread (`comment`: to one of its comments, else to its first); answers the reply's id. `mentions` are the people the body mentions. Undoable.").with(schema(
             comment_ref(json!({
+                "comment": comment_in_thread(),
                 "body": { "type": "string", "minLength": 1 },
                 "mentions": mentions("The people the reply mentions, each where the body says \"@\" + their name; refused otherwise."),
                 "author": { "type": "string" },

@@ -110,7 +110,7 @@ async fn the_guides_start_example_runs_as_written() {
         .output;
     let results: Vec<&Value> = ran["completed"].as_array().unwrap().iter().map(|done| &done["result"]).collect();
     assert_eq!(results.len(), input["steps"].as_array().unwrap().len(), "{ran}");
-    assert!(results[0]["id"].as_str().is_some_and(|id| id.starts_with("comment:")), "the comment's id: {ran}");
+    assert!(results[0]["id"].as_str().is_some_and(|id| id.starts_with("thread:")), "the comment thread's id: {ran}");
     assert!(results[2]["id"].as_str().is_some_and(|id| id.starts_with("page:")), "the new page's id: {ran}");
     assert_eq!(results[5]["id"], "bookmark:Application", "{ran}");
     // What it did: the field filled, the new page first, the page turned, the bookmark there.

@@ -283,17 +283,30 @@ fn link_id_at(objects: &Projection, page: u64, index: u64) -> Option<String> {
     objects.link_at(page, index).map(|(_, link)| projection::link_tool_id(&link.id))
 }
 
-/// A comment's id (`comment:…`) as the tool takes it (the annotation's own id).
-fn comment_bare(value: &Value, param: &str) -> Result<Value, String> {
-    let id = value.as_str().ok_or_else(|| format!("`{param}` is a comment's id (\"comment:…\", as comment.list gives it)"))?;
-    id.strip_prefix(projection::COMMENT_PREFIX)
+/// A thread's id (`thread:…`) as the tool takes it (its annotation's own id).
+fn thread_bare(value: &Value) -> Result<Value, String> {
+    let id = value.as_str().ok_or("`id` is a thread's id (\"thread:…\", as comment.list gives it)")?;
+    id.strip_prefix(projection::THREAD_PREFIX)
         .map(|bare| json!(bare))
-        .ok_or_else(|| format!("`{param}`: {id:?} is no comment's id; a comment's id starts with \"comment:\" (comment.list gives it)"))
+        .ok_or_else(|| format!("`id`: {id:?} is no thread's id; a thread's id starts with \"thread:\" (comment.list gives it), a comment's (\"comment:…\") goes in `comment`"))
+}
+
+/// A comment's id (`comment:…`), which the tool takes as it is.
+fn comment_named(value: &Value) -> Result<Value, String> {
+    match value.as_str() {
+        Some(id) if id.starts_with(projection::COMMENT_PREFIX) => Ok(value.clone()),
+        _ => Err(format!("`comment`: {value} is no comment's id; a comment's id starts with \"comment:\" (comment.list gives it)")),
+    }
 }
 
 /// A comment's id as an agent reads it, of the annotation's own id.
 fn comment_id(bare: &str) -> String {
     projection::comment_tool_id(bare)
+}
+
+/// A thread's id as an agent reads it, of its annotation's own id.
+fn thread_id(bare: &str) -> String {
+    projection::thread_tool_id(bare)
 }
 
 fn bookmark_by_id<'a>(objects: &'a Projection, id: &str) -> Option<&'a BookmarkView> {
@@ -379,10 +392,10 @@ pub(crate) fn params(command: &str, params: Value, objects: &Projection) -> Resu
         }
         convert(&mut map, "pages", "pages", |value| page_numbers(objects, value, "pages").map(|list| json!(list)))?;
     }
-    // A comment and one of its replies are named by `comment:<id>`.
+    // A thread is named by `thread:<id>`, one of its comments by `comment:<id>`.
     if command.starts_with("comment.") {
-        convert(&mut map, "id", "id", |value| comment_bare(value, "id"))?;
-        convert(&mut map, "comment", "comment", |value| comment_bare(value, "comment"))?;
+        convert(&mut map, "id", "id", thread_bare)?;
+        convert(&mut map, "comment", "comment", comment_named)?;
     }
     match command {
         "page.number" => {
@@ -694,12 +707,13 @@ pub(crate) fn deletions(command: &str, params: &Value, objects: &Projection) -> 
         .iter()
         .map(|id| {
             let mut one = json!({ "id": id });
+            // A comment (`comment:…`) of a thread: the thread when it is its first, else that reply.
             if command == "comment.delete"
-                && let Some(reply) = id.as_str().and_then(|id| id.strip_prefix(projection::COMMENT_PREFIX))
-                && objects.thread(reply).is_none()
-                && let Some(thread) = objects.threads.iter().find(|thread| thread.comments.iter().any(|comment| comment.id == reply))
+                && let Some(comment) = id.as_str().and_then(|id| id.strip_prefix(projection::COMMENT_PREFIX))
+                && let Some(thread) = objects.threads.iter().find(|thread| thread.comments.iter().any(|each| each.id == comment))
             {
-                one = json!({ "id": comment_id(&thread.id), "comment": id });
+                one =
+                    if thread.id == comment { json!({ "id": thread_id(&thread.id) }) } else { json!({ "id": thread_id(&thread.id), "comment": id }) };
             }
             json!({ "command": command, "params": one })
         })
@@ -712,9 +726,10 @@ pub(crate) fn deletions(command: &str, params: &Value, objects: &Projection) -> 
 /// longer resolves, so that the guard says the object was `deleted` since the agent's basis.
 pub(crate) fn named_ids(command: &str, params: &Value) -> Vec<String> {
     let mut ids = Vec::new();
+    // A thread (`thread:…`) rests on its annotation, its first comment (`comment:…`).
     let mut push = |value: &Value| {
         if let Some(id) = value.as_str() {
-            ids.push(id.to_owned());
+            ids.push(id.strip_prefix(projection::THREAD_PREFIX).map_or_else(|| id.to_owned(), comment_id));
         }
     };
     for key in ["page", "toPage", "parent", "from", "to"] {
@@ -785,7 +800,7 @@ impl Made {
     pub(crate) fn of(objects: &Projection) -> Self {
         Self {
             pages: objects.pages.iter().map(|view| projection::page_tool_id(&view.id)).collect(),
-            threads: objects.threads.iter().map(|thread| comment_id(&thread.id)).collect(),
+            threads: objects.threads.iter().map(|thread| thread_id(&thread.id)).collect(),
             comments: objects.pages.iter().flat_map(|view| view.comments.iter().map(|comment| comment_id(&comment.id))).collect(),
             links: objects.pages.iter().flat_map(|view| view.links.iter().map(|link| projection::link_tool_id(&link.id))).collect(),
             fields: objects.fields.iter().map(|field| projection::field_tool_id(&field.id)).collect(),
@@ -807,7 +822,7 @@ impl Made {
                 Self::new_ids(&self.pages, ordered(after.pages, objects.pages.iter().map(|view| projection::page_tool_id(&view.id)).collect()))
             }
             "comment.add" | "fillSign.add" | "measure.distance" | "measure.perimeter" | "measure.area" | "file.compareMark" => {
-                Self::new_ids(&self.threads, ordered(after.threads, objects.threads.iter().map(|thread| comment_id(&thread.id)).collect()))
+                Self::new_ids(&self.threads, ordered(after.threads, objects.threads.iter().map(|thread| thread_id(&thread.id)).collect()))
             }
             "comment.reply" => {
                 let order = objects.pages.iter().flat_map(|view| view.comments.iter().map(|comment| comment_id(&comment.id))).collect();
@@ -882,13 +897,9 @@ pub(crate) fn answer(command: &str, answer: Value, asked: &Value, before: Option
             for thread in map.get_mut("threads").and_then(Value::as_array_mut).into_iter().flatten().filter_map(Value::as_object_mut) {
                 thread.remove("page");
                 thread.remove("index");
-                if let Some(id) = thread.get("id").and_then(Value::as_str).map(comment_id) {
+                // The thread `thread:…`; its comments are `comment:…` as the tool lists them.
+                if let Some(id) = thread.get("id").and_then(Value::as_str).map(thread_id) {
                     thread.insert("id".into(), json!(id));
-                }
-                for comment in thread.get_mut("comments").and_then(Value::as_array_mut).into_iter().flatten().filter_map(Value::as_object_mut) {
-                    if let Some(id) = comment.get("id").and_then(Value::as_str).map(comment_id) {
-                        comment.insert("id".into(), json!(id));
-                    }
                 }
                 if let Some(kind) = thread.get("kind").and_then(Value::as_str).map(agent_kind) {
                     thread.insert("kind".into(), json!(kind));
@@ -1298,7 +1309,14 @@ fn agent_schema(command: &str, schema: &mut Map<String, Value>) {
         }
         "comment.delete" => {
             schema.remove("comment");
-            set(schema, "ids", ids_node("The threads, or replies, to delete, by the ids comment.list gives (\"comment:…\").", true));
+            set(
+                schema,
+                "ids",
+                ids_node(
+                    "The threads (\"thread:…\"), or comments (\"comment:…\"; a thread's first deletes the thread), to delete, by the ids comment.list gives.",
+                    true,
+                ),
+            );
             schema.remove("id");
         }
         "image.edit" => {
@@ -1316,13 +1334,13 @@ fn agent_schema(command: &str, schema: &mut Map<String, Value>) {
     }
     if command.starts_with("comment.") && command != "comment.delete" {
         if schema.contains_key("id") {
-            set(schema, "id", id_node("The thread's id (\"comment:…\"), as comment.list gives it."));
+            set(schema, "id", id_node("The thread's id (\"thread:…\"), as comment.list gives it."));
         }
         if schema.contains_key("comment") {
             set(
                 schema,
                 "comment",
-                json!({ "type": "string", "description": "One reply of the thread, by its id in comment.list's comments (\"comment:…\")." }),
+                json!({ "type": "string", "description": "One comment of the thread, by its id in comment.list's comments (\"comment:…\")." }),
             );
         }
     }
@@ -1463,7 +1481,7 @@ const DESCRIPTIONS: &[(&str, &str)] = &[
     ("form.deleteField", "Delete the form field with this id and all its widgets. Undoable."),
     (
         "comment.list",
-        "Every comment thread (an annotation other than links, form widgets, pop-ups and replies) in document order: its id (\"comment:…\"; the comment commands take it), anchor {page (the page's id), point, label, and quote: the text a highlight, underline, strikeout or squiggly line marks, read from the page, at most 200 characters}, resolved, comments (the thread's first comment, then its replies, each with id, author, name, body, created, ISO 8601 UTC, and mentions, the people the body mentions [{person, name, start, length}] in UTF-16 units of the body; author, created and mentions left out when the comment has none), kind (the word comment.add takes; redaction for a redaction mark), frame ({x, y, width, height}), areas (one rectangle per marked line), color and fill (colour objects in the colour space the file writes them in), reviewState, marked and locked. page (a page's id) lists one page's threads only.",
+        "Every comment thread (an annotation other than links, form widgets, pop-ups and replies) in document order: its id (\"thread:…\"; the comment commands take it as `id`), anchor {page (the page's id), point, label, and quote: the text a highlight, underline, strikeout or squiggly line marks, read from the page, at most 200 characters}, resolved, comments (the thread's first comment, then its replies, each with id, author, name, body, created, ISO 8601 UTC, and mentions, the people the body mentions [{person, name, start, length}] in UTF-16 units of the body; author, created and mentions left out when the comment has none), kind (the word comment.add takes; redaction for a redaction mark), frame ({x, y, width, height}), areas (one rectangle per marked line), color and fill (colour objects in the colour space the file writes them in), reviewState, marked and locked. page (a page's id) lists one page's threads only.",
     ),
     (
         "content.list",

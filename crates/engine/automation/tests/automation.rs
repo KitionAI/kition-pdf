@@ -844,11 +844,16 @@ fn comment_threads_follow_kit_common() {
     assert_eq!((thread["anchor"]["page"].as_str(), thread["anchor"]["label"].as_str()), (Some("2"), Some("Page 2")));
     assert_eq!((thread["anchor"]["point"]["x"].as_f64(), thread["anchor"]["point"]["y"].as_f64()), (Some(40.0), Some(30.0)), "{thread}");
     assert_eq!((thread["resolved"].as_bool(), thread["reviewState"].as_str()), (Some(false), None));
+    // The thread's first comment has an id of its own (`comment:` and the annotation's), never the
+    // thread's: the comments part holds each id once.
     let only = &thread["comments"][0];
     assert_eq!(
         (only["id"].as_str(), only["author"].as_str(), only["name"].as_str(), only["body"].as_str()),
-        (Some(first.as_str()), Some("Ada"), Some("Ada"), Some("First"))
+        (Some(format!("comment:{first}").as_str()), Some("Ada"), Some("Ada"), Some("First"))
     );
+    // A comment's id names no thread, and a thread's id no comment.
+    assert!(a.call("comment.resolve", &json!({ "doc": doc, "id": format!("comment:{first}") })).is_err());
+    assert!(a.call("comment.edit", &json!({ "doc": doc, "id": first, "comment": first, "body": "Bare" })).is_err());
     assert!(only["created"].is_string(), "{only}");
 
     // A reply answers its id; it can be edited and deleted as one comment of the thread.
@@ -1028,7 +1033,7 @@ fn nested_replies_stay_in_the_listing() {
     let root_comment = listed["threads"].as_array().unwrap().iter().find(|c| c["comments"][0]["body"] == "ROOT_NOTE").unwrap().clone();
     let direct_id =
         root_comment["comments"].as_array().unwrap()[1..].iter().find(|r| r["body"] == "DIRECT_REPLY").unwrap()["id"].as_str().unwrap().to_string();
-    ok(&mut a, "comment.reply", json!({ "doc": doc, "id": direct_id, "body": "NESTED_REPLY", "author": "C" }));
+    ok(&mut a, "comment.reply", json!({ "doc": doc, "id": root_id, "comment": direct_id, "body": "NESTED_REPLY", "author": "C" }));
     ok(&mut a, "comment.add", json!({ "doc": doc, "page": 1, "kind": "note", "at": [120, 120], "body": "CONTROL_NOTE", "author": "D" }));
 
     let list = ok(&mut a, "comment.list", json!({ "doc": doc }));

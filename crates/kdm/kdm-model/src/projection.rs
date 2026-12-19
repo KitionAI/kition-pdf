@@ -181,7 +181,9 @@ pub struct ThreadComment {
 impl ThreadView {
     /// The thread as the `comment.*` tools answer it: its `id`, `anchor`, `resolved` and
     /// `comments` (each `id`, `author`, `name`, `body`, `created`): the object's fields, with the
-    /// annotation's id as `id`.
+    /// annotation's id as the thread's `id` and each comment's tool id (`comment:<its annotation's
+    /// id>`, [`comment_tool_id`]) as the comment's, so that no comment has its thread's id (the
+    /// comments part holds each id once).
     pub fn tool_json(&self) -> Value {
         let mut out = Map::new();
         out.insert("id".into(), json!(self.id));
@@ -191,8 +193,14 @@ impl ThreadView {
             .iter()
             .map(|comment| {
                 let mut entry = Map::new();
-                entry.insert("id".into(), json!(comment.id));
-                entry.extend(comment.fields.iter().filter(|(key, _)| key.as_str() != "annotation").map(|(key, value)| (key.clone(), value.clone())));
+                entry.insert("id".into(), json!(comment_tool_id(&comment.id)));
+                entry.extend(
+                    comment
+                        .fields
+                        .iter()
+                        .filter(|(key, _)| !matches!(key.as_str(), "annotation" | "id"))
+                        .map(|(key, value)| (key.clone(), value.clone())),
+                );
                 Value::Object(entry)
             })
             .collect();

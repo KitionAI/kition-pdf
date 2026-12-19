@@ -5,7 +5,7 @@
 
 PDF opens, edits and checks `.pdf` files. The one rule: name every page and object by the `id` a
 read answered for it, and write each value as it is read back. A page is `"page:…"` (`pdf_inspect`
-lists them in order); a comment `"comment:…"` (`comment.list`); a link `"link:…"` (`link.list`);
+lists them in order); a comment thread `"thread:…"` and a comment `"comment:…"` (`comment.list`); a link `"link:…"` (`link.list`);
 a field `"field:…"` (`form.listFields`); a bookmark `"bookmark:…"` (`bookmark.list`); page
 content `"paragraph:…"`, `"image:…"`, `"content:…"` (`object.list`). A number is a page's place
 only where a page goes (`page.move`'s `to`, `page.insertBlank`'s `at`, from 1). Unsure of a
@@ -40,8 +40,8 @@ pdf_run {"path": "application.pdf", "basis": "<revision>", "steps": [
 ]}
 ```
 
-A step that makes something answers its `id`: the comment's, the new page's `page:…`,
-`bookmark:Application`.
+A step that makes something answers its `id`: the comment thread's `thread:…`, the new page's
+`page:…`, `bookmark:Application`.
 
 ### When something is wrong
 
@@ -92,9 +92,11 @@ file (an image to place, a PDF to insert, a file to attach) is not offered.
   pages). Every command that names a page takes its id (`page`, `pages`, `toPage`, a comment's
   `anchor.page`), and every answer names pages by id. A page number is a **position**, from 1, only
   where a page goes: `page.move`'s `to` and `page.insertBlank`'s `at`.
-- **Comments and links** are named by `"comment:…"` and `"link:…"`, as `comment.list` and
-  `link.list` give them (their annotation's `/NM` after the prefix). `comment.*` and `link.edit`
-  take it as `id`, `comment.delete` and `link.delete` as `ids`; `comment` names one reply.
+- **Comment threads, comments and links** are named by `"thread:…"`, `"comment:…"` and
+  `"link:…"`, as `comment.list` and `link.list` give them (their annotation's `/NM` after the
+  prefix; a thread's is its first comment's annotation, and the two ids are never the same).
+  `comment.*` take the thread as `id` and one of its comments as `comment`, `link.edit` the link
+  as `id`; `comment.delete` takes threads or comments as `ids`, `link.delete` links.
 - **Who may change a comment:** the person's role (KitCommon CM-C12): one who may only comment
   edits, deletes and moves only their own comments (deleting a reply deletes the replies under
   it, which must be theirs too); a comment's text is changed only by its author, whoever is named
@@ -185,7 +187,7 @@ are the ones the commands take:
 |---|---|---|
 | `Page` (in the root's `pages`, in order) | `page:<id>` | `label`, `width`, `height` (displayed size in points), `rotation`, `boxes` (`media`, `crop`, `bleed`, `trim`, `art`, each a frame), `annotations`, `links` |
 | `Annotation` (a comment's annotation, in its page's `annotations`) | `comment:<id>`, as `comment.list` gives it | `kind`, `body`, `author` (the person's identity, else the name), `name`, `modified`, `frame`, `color`, `fill`, `opacity`, `strokeWidth`, `locked`, `reviewState`, `marked`, `replyTo` (a `comment:…`), `state` |
-| `CommentThread` (in the root's `comments`) | `thread:<id of its annotation>` | `anchor` (`page`, the page's id, `point` and `label`), `resolved`, `comments`, `annotation` (the `comment:…` the comment commands take) |
+| `CommentThread` (in the root's `comments`) | `thread:<id of its annotation>` | `anchor` (`page`, the page's id, `point` and `label`), `resolved`, `comments`, `annotation` (its first comment's annotation, `comment:…`); the comment commands take the thread's id, `thread:…`, as `id` |
 | `Comment` (in its thread's `comments`; a part of its thread) | none of its own | `author`, `name`, `body`, `created`, `mentions` (each left out when the file has none), `annotation` |
 | `Link` (in its page's `links`) | `link:<id>`, as `link.list` gives it | `frame`, one of `url`, `toPage` (the page's id) and `other` (another action), `border`, `color`, `strokeWidth`, `highlight` |
 | `Field` (in the root's `fields`) | `field:<id>` | `name` (fully qualified), `kind`, `value`, `default`, `readOnly`, `required` and the flags of its kind (as `form.listFields` reads them), `maxLength`, `options`, `tooltip`, `appearance`, `align`, `actions`, `widgets` (each `page`, `frame`, `state`, `onState`, `locked`, `hidden`, `rotation`) |

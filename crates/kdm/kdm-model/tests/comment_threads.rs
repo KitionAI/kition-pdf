@@ -86,9 +86,9 @@ fn threads_hold_the_annotation_its_replies_and_the_last_review_state() {
                 "anchor": { "page": "page:p3", "point": { "x": 72, "y": 72 }, "label": "Page 1" },
                 "resolved": true,
                 "comments": [
-                    { "id": "hl", "author": "user:ada", "name": "Ada", "body": "Check this", "created": "2026-11-20T09:00:00Z" },
-                    { "id": "r1", "author": "Bob", "name": "Bob", "body": "Agreed", "created": "2026-11-20T11:30:00Z" },
-                    { "id": "r2", "author": "Ada", "name": "Ada", "body": "Thanks", "created": "2026-11-21T00:00:00Z" }
+                    { "id": "comment:hl", "author": "user:ada", "name": "Ada", "body": "Check this", "created": "2026-11-20T09:00:00Z" },
+                    { "id": "comment:r1", "author": "Bob", "name": "Bob", "body": "Agreed", "created": "2026-11-20T11:30:00Z" },
+                    { "id": "comment:r2", "author": "Ada", "name": "Ada", "body": "Thanks", "created": "2026-11-21T00:00:00Z" }
                 ]
             },
             {
@@ -96,7 +96,7 @@ fn threads_hold_the_annotation_its_replies_and_the_last_review_state() {
                 "anchor": { "page": "page:p3", "point": { "x": 300, "y": 272 }, "label": "Page 1" },
                 "resolved": false,
                 "comments": [
-                    { "id": "n1", "author": "Cy", "name": "Cy", "body": "A note", "created": "2026-11-21T13:30:00Z" }
+                    { "id": "comment:n1", "author": "Cy", "name": "Cy", "body": "A note", "created": "2026-11-21T13:30:00Z" }
                 ]
             },
             {
@@ -104,7 +104,7 @@ fn threads_hold_the_annotation_its_replies_and_the_last_review_state() {
                 "anchor": { "page": "page:p3", "point": { "x": 100, "y": 642 }, "label": "Page 1" },
                 "resolved": false,
                 "comments": [
-                    { "id": "a16", "body": "" }
+                    { "id": "comment:a16", "body": "" }
                 ]
             },
             {
@@ -112,7 +112,7 @@ fn threads_hold_the_annotation_its_replies_and_the_last_review_state() {
                 "anchor": { "page": "page:p4", "point": { "x": 50, "y": 100 }, "label": "Page 2" },
                 "resolved": false,
                 "comments": [
-                    { "id": "p2", "body": "Turned", "created": "2026-01-01T00:00:00Z" }
+                    { "id": "comment:p2", "body": "Turned", "created": "2026-01-01T00:00:00Z" }
                 ]
             }
         ])

@@ -34,7 +34,8 @@ fn duplicated_pages_store_fresh_annotation_names() {
     for thread in threads {
         // The thread's own comment, then its one reply.
         assert_eq!(thread["comments"].as_array().unwrap().len(), 2);
-        let reply = thread["comments"][1]["id"].as_str().unwrap();
+        // A comment is listed as `comment:` and its annotation's id.
+        let reply = thread["comments"][1]["id"].as_str().unwrap().strip_prefix("comment:").unwrap();
         let (page, _, _) = objects.comment(reply).unwrap();
         assert_eq!(json!(page + 1), thread["page"]);
         assert_eq!(thread["comments"][1]["body"], "reply");

@@ -369,17 +369,40 @@ impl Automation {
         Ok((c.page, c.index))
     }
 
-    /// The (0-based page, index) of the thread a comment tool call names by `id`.
+    /// The (0-based page, index) of the thread a comment tool call names by `id`: the id
+    /// `comment.list` gives a thread (its annotation's id). A reply names no thread.
     fn comment_target(&self, a: &Args) -> Result<(usize, usize)> {
-        self.comment_by_id(a, a.str("id")?)
+        self.thread_by_id(a, a.str("id")?)
+    }
+
+    /// The (0-based page, index) of the thread with this id ([`Self::comment_by_id`]): an
+    /// annotation that replies to none.
+    fn thread_by_id(&self, a: &Args, id: &str) -> Result<(usize, usize)> {
+        let (page, index) = self.comment_by_id(a, id)?;
+        let reply = self.comments(a)?.iter().any(|c| c.page == page && c.index == index && c.in_reply_to.is_some());
+        if reply {
+            return Err(failed(format!(
+                "{id:?} is a reply, not a thread: `id` names a thread as comment.list gives it, `comment` one of its comments"
+            )));
+        }
+        Ok((page, index))
+    }
+
+    /// The annotation id of the comment a call's `comment` names: the id `comment.list` gives a
+    /// comment (`comment:<its annotation's id>`); `None` without one.
+    fn comment_param<'a>(a: &'a Args) -> Result<Option<&'a str>> {
+        let Some(comment) = a.opt_str("comment")? else { return Ok(None) };
+        comment.strip_prefix(kition_pdf_engine::projection::COMMENT_PREFIX).map(Some).ok_or_else(|| {
+            ToolError::InvalidArgs(format!("`comment`: {comment:?} is no comment's id; a comment is named `comment:…`, as comment.list gives it"))
+        })
     }
 
     /// The (0-based page, index) of the comment `comment` names in the thread `id` names: the
-    /// thread's own annotation when `comment` is absent (or is the thread's id), else a reply under
-    /// it at any depth.
+    /// thread's own annotation when `comment` is absent (or is the thread's first comment), else a
+    /// reply under it at any depth.
     fn comment_in_thread(&self, a: &Args) -> Result<(usize, usize)> {
         let thread = self.comment_target(a)?;
-        let Some(comment) = a.opt_str("comment")?.filter(|c| Some(*c) != a.opt_str("id").ok().flatten()) else { return Ok(thread) };
+        let Some(comment) = Self::comment_param(a)?.filter(|c| Some(*c) != a.opt_str("id").ok().flatten()) else { return Ok(thread) };
         let target = self.comment_by_id(a, comment)?;
         let all = self.comments(a)?;
         let at = |(page, index): (usize, usize)| all.iter().find(|c| c.page == page && c.index == index);
@@ -538,7 +561,7 @@ impl Automation {
         let id = a.opt_str("id")?;
         let at = match id {
             Some(id) => {
-                let (page, index) = self.comment_by_id(a, id)?;
+                let (page, index) = self.thread_by_id(a, id)?;
                 Some(
                     threads
                         .iter()
@@ -912,15 +935,18 @@ impl Automation {
         self.apply(a, Edit::AddAnnotation(NewAnnotation { page, shape, style, contents, author }))
     }
 
+    /// `comment.reply`: a reply to the thread `id` names, under the comment `comment` names (a
+    /// reply to a reply, `/IRT` to it) or else under the thread's first.
     pub(crate) fn comment_reply(&mut self, a: &Args) -> Result<Value> {
-        let (page, index) = self.comment_target(a)?;
+        let (page, index) = self.comment_in_thread(a)?;
         let author = author_of(a)?;
         let text = a.str("body")?.to_string();
         let mentions = mentions_param(a, Some(&text))?.unwrap_or_default();
         let before = self.comment_names(a)?;
         let mut out = self.apply(a, with_mentions(Edit::ReplyToAnnotation { page, index, text, author }, mentions))?;
+        // The reply by the id comment.list gives a comment.
         let added = self.added_since(a, &before, |c| c.page == page && c.in_reply_to.is_some())?;
-        out["comment"] = json!({ "id": added.map(|c| c.0) });
+        out["comment"] = json!({ "id": added.map(|c| kition_pdf_engine::projection::comment_tool_id(&c.0)) });
         Ok(out)
     }
 
@@ -1209,7 +1235,7 @@ impl Automation {
             return Ok(());
         }
         let all = self.comments(a)?;
-        let reply = a.opt_str("comment")?.filter(|c| Some(*c) != a.opt_str("id").ok().flatten());
+        let reply = Self::comment_param(a)?.filter(|c| Some(*c) != a.opt_str("id").ok().flatten());
         let targets: Vec<&Annotation> = if command == "comment.edit" {
             let (page, index) = self.comment_in_thread(a)?;
             all.iter().filter(|c| c.page == page && c.index == index).collect()

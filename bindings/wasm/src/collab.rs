@@ -340,7 +340,8 @@ pub(crate) fn decode_blobs(bytes: &[u8]) -> Result<MemoryBlobs, String> {
 /// `model.describe` and `model.batch` headless through `kition_kit::session::model::Exchange`,
 /// and `model.open`, `model.import` and `model.export` with the blobs the changes reference.
 /// The comments as a `mirror` comments part matches them (Kit UI protocol UI-R8): by the id
-/// `comment.list` gives (the annotation's `/NM`). The file holds the comments; the part gives back
+/// `comment.list` gives a comment (`comment:` and the annotation's `/NM`; its thread is the bare
+/// `/NM`). The file holds the comments; the part gives back
 /// only the authors' and mentioned people's user ids, which a PDF Kition writes holds no place for:
 /// the session keeps them ([`kition_pdf_engine::Document::comment_ids`]).
 impl kition_kit::comments::OwnComments for PdfDocument {
@@ -362,9 +363,10 @@ impl kition_kit::comments::OwnComments for PdfDocument {
             .collect();
         for restored in restorations {
             let body = bodies.get(&restored.id).map(String::as_str).unwrap_or_default();
+            let Some(annotation) = restored.id.strip_prefix(kition_pdf_engine::projection::COMMENT_PREFIX) else { continue };
             self.auto
                 .session_mut()
-                .restore_comment_ids(self.id, &restored.id, body, restored.author.as_deref(), restored.mentions.clone())
+                .restore_comment_ids(self.id, annotation, body, restored.author.as_deref(), restored.mentions.clone())
                 .map_err(engine_error)?;
         }
         Ok(())
@@ -788,7 +790,7 @@ mod tests {
     fn listed_id(doc: &mut PdfDocument, text: &str) -> String {
         let listed = doc.execute_for_agent("comment.list", json!({})).unwrap();
         let found = listed["threads"].as_array().unwrap().iter().find(|comment| comment["comments"][0]["body"] == text).cloned();
-        found.and_then(|comment| comment["id"].as_str().map(str::to_owned)).unwrap_or_else(|| panic!("no comment {text}: {listed}"))
+        found.and_then(|thread| thread["comments"][0]["id"].as_str().map(str::to_owned)).unwrap_or_else(|| panic!("no comment {text}: {listed}"))
     }
 
     /// A reply names the comment's KDM object by its tool id (its `/NM`, what `comment.list` and

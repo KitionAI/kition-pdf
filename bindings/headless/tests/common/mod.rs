@@ -332,18 +332,27 @@ pub fn as_agent(doc: &PdfDocument, step: &Value) -> Value {
         }
         _ => {}
     }
-    // A comment and a link are `comment:<id>` and `link:<id>`.
+    // A thread is `thread:<id>`, a comment and a link `comment:<id>` and `link:<id>`; a thread
+    // the test names by its annotation (`comment:<id>`) is that annotation's thread.
     let prefixed = |prefix: &str, id: &mut Value| {
         if let Some(bare) = id.as_str().filter(|id| !id.starts_with(prefix)) {
             *id = json!(format!("{prefix}{bare}"));
         }
     };
-    if command.starts_with("comment.") {
-        for key in ["id", "comment"] {
-            if let Some(id) = params.get_mut(key) {
-                prefixed("comment:", id);
-            }
+    let thread = |id: &mut Value| {
+        if let Some(bare) = id.as_str().and_then(|id| id.strip_prefix("comment:")).map(str::to_owned) {
+            *id = json!(bare);
         }
+        prefixed("thread:", id);
+    };
+    if command.starts_with("comment.") {
+        if let Some(id) = params.get_mut("id") {
+            thread(id);
+        }
+        if let Some(id) = params.get_mut("comment") {
+            prefixed("comment:", id);
+        }
+        // Several deleted at once are named by their comments (a thread by its first).
         for id in params.get_mut("ids").and_then(Value::as_array_mut).into_iter().flatten() {
             prefixed("comment:", id);
         }
