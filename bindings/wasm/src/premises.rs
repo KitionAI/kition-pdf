@@ -263,7 +263,7 @@ pub fn evaluate(bytes: &Arc<Vec<u8>>, region: &Value) -> Result<Vec<Value>, Stri
 }
 
 /// Whether object numbers cannot prove which page is which between `then` and `now`: the two
-/// files share no complete revision. An incremental save (this kit's, a replica's, another
+/// files share no complete revision. An incremental save (this kit's, a KDM state's, another
 /// program's) appends to the file it opened and never numbers its objects again, so two states
 /// that descend from one saved revision (equal bytes up to the end of a revision both have) give
 /// each number one lineage. A program that writes the file anew shares no revision with it.

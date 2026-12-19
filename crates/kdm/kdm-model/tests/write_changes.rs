@@ -17,7 +17,7 @@ fn changed(before: &kition_pdf_cos::Document, after: &kition_pdf_cos::Document) 
 fn adding_a_comment_writes_only_its_new_overlay_entries() {
     let mut a = first(&fixture(3));
     let before = a.document().clone();
-    let entries_before = a.replica().map_entries(&root_id(), "overlay").unwrap_or_default().len();
+    let entries_before = a.kdm_state().map_entries(&root_id(), "overlay").unwrap_or_default().len();
     assert_eq!(edit(&mut a, |doc| add_note(doc, 1, "hello")), 1, "one undo step");
     let after = a.document().clone();
     let expected: BTreeSet<String> = changed(&before, &after).into_iter().map(|n| a.model().ids().known_key(n).unwrap_or_default()).collect();
@@ -32,7 +32,7 @@ fn adding_a_comment_writes_only_its_new_overlay_entries() {
     assert!(written.contains(&page.num.to_string()), "the page is written under its own number");
     assert!(written.iter().filter(|k| kdm_model::base_number(k).is_none()).count() >= 1, "the added note has a key of its own");
     assert!(written.iter().all(|k| kdm_model::base_number(k).is_none_or(|n| n <= base_max)));
-    let entries_after = a.replica().map_entries(&root_id(), "overlay").unwrap_or_default().len();
+    let entries_after = a.kdm_state().map_entries(&root_id(), "overlay").unwrap_or_default().len();
     assert_eq!(entries_after, entries_before + written.len());
 }
 
@@ -62,7 +62,7 @@ fn a_full_rewrite_is_a_rebase_with_a_new_base_and_an_empty_overlay() {
     edit(&mut a, |doc| add_note(doc, 0, "folded in"));
     assert_eq!(replace(&mut a, rewritten), 1, "a rebase is one undo step");
     assert!(a.last_written().rebased);
-    assert!(a.replica().map_entries(&root_id(), "overlay").unwrap_or_default().is_empty(), "the overlay is cleared");
+    assert!(a.kdm_state().map_entries(&root_id(), "overlay").unwrap_or_default().is_empty(), "the overlay is cleared");
     assert!(!a.document().is_modified());
     assert_eq!(common::comments(a.document()), [(0, "folded in".to_string())], "the edit is in the new base");
     // Undoing the rebase brings back the old base and its overlay.

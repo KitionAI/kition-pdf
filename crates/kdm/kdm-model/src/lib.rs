@@ -1,8 +1,8 @@
-//! Bridges Kition PDF's COS document ([`kition_pdf_cos::Document`]) to a `kit.pdf` KDM replica.
+//! Bridges Kition PDF's COS document ([`kition_pdf_cos::Document`]) to a `kit.pdf` KDM state.
 //!
 //! A PDF has no typed model to merge field by field: its object graph *is* the model, and an
 //! edit is a set of changed indirect objects over the file as it was opened (the COS overlay).
-//! The replica holds exactly that (`model/schema.json`, one `Pdf` object):
+//! The KDM state holds exactly that (`model/schema.json`, one `Pdf` object):
 //!
 //! - `base`: the file the overlay applies to, as a blob (the PDF as opened, or as last rewritten
 //!   in full);
@@ -21,14 +21,14 @@
 //! **Rebases.** An edit that rewrites the file in full (applying redactions, changing security,
 //! sanitizing, repairing, a signature) renumbers every object, so it becomes a *rebase*
 //! ([`rebase`]): the rewritten bytes are a new base of a new epoch, and the overlay is cleared.
-//! The replica's changes apply in one order, and a draft made against an older base (or one that
+//! The KDM state's changes apply in one order, and a draft made against an older base (or one that
 //! rewrote the file while the document was edited) is refused ([`PdfSession::merged_state`]);
 //! only an undo or redo of one scope's full rewrite under the other scope's later edits leaves
 //! entries of another base, which the repair ([`KitModel::validate`]) deletes, counted
 //! ([`PdfSession::dropped`]).
 //!
 //! **What is not replicated.** Saving incrementally appends the overlay to the file, but the
-//! replica keeps its base: the saved file is the same document, and an undo past the save still
+//! KDM state keeps its base: the saved file is the same document, and an undo past the save still
 //! finds what it undoes ([`PdfSession::adopt_local`]). The renderer, the canvas backdrop and the
 //! layer (optional content) and hide-comments view toggles are each person's own. Passwords are
 //! never replicated: a peer opens a protected base with its own.
@@ -54,7 +54,7 @@ mod write;
 use std::collections::BTreeSet;
 use std::sync::Arc;
 
-use kition_kit::kdm::{ActorId, KdmError, ObjectId, Origin, Replica, Schema, Tx};
+use kition_kit::kdm::{ActorId, KdmError, KdmState, ObjectId, Origin, Schema, Tx};
 use kition_kit::session::{BlobSink, BlobSource, Damage, KitError, KitModel};
 use kition_pdf_cos::Document;
 
@@ -77,7 +77,7 @@ pub const PDF_MIME: &str = "application/pdf";
 /// The overlay key of the trailer.
 pub const TRAILER: &str = "trailer";
 
-/// The `Pdf` object's id: one per replica, minted by [`write_document`] with
+/// The `Pdf` object's id: one per KDM state, minted by [`write_document`] with
 /// [`Tx::create_with_id`], so every reader finds it without an index.
 pub fn root_id() -> ObjectId {
     ObjectId::from_string("pdf")
@@ -96,9 +96,9 @@ pub fn same_bytes(a: &Arc<Vec<u8>>, b: &Arc<Vec<u8>>) -> bool {
     Arc::ptr_eq(a, b) || (a.len() == b.len() && a.as_slice() == b.as_slice())
 }
 
-/// The view `doc` (over `pristine`, numbered by `ids`) as replicas compare it: the base's hash,
+/// The view `doc` (over `pristine`, numbered by `ids`) as KDM states compare it: the base's hash,
 /// and every edited object and the trailer under its overlay key, references written as keys.
-/// Equal on replicas that converged, whatever numbers each gave the objects added since the base.
+/// Equal on KDM states that converged, whatever numbers each gave the objects added since the base.
 pub fn canonical(doc: &Document, pristine: &Document, ids: &Ids) -> serde_json::Value {
     let mut scratch = kition_kit::session::MemoryBlobs::default();
     let mut objects = serde_json::Map::new();
@@ -128,12 +128,12 @@ pub fn decode(bytes: &[u8], password: Option<&str>) -> Result<Document> {
     Document::open_with_password(Arc::new(bytes.to_vec()), password).map_err(kit_err)
 }
 
-/// The engine's view of a `kit.pdf` replica: the COS document, its base opened afresh, and the
+/// The engine's view of a `kit.pdf` KDM state: the COS document, its base opened afresh, and the
 /// numbering of objects added since the base ([`Ids`]).
 pub struct PdfModel {
     /// The view: the base with the overlay applied.
     pub doc: Document,
-    /// The replica's base, opened afresh (no edits): shares the view's bytes.
+    /// The KDM state's base, opened afresh (no edits): shares the view's bytes.
     pristine: Document,
     ids: Ids,
     bases: Bases,
@@ -153,11 +153,11 @@ impl PdfModel {
         Self { doc, pristine, ids, bases, password }
     }
 
-    /// Reads `replica` as a view, opening a protected base with `password`.
-    pub fn read(replica: &Replica, blobs: &dyn BlobSource, password: Option<&str>) -> Result<Self> {
-        let mut ids = Ids::new(replica.actor().get());
+    /// Reads `kdm_state` as a view, opening a protected base with `password`.
+    pub fn read(kdm_state: &KdmState, blobs: &dyn BlobSource, password: Option<&str>) -> Result<Self> {
+        let mut ids = Ids::new(kdm_state.actor().get());
         let mut bases = Bases::default();
-        let (doc, pristine) = read_document(replica, blobs, &mut bases, &mut ids, password).map_err(kit_err)?;
+        let (doc, pristine) = read_document(kdm_state, blobs, &mut bases, &mut ids, password).map_err(kit_err)?;
         Ok(Self { doc, pristine, ids, bases, password: password.map(str::to_owned) })
     }
 
@@ -165,7 +165,7 @@ impl PdfModel {
         &self.ids
     }
 
-    /// The replica's base, opened afresh.
+    /// The KDM state's base, opened afresh.
     pub fn pristine(&self) -> &Document {
         &self.pristine
     }
@@ -196,9 +196,9 @@ impl PdfModel {
         self.ids = ids;
     }
 
-    fn reload(&mut self, replica: &Replica, blobs: &dyn BlobSource) -> Result<()> {
+    fn reload(&mut self, kdm_state: &KdmState, blobs: &dyn BlobSource) -> Result<()> {
         let mut ids = self.ids.clone();
-        let (doc, pristine) = read_document(replica, blobs, &mut self.bases, &mut ids, self.password.as_deref()).map_err(kit_err)?;
+        let (doc, pristine) = read_document(kdm_state, blobs, &mut self.bases, &mut ids, self.password.as_deref()).map_err(kit_err)?;
         self.doc = doc;
         self.pristine = pristine;
         self.ids = ids;
@@ -212,13 +212,13 @@ impl KitModel for PdfModel {
         Arc::new(Schema::parse(SCHEMA).expect("model/schema.json is a fixed, tested file"))
     }
 
-    fn load(replica: &Replica, blobs: &dyn BlobSource) -> Result<Self> {
-        Self::read(replica, blobs, None)
+    fn load(kdm_state: &KdmState, blobs: &dyn BlobSource) -> Result<Self> {
+        Self::read(kdm_state, blobs, None)
     }
 
     /// Reloads the view (the base stays open; only the overlay is read again).
-    fn apply(&mut self, replica: &Replica, _changed: &BTreeSet<ObjectId>, blobs: &dyn BlobSource) -> Result<Damage> {
-        self.reload(replica, blobs)?;
+    fn apply(&mut self, kdm_state: &KdmState, _changed: &BTreeSet<ObjectId>, blobs: &dyn BlobSource) -> Result<Damage> {
+        self.reload(kdm_state, blobs)?;
         Ok(Damage::Full)
     }
 
@@ -226,21 +226,21 @@ impl KitModel for PdfModel {
         validate::validate(tx, changed).map_err(kit_err)
     }
 
-    fn import(_name: &str, bytes: &[u8], blobs: &mut dyn BlobSink, actor: ActorId) -> Result<Replica> {
+    fn import(_name: &str, bytes: &[u8], blobs: &mut dyn BlobSink, actor: ActorId) -> Result<KdmState> {
         let doc = decode(bytes, None)?;
         let mut ids = Ids::new(actor.get());
         let doc_id = identity::of(&doc);
-        let (replica, _) =
-            Replica::create_with(Self::schema(), doc_id, actor, &Origin::system("import"), |tx| write_document(tx, &doc, &doc, &mut ids, blobs))
+        let (kdm_state, _) =
+            KdmState::create_with(Self::schema(), doc_id, actor, &Origin::system("import"), |tx| write_document(tx, &doc, &doc, &mut ids, blobs))
                 .map_err(kit_err)?;
-        Ok(replica)
+        Ok(kdm_state)
     }
 
     /// The view saved incrementally on its base (a full rewrite when the view needs one).
-    /// A file that carries no document id yet gets the replica's (`identity`).
-    fn export(&self, replica: &Replica, _name: &str, _blobs: &dyn BlobSource) -> Result<Vec<u8>> {
+    /// A file that carries no document id yet gets the KDM state's (`identity`).
+    fn export(&self, kdm_state: &KdmState, _name: &str, _blobs: &dyn BlobSource) -> Result<Vec<u8>> {
         if self.doc.is_modified() || !write::same_trailer(self.doc.trailer(), self.pristine.trailer()) {
-            let opts = kition_pdf_cos::SaveOptions { doc_id: identity::to_write(&self.doc, replica.doc_id()), ..Default::default() };
+            let opts = kition_pdf_cos::SaveOptions { doc_id: identity::to_write(&self.doc, kdm_state.doc_id()), ..Default::default() };
             kition_pdf_cos::write_incremental(&self.doc, &opts).map_err(kit_err)
         } else {
             Ok(self.doc.bytes().to_vec())

@@ -5,8 +5,8 @@
 //! so two peers adding to one list at once each write the whole list, and the merge keeps one
 //! (last writer wins): the other's objects arrive, but nothing lists them. Two comments on one
 //! page, two pages inserted, two form fields added would lose one. The view repairs that as it
-//! is read ([`repair`]), the same on every replica: an object added since the base that its list
-//! does not hold is appended to it, in a fixed order (by the adding replica, then the order it
+//! is read ([`repair`]), the same on every KDM state: an object added since the base that its list
+//! does not hold is appended to it, in a fixed order (by the adding KDM state, then the order it
 //! added them), and a page tree's `/Count`s follow.
 //!
 //! What belongs where ([`holders`]):
@@ -204,7 +204,7 @@ pub(crate) fn detached(doc: &Document, nums: impl IntoIterator<Item = u32>) -> H
     out.into_iter().map(|(num, marks)| (num, marks.into_iter().collect())).collect()
 }
 
-/// The order repaired objects are appended in: by the adding replica, then its counter.
+/// The order repaired objects are appended in: by the adding KDM state, then its counter.
 fn order(key: &str) -> (&str, u64, &str) {
     match key.split_once('.') {
         Some((actor, n)) => (actor, n.parse().unwrap_or(u64::MAX), key),

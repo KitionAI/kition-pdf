@@ -64,7 +64,7 @@ capability check as a complete save transaction.
 `save_with_flatten(id, full, path, write)` prepares the edit, exact saved bytes,
 reopened graph and derived view before calling the synchronous atomic writer.
 Returned preparation or writer errors leave live editing state, history and the
-replica unchanged. Success retains the original replica and existing save/history
+KDM state unchanged. Success retains the original KDM state and existing save/history
 semantics. Incremental history is covered by actual-content tests; full rewrites
 still have the existing history epoch limitation. This method does not replace
 history with whole-document snapshots.

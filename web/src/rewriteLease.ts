@@ -2,7 +2,7 @@ import type { KitLeases } from '@kition/sdk/editor'
 
 /**
  * An edit that rewrites the whole file (applying redactions, sanitizing, adding or removing
- * security) renumbers every object, so the replica records it as a rebase onto a new file. An
+ * security) renumbers every object, so the KDM state records it as a rebase onto a new file. An
  * edit made on the old file cannot apply to the new one: the document's changes apply in one
  * order, and a draft made before the rewrite is refused when it would merge, saying why (Kition
  * platform, M21 and M22). So the editor takes the lease on the whole document (`*`) through its

@@ -2,7 +2,7 @@ format: 1
 id: regressions/issue-pdf-dropped-edits-shown
 feature: pdf.collab.drafts
 intent: >-
-  The one way edits of another base still reach the replica: the person undoes a full rewrite
+  The one way edits of another base still reach the KDM state: the person undoes a full rewrite
   (sanitizing) under an agent's later comment. The old base comes back with the person's comment,
   the agent's comment goes, and the document counts every entry it wrote (kdmDropped); the editor
   tells the person when that count grows, which it never read before (case

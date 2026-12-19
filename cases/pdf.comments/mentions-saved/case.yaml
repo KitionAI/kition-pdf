@@ -2,7 +2,7 @@ format: 1
 id: pdf.comments/mentions-saved
 feature: pdf.comments
 intent: >-
-  A .pdf keeps the people its comments mention: the body stays the plain "@Name" in /Contents, which any reader shows, and the people and their ranges are the annotation's private key /KitionMentions, which a reader that does not know it ignores (ISO 32000-2 7.3.7). Saving and opening again gives the same mentions, in comment.list and in the replica's shared Comment objects; a mention whose text no longer says "@" + its name (another program changed the text) is dropped when the file is read.
+  A .pdf keeps the people its comments mention: the body stays the plain "@Name" in /Contents, which any reader shows, and the people and their ranges are the annotation's private key /KitionMentions, which a reader that does not know it ignores (ISO 32000-2 7.3.7). Saving and opening again gives the same mentions, in comment.list and in the KDM state's shared Comment objects; a mention whose text no longer says "@" + its name (another program changed the text) is dropped when the file is read.
 layer: gate
 dimension: conversion
 source: { kind: synthetic, from: bindings/wasm/tests/comment_mentions.rs, license: owned }

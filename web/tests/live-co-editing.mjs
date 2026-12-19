@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
-import { Replica, parseSchema } from '@kition/sdk/kdm'
+import { KdmState, parseSchema } from '@kition/sdk/kdm'
 import { openHand, FILE } from './hand/harness.mjs'
 import { handPdf, MARKS } from './hand/fixture.mjs'
 
@@ -12,7 +12,7 @@ const ada = { name: 'Ada', principal: 'peer-ada', color: '#bd4776' }
 const held = scope => ({ scope, holder: { self: false, principalId: ada.principal, name: ada.name, color: ada.color } })
 const peers = (peer, leases) => page.evaluate(([peer, leases]) => window.devHost.setPeers(peer, leases), [peer, leases])
 const remote = (cmd, params) => page.evaluate(([cmd, params]) => window.remoteEdit(cmd, params), [cmd, params])
-const version = () => page.evaluate(async () => Array.from(new Uint8Array(await window.devHost.connection().replica.version())))
+const version = () => page.evaluate(async () => Array.from(new Uint8Array(await window.devHost.connection().kdmState.version())))
 const outputs = () => page.evaluate(async () => {
   const { ai } = window.devHost.connection()
   return [(await ai.preview(96)).png, (await ai.run([{ command: 'file.print', params: {} }], false, { origin: 'system' })).completed[0].result.data]
@@ -24,7 +24,7 @@ try {
     const original = MessagePort.prototype.postMessage
     MessagePort.prototype.postMessage = function (message, ...rest) {
       if (['host/leaseAcquire', 'host/leaseRelease'].includes(message?.method)) window.leaseMessages.push([message.method, message.params.scope])
-      if (message?.method === 'replica/changed') window.changed++
+      if (message?.method === 'kdmState/changed') window.changed++
       return original.call(this, message, ...rest)
     }
   })
@@ -32,25 +32,25 @@ try {
   const saved = await page.evaluate(async file => {
     const c = window.devHost.connection()
     await c.save()
-    const pair = window.devHost.history.replica(file)
+    const pair = window.devHost.history.kdmState(file)
     await window.devHost.reopenChanged(window.devHost.files.get(file).bytes.slice(0))
     return Array.from(new Uint8Array(pair.snapshot))
   }, FILE)
   await h.settle()
   assert.equal(await frame().evaluate(() => window.changed), 0, 'matching pair emits no change')
-  const replica = Replica.load(schema, new Uint8Array(saved))
-  const id = replica.objectsOfType('Annotation').find(o => replica.get(o, 'id') === MARKS.note.id)
-  const parent = replica.objectsOfType('Page').find(p => replica.list(p, 'annotations').includes(id))
+  const kdmState = KdmState.load(schema, new Uint8Array(saved))
+  const id = kdmState.objectsOfType('Annotation').find(o => kdmState.get(o, 'id') === MARKS.note.id)
+  const parent = kdmState.objectsOfType('Page').find(p => kdmState.list(p, 'annotations').includes(id))
   assert(id && parent)
   const scope = JSON.stringify({ type: 'object', page: parent, id })
   const pageScope = JSON.stringify({ type: 'page', page: parent })
   await page.evaluate(async file => {
     const c = window.devHost.connection()
     await c.live.start(0)
-    const { snapshot, blobs } = window.devHost.history.replica(file)
+    const { snapshot, blobs } = window.devHost.history.kdmState(file)
     const mod = await import('/engine/kition_pdf_kit.js')
     await mod.default()
-    const other = mod.PdfDocument.openWithReplica(file, new Uint8Array(), new Uint8Array(snapshot), new Uint8Array(blobs))
+    const other = mod.PdfDocument.openWithKdmState(file, new Uint8Array(), new Uint8Array(snapshot), new Uint8Array(blobs))
     other.startLive(0n)
     let seq = 0
     window.remoteEdit = async (cmd, params) => {
@@ -159,7 +159,7 @@ try {
   await field.waitFor({ state: 'detached' })
   assert(await h.until(() => kit.getByTestId('pdf-comment-outline').count().then(n => n === 0)))
   const form = kit.getByTestId('pdf-page-field-observer')
-  const formId = replica.objectsOfType('Field').find(o => replica.get(o, 'name') === 'observer')
+  const formId = kdmState.objectsOfType('Field').find(o => kdmState.get(o, 'name') === 'observer')
   const formScope = JSON.stringify({ type: 'object', page: parent, id: formId })
   const requested = method => frame().evaluate(([method, scope]) => window.leaseMessages.some(([m,s]) => m === method && scope === s), [method, formScope])
   await peers([], [held(pageScope)])

@@ -8,7 +8,7 @@ use kition_pdf_kit::PdfDocument;
 use serde_json::{Value, json};
 
 fn kit() -> Headless<PdfDocument> {
-    Headless::with_replica_port(KitInfo::from_manifest(include_str!("../../../kit.json"), &[], kition_pdf_kit::EDITOR_STATE).unwrap())
+    Headless::with_kdm_state_port(KitInfo::from_manifest(include_str!("../../../kit.json"), &[], kition_pdf_kit::EDITOR_STATE).unwrap())
 }
 
 const BASE64: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
@@ -101,7 +101,7 @@ fn opens_a_room_without_a_file_and_imports_exports_and_saves_it() {
     assert_eq!(seen, ["from a person", "from the server"]);
     let everything = kit.model("model.export", json!({ "documentId": id })).unwrap();
     let mut joined =
-        PdfDocument::open_with_replica("Report.pdf", &[], &decode(everything["changes"].as_str().unwrap()), &peer.blobs().unwrap()).unwrap();
+        PdfDocument::open_with_kdm_state("Report.pdf", &[], &decode(everything["changes"].as_str().unwrap()), &peer.blobs().unwrap()).unwrap();
     assert_eq!(joined.version().unwrap(), peer.version().unwrap(), "every change the document has");
 
     let saved = kit.model("model.save", json!({ "documentId": id })).unwrap();
@@ -113,13 +113,13 @@ fn opens_a_room_without_a_file_and_imports_exports_and_saves_it() {
 }
 
 #[test]
-fn never_opens_an_empty_document_for_a_replica_it_cannot_read() {
+fn never_opens_an_empty_document_for_a_kdm_state_it_cannot_read() {
     let mut kit = kit();
-    for snapshot in [&b"not a replica"[..], &b""[..]] {
+    for snapshot in [&b"not a KDM state"[..], &b""[..]] {
         let error = kit.model("model.open", json!({ "name": "Report.pdf", "snapshot": encode(snapshot) })).unwrap_err();
         assert_eq!(error.code, ErrorReason::UnsupportedFormat.code(), "{error:?}");
     }
-    // The replica without its base PDF (which travels as a blob) does not open either.
+    // The KDM state without its base PDF (which travels as a blob) does not open either.
     let snapshot = peer().snapshot().unwrap();
     let error = kit.model("model.open", json!({ "name": "Report.pdf", "snapshot": encode(&snapshot) })).unwrap_err();
     assert_eq!(error.code, ErrorReason::UnsupportedFormat.code(), "no base: {error:?}");
@@ -127,17 +127,17 @@ fn never_opens_an_empty_document_for_a_replica_it_cannot_read() {
 
 /// What `model.export` answers for a PDF opened from its file, its changes and the blobs they
 /// reference (the base PDF), opens again with `model.open` as the same document, an annotation
-/// included, with no file. An agent's headless draft is such a replica (KHP A12); the export had
-/// no blobs, so the replica opened without its base and the draft fell back to a copy of the file.
+/// included, with no file. An agent's headless draft is such a KDM state (KHP A12); the export had
+/// no blobs, so the KDM state opened without its base and the draft fell back to a copy of the file.
 #[test]
-fn a_pdf_opens_from_its_exported_replica_with_its_base() {
+fn a_pdf_opens_from_its_exported_kdm_state_with_its_base() {
     use kition_headless::HostFolder;
     use kition_kit_server::OpenRequest;
     use kition_kit_server::protocol::Origin;
     use serde_json::Map;
 
     let params = |value: Value| -> Map<String, Value> { value.as_object().cloned().unwrap_or_default() };
-    let root = std::env::temp_dir().join(format!("kition-pdf-replica-{}", std::process::id()));
+    let root = std::env::temp_dir().join(format!("kition-pdf-kdm-state-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&root);
     std::fs::create_dir_all(&root).unwrap();
     let root = std::fs::canonicalize(root).unwrap();
@@ -156,18 +156,18 @@ fn a_pdf_opens_from_its_exported_replica_with_its_base() {
 
     let exported = kit.model("model.export", json!({ "documentId": opened })).unwrap();
     assert!(exported["blobs"].is_string(), "the base PDF travels with the changes: {exported}");
-    let replica = kit
+    let kdm_state = kit
         .model("model.open", json!({ "name": "Report.pdf", "snapshot": exported["changes"], "blobs": exported["blobs"] }))
         .unwrap_or_else(|error| panic!("model.open: {}", error.message));
-    let replica = replica["documentId"].as_str().unwrap().to_owned();
-    assert_ne!(replica, opened);
+    let kdm_state = kdm_state["documentId"].as_str().unwrap().to_owned();
+    assert_ne!(kdm_state, opened);
 
     let saved = |kit: &mut Headless<PdfDocument>, id: &str| -> PdfDocument {
         let saved = kit.model("model.save", json!({ "documentId": id })).unwrap();
         PdfDocument::open("Report.pdf", &decode(saved["data"].as_str().unwrap())).unwrap()
     };
-    let (mut original, mut copy) = (saved(&mut kit, &opened), saved(&mut kit, &replica));
-    assert_eq!(notes(&mut copy), ["from the agent"], "the annotation came with the replica");
+    let (mut original, mut copy) = (saved(&mut kit, &opened), saved(&mut kit, &kdm_state));
+    assert_eq!(notes(&mut copy), ["from the agent"], "the annotation came with the KDM state");
     assert_eq!(copy.inspect().unwrap()["pages"], original.inspect().unwrap()["pages"], "the same pages");
     let fields = |doc: &mut PdfDocument| doc.execute("form.listFields", json!({})).unwrap()["fields"].clone();
     assert_eq!(fields(&mut copy), fields(&mut original), "the same form fields");
@@ -177,10 +177,10 @@ fn a_pdf_opens_from_its_exported_replica_with_its_base() {
         "the same pixels"
     );
 
-    // The replica takes edits of its own and leaves the file's document alone.
-    let page = agent_page(&mut kit, &replica, 2);
-    kit.execute(&replica, "comment.add", params(agent_note(page, "in the draft")), Origin::Agent).unwrap();
-    let mut draft = notes(&mut saved(&mut kit, &replica));
+    // The KDM state takes edits of its own and leaves the file's document alone.
+    let page = agent_page(&mut kit, &kdm_state, 2);
+    kit.execute(&kdm_state, "comment.add", params(agent_note(page, "in the draft")), Origin::Agent).unwrap();
+    let mut draft = notes(&mut saved(&mut kit, &kdm_state));
     draft.sort();
     assert_eq!(draft, ["from the agent", "in the draft"]);
     assert_eq!(notes(&mut saved(&mut kit, &opened)), ["from the agent"]);
@@ -191,7 +191,7 @@ fn a_pdf_opens_from_its_exported_replica_with_its_base() {
 /// read) are refused, and the document is closed.
 #[test]
 fn refuses_changes_it_cannot_take_and_closes_the_document() {
-    use kition_kit::kdm::{ActorId, Origin, Replica, Schema};
+    use kition_kit::kdm::{ActorId, KdmState, Origin, Schema};
     use std::sync::Arc;
 
     let mut kit = kit();
@@ -203,7 +203,7 @@ fn refuses_changes_it_cannot_take_and_closes_the_document() {
     let mut raw: Value = serde_json::from_str(include_str!("../../../crates/kdm/kdm-model/model/schema.json")).unwrap();
     let newer = raw["schemaVersion"].as_u64().unwrap() + 1;
     raw["schemaVersion"] = json!(newer);
-    let mut newer_peer = Replica::load(Arc::new(Schema::parse(&raw.to_string()).unwrap()), &snapshot, ActorId::from_u64(77).unwrap()).unwrap();
+    let mut newer_peer = KdmState::load(Arc::new(Schema::parse(&raw.to_string()).unwrap()), &snapshot, ActorId::from_u64(77).unwrap()).unwrap();
     let since = newer_peer.version();
     newer_peer.transact(&Origin::system("migrate"), |tx| tx.raise_schema_version(u32::try_from(newer).unwrap()).map(|_| ())).unwrap();
     let refused = newer_peer.export_changes(&since).unwrap();

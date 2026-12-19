@@ -456,7 +456,7 @@ status = "shipped"
 commands = ["edit.undo"]
 tools = ["edit_undo"]
 evidence = ["crates/engine/engine/src/tests.rs::undo_still_works_after_save", "bindings/wasm/src/save_tests.rs::repeated_incremental_saves_rebase_bytes_and_keep_kdm_identity_version_and_undo"]
-notes = "Current PDF SDK verifies undo/redo across repeated acknowledged saves and replica reopening on original fixtures; complex corpus histories remain outside this evidence."
+notes = "Current PDF SDK verifies undo/redo across repeated acknowledged saves and KDM state reopening on original fixtures; complex corpus histories remain outside this evidence."
 
 [[feature]]
 id = "core.atomic-batch-edits"

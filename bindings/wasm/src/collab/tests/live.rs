@@ -28,7 +28,7 @@ fn reopen(doc: &mut PdfDocument, seq: u64) -> PdfDocument {
     let version = doc.version().unwrap();
     let file = doc.save(None).unwrap();
     let snapshot = doc.snapshot().unwrap();
-    let mut peer = PdfDocument::open_with_replica("test.pdf", &file, &snapshot, &doc.blobs().unwrap()).unwrap();
+    let mut peer = PdfDocument::open_with_kdm_state("test.pdf", &file, &snapshot, &doc.blobs().unwrap()).unwrap();
     assert_eq!(peer.version().unwrap(), version, "matching checkpoint opens without an import");
     assert_eq!(peer.snapshot().unwrap(), snapshot);
     assert_eq!(peer.save(None).unwrap(), file);
@@ -151,9 +151,12 @@ fn simultaneous_additions_on_one_page_keep_both_and_report_the_touched_ids() {
         let wanted = format!("new {index}");
         let rows = bodies(&mut docs[0]);
         let id = rows.iter().find(|(_, body)| *body == wanted).unwrap().0.clone();
-        let replica = docs[0].auto.session().kdm(docs[0].id).unwrap().replica();
+        let kdm_state = docs[0].auto.session().kdm(docs[0].id).unwrap().kdm_state();
         assert!(
-            replica.objects_of_type("Annotation").iter().any(|object| replica.get(object, "id").unwrap() == id && ids.contains(&object.to_string()))
+            kdm_state
+                .objects_of_type("Annotation")
+                .iter()
+                .any(|object| kdm_state.get(object, "id").unwrap() == id && ids.contains(&object.to_string()))
         );
     }
     assert_eq!(docs[0].snapshot().unwrap(), docs[1].snapshot().unwrap());

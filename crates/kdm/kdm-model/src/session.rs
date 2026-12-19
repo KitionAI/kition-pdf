@@ -1,4 +1,4 @@
-//! [`PdfSession`]: one PDF's replica, its [`PdfModel`] view and its blobs, for the engine's
+//! [`PdfSession`]: one PDF's KDM state, its [`PdfModel`] view and its blobs, for the engine's
 //! command bridge.
 //!
 //! It is `kition_kit::session::KitSession<PdfModel>`'s flow (transactions, per-actor undo, the
@@ -13,7 +13,7 @@
 use std::collections::{BTreeSet, HashMap};
 use std::sync::Arc;
 
-use kition_kit::kdm::{ActorId, DocId, KdmError, ObjectId, Origin, OriginKind, Replica, Tx, UndoScope, Version};
+use kition_kit::kdm::{ActorId, DocId, KdmError, KdmState, ObjectId, Origin, OriginKind, Tx, UndoScope, Version};
 use kition_kit::session::{BlobSource, Damage, KitModel, MemoryBlobs};
 use kition_pdf_cos::Document;
 
@@ -22,10 +22,10 @@ use crate::read::{Bases, read_document, stale_entries};
 use crate::write::{Written, base_max, rebase, write_changes, write_document};
 use crate::{Ids, PdfModel, Result, kit_err, same_bytes};
 
-/// One open PDF as a KDM replica and the engine's view of it. See the module docs.
+/// One open PDF as a KDM state and the engine's view of it. See the module docs.
 pub struct PdfSession {
     live: bool,
-    replica: Replica,
+    kdm_state: KdmState,
     model: PdfModel,
     blobs: MemoryBlobs,
     /// Which blobs are still needed ([`crate::blob_gc`]); the rest are dropped after each change.
@@ -42,7 +42,7 @@ pub struct PdfSession {
 
 impl std::fmt::Debug for PdfSession {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("PdfSession").field("doc", &self.replica.doc_id()).field("actor", &self.replica.actor()).finish_non_exhaustive()
+        f.debug_struct("PdfSession").field("doc", &self.kdm_state.doc_id()).field("actor", &self.kdm_state.actor()).finish_non_exhaustive()
     }
 }
 
@@ -61,7 +61,7 @@ enum WriteMode {
 }
 
 impl PdfSession {
-    /// A new replica holding `doc` (opened from bytes; protected bases open with `password`),
+    /// A new KDM state holding `doc` (opened from bytes; protected bases open with `password`),
     /// written in its creating transaction (not an undo step). The view is `doc` itself, with
     /// its own object numbers.
     pub fn create(doc: &Document, password: Option<&str>) -> Result<Self> {
@@ -79,26 +79,26 @@ impl PdfSession {
         let actor = ActorId::random();
         let mut blobs = MemoryBlobs::default();
         let mut ids = Ids::new(actor.get());
-        let (mut replica, written) = Replica::create_with(PdfModel::schema(), doc_id, actor, &Origin::system("create"), |tx| {
+        let (mut kdm_state, written) = KdmState::create_with(PdfModel::schema(), doc_id, actor, &Origin::system("create"), |tx| {
             write_document(tx, doc, &pristine, &mut ids, &mut blobs)
         })
         .map_err(kit_err)?;
-        replica.take_changed();
-        let index = BlobIndex::build(&replica);
+        kdm_state.take_changed();
+        let index = BlobIndex::build(&kdm_state);
         let mut bases = Bases::default();
-        bases.insert(blobs_hash(&replica), pristine.clone());
+        bases.insert(blobs_hash(&kdm_state), pristine.clone());
         let model = PdfModel::from_parts(doc.clone(), pristine, ids, bases, password.map(str::to_owned));
-        Ok(Self { live: false, replica, model, blobs, index, blob_log: Vec::new(), dropped: 0, last: written })
+        Ok(Self { live: false, kdm_state, model, blobs, index, blob_log: Vec::new(), dropped: 0, last: written })
     }
 
-    /// Opens a snapshot (or a full change export) of another replica as a new replica of a fresh
+    /// Opens a snapshot (or a full change export) of another KDM state as a new KDM state of a fresh
     /// actor. `blobs` must hold the blobs it references; a protected base opens with `password`.
     pub fn open_snapshot(bytes: &[u8], blobs: MemoryBlobs, password: Option<&str>) -> Result<Self> {
-        let mut replica = Replica::load(PdfModel::schema(), bytes, ActorId::random()).map_err(kit_err)?;
-        replica.take_changed();
-        let model = PdfModel::read(&replica, &blobs, password)?;
-        let index = BlobIndex::build(&replica);
-        let mut session = Self { live: false, replica, model, blobs, index, blob_log: Vec::new(), dropped: 0, last: Written::default() };
+        let mut kdm_state = KdmState::load(PdfModel::schema(), bytes, ActorId::random()).map_err(kit_err)?;
+        kdm_state.take_changed();
+        let model = PdfModel::read(&kdm_state, &blobs, password)?;
+        let index = BlobIndex::build(&kdm_state);
+        let mut session = Self { live: false, kdm_state, model, blobs, index, blob_log: Vec::new(), dropped: 0, last: Written::default() };
         session.index.collect_garbage(&mut session.blobs);
         Ok(session)
     }
@@ -118,7 +118,7 @@ impl PdfSession {
     }
 
     /// The typed objects of the view, objects without a stored id named by their overlay keys
-    /// (as the replica holds them).
+    /// (as the KDM state holds them).
     pub fn projection(&self) -> crate::projection::Projection {
         crate::projection::project_keyed(&self.model.doc, &crate::projection::keyer(self.model.ids()))
     }
@@ -134,7 +134,7 @@ impl PdfSession {
     }
 
     /// How many overlay entries the repair dropped because they were written against another base
-    /// than the replica's: an undo (or redo) of one scope's full rewrite under the other scope's
+    /// than the KDM state's: an undo (or redo) of one scope's full rewrite under the other scope's
     /// later edits (the person undoes a sanitize after an agent's comment) brings the old base
     /// back and keeps the later entries, written against the rewritten one. Nothing else counts
     /// here: changes apply in one order (a peer's arrive with its own repair), and a draft whose
@@ -154,7 +154,7 @@ impl PdfSession {
         self.write(origin, after, pristine_after, WriteMode::Changes)
     }
 
-    /// Rebases the replica onto `doc`'s bytes (a new epoch) even when the view already sits on
+    /// Rebases the KDM state onto `doc`'s bytes (a new epoch) even when the view already sits on
     /// them: a signed file, whose bytes every peer must have exactly.
     pub fn rebase(&mut self, origin: &Origin, doc: &Document) -> Result<u32> {
         let pristine = pristine_of(doc, self.model.password())?;
@@ -169,9 +169,9 @@ impl PdfSession {
 
     fn write(&mut self, origin: &Origin, after: &Document, pristine_after: Option<Document>, mode: WriteMode) -> Result<u32> {
         let mut ids = self.model.ids().clone();
-        let version = self.replica.version();
+        let version = self.kdm_state.version();
         let (model, blobs) = (&self.model, &mut self.blobs);
-        let result = self.replica.transact(origin, |tx| match (&pristine_after, mode) {
+        let result = self.kdm_state.transact(origin, |tx| match (&pristine_after, mode) {
             (_, WriteMode::AnnotationText) => {
                 crate::projection::sync(tx, after, &ids)?;
                 Ok(Written::default())
@@ -179,7 +179,7 @@ impl PdfSession {
             (Some(pristine), WriteMode::Rebase) => rebase(tx, after, pristine, &mut ids, blobs),
             _ => write_changes(tx, &model.doc, after, &model.pristine, pristine_after.as_ref(), &mut ids, blobs),
         });
-        let changed = self.replica.take_changed();
+        let changed = self.kdm_state.take_changed();
         let written = match result {
             Ok(written) => written,
             Err(error) => {
@@ -187,14 +187,14 @@ impl PdfSession {
                 return Err(kit_err(error));
             }
         };
-        let moved = self.index.update(&self.replica, &changed);
+        let moved = self.index.update(&self.kdm_state, &changed);
         if let Some(pristine) = &pristine_after {
-            let hash = blobs_hash(&self.replica);
+            let hash = blobs_hash(&self.kdm_state);
             self.model.bases_mut().insert(hash, pristine.clone());
         }
         self.model.adopt(after.clone(), ids, pristine_after);
         self.last = written;
-        let wrote = self.replica.version() != version;
+        let wrote = self.kdm_state.version() != version;
         let undoable = wrote && !matches!(origin.kind, OriginKind::System | OriginKind::Import);
         self.log_added(moved.added.iter().cloned());
         if undoable {
@@ -206,7 +206,7 @@ impl PdfSession {
 
     /// Takes `doc` as the view without writing anything: the file the view was just saved to
     /// (its bytes the base's with the view's edits appended, the same objects under the same
-    /// numbers), so the next edit diffs against it and the next save appends to it. The replica
+    /// numbers), so the next edit diffs against it and the next save appends to it. The KDM state
     /// keeps its base: an undo past the save still finds what it undoes.
     pub fn adopt_local(&mut self, doc: Document) {
         let ids = self.model.ids().clone();
@@ -218,11 +218,11 @@ impl PdfSession {
     pub fn holds(&self, file: &Arc<Vec<u8>>) -> Option<HashMap<u32, u32>> {
         let max = base_max(self.model.pristine());
         // A locally acknowledged view stores edits in its physical base, so its
-        // overlay no longer describes all differences from the replica base. Rebuild
+        // overlay no longer describes all differences from the KDM state base. Rebuild
         // that logical overlay with cloned numbering; a failed read cannot hold a file.
         let mut bases = self.model.bases().clone();
         let mut ids = self.model.ids().clone();
-        let (logical, _) = read_document(&self.replica, &self.blobs, &mut bases, &mut ids, self.model.password()).ok()?;
+        let (logical, _) = read_document(&self.kdm_state, &self.blobs, &mut bases, &mut ids, self.model.password()).ok()?;
         crate::held::match_saved(&logical, self.model.pristine(), max, file, self.model.password())
     }
 
@@ -250,7 +250,7 @@ impl PdfSession {
         self.model.adopt(doc, ids, None);
     }
 
-    /// Undoes this replica's last step of the person (never an import or a repair), repairs the
+    /// Undoes this KDM state's last step of the person (never an import or a repair), repairs the
     /// result and reloads the view. Answers whether there was one, and the damage.
     pub fn undo(&mut self) -> Result<(bool, Damage)> {
         self.undo_in(UndoScope::Person)
@@ -261,7 +261,7 @@ impl PdfSession {
     }
 
     /// [`PdfSession::undo`] in `scope` (KitModel M12a): the person's and the agents' steps on this
-    /// replica are separate histories.
+    /// KDM state are separate histories.
     pub fn undo_in(&mut self, scope: UndoScope) -> Result<(bool, Damage)> {
         self.step_in(scope, true).map(|(_, done, damage)| (done, damage))
     }
@@ -271,7 +271,7 @@ impl PdfSession {
     }
 
     /// One undo (`undo`) or redo in `scope`, answering how many steps it took off its stack (the
-    /// steps the replica passed over, whose objects are gone since, and the one taken back:
+    /// steps the KDM state passed over, whose objects are gone since, and the one taken back:
     /// `UndoOutcome::steps`), whether one was taken back, and the damage. A step passed over
     /// leaves the stack for good; what it replayed joins the step taken back, one step on the
     /// other stack.
@@ -280,7 +280,7 @@ impl PdfSession {
         if !can {
             return Ok((0, false, Damage::None));
         }
-        let outcome = if undo { self.replica.undo_in(scope) } else { self.replica.redo_in(scope) }.map_err(kit_err)?;
+        let outcome = if undo { self.kdm_state.undo_in(scope) } else { self.kdm_state.redo_in(scope) }.map_err(kit_err)?;
         let (steps, done) = (outcome.steps(), outcome.is_done());
         let (damage, moved, _) = self.settle(None);
         if steps > 0 {
@@ -291,7 +291,7 @@ impl PdfSession {
         Ok((steps, done, damage?))
     }
 
-    /// Whether the person has an undo step to take: one of this replica's, not trimmed by
+    /// Whether the person has an undo step to take: one of this KDM state's, not trimmed by
     /// [`PdfSession::retain_steps`].
     pub fn can_undo(&self) -> bool {
         self.can_undo_in(UndoScope::Person)
@@ -302,15 +302,15 @@ impl PdfSession {
     }
 
     pub fn can_undo_in(&self, scope: UndoScope) -> bool {
-        self.replica.can_undo_in(scope) && self.index.undo_steps() > 0
+        self.kdm_state.can_undo_in(scope) && self.index.undo_steps() > 0
     }
 
     pub fn can_redo_in(&self, scope: UndoScope) -> bool {
-        self.replica.can_redo_in(scope) && self.index.redo_steps() > 0
+        self.kdm_state.can_redo_in(scope) && self.index.redo_steps() > 0
     }
 
     /// Keeps only the newest `undo` undo steps and the next `redo` redo steps reachable (the
-    /// engine history's own) and drops the blobs only older steps needed: the replica has no
+    /// engine history's own) and drops the blobs only older steps needed: the KDM state has no
     /// limit of its own, so this is what keeps a long session's bases and streams bounded.
     pub fn retain_steps(&mut self, undo: usize, redo: usize) {
         self.index.retain(undo, redo);
@@ -331,16 +331,16 @@ impl PdfSession {
     pub fn import_changes(&mut self, bytes: &[u8]) -> Result<Damage> {
         if let Some(request) = kition_kit::kdm::live_port::LiveRequest::from_import(bytes) {
             let starting = matches!(&request, kition_kit::kdm::live_port::LiveRequest::Start(_));
-            let changed = request.apply(&mut self.replica, repair).map_err(kit_err)?;
+            let changed = request.apply(&mut self.kdm_state, repair).map_err(kit_err)?;
             self.live |= starting;
-            self.replica.take_changed();
-            let moved = self.index.update(&self.replica, &changed);
+            self.kdm_state.take_changed();
+            let moved = self.index.update(&self.kdm_state, &changed);
             self.log_added(moved.added);
             self.index.imported();
             self.index.collect_garbage(&mut self.blobs);
             return self.refresh(&changed);
         }
-        self.replica.import_changes(bytes).map_err(kit_err)?;
+        self.kdm_state.import_changes(bytes).map_err(kit_err)?;
         let (damage, moved, _) = self.settle(None);
         self.log_added(moved.added.iter().cloned());
         self.index.imported();
@@ -348,8 +348,8 @@ impl PdfSession {
         damage
     }
 
-    /// Takes a draft's changes (made on a fork of this replica) in as one transaction of `origin`
-    /// (`Replica::merge_changes_repaired`, the kit's repair inside it): one undo step of the
+    /// Takes a draft's changes (made on a fork of this KDM state) in as one transaction of `origin`
+    /// (`KdmState::merge_changes_repaired`, the kit's repair inside it): one undo step of the
     /// person's unless `origin` is a `system` or `import` one, even for an agent's draft (M12a).
     /// Reloads the view as an import does; add the draft's blobs first
     /// ([`PdfSession::add_blobs`]). The projection sync the reloaded view needs joins the merge's
@@ -365,29 +365,29 @@ impl PdfSession {
     /// them without a word.
     pub fn merge_changes(&mut self, bytes: &[u8], origin: &Origin) -> Result<(Option<UndoScope>, Damage)> {
         self.check_draft(bytes)?;
-        let before = self.replica.version();
-        let merged = self.replica.merge_changes_repaired(bytes, origin, repair).map_err(kit_err)?;
+        let before = self.kdm_state.version();
+        let merged = self.kdm_state.merge_changes_repaired(bytes, origin, repair).map_err(kit_err)?;
         self.took_in(&before, merged.scope)
     }
 
     /// What merging a draft's changes would make of the replicated state, changing nothing: the
-    /// merge with the kit's repair inside it (`Replica::merged_state_repaired`), so it is the state
+    /// merge with the kit's repair inside it (`KdmState::merged_state_repaired`), so it is the state
     /// [`PdfSession::merge_changes`] gives. Refuses what [`PdfSession::merge_changes`] refuses: a
     /// draft made against an older base than the document's ([`REWRITTEN_SINCE`]), checked first,
     /// then what the KDM's rules refuse, then a merge that would hold overlay entries of another
     /// base than its own ([`REWRITE_LOSES_EDITS`]).
     pub fn merged_state(&self, bytes: &[u8]) -> Result<serde_json::Value> {
         self.check_draft(bytes)?;
-        self.replica.merged_state_repaired(bytes, repair).map_err(kit_err)
+        self.kdm_state.merged_state_repaired(bytes, repair).map_err(kit_err)
     }
 
     /// What merging a draft's changes would change in the replicated state now (a draft's
     /// comparison, `compareChanges`), changing nothing: the merge with the kit's repair inside it
-    /// (`Replica::compare_changes_repaired`), so it is what accepting the draft gives. Refuses what
+    /// (`KdmState::compare_changes_repaired`), so it is what accepting the draft gives. Refuses what
     /// [`PdfSession::merge_changes`] refuses.
     pub fn compare_changes(&self, bytes: &[u8]) -> Result<kition_kit::kdm::diff::StateDiff> {
         self.check_draft(bytes)?;
-        self.replica.compare_changes_repaired(bytes, repair).map_err(kit_err)
+        self.kdm_state.compare_changes_repaired(bytes, repair).map_err(kit_err)
     }
 
     /// Refuses a draft the document could not keep: one made against an older base than the
@@ -396,10 +396,10 @@ impl PdfSession {
     /// ([`REWRITE_LOSES_EDITS`]: the repair would delete them without a word, so the merge is
     /// read without it).
     fn check_draft(&self, bytes: &[u8]) -> Result<()> {
-        if self.draft_base_epoch(bytes).is_some_and(|then| Some(then) != epoch_of(&self.replica)) {
+        if self.draft_base_epoch(bytes).is_some_and(|then| Some(then) != epoch_of(&self.kdm_state)) {
             return Err(kit_err(REWRITTEN_SINCE));
         }
-        let merged = self.replica.merged_state(bytes).map_err(kit_err)?;
+        let merged = self.kdm_state.merged_state(bytes).map_err(kit_err)?;
         let stale = stale_in(&merged);
         if !stale.is_empty() {
             return Err(kit_err(format!("{REWRITE_LOSES_EDITS} (the overlay entries {})", stale.join(", "))));
@@ -408,25 +408,25 @@ impl PdfSession {
     }
 
     /// The base (its epoch) a draft's `changes` were made against: the epoch at the version of
-    /// this replica they follow. `None` when they are not changes of this replica's line, follow
+    /// this KDM state they follow. `None` when they are not changes of this KDM state's line, follow
     /// its current version, or follow one its log no longer holds: the KDM's merge then applies
     /// or refuses them by its own rules.
     fn draft_base_epoch(&self, changes: &[u8]) -> Option<String> {
         let value: serde_json::Value = serde_json::from_slice(changes).ok()?;
         let seq = value.get("after")?.get("seq")?.as_u64()?;
         let lineage = value.get("lineage")?.as_str()?.replace('-', "");
-        let now = self.replica.version().encode();
+        let now = self.kdm_state.version().encode();
         let (line, at) = now.split_at_checked(16)?;
         let hex: String = line.iter().map(|byte| format!("{byte:02x}")).collect();
         if !hex.eq_ignore_ascii_case(&lineage) || seq >= u64::from_be_bytes(at.try_into().ok()?) {
             return None;
         }
         let version = Version::decode(&[line, &seq.to_be_bytes()].concat()).ok()?;
-        epoch_of(&self.replica.fork_at(&version, ActorId::random()).ok()?)
+        epoch_of(&self.kdm_state.fork_at(&version, ActorId::random()).ok()?)
     }
 
     /// Writes the state `snapshot` holds (a snapshot or the content of this document, as a host's
-    /// checkpoint keeps it) over the replica as one transaction of `origin`, by object id
+    /// checkpoint keeps it) over the KDM state as one transaction of `origin`, by object id
     /// (`kition_kit::session::write_state`), so every object the two share keeps its id: one undo
     /// step of its scope unless `origin` is a `system` or `import` one. Nothing changes when the
     /// states are equal. Refuses another document's snapshot. Add the blobs it references first.
@@ -435,16 +435,16 @@ impl PdfSession {
     /// undo scope the step went to (`None`: no step) and the damage.
     pub fn restore_state(&mut self, snapshot: &[u8], origin: &Origin) -> Result<(Option<UndoScope>, Damage)> {
         let schema = PdfModel::schema();
-        let loaded = Replica::load(Arc::clone(&schema), snapshot, ActorId::random()).map_err(kit_err)?;
-        if loaded.doc_id() != self.replica.doc_id() {
-            return Err(kit_err(KdmError::WrongDocument { expected: self.replica.doc_id().to_string(), found: loaded.doc_id().to_string() }));
+        let loaded = KdmState::load(Arc::clone(&schema), snapshot, ActorId::random()).map_err(kit_err)?;
+        if loaded.doc_id() != self.kdm_state.doc_id() {
+            return Err(kit_err(KdmError::WrongDocument { expected: self.kdm_state.doc_id().to_string(), found: loaded.doc_id().to_string() }));
         }
-        let (now, then) = (kition_kit::session::state(&self.replica)?, kition_kit::session::state(&loaded)?);
+        let (now, then) = (kition_kit::session::state(&self.kdm_state)?, kition_kit::session::state(&loaded)?);
         if now == then {
             return Ok((None, Damage::None));
         }
-        let before = self.replica.version();
-        let result = self.replica.transact_unless_unchanged(origin, |tx| {
+        let before = self.kdm_state.version();
+        let result = self.kdm_state.transact_unless_unchanged(origin, |tx| {
             kition_kit::session::write_state(tx, &schema, &now, &then).map_err(crate::kdm_err)?;
             // The repair reads only the root (its epoch and overlay): asked about it, it finds
             // whatever the restore wrote there.
@@ -453,7 +453,7 @@ impl PdfSession {
         let changed = match result {
             Ok(((), changed)) => changed,
             Err(error) => {
-                self.replica.take_changed();
+                self.kdm_state.take_changed();
                 return Err(kit_err(error));
             }
         };
@@ -464,11 +464,11 @@ impl PdfSession {
     /// `step` (`None`: no step: it changed nothing, or its origin is a `system` or `import` one):
     /// repairs and reloads the view as an import does, the repair's and the projection's writes
     /// joining that step, and counts the step. Answers the scope the step is in (`None` when there
-    /// is none, also when the follow-up writes left it changing nothing and the replica dropped
+    /// is none, also when the follow-up writes left it changing nothing and the KDM state dropped
     /// it). A failed repair or view load is the error, as an import's is; the transaction stays
     /// ([`PdfSession::view_loaded`] tells whether the view followed).
     fn took_in(&mut self, before: &Version, step: Option<UndoScope>) -> Result<(Option<UndoScope>, Damage)> {
-        let wrote = self.replica.version() != *before;
+        let wrote = self.kdm_state.version() != *before;
         let (damage, moved, step) = self.settle(step.filter(|_| wrote));
         self.log_added(moved.added.iter().cloned());
         if step.is_some() {
@@ -479,11 +479,11 @@ impl PdfSession {
         damage.map(|damage| (step, damage))
     }
 
-    /// Whether the replica as it is now reads as a view (its base present and opening).
+    /// Whether the KDM state as it is now reads as a view (its base present and opening).
     pub fn view_loaded(&self) -> bool {
         let mut bases = self.model.bases().clone();
         let mut ids = self.model.ids().clone();
-        read_document(&self.replica, &self.blobs, &mut bases, &mut ids, self.model.password()).is_ok()
+        read_document(&self.kdm_state, &self.blobs, &mut bases, &mut ids, self.model.password()).is_ok()
     }
 
     /// The blobs a peer at `since` needs to reach this session's current state (Kition Photo's
@@ -514,7 +514,7 @@ impl PdfSession {
     fn log_added(&mut self, added: impl IntoIterator<Item = String>) {
         let added: Vec<String> = added.into_iter().collect();
         if !added.is_empty() {
-            self.blob_log.push((self.replica.version(), added));
+            self.blob_log.push((self.kdm_state.version(), added));
         }
     }
 
@@ -523,10 +523,10 @@ impl PdfSession {
     }
 
     /// Sessions allocate local COS numbers in edit order. A shared checkpoint allocates
-    /// them in replica key order and uses the metadata in the ordered document.
+    /// them in KDM state key order and uses the metadata in the ordered document.
     pub fn live_file(&self) -> Result<Vec<u8>> {
         let mut bases = self.model.bases().clone();
-        let (doc, pristine) = read_document(&self.replica, &self.blobs, &mut bases, &mut Ids::default(), self.model.password()).map_err(kit_err)?;
+        let (doc, pristine) = read_document(&self.kdm_state, &self.blobs, &mut bases, &mut Ids::default(), self.model.password()).map_err(kit_err)?;
         if !doc.is_modified() && crate::write::same_trailer(doc.trailer(), pristine.trailer()) {
             return Ok(doc.bytes().as_ref().clone());
         }
@@ -535,30 +535,30 @@ impl PdfSession {
     }
 
     pub fn export_changes(&self, since: &Version) -> Result<Vec<u8>> {
-        self.replica.export_changes(since).map_err(kit_err)
+        self.kdm_state.export_changes(since).map_err(kit_err)
     }
 
     pub fn version(&self) -> Version {
-        self.replica.version()
+        self.kdm_state.version()
     }
 
     pub fn snapshot(&self) -> Result<Vec<u8>> {
-        self.replica.snapshot().map_err(kit_err)
+        self.kdm_state.snapshot().map_err(kit_err)
     }
 
     pub fn state_hash(&self) -> Result<String> {
-        self.replica.state_hash().map_err(kit_err)
+        self.kdm_state.state_hash().map_err(kit_err)
     }
 
     pub fn doc_id(&self) -> DocId {
-        self.replica.doc_id()
+        self.kdm_state.doc_id()
     }
 
-    pub fn replica(&self) -> &Replica {
-        &self.replica
+    pub fn kdm_state(&self) -> &KdmState {
+        &self.kdm_state
     }
 
-    /// The blobs the replica references or an undo, redo or pending import can still need.
+    /// The blobs the KDM state references or an undo, redo or pending import can still need.
     pub fn blobs(&self) -> &MemoryBlobs {
         &self.blobs
     }
@@ -572,21 +572,21 @@ impl PdfSession {
     }
 
     /// As `KitSession`'s: repairs what changed in a `system` transaction, then reloads the view;
-    /// the view follows the replica even if the repair fails. Counts the stale entries the repair
+    /// the view follows the KDM state even if the repair fails. Counts the stale entries the repair
     /// drops, and answers which blobs moved (the index is updated either way). With `step` (a
     /// merge or a restore just recorded a step of that scope) the repair and the projection sync
-    /// join that step (`Replica::transact_in_step`, data model 6.6 D9), so one undo of it gives
+    /// join that step (`KdmState::transact_in_step`, data model 6.6 D9), so one undo of it gives
     /// back the exact state before it; else (an import, an undo, a redo, a change recording no
     /// step) they are `system` changes of their own, no undo step. Answers the step's scope after
     /// them too (`None` when there is none or they left it changing nothing).
     fn settle(&mut self, mut step: Option<UndoScope>) -> (Result<Damage>, Moved, Option<UndoScope>) {
-        let mut changed = self.replica.take_changed();
+        let mut changed = self.kdm_state.take_changed();
         let repaired = if changed.is_empty() {
             Ok(())
         } else {
-            let stale = stale_entries(&self.replica).map(|keys| keys.len()).unwrap_or(0);
+            let stale = stale_entries(&self.kdm_state).map(|keys| keys.len()).unwrap_or(0);
             let mut kit_error = None;
-            let result = system_write(&mut self.replica, &mut step, |tx: &mut Tx<'_>| {
+            let result = system_write(&mut self.kdm_state, &mut step, |tx: &mut Tx<'_>| {
                 PdfModel::validate(tx, &changed).map(|_| ()).map_err(|error| {
                     let message = error.to_string();
                     kit_error = Some(error);
@@ -601,17 +601,17 @@ impl PdfSession {
                 (result, None) => result.map_err(kit_err),
             }
         };
-        changed.extend(self.replica.take_changed());
-        let moved = self.index.update(&self.replica, &changed);
+        changed.extend(self.kdm_state.take_changed());
+        let moved = self.index.update(&self.kdm_state, &changed);
         let damage = self.refresh(&changed).and_then(|damage| repaired.map(|()| damage));
-        // The typed objects follow the merged view: two replicas' edits each kept them in step
-        // with their own view, and the merge of both may differ from either (one replica's
-        // projection of a page another deleted). Every replica writes the same, so they settle.
+        // The typed objects follow the merged view: two KDM states' edits each kept them in step
+        // with their own view, and the merge of both may differ from either (one KDM state's
+        // projection of a page another deleted). Every KDM state writes the same, so they settle.
         if damage.is_ok() {
             let (doc, ids) = (self.model.doc.clone(), self.model.ids().clone());
-            if crate::projection::differs(&self.replica, &doc, &ids) {
-                let _ = system_write(&mut self.replica, &mut step, |tx: &mut Tx<'_>| crate::projection::sync(tx, &doc, &ids));
-                self.replica.take_changed();
+            if crate::projection::differs(&self.kdm_state, &doc, &ids) {
+                let _ = system_write(&mut self.kdm_state, &mut step, |tx: &mut Tx<'_>| crate::projection::sync(tx, &doc, &ids));
+                self.kdm_state.take_changed();
             }
         }
         (damage, moved, step)
@@ -622,7 +622,7 @@ impl PdfSession {
             return Ok(Damage::None);
         }
         let blobs: &dyn BlobSource = &self.blobs;
-        self.model.apply(&self.replica, changed, blobs)
+        self.model.apply(&self.kdm_state, changed, blobs)
     }
 }
 
@@ -640,27 +640,27 @@ fn repair(tx: &mut Tx<'_>, changed: &BTreeSet<ObjectId>) -> kition_kit::kdm::Res
 }
 
 /// One `system` write of the repair after a change: into the undo step of `step` when there is
-/// one (`Replica::transact_in_step`; `step` becomes `None` when the step, with it, now changes
-/// nothing and was dropped), else a change of its own (`Replica::transact`, no undo step).
+/// one (`KdmState::transact_in_step`; `step` becomes `None` when the step, with it, now changes
+/// nothing and was dropped), else a change of its own (`KdmState::transact`, no undo step).
 fn system_write<R>(
-    replica: &mut Replica,
+    kdm_state: &mut KdmState,
     step: &mut Option<UndoScope>,
     f: impl FnOnce(&mut Tx<'_>) -> kition_kit::kdm::Result<R>,
 ) -> kition_kit::kdm::Result<R> {
     let origin = Origin::system("repair");
     match *step {
         Some(scope) => {
-            let (value, kept) = replica.transact_in_step(scope, &origin, f)?;
+            let (value, kept) = kdm_state.transact_in_step(scope, &origin, f)?;
             *step = kept;
             Ok(value)
         }
-        None => replica.transact(&origin, f),
+        None => kdm_state.transact(&origin, f),
     }
 }
 
-/// The epoch (which base the overlay is written against) of the replica's root, if it has one.
-fn epoch_of(replica: &Replica) -> Option<String> {
-    replica.get(&crate::root_id(), "epoch").ok()?.as_str().map(str::to_owned)
+/// The epoch (which base the overlay is written against) of the KDM state's root, if it has one.
+fn epoch_of(kdm_state: &KdmState) -> Option<String> {
+    kdm_state.get(&crate::root_id(), "epoch").ok()?.as_str().map(str::to_owned)
 }
 
 /// The overlay keys of `state` (a replicated state as JSON) whose entries were written against
@@ -672,7 +672,7 @@ fn stale_in(state: &serde_json::Value) -> Vec<String> {
     overlay.iter().filter(|(_, entry)| entry.get("epoch").and_then(serde_json::Value::as_str) != epoch).map(|(key, _)| key.clone()).collect()
 }
 
-/// The hash of the replica's current base blob (empty if unreadable).
-fn blobs_hash(replica: &Replica) -> String {
-    crate::read::base_of(replica).ok().and_then(|base| base.blob.hash().map(str::to_owned)).unwrap_or_default()
+/// The hash of the KDM state's current base blob (empty if unreadable).
+fn blobs_hash(kdm_state: &KdmState) -> String {
+    crate::read::base_of(kdm_state).ok().and_then(|base| base.blob.hash().map(str::to_owned)).unwrap_or_default()
 }

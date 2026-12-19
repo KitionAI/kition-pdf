@@ -8,7 +8,7 @@ pub(super) struct PreparedEdit {
     pub xfa_notes: Vec<String>,
 }
 
-/// Derived state built without replacing the live document or its replica.
+/// Derived state built without replacing the live document or its KDM state.
 pub(super) struct PreparedView {
     bytes: Arc<Vec<u8>>,
     display: Arc<Vec<u8>>,
@@ -94,11 +94,11 @@ struct PreparedSave {
 impl Session {
     /// Flatten visible Fill & Sign marks and save them as one synchronous operation.
     /// Serialization, reopening and view preparation precede `write`. A returned
-    /// writer error leaves the live document, history and replica unchanged.
+    /// writer error leaves the live document, history and KDM state unchanged.
     /// The callback must write these exact bytes atomically. It must not report
     /// an error after replacing its destination; crash durability is its concern.
-    /// Successful publication retains the live replica and its existing fallback
-    /// behavior if a replica operation fails internally.
+    /// Successful publication retains the live KDM state and its existing fallback
+    /// behavior if a KDM state operation fails internally.
     pub fn save_with_flatten(
         &mut self,
         id: DocId,

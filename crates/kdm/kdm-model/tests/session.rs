@@ -1,5 +1,5 @@
 //! `PdfSession` itself: undo and redo, blobs shipped with live changes, history trimming, and a
-//! saved file recognised as the replica's view.
+//! saved file recognised as the KDM state's view.
 
 mod common;
 
@@ -12,7 +12,7 @@ use kition_kit::session::MemoryBlobs;
 use kition_pdf_cos::{Document, SaveOptions, write_incremental};
 
 #[test]
-fn undo_and_redo_step_the_replica() {
+fn undo_and_redo_step_the_kdm_state() {
     let mut a = first(&fixture(2));
     edit(&mut a, |doc| add_note(doc, 0, "one"));
     edit(&mut a, |doc| add_note(doc, 1, "two"));
@@ -43,7 +43,7 @@ fn a_peer_gets_the_base_and_the_stream_data_it_needs() {
 }
 
 #[test]
-fn a_file_saved_from_the_view_is_held_by_the_replica() {
+fn a_file_saved_from_the_view_is_held_by_the_kdm_state() {
     let mut a = first(&fixture(2));
     edit(&mut a, |doc| add_note(doc, 0, "saved"));
     edit(&mut a, |doc| common::fill(doc, "Ada"));
@@ -80,7 +80,7 @@ fn a_file_changed_elsewhere_is_not_held() {
     let base = a.model().pristine().bytes().clone();
     assert!(a.holds(&base).is_none());
     let fresh = fixture(1);
-    assert!(first(&fresh).holds(fresh.bytes()).is_some(), "an unedited replica holds its own file");
+    assert!(first(&fresh).holds(fresh.bytes()).is_some(), "an unedited KDM state holds its own file");
 }
 
 #[test]
@@ -90,7 +90,7 @@ fn adopting_a_saved_file_locally_keeps_undo() {
     let saved = Arc::new(write_incremental(a.document(), &SaveOptions::default()).unwrap_or_else(|e| panic!("save: {e}")));
     a.adopt_local(Document::open(saved).unwrap_or_else(|e| panic!("open: {e}")));
     let version = a.version();
-    assert_eq!(a.version(), version, "saving writes nothing to the replica");
+    assert_eq!(a.version(), version, "saving writes nothing to the KDM state");
     assert!(a.undo().unwrap_or_else(|e| panic!("undo: {e}")).0, "an undo past the save");
     assert!(comments(a.document()).is_empty());
 }

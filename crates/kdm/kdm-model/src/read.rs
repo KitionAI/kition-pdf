@@ -1,4 +1,4 @@
-//! Reading a `kit.pdf` replica back as a COS document: its base (opened once per base and kept,
+//! Reading a `kit.pdf` KDM state back as a COS document: its base (opened once per base and kept,
 //! [`Bases`]) with the current epoch's overlay entries applied, references to added objects
 //! that are gone dropped from the page tree ([`crate::dangling`]), and the pages' `/Annots`
 //! repaired after concurrent additions ([`crate::lists`]).
@@ -7,7 +7,7 @@ use std::collections::VecDeque;
 use std::sync::Arc;
 
 use kition_kit::kdm::asset::AssetRef;
-use kition_kit::kdm::{KdmError, Replica};
+use kition_kit::kdm::{KdmError, KdmState};
 use kition_kit::session::BlobSource;
 use kition_pdf_cos::{Document, ObjRef};
 use serde_json::Value;
@@ -61,7 +61,7 @@ impl Bases {
     }
 }
 
-/// The replica's base: its blob (an asset reference, `KitModel` M30), highest object number and
+/// The KDM state's base: its blob (an asset reference, `KitModel` M30), highest object number and
 /// epoch.
 pub(crate) struct Base {
     pub blob: AssetRef,
@@ -69,22 +69,22 @@ pub(crate) struct Base {
     pub epoch: String,
 }
 
-pub(crate) fn base_of(replica: &Replica) -> KdmResult<Base> {
+pub(crate) fn base_of(kdm_state: &KdmState) -> KdmResult<Base> {
     let root = root_id();
-    let blob: AssetRef = serde_json::from_value(replica.get(&root, "base")?).map_err(|e| kdm_err(format!("base: {e}")))?;
+    let blob: AssetRef = serde_json::from_value(kdm_state.get(&root, "base")?).map_err(|e| kdm_err(format!("base: {e}")))?;
     if blob.hash().is_none() {
         return Err(kdm_err(format!("base: {} is not an asset reference", blob.asset)));
     }
-    let max = replica.get(&root, "baseMax")?.as_u64().and_then(|n| u32::try_from(n).ok()).unwrap_or(0);
-    let epoch = replica.get(&root, "epoch")?.as_str().unwrap_or_default().to_owned();
+    let max = kdm_state.get(&root, "baseMax")?.as_u64().and_then(|n| u32::try_from(n).ok()).unwrap_or(0);
+    let epoch = kdm_state.get(&root, "epoch")?.as_str().unwrap_or_default().to_owned();
     Ok(Base { blob, max, epoch })
 }
 
 /// The overlay entries of another epoch than the current one: edits a peer made against a base
 /// that a rebase has since replaced. They are not read, and the repair deletes them.
-pub(crate) fn stale_entries(replica: &Replica) -> KdmResult<Vec<String>> {
-    let epoch = base_of(replica)?.epoch;
-    Ok(replica
+pub(crate) fn stale_entries(kdm_state: &KdmState) -> KdmResult<Vec<String>> {
+    let epoch = base_of(kdm_state)?.epoch;
+    Ok(kdm_state
         .map_entries(&root_id(), "overlay")?
         .into_iter()
         .filter(|(_, value)| value.get("epoch").and_then(Value::as_str) != Some(epoch.as_str()))
@@ -92,21 +92,21 @@ pub(crate) fn stale_entries(replica: &Replica) -> KdmResult<Vec<String>> {
         .collect())
 }
 
-/// The replica as a COS document: its base with the current epoch's edits, numbered through
+/// The KDM state as a COS document: its base with the current epoch's edits, numbered through
 /// `ids` (which keeps the numbers it gave before). Also answers the opened base.
 pub fn read_document(
-    replica: &Replica,
+    kdm_state: &KdmState,
     blobs: &dyn BlobSource,
     bases: &mut Bases,
     ids: &mut Ids,
     password: Option<&str>,
 ) -> KdmResult<(Document, Document)> {
-    let base = base_of(replica)?;
+    let base = base_of(kdm_state)?;
     let pristine = bases.open(base.blob.hash().unwrap_or_default(), blobs, password)?;
     ids.enter(&base.epoch, base.max);
     let mut doc = pristine.clone();
     let floor = pristine.next_num();
-    let entries: Vec<(String, Value)> = replica
+    let entries: Vec<(String, Value)> = kdm_state
         .map_entries(&root_id(), "overlay")?
         .into_iter()
         .filter(|(_, value)| value.get("epoch").and_then(Value::as_str) == Some(base.epoch.as_str()))
@@ -167,10 +167,10 @@ pub fn read_document(
     // Materialize character-wise composition (including personal undo) in the PDF itself. The
     // annotation keeps its modification date (`/M`) as the file writes it.
     let mut bodies = std::collections::HashMap::new();
-    for id in replica.objects_of_type("Annotation") {
-        let key = replica.get(&id, "id")?;
+    for id in kdm_state.objects_of_type("Annotation") {
+        let key = kdm_state.get(&id, "id")?;
         if let Some(key) = key.as_str() {
-            bodies.insert(key.to_string(), replica.text(&id, "body")?);
+            bodies.insert(key.to_string(), kdm_state.text(&id, "body")?);
         }
     }
     if !bodies.is_empty() {

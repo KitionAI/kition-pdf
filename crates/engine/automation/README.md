@@ -28,7 +28,7 @@ tools() -> Vec<ToolDef>                                  // name, title, descrip
 - `doc_save` with `flattenFillSign: true` prepares the edit, exact saved bytes,
   reopened graph and derived view before the atomic filesystem write. Returned
   preparation, directory, staging-open, partial-write and rename errors preserve
-  live marks, annotations, bytes, history, generation and replica state. Successful
+  live marks, annotations, bytes, history, generation and KDM state state. Successful
   saves retain existing history semantics: full-rewrite undo/redo limitations are
   separate from this transaction guarantee. Incremental history is tested through
   actual content, including later imported peer notes.

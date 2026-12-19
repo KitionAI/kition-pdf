@@ -2,7 +2,7 @@ format: 1
 id: pdf.collab.drafts/merge-and-restore
 feature: pdf.collab.drafts
 intent: >-
-  A draft forked from the document's replica, with a comment added, merges into the document as one
+  A draft forked from the document's KDM state, with a comment added, merges into the document as one
   undo step of the person: the comparison beforehand names what the merge does and changes nothing,
   the engine's document shows the draft's comment, one Undo takes the draft back and Redo brings it
   again. A draft made while the document edited too merges key by key of the overlay map: the draft's comment on page 2 and the document's later one on page 1 both stay, and one

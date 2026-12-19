@@ -40,7 +40,7 @@ crates in lower layers; L0–L1 crates are standalone and publishable.
 | L2 core model | `content`, `model`, `fonts` | Content-stream operators with source spans and a serializer; typed page tree with inherited attributes and display geometry (`/UserUnit`, `/Rotate`); font metrics and encodings for generated appearances |
 | L3 core services | `render`, `annot`, `forms`, `xfa` | Rendering and inspection (bootstrap: vendored `hayro`, `lopdf`); annotation builders and appearance streams; AcroForm model, filling, appearances, the standard format, validate and calculate rules performed natively (no script is ever run); XFA template layout and data |
 | L4 features | `edit`, `organize`, `redact`, `xfdf`, `sign`, `ocr`, `create`, `export`, `optimize`, `preflight`, `a11y`, `compare`, `measure`, `print` | One crate per tool family |
-| L5 bridge | `kdm-model` | The `kit.pdf` KDM bridge (Kition's own): the document as a kition-sdk replica, a base file and an overlay of edited objects |
+| L5 bridge | `kdm-model` | The `kit.pdf` KDM bridge (Kition's own): the document as a kition-sdk KDM state, a base file and an overlay of edited objects |
 | L6 façade | `engine` | Session, open documents, edit history, the command registry and tool catalogue. Frontends never reach past it |
 | L7 platform and bindings | `platform`, `automation`, `kition-pdf-kit`, `kition-pdf` | OS services; headless JSON-Schema tools; the engine the kit's editor runs in the page (WebAssembly) and the headless executable for agents, both on those tools |
 
@@ -127,16 +127,16 @@ does pages, links, fields and bookmarks:
   their tool ids), which is what the `comment.*` commands take.
 
 `comment.list`, `comment.goto`, `comment.next` and `comment.previous` answer these threads (the same
-`ThreadView`s the replica holds) with this kit's own members beside them (`page`, `index`, `kind`,
+`ThreadView`s the KDM state holds) with this kit's own members beside them (`page`, `index`, `kind`,
 `frame`, `areas`, `color`, `reviewState`, `marked`, `locked`). A text markup thread's anchor also
 has its `quote`: the page text under its quads, read when the list is made (whitespace runs as one
-space, at most 200 characters); the file keeps only the quads, and the replica's anchor has none.
+space, at most 200 characters); the file keeps only the quads, and the KDM state's anchor has none.
 They are written only through the `comment.*` commands, which change the annotations.
 
 A PDF's comments are the file's annotations, so commenting on a PDF needs the right to edit it: a
 commenter (a person who may only comment) cannot add, reply to or resolve comments on a PDF. So
 `kit.json` declares no `collaboration.comments` (KitModel M23, K13): every comment command also
-writes the file (the replica's `overlay`) and the `Annotation` objects, which a commenter may not
+writes the file (the KDM state's `overlay`) and the `Annotation` objects, which a commenter may not
 change.
 
 ### Values
@@ -178,7 +178,7 @@ value):
   and footers, watermarks, backgrounds) take `{ "rgb": "#RRGGBB" }`. A bare `"#RRGGBB"`, a colour
   name, an `alpha`, transforms and the shared colour type's other bases are refused with how to
   write the colour.
-- Bytes the replica does not hold inline are named by an asset reference (KitModel M30):
+- Bytes the KDM state does not hold inline are named by an asset reference (KitModel M30):
   `{ "asset": "kition-asset:<sha256>", "mime": "application/pdf", "size": n }`. The `Pdf` object's
   `base` (a `blob` field) is one, and so is a stream's `data` in an `overlay` entry (`mime`
   `application/octet-stream`). The session keeps the bytes by that SHA-256 and drops those no
@@ -196,16 +196,16 @@ invalidate a signature, and the trailer's `/ID` changes when other programs save
   live checkpoint, the headless `model.save`): opening a file, or saving one nothing changed,
   leaves its bytes alone. A file certified with DocMDP level 1 never gets one. A save keeps the id
   a file already carries.
-- Opening a file that carries an id makes its replica under that id, so a byte copy is the same
+- Opening a file that carries an id makes its KDM state under that id, so a byte copy is the same
   document. A file without one has the id its bytes name (a version 8 UUID of their SHA-256), so
   the same file opened twice, in the editor or headless, is the same document and saves the same
-  bytes; the id is kept across replica resets. A document the kit creates (New, from images or
+  bytes; the id is kept across KDM state resets. A document the kit creates (New, from images or
   text) carries a new id from the start.
 - `file.identity` reads it and `file.fork` writes a new one into the copy, as one incremental
   update (`bindings/headless/src/identity.rs`; the protocol reads an identity as an embedded
-  replica, so the kit answers with a replica that holds only the id). A file another program wrote
+  KDM state, so the kit answers with a KDM state that holds only the id). A file another program wrote
   carries none and forks as the same bytes.
-- A saved file still "holds" its replica's view when its information dictionary differs only by
+- A saved file still "holds" its KDM state's view when its information dictionary differs only by
   what a save stamps (`/ModDate`, the id): `held.rs`.
 
 ### What a save keeps and what a full rewrite drops
@@ -213,7 +213,7 @@ invalidate a signature, and the trailer's `/ID` changes when other programs save
 An incremental save keeps every byte of the file it extends: objects the kit does not understand,
 earlier revisions, XMP, embedded files, scripts and XFA packets stay as they were, and only the
 objects an edit changed (and the revision's cross-reference section, trailer and `/Info`) are
-appended. The replica keeps the base file byte for byte too. Earlier revisions stay readable in the
+appended. The KDM state keeps the base file byte for byte too. Earlier revisions stay readable in the
 file: a deleted comment or replaced text is still in the bytes before the last revision.
 
 A few edits rewrite the whole file instead: applying redactions, sanitizing, adding, changing or
@@ -237,7 +237,7 @@ others following (the host's whole-document mode), not co-edited.
 The page shown and the camera (`x`, `y`, `zoom`) are kept by the host per person and device, by
 document id (Kit UI protocol section 7n, capability `view-state`), in the shape every kit shares:
 `{ v: 1, page, camera: { x, y, zoom } }`, with `page` the page's number as text
-(`web/src/viewState.ts`, `web/src/viewStateShape.ts`). Never in the file, the replica or the
+(`web/src/viewState.ts`, `web/src/viewStateShape.ts`). Never in the file, the KDM state or the
 shared changes. With a host that keeps it, the opening fit waits until it is read and then shows
 the page it names at its zoom (a page that is gone leaves the opening fit); it is written a second
 after the view stops changing, when the page changes, when the page goes away and with each save.
@@ -366,11 +366,11 @@ Kition's reusable `kit-package.yml` and only the owner starts.
 
 ## Editing a shared PDF
 
-The editor negotiates `live-editing` at open. Each writer opens the same PDF, replica snapshot and blobs and starts at the host's checkpoint sequence. The host orders exported changes, delivers the blobs with them, and acknowledges the author's exact submission. A comment body is Unicode text in the replica. Its PDF annotation dictionary and appearance follow that text. A posted draft carries its original body so it can keep typing received while the card was open. Opening a matching checkpoint preserves its bytes and version.
+The editor negotiates `live-editing` at open. Each writer opens the same PDF, KDM state snapshot and blobs and starts at the host's checkpoint sequence. The host orders exported changes, delivers the blobs with them, and acknowledges the author's exact submission. A comment body is Unicode text in the KDM state. Its PDF annotation dictionary and appearance follow that text. A posted draft carries its original body so it can keep typing received while the card was open. Opening a matching checkpoint preserves its bytes and version.
 
 | Operation | Scope acquired through the host | Lifetime |
 | --- | --- | --- |
-| Move, resize or restyle an annotation, change its state, reply, or delete it | JSON object scope with `type: "object"`, `page` and `id`. Both identifiers are durable replica ids. Operations on a thread that moves or removes its children acquire their scopes too. | Drag through release or cancellation, or the duration of the command |
+| Move, resize or restyle an annotation, change its state, reply, or delete it | JSON object scope with `type: "object"`, `page` and `id`. Both identifiers are durable KDM state ids. Operations on a thread that moves or removes its children acquire their scopes too. | Drag through release or cancellation, or the duration of the command |
 | Type in a note or free-text body, create a new annotation, link or field | No individual object lease | Text merges in host order |
 | Fill or change a form field | Object scope for the field on each page containing a widget. A field without a page uses `pdf.fields` as its container. | A page text control holds the grant from focus through commit or cancellation. A discrete fill or multi-field command holds its targets through execution. |
 | Change or remove a link | Its object scope on its owning page | Command |

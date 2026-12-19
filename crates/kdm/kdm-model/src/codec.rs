@@ -15,7 +15,7 @@
 //!
 //! A reference names the object by its key, not its number: objects added since the base was
 //! written have keys of their own (`<actor>.<n>`), so two peers adding objects at once never
-//! collide, and each replica gives them numbers of its own when it reads them.
+//! collide, and each KDM state gives them numbers of its own when it reads them.
 
 use std::sync::Arc;
 
@@ -131,7 +131,7 @@ impl Encoder<'_> {
     }
 }
 
-/// Reads objects back: references through `num` (an overlay key to this replica's object
+/// Reads objects back: references through `num` (an overlay key to this KDM state's object
 /// number), stream bytes from `blobs`.
 pub(crate) struct Decoder<'a> {
     pub num: &'a mut dyn FnMut(&str) -> Option<u32>,

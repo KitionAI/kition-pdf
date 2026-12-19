@@ -1,4 +1,4 @@
-//! Repeated acknowledged saves keep one replica; unrelated appended data never matches it.
+//! Repeated acknowledged saves keep one KDM state; unrelated appended data never matches it.
 
 mod common;
 
@@ -40,10 +40,10 @@ fn saved_three_times() -> (PdfSession, Arc<Vec<u8>>) {
         let saved_cos = Document::open(saved.clone()).unwrap();
         assert_eq!(saved_cos.trailer().get(b"SyntheticTrailer"), Some(&Object::Int(17)));
         let mut b = peer(&a);
-        let numbering = b.holds(&saved).unwrap_or_else(|| panic!("save {count} must hold its replica"));
+        let numbering = b.holds(&saved).unwrap_or_else(|| panic!("save {count} must hold its KDM state"));
         b.adopt_file(Document::open(saved.clone()).unwrap(), &numbering);
         assert_eq!(b.document().trailer().get(b"SyntheticTrailer"), Some(&Object::Int(17)));
-        assert_eq!(b.version(), version, "adopting a saved file adds no replica edit");
+        assert_eq!(b.version(), version, "adopting a saved file adds no KDM state edit");
         assert_eq!(comments(b.document()).len(), count);
         assert_eq!(b.document().bytes().as_slice(), saved.as_slice());
         a.adopt_local(Document::open(saved.clone()).unwrap());
@@ -155,7 +155,7 @@ fn without_metadata() -> Document {
 }
 
 #[test]
-fn generated_id_and_info_preserve_the_replica_on_every_bookmark_save() {
+fn generated_id_and_info_preserve_the_kdm_state_on_every_bookmark_save() {
     let original = without_metadata();
     let expected_id = generated_file_id(original.bytes(), SaveOptions::default().id_seed);
     let mut a = first(&original);
@@ -173,7 +173,7 @@ fn generated_id_and_info_preserve_the_replica_on_every_bookmark_save() {
         assert!(ids.iter().all(|id| id.as_string().unwrap().bytes == expected_id));
         assert!(opened.trailer().contains(b"Info"));
         let mut b = peer(&a);
-        let numbering = b.holds(&saved).unwrap_or_else(|| panic!("metadata-free bookmark save {count} must hold its replica"));
+        let numbering = b.holds(&saved).unwrap_or_else(|| panic!("metadata-free bookmark save {count} must hold its KDM state"));
         b.adopt_file(opened.clone(), &numbering);
         assert_eq!(b.version(), version, "even the first reopen must not create a new epoch");
         assert_eq!(kition_pdf_organize::bookmarks(b.document()).len(), count);

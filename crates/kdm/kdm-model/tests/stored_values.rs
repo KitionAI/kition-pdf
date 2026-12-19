@@ -1,5 +1,5 @@
-//! What a `kit.pdf` replica stores has the shapes its schema describes (KitModel M31), and the
-//! values follow M28 and M29: a document using every feature the replica stores (pages with
+//! What a `kit.pdf` KDM state stores has the shapes its schema describes (KitModel M31), and the
+//! values follow M28 and M29: a document using every feature the KDM state stores (pages with
 //! boxes, labels and a rotation; comments with replies, states and colours; links; text, choice
 //! and check box fields; nested bookmarks) and an overlay holding every form of PDF object, a
 //! freed object, an added object a list leaves out and the trailer; and every PDF the repository
@@ -15,7 +15,7 @@ use std::sync::Arc;
 
 use common::{add_note, edit, fill, first, repo_pdfs};
 use kdm_model::PdfSession;
-use kition_kit::kdm::Replica;
+use kition_kit::kdm::KdmState;
 use kition_kit::kdm::testing::conformance;
 use kition_pdf_cos::{Dict, Document, ObjRef, Object, PdfString, Stream};
 use serde_json::{Map, Value};
@@ -139,7 +139,7 @@ fn every_object_form(doc: &mut Document) -> ObjRef {
     doc.add(Object::Dict(d))
 }
 
-/// The every-feature document in a replica, edited so that its overlay holds every kind of entry:
+/// The every-feature document in a KDM state, edited so that its overlay holds every kind of entry:
 /// a note and a filled field (objects added and changed), every form of object (the trailer
 /// changed to reference it), a freed object, and an added annotation its page does not list.
 fn every_feature_session() -> PdfSession {
@@ -164,9 +164,9 @@ fn every_feature_session() -> PdfSession {
     session
 }
 
-/// The replica's content, as its file would hold it.
-fn content(replica: &Replica) -> Value {
-    let bytes = replica.content_snapshot().unwrap_or_else(|error| panic!("content: {error}"));
+/// The KDM state's content, as its file would hold it.
+fn content(kdm_state: &KdmState) -> Value {
+    let bytes = kdm_state.content_snapshot().unwrap_or_else(|error| panic!("content: {error}"));
     serde_json::from_slice(&bytes).unwrap_or_else(|error| panic!("content.json: {error}"))
 }
 
@@ -175,20 +175,20 @@ fn of_type<'a>(content: &'a Value, ty: &str) -> Vec<&'a Map<String, Value>> {
     content["objects"].as_object().into_iter().flatten().filter_map(|(_, object)| object.as_object()).filter(|object| object["$type"] == ty).collect()
 }
 
-/// Asserts that `replica`'s content conforms: the schema describes every value, every type it
+/// Asserts that `kdm_state`'s content conforms: the schema describes every value, every type it
 /// names resolves, and the content holds what it describes.
-fn assert_conforms(what: &str, replica: &Replica) {
-    let report = conformance(replica).unwrap_or_else(|error| panic!("{what}: {error}"));
+fn assert_conforms(what: &str, kdm_state: &KdmState) {
+    let report = conformance(kdm_state).unwrap_or_else(|error| panic!("{what}: {error}"));
     assert!(report.is_clean(), "{what}:\n{report}");
 }
 
 #[test]
 fn a_document_with_every_feature_conforms_to_the_schema() {
     let session = every_feature_session();
-    let replica = session.replica();
-    assert_conforms("every feature", replica);
+    let kdm_state = session.kdm_state();
+    assert_conforms("every feature", kdm_state);
     // The document holds what the test means it to: every type, and every kind of overlay entry.
-    let stored = content(replica);
+    let stored = content(kdm_state);
     for ty in ["Pdf", "Page", "Annotation", "Link", "Field", "Bookmark", "CommentThread", "Comment"] {
         assert!(!of_type(&stored, ty).is_empty(), "no {ty} object: {stored}");
     }
@@ -214,7 +214,7 @@ fn a_document_with_every_feature_conforms_to_the_schema() {
 fn a_peer_opened_from_a_snapshot_reads_the_same_conforming_content() {
     let session = every_feature_session();
     let peer = common::peer(&session);
-    assert_conforms("a peer", peer.replica());
+    assert_conforms("a peer", peer.kdm_state());
     assert!(peer.document().trailer().get(b"KitionTest").is_some(), "the peer reads the overlay back");
 }
 
@@ -238,7 +238,7 @@ fn every_committed_pdf_opens_as_content_that_conforms_to_the_schema() {
     for path in &committed {
         let doc = open(std::fs::read(path).unwrap_or_else(|error| panic!("{}: {error}", path.display())));
         let session = first(&doc);
-        assert_conforms(&path.display().to_string(), session.replica());
+        assert_conforms(&path.display().to_string(), session.kdm_state());
     }
     // The conformance checker's inputs include files damaged on purpose: each one this kit opens
     // is checked.
@@ -247,7 +247,7 @@ fn every_committed_pdf_opens_as_content_that_conforms_to_the_schema() {
         let bytes = std::fs::read(&path).unwrap_or_else(|error| panic!("{}: {error}", path.display()));
         let Ok(doc) = Document::open(Arc::new(bytes)) else { continue };
         let Ok(session) = PdfSession::create(&doc, None) else { continue };
-        assert_conforms(&path.display().to_string(), session.replica());
+        assert_conforms(&path.display().to_string(), session.kdm_state());
         opened += 1;
     }
     assert!(opened > 0, "no PDF of conformance/ opened");
@@ -285,9 +285,9 @@ fn one_page() -> Document {
 #[test]
 fn the_minimal_file_on_the_format_page_is_what_the_kit_stores() {
     let session = first(&one_page());
-    let stored = content(session.replica());
+    let stored = content(session.kdm_state());
     let page = minimal_file_on_the_format_page();
-    // The kit mints new object ids and a new epoch for every replica: the page's stand for them,
+    // The kit mints new object ids and a new epoch for every KDM state: the page's stand for them,
     // matched by type (each type has one object here) and the epoch by its member.
     let mut text = stored.to_string();
     let theirs = ids_by_type(&page);
@@ -305,5 +305,5 @@ fn the_minimal_file_on_the_format_page_is_what_the_kit_stores() {
     let stored: Value = serde_json::from_str(&text).unwrap_or_else(|error| panic!("{error}"));
     let pretty = serde_json::to_string_pretty(&stored).unwrap_or_default();
     assert!(stored == page, "docs/format.md's minimal file is not what the kit stores; the kit stores:\n{pretty}");
-    assert_conforms("the minimal file", session.replica());
+    assert_conforms("the minimal file", session.kdm_state());
 }

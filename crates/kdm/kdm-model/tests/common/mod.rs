@@ -1,5 +1,5 @@
 //! Shared test helpers: a small PDF to edit (pages, a form field), edits the way the engine
-//! makes them (comments, form fills, page moves and deletes, a full rewrite), and replicas of
+//! makes them (comments, form fills, page moves and deletes, a full rewrite), and KDM states of
 //! one document exchanging changes and blobs. Each `tests/*.rs` binary uses only some.
 #![allow(dead_code)]
 
@@ -100,7 +100,7 @@ pub fn rewritten(doc: &Document) -> Document {
     reopened(doc)
 }
 
-/// A replica of `doc` (its creating transaction).
+/// A KDM state of `doc` (its creating transaction).
 pub fn first(doc: &Document) -> PdfSession {
     PdfSession::create(doc, None).unwrap_or_else(|e| panic!("create: {e}"))
 }
@@ -159,18 +159,18 @@ pub fn sync_all(sessions: &mut [PdfSession]) {
             return;
         }
     }
-    panic!("the replicas did not converge");
+    panic!("the KDM states did not converge");
 }
 
-/// The view as replicas compare it.
+/// The view as KDM states compare it.
 pub fn view(session: &PdfSession) -> serde_json::Value {
     canonical(session.document(), session.model().pristine(), session.model().ids())
 }
 
-/// Same replica state, same view (whatever numbers each gave added objects), and a view that
+/// Same KDM state state, same view (whatever numbers each gave added objects), and a view that
 /// saves and reopens.
 pub fn assert_converged(a: &PdfSession, b: &PdfSession) {
-    assert_eq!(a.state_hash().ok(), b.state_hash().ok(), "same replica state");
+    assert_eq!(a.state_hash().ok(), b.state_hash().ok(), "same KDM state state");
     assert_eq!(view(a), view(b), "same view");
     assert_eq!(comments(a.document()), comments(b.document()), "same comments");
     assert_eq!(page_count(a.document()), page_count(b.document()), "same pages");

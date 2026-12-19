@@ -1,9 +1,9 @@
-//! Overlay keys and this replica's object numbers.
+//! Overlay keys and this KDM state's object numbers.
 //!
 //! An object of the base keeps its number: its overlay key is the number in decimal (`"12"`).
 //! An object added since the base was written gets a key of its own, `<actor>.<n>` (the adding
-//! replica's actor id in hex and a counter), so two peers adding objects at once never take the
-//! same key. Which *number* such an object has is each replica's own choice, made when it first
+//! KDM state's actor id in hex and a counter), so two peers adding objects at once never take the
+//! same key. Which *number* such an object has is each KDM state's own choice, made when it first
 //! sees the key (above the base's highest number; never one a live key holds, see below): the numbers
 //! stay dense and within what PDF readers accept (ISO 32000-1 Annex C's 8,388,607 indirect
 //! objects), which per-actor number ranges carved out of that space could not promise to any
@@ -31,7 +31,7 @@ struct Numbering {
     retired: BTreeSet<u32>,
 }
 
-/// Overlay keys ↔ object numbers for the view of one replica. See the module docs.
+/// Overlay keys ↔ object numbers for the view of one KDM state. See the module docs.
 #[derive(Clone, Debug, Default)]
 pub struct Ids {
     actor: u64,
@@ -111,7 +111,7 @@ impl Ids {
         }
     }
 
-    /// This replica's number for `key`, giving an added object it has not seen yet the next
+    /// This KDM state's number for `key`, giving an added object it has not seen yet the next
     /// number at or above `floor` that nothing uses. `None` for a malformed key.
     pub fn num_of(&mut self, key: &str, floor: u32) -> Option<u32> {
         if let Some(num) = base_number(key) {

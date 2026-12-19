@@ -153,7 +153,7 @@ struct Keys {
     /// What the editor re-opens a saved file with: the strongest password known (owner if any).
     reopen: Option<String>,
     /// Protection was set or removed since the last save. The edit rewrote the working file at
-    /// once (so the replica shares it, [`kdm_bridge`]); Document Properties still says the
+    /// once (so the KDM state shares it, [`kdm_bridge`]); Document Properties still says the
     /// change is pending until it is saved.
     protection_pending: bool,
 }
@@ -306,7 +306,7 @@ pub struct Document {
     /// XFA forms: what was approximated, rewritten or could not be written to the XFA data
     /// (also in `info.warnings`, kept there when the document is re-read).
     pub xfa_warnings: Vec<String>,
-    /// The document's KDM replica and what it last saw ([`kdm_bridge`]).
+    /// The document's KDM state and what it last saw ([`kdm_bridge`]).
     link: kdm_bridge::Link,
     /// Whether the comments panel shows (View ▸ Comments): a view setting, not saved.
     comments_panel: bool,
@@ -323,7 +323,7 @@ impl Document {
     }
 
     /// The document's typed objects (pages, comments, form fields) with their ids, as its
-    /// replica holds them ([`projection`]); `None` when it can't be read for editing.
+    /// KDM state holds them ([`projection`]); `None` when it can't be read for editing.
     pub fn projection(&self) -> Option<projection::Projection> {
         self.editor.as_ref().map(|e| self.link.projection(&e.cos))
     }
@@ -497,7 +497,7 @@ impl Document {
 
     /// Whether undoing (`undo`) or redoing the next step puts the document on other bytes than
     /// it is on now: the step crosses a full rewrite (applying redactions, changing security,
-    /// sanitizing), which the replica records as a rebase, as it records the rewrite itself. A
+    /// sanitizing), which the KDM state records as a rebase, as it records the rewrite itself. A
     /// step past a save is counted too (the saved file is other bytes), which only errs on the
     /// side of coordinating.
     pub fn history_rewrites(&self, undo: bool, scope: UndoScope) -> bool {
@@ -2158,8 +2158,8 @@ pub enum EditError {
     Certified { edit: String, permits: &'static str, changes: String },
     #[error("{0}")]
     Invalid(String),
-    #[error("the document's replica: {0}")]
-    Replica(String),
+    #[error("the document's KDM state: {0}")]
+    KdmState(String),
 }
 
 impl From<kition_pdf_sign::SignError> for EditError {
@@ -2180,7 +2180,7 @@ pub struct Session {
     date_format: Option<String>,
     /// Preferences ▸ Date format ▸ Language, when not following the interface language.
     date_language: Option<String>,
-    /// Who the edits act for on the replicas ([`kdm_bridge`]); `None`: the local person.
+    /// Who the edits act for on the KDM states ([`kdm_bridge`]); `None`: the local person.
     origin: Option<Origin>,
 }
 
@@ -2596,7 +2596,7 @@ impl Session {
             let _ = guard(|| Self::refresh(doc));
             return Err(e);
         }
-        // The edit stands: it is one transaction of the replica.
+        // The edit stands: it is one transaction of the KDM state.
         if let Some(editor) = doc.editor.as_ref() {
             let password = editor.keys.reopen.clone().or_else(|| editor.keys.render.clone());
             let annotation_text = match &edit {
@@ -2615,7 +2615,7 @@ impl Session {
         Ok(())
     }
 
-    /// Prepare without changing history, view state or the live replica.
+    /// Prepare without changing history, view state or the live KDM state.
     fn prepare_edit(doc: &Document, edit: &Edit, moment: Moment) -> Result<Option<PreparedEdit>, EditError> {
         let is_xfa = doc.info.xfa.is_some();
         let mut cx = EditCtx::new(moment.now, moment.ids, doc.generation ^ (doc.id.0 << 48));
@@ -2660,7 +2660,7 @@ impl Session {
         }
         let keys = keys_after(edit).unwrap_or_else(|| editor.keys.clone());
         // A full rewrite (redaction, security, sanitizing) is written and reopened now: a new
-        // base the replica, the view and the next save share ([`kdm_bridge`]).
+        // base the KDM state, the view and the next save share ([`kdm_bridge`]).
         let rewrite = rewrites(&next);
         // Ids that survive another program's rewrite (`kdm_model::projection`): a page the edit
         // made gets one; before a full rewrite of the kit's own, every page and comment does,
@@ -2672,7 +2672,7 @@ impl Session {
         Ok(Some(PreparedEdit { cos: next, keys, scope, xfa_notes }))
     }
 
-    /// Undo the last edit of [`Session::undo_scope`]. With a replica ([`kdm_bridge`]), the replica
+    /// Undo the last edit of [`Session::undo_scope`]. With a KDM state ([`kdm_bridge`]), the KDM state
     /// steps back and its view (with every collaborator's edit since, and the other scope's)
     /// becomes the document, not the snapshot.
     pub fn undo(&mut self, id: DocId) -> Result<String, EditError> {
@@ -2706,7 +2706,7 @@ impl Session {
         let from = if undo { &editor.undo } else { &editor.redo };
         let i = from.iter().rposition(|u| u.4 == history).ok_or_else(none)?;
         if i + 1 < from.len() {
-            // The other scope has steps after this one: only the replica can take this one back
+            // The other scope has steps after this one: only the KDM state can take this one back
             // and keep theirs.
             return Self::step_under(doc, i, undo, history).ok_or_else(none);
         }
@@ -2715,13 +2715,13 @@ impl Session {
         let current = editor.cos.clone();
         let steps = if undo { doc.link.undo_steps.pop() } else { doc.link.redo_steps.pop() }.unwrap_or(0);
         let (cos, scope, steps) = match doc.link.step(steps, undo, history, &current) {
-            // The replica steps back only this person's entries, the ones the edit wrote, so the
+            // The KDM state steps back only this person's entries, the ones the edit wrote, so the
             // edit's scope still bounds what changed: collaborators' edits since were refreshed
             // in full when they arrived (`import_changes`).
             Some((view, moved)) => (view, scope, moved),
             None => {
-                // Nothing of this step is in the replica (made before a reset): the snapshot, and
-                // the replica follows it.
+                // Nothing of this step is in the KDM state (made before a reset): the snapshot, and
+                // the KDM state follows it.
                 let password = keys.reopen.clone().or_else(|| keys.render.clone());
                 if doc.link.kdm.is_some() {
                     doc.link.record(&Origin::system(if undo { "undo" } else { "redo" }), &snapshot, password.as_deref());
@@ -2756,8 +2756,8 @@ impl Session {
     }
 
     /// [`Session::step_history`] for the step at `i` under the other scope's later ones: the
-    /// replica undoes (or redoes) its transactions and the document becomes the replica's view,
-    /// keeping the later steps. A step the replica does not hold can't be taken back without the
+    /// KDM state undoes (or redoes) its transactions and the document becomes the KDM state's view,
+    /// keeping the later steps. A step the KDM state does not hold can't be taken back without the
     /// later steps, so there is nothing to do (`None`).
     fn step_under(doc: &mut Document, i: usize, undo: bool, history: UndoScope) -> Option<String> {
         let steps = *(if undo { &doc.link.undo_steps } else { &doc.link.redo_steps }).get(i)?;
@@ -2771,9 +2771,9 @@ impl Session {
             doc.link.redo_steps.remove(i)
         };
         let previous = std::mem::replace(&mut editor.cos, view);
-        // The passwords stay the document's own: the replica's view keeps the later steps'. So
+        // The passwords stay the document's own: the KDM state's view keeps the later steps'. So
         // does the edit time: the later steps are still the last edits.
-        // The replica's view keeps the later steps: a state of its own.
+        // The KDM state's view keeps the later steps: a state of its own.
         let previous_state = std::mem::replace(&mut editor.state, fresh_state());
         let entry = (label.clone(), previous, editor.keys.clone(), Scope::Full, history, editor.edited, previous_state);
         if undo {
@@ -2933,7 +2933,7 @@ impl Session {
         let doc = self.doc_mut(id)?;
         if let Some(editor) = doc.editor.as_mut() {
             // Saved incrementally, the file is the base with the edits appended (the same objects
-            // under the same numbers): the replica keeps its base ([`kdm_bridge`]).
+            // under the same numbers): the KDM state keeps its base ([`kdm_bridge`]).
             let base = editor.cos.bytes();
             let extends = bytes.len() >= base.len() && bytes.starts_with(base);
             // An encrypted file needs the password it is protected with now (the owner
@@ -2984,16 +2984,16 @@ impl Session {
         let scope = steps.fold(oldest.3, |scope, step| if step.3 == scope { scope } else { Scope::Full });
         let (name, snapshot, keys, _, history, edited, state) = oldest;
         editor.undo.push((label.map_or(name, str::to_owned), snapshot, keys, scope, history, edited, state));
-        // The replica's steps of each history step, beside them: summed into the one step.
+        // The KDM state's steps of each history step, beside them: summed into the one step.
         let kept = doc.link.undo_steps.len().saturating_sub(made);
-        let replica: u32 = doc.link.undo_steps.drain(kept..).fold(0u32, u32::saturating_add);
-        doc.link.undo_steps.push(replica);
+        let kdm_state: u32 = doc.link.undo_steps.drain(kept..).fold(0u32, u32::saturating_add);
+        doc.link.undo_steps.push(kdm_state);
         Ok(())
     }
 
     /// Ends the run `start` began by taking all of it back (a step of it failed): its edits become
     /// one step, which is undone and not kept for redo, and the redo steps from before the run come
-    /// back (stepping by their own snapshots: the replica forgot its redo when the run wrote).
+    /// back (stepping by their own snapshots: the KDM state forgot its redo when the run wrote).
     pub fn abandon_step(&mut self, start: StepStart) -> Result<(), EditError> {
         self.end_step(&start, None)?;
         let doc = self.doc_mut(start.doc)?;
@@ -3046,7 +3046,7 @@ impl Session {
         editor.redo.clear();
         editor.state = fresh_state();
         editor.saved = Some(editor.state);
-        // The replica follows (a `system` change: the history is gone).
+        // The KDM state follows (a `system` change: the history is gone).
         let password = editor.keys.reopen.clone().or_else(|| editor.keys.render.clone());
         doc.link.record(&Origin::system("revert"), &editor.cos, password.as_deref());
         doc.link.cleared();

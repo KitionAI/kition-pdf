@@ -84,7 +84,7 @@ fn redo_content(session: &mut Session, id: DocId) {
 }
 
 #[test]
-fn preparation_failures_never_call_writer_or_change_history_and_replica() {
+fn preparation_failures_never_call_writer_or_change_history_and_kdm_state() {
     for stage in [PreparationStage::Write, PreparationStage::Reopen, PreparationStage::View] {
         let (mut session, id) = prepared("");
         let before = state(&mut session, id);

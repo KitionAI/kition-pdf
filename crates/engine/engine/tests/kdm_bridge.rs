@@ -1,6 +1,6 @@
-//! The engine's command bridge to each document's KDM replica: one transaction per edit, undo
-//! on the replica keeping another session's edits, saves that keep the replica's base, a full
-//! rewrite as a rebase another session follows, and reopening with a stored replica. Two
+//! The engine's command bridge to each document's KDM state: one transaction per edit, undo
+//! on the KDM state keeping another session's edits, saves that keep the KDM state's base, a full
+//! rewrite as a rebase another session follows, and reopening with a stored KDM state. Two
 //! sessions exchange their changes in one order.
 
 use std::sync::Arc;
@@ -67,7 +67,7 @@ fn pages(s: &Session, id: DocId) -> usize {
     s.get(id).map_or(0, |d| d.info.pages.len())
 }
 
-/// A second session opened from `a`'s replica (snapshot and blobs).
+/// A second session opened from `a`'s KDM state (snapshot and blobs).
 fn peer(a: &mut Session, id: DocId) -> (Session, DocId) {
     let snapshot = a.snapshot(id).unwrap_or_else(|e| panic!("snapshot: {e}"));
     let blobs = a.blobs(id).unwrap_or_else(|e| panic!("blobs: {e}"));
@@ -92,11 +92,11 @@ fn sync(a: &mut Session, aid: DocId, b: &mut Session, bid: DocId) {
             return;
         }
     }
-    panic!("the replicas did not converge");
+    panic!("the KDM states did not converge");
 }
 
 fn assert_converged(a: &mut Session, aid: DocId, b: &mut Session, bid: DocId) {
-    assert_eq!(a.state_hash(aid).ok(), b.state_hash(bid).ok(), "same replica state");
+    assert_eq!(a.state_hash(aid).ok(), b.state_hash(bid).ok(), "same KDM state state");
     assert_eq!(comments(a, aid), comments(b, bid), "same comments");
     assert_eq!(field(a, aid), field(b, bid), "same form values");
     assert_eq!(pages(a, aid), pages(b, bid), "same pages");
@@ -109,7 +109,7 @@ fn assert_converged(a: &mut Session, aid: DocId, b: &mut Session, bid: DocId) {
 #[test]
 fn every_edit_is_one_transaction_and_one_undo_step() {
     let (mut s, id) = open(fixture(2));
-    assert!(s.kdm(id).is_none(), "the replica is made lazily");
+    assert!(s.kdm(id).is_none(), "the KDM state is made lazily");
     s.apply(id, note(0, "one")).unwrap_or_else(|e| panic!("{e}"));
     let after_one = s.version(id).unwrap_or_else(|e| panic!("{e}"));
     assert_eq!(s.kdm(id).map(|k| k.steps()), Some((1, 0)));
@@ -206,7 +206,7 @@ fn a_full_rewrite_is_a_rebase_the_other_session_follows_and_its_undo_brings_the_
     let (mut a, aid) = open(fixture(2));
     let (mut b, bid) = peer(&mut a, aid);
     a.apply(aid, Edit::Sanitize).unwrap_or_else(|e| panic!("{e}"));
-    assert!(a.kdm(aid).is_some_and(|k| k.last_written().rebased), "sanitizing rebases the replica");
+    assert!(a.kdm(aid).is_some_and(|k| k.last_written().rebased), "sanitizing rebases the KDM state");
     sync(&mut a, aid, &mut b, bid);
     assert_converged(&mut a, aid, &mut b, bid);
     assert_eq!(a.kdm_dropped(aid) + b.kdm_dropped(bid), 0, "nothing was written against the old base");
@@ -217,7 +217,7 @@ fn a_full_rewrite_is_a_rebase_the_other_session_follows_and_its_undo_brings_the_
     assert_eq!(field(&a, aid).as_deref(), Some(""));
 }
 
-/// The one way edits of another base still reach the replica: the person undoes a full rewrite
+/// The one way edits of another base still reach the KDM state: the person undoes a full rewrite
 /// (sanitizing) under an agent's later comment. The undo brings the old base back and keeps the
 /// agent's entries, written against the rewritten one, so the repair deletes them: the agent's
 /// comment goes with the rewrite, and the document counts every entry it wrote
@@ -240,17 +240,17 @@ fn the_persons_undo_of_a_full_rewrite_drops_the_agents_later_comment_and_counts_
 }
 
 #[test]
-fn saving_keeps_the_replica_and_the_next_save_appends() {
+fn saving_keeps_the_kdm_state_and_the_next_save_appends() {
     let (mut s, id) = open(fixture(2));
     s.apply(id, note(0, "saved")).unwrap_or_else(|e| panic!("{e}"));
     let version = s.version(id).unwrap_or_else(|e| panic!("{e}"));
     let saved = s.save_bytes(id).unwrap_or_else(|e| panic!("{e}"));
     s.mark_saved(id, saved.clone(), None).unwrap_or_else(|e| panic!("{e}"));
-    assert_eq!(s.version(id).ok(), Some(version), "an incremental save writes nothing to the replica");
+    assert_eq!(s.version(id).ok(), Some(version), "an incremental save writes nothing to the KDM state");
     s.apply(id, fill("after")).unwrap_or_else(|e| panic!("{e}"));
     let again = s.save_bytes(id).unwrap_or_else(|e| panic!("{e}"));
     assert_eq!(&again[..saved.len()], saved.as_slice(), "the next save appends");
-    // Undo past the save still works, on the replica.
+    // Undo past the save still works, on the KDM state.
     s.undo(id).unwrap_or_else(|e| panic!("{e}"));
     s.undo(id).unwrap_or_else(|e| panic!("{e}"));
     assert!(comments(&s, id).is_empty());
@@ -258,7 +258,7 @@ fn saving_keeps_the_replica_and_the_next_save_appends() {
 }
 
 #[test]
-fn a_saved_file_reopens_with_its_replica_and_a_changed_file_wins() {
+fn a_saved_file_reopens_with_its_kdm_state_and_a_changed_file_wins() {
     let (mut a, aid) = open(fixture(2));
     a.apply(aid, note(0, "kept")).unwrap_or_else(|e| panic!("{e}"));
     let saved = a.save_bytes(aid).unwrap_or_else(|e| panic!("{e}"));
@@ -268,8 +268,8 @@ fn a_saved_file_reopens_with_its_replica_and_a_changed_file_wins() {
     let version = a.version(aid).unwrap_or_else(|e| panic!("{e}"));
 
     let mut b = session();
-    let bid = b.open_with_replica("doc.pdf", &saved, &snapshot, blobs.clone(), None).unwrap_or_else(|e| panic!("{e}"));
-    assert_eq!(b.version(bid).ok(), Some(version.clone()), "the same replica");
+    let bid = b.open_with_kdm_state("doc.pdf", &saved, &snapshot, blobs.clone(), None).unwrap_or_else(|e| panic!("{e}"));
+    assert_eq!(b.version(bid).ok(), Some(version.clone()), "the same KDM state");
     assert_eq!(b.doc_id(bid), a.doc_id(aid));
     assert!(!b.get(bid).is_some_and(|d| d.dirty), "it opens clean");
     assert_eq!(comments(&b, bid), [(0, "kept".to_string())]);
@@ -277,29 +277,29 @@ fn a_saved_file_reopens_with_its_replica_and_a_changed_file_wins() {
     let next = b.save_bytes(bid).unwrap_or_else(|e| panic!("{e}"));
     assert_eq!(&next[..saved.len()], saved.as_slice(), "saving after reopening appends to the file");
 
-    // A file changed elsewhere wins: recorded onto the replica, which moves on.
+    // A file changed elsewhere wins: recorded onto the KDM state, which moves on.
     let (mut other, oid) = open(saved.clone());
     other.apply(oid, note(1, "elsewhere")).unwrap_or_else(|e| panic!("{e}"));
     let changed = other.save_bytes(oid).unwrap_or_else(|e| panic!("{e}"));
     let mut c = session();
-    let cid = c.open_with_replica("doc.pdf", &changed, &snapshot, blobs.clone(), None).unwrap_or_else(|e| panic!("{e}"));
+    let cid = c.open_with_kdm_state("doc.pdf", &changed, &snapshot, blobs.clone(), None).unwrap_or_else(|e| panic!("{e}"));
     assert_ne!(c.version(cid).ok(), Some(version));
     assert_eq!(comments(&c, cid).len(), 2);
     assert!(!c.get(cid).is_some_and(|d| d.dirty));
 
-    // No file yet: the replica alone.
+    // No file yet: the KDM state alone.
     let mut d = session();
-    let did = d.open_with_replica("shared.pdf", &[], &snapshot, blobs, None).unwrap_or_else(|e| panic!("{e}"));
+    let did = d.open_with_kdm_state("shared.pdf", &[], &snapshot, blobs, None).unwrap_or_else(|e| panic!("{e}"));
     assert_eq!(comments(&d, did), [(0, "kept".to_string())]);
 }
 
-/// A commenter's comment is an annotation written to the replica alone (the document is
-/// read-only for them, so its file is never written). Reopened with that replica while the file
+/// A commenter's comment is an annotation written to the KDM state alone (the document is
+/// read-only for them, so its file is never written). Reopened with that KDM state while the file
 /// is unchanged, the comment stays and the next save appends it to the file; with a file changed
 /// since (`file_unchanged` false) the file wins. cases/regressions/issue-pdf-commenter-thread-reopen.
 #[test]
-fn a_commenters_thread_in_the_stored_replica_stays_while_the_file_is_unchanged() {
-    // The editor comments twice and saves; the host keeps the replica with the file.
+fn a_commenters_thread_in_the_stored_kdm_state_stays_while_the_file_is_unchanged() {
+    // The editor comments twice and saves; the host keeps the KDM state with the file.
     let (mut a, aid) = open(fixture(2));
     a.apply(aid, note(0, "kept")).unwrap_or_else(|e| panic!("{e}"));
     a.apply(aid, note(1, "also kept")).unwrap_or_else(|e| panic!("{e}"));
@@ -311,28 +311,28 @@ fn a_commenters_thread_in_the_stored_replica_stays_while_the_file_is_unchanged()
 
     // Unchanged, with nothing beyond the file: as before, and the next save appends.
     let mut plain = session();
-    let pid = plain.open_with_replica_keeping("doc.pdf", &saved, &snapshot, blobs.clone(), None, true).unwrap_or_else(|e| panic!("{e}"));
+    let pid = plain.open_with_kdm_state_keeping("doc.pdf", &saved, &snapshot, blobs.clone(), None, true).unwrap_or_else(|e| panic!("{e}"));
     assert_eq!(comments(&plain, pid), editors);
     plain.apply(pid, fill("plain")).unwrap_or_else(|e| panic!("{e}"));
     let next = plain.save_bytes(pid).unwrap_or_else(|e| panic!("{e}"));
     assert_eq!(&next[..saved.len()], saved.as_slice(), "saving after an unchanged reopen appends to the file");
 
-    // The commenter opens the unchanged file with that replica and comments; only the replica is
+    // The commenter opens the unchanged file with that KDM state and comments; only the KDM state is
     // kept (no save).
     let mut b = session();
-    let bid = b.open_with_replica_keeping("doc.pdf", &saved, &snapshot, blobs.clone(), None, true).unwrap_or_else(|e| panic!("{e}"));
+    let bid = b.open_with_kdm_state_keeping("doc.pdf", &saved, &snapshot, blobs.clone(), None, true).unwrap_or_else(|e| panic!("{e}"));
     b.apply(bid, note(1, "the commenter's")).unwrap_or_else(|e| panic!("{e}"));
     let theirs = b.snapshot(bid).unwrap_or_else(|e| panic!("{e}"));
     let their_blobs = b.blobs(bid).unwrap_or_else(|e| panic!("{e}"));
     let their_version = b.version(bid).unwrap_or_else(|e| panic!("{e}"));
     let all = [(0, "kept".to_string()), (1, "also kept".to_string()), (1, "the commenter's".to_string())];
 
-    // The editor reopens the unchanged file with the commenter's replica: the thread stays,
+    // The editor reopens the unchanged file with the commenter's KDM state: the thread stays,
     // nothing is recorded, and the document opens clean.
     let mut c = session();
-    let cid = c.open_with_replica_keeping("doc.pdf", &saved, &theirs, their_blobs.clone(), None, true).unwrap_or_else(|e| panic!("{e}"));
+    let cid = c.open_with_kdm_state_keeping("doc.pdf", &saved, &theirs, their_blobs.clone(), None, true).unwrap_or_else(|e| panic!("{e}"));
     assert_eq!(comments(&c, cid), all, "the commenter's thread survives the reopen");
-    assert_eq!(c.version(cid).ok(), Some(their_version), "nothing is recorded onto the replica");
+    assert_eq!(c.version(cid).ok(), Some(their_version), "nothing is recorded onto the KDM state");
     assert!(!c.get(cid).is_some_and(|d| d.dirty), "it opens clean");
 
     // The next save appends to the file and writes the commenter's thread into it.
@@ -349,15 +349,15 @@ fn a_commenters_thread_in_the_stored_replica_stays_while_the_file_is_unchanged()
 
     // The four-argument form, and `file_unchanged` false: the file wins, its comments with it.
     let mut d = session();
-    let did = d.open_with_replica("doc.pdf", &saved, &theirs, their_blobs.clone(), None).unwrap_or_else(|e| panic!("{e}"));
+    let did = d.open_with_kdm_state("doc.pdf", &saved, &theirs, their_blobs.clone(), None).unwrap_or_else(|e| panic!("{e}"));
     assert_eq!(comments(&d, did), editors, "a file that may have changed wins");
     let mut e = session();
-    let eid = e.open_with_replica_keeping("doc.pdf", &saved, &theirs, their_blobs, None, false).unwrap_or_else(|e| panic!("{e}"));
+    let eid = e.open_with_kdm_state_keeping("doc.pdf", &saved, &theirs, their_blobs, None, false).unwrap_or_else(|e| panic!("{e}"));
     assert_eq!(comments(&e, eid), editors);
 }
 
 #[test]
-fn an_original_object_at_an_appended_offset_reopens_without_a_replica_transaction() {
+fn an_original_object_at_an_appended_offset_reopens_without_a_kdm_state_transaction() {
     use kition_pdf_cos::{Document, SaveOptions, XrefEntry, write_full, write_incremental};
 
     // Contributor-original base fixture. Full writing only creates its initial stable bytes;
@@ -373,7 +373,7 @@ fn an_original_object_at_an_appended_offset_reopens_without_a_replica_transactio
     assert!(matches!(original.xref_entry(root.num), Some(XrefEntry::InFile { .. })));
 
     let (mut a, aid) = open(original_bytes.clone());
-    // version() creates the replica before identity/state are captured.
+    // version() creates the KDM state before identity/state are captured.
     let version = a.version(aid).unwrap();
     assert_ne!(version, Version::empty());
     let identity = a.doc_id(aid).unwrap();
@@ -400,7 +400,7 @@ fn an_original_object_at_an_appended_offset_reopens_without_a_replica_transactio
     ));
 
     let mut b = session();
-    let bid = b.open_with_replica("restored.pdf", &restored, &snapshot, blobs, None).unwrap();
+    let bid = b.open_with_kdm_state("restored.pdf", &restored, &snapshot, blobs, None).unwrap();
     // A system import can leave the undo stack empty while still adding a transaction.
     // Unchanged version and replicated-state hash are therefore essential assertions.
     assert_eq!(b.version(bid).unwrap(), version, "physical restoration adds no import transaction");
@@ -443,7 +443,7 @@ fn view_toggles_are_this_persons_own() {
 }
 
 #[test]
-fn a_replica_is_made_on_request_and_a_missing_document_has_none() {
+fn a_kdm_state_is_made_on_request_and_a_missing_document_has_none() {
     let mut s = session();
     let blank = s.create_blank(612.0, 792.0, 1).unwrap_or_else(|e| panic!("{e}"));
     let id = s.open("x.pdf", None, blank, None).unwrap_or_else(|e| panic!("{e}"));

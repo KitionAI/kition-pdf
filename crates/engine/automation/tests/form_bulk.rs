@@ -53,7 +53,7 @@ fn bytes(a: &Automation, id: u64) -> Vec<u8> {
 
 /// The form as the saved file reopens: every field and widget property, without object numbers.
 /// An undo restores this exactly; the numbers of objects it took back stay reserved in the
-/// document's replica (so a redo and a peer's pending write still resolve), so the next save may
+/// document's KDM state (so a redo and a peer's pending write still resolve), so the next save may
 /// number its objects differently.
 fn saved_form(a: &Automation, id: u64) -> Vec<kition_pdf_forms::Field> {
     let mut s = Session::new();

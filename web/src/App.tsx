@@ -120,7 +120,7 @@ export function App({ host, phrase }: { host: HostConnection; phrase: Phrases })
   // Nothing on screen invites editing: no tool options, no floating bars, no editing menu rows.
   const readOnly = host.readOnly === true
   // An agent step that rewrites the whole file takes the whole document's lease too (UI-L2).
-  // A PDF changed outside Kition opens with its stored replica all the same: the engine records
+  // A PDF changed outside Kition opens with its stored KDM state all the same: the engine records
   // what the file changed as one import, so the document keeps its identity and object ids (UI-R1).
   // The person's view (page and camera), kept by the host after each save too (viewState.ts).
   const keptViewState = useRef<() => KitViewState | undefined>(() => undefined)
@@ -2107,7 +2107,7 @@ export function App({ host, phrase }: { host: HostConnection; phrase: Phrases })
   const zoomControl = { presets: ZOOM_LADDER, min: MIN_ZOOM, max: MAX_ZOOM, sliderMin: MIN_ZOOM, sliderMax: 8, sliderWidth: 160, step: ladderStep, onActualSize: () => zoomTo('actual') }
   const commentOptions = {
     // The engine revision tracks PDF edits and Hide All Comments, which changes the visible
-    // markup rectangles without changing the replica. Clicking and navigating leave it alone.
+    // markup rectangles without changing the KDM state. Clicking and navigating leave it alone.
     revisionKey: session.info?.revision,
     markers: 'kit' as const,
     onActivate: (thread: { id: string }) => {

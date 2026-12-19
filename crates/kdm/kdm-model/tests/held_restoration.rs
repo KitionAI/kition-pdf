@@ -1,4 +1,4 @@
-//! Exact original values may be serialized again without a logical replica edit.
+//! Exact original values may be serialized again without a logical KDM state edit.
 //!
 //! Construct the physical revisions directly with COS; no acknowledged-base projection
 //! implementation or altered history behavior is needed to exercise the matcher.
@@ -48,14 +48,14 @@ fn restored(original: &Document) -> Arc<Vec<u8>> {
 }
 
 #[test]
-fn unchanged_catalog_at_appended_offset_holds_and_adopts_without_replica_edit() {
+fn unchanged_catalog_at_appended_offset_holds_and_adopts_without_kdm_state_edit() {
     let original = fixture(false);
     let mut session = PdfSession::create(&original, None).unwrap();
     let version = session.version();
     let identity = session.doc_id();
     let state = session.state_hash().unwrap();
     let bytes = restored(&original);
-    let numbering = session.holds(&bytes).expect("an exact original catalog at a new offset must still hold the clean replica");
+    let numbering = session.holds(&bytes).expect("an exact original catalog at a new offset must still hold the clean KDM state");
     assert!(numbering.is_empty());
     session.adopt_file(Document::open(bytes.clone()).unwrap(), &numbering);
     assert_eq!(session.document().bytes(), &bytes);

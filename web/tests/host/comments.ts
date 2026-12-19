@@ -5,9 +5,9 @@
  * posted comment mentions (`people.notify`), each call recorded. A PDF chosen in the page's file
  * input opens in the editor (as in dev.html: the hand tests' `openFixture`), and the bytes of the
  * last write (a save) are kept, so a test reads the saved file and opens it again. With
- * `mock.replica`, read when a file is opened, the host keeps each document's replica by path, as a
- * real host does (capability `replica`), and a file's stamp is its content's, so a file opened
- * again as it was saved is unchanged since its replica was stored (the frame's `fileUnchanged`).
+ * `mock.kdmState`, read when a file is opened, the host keeps each document's KDM state by path, as a
+ * real host does (capability `kdm-state`), and a file's stamp is its content's, so a file opened
+ * again as it was saved is unchanged since its KDM state was stored (the frame's `fileUnchanged`).
  */
 import { mountKit, type KitConnection } from '@kition/sdk/host'
 
@@ -29,10 +29,10 @@ declare global {
        * development host's `role`.
        */
       role: 'editor' | 'commenter' | 'viewer'
-      /** Whether the next file opened keeps its replica in this host (`host/replicaRead`, `host/replicaWrite`). */
-      replica: boolean
-      /** The replicas kept, by path; `role` is who wrote each one last. */
-      replicas: Record<string, { snapshot: ArrayBuffer; blobs: ArrayBuffer; fileStamp: string; role: 'editor' | 'commenter' | 'viewer' }>
+      /** Whether the next file opened keeps its KDM state in this host (`host/kdmStateRead`, `host/kdmStateWrite`). */
+      kdmState: boolean
+      /** The KDM states kept, by path; `role` is who wrote each one last. */
+      kdmStates: Record<string, { snapshot: ArrayBuffer; blobs: ArrayBuffer; fileStamp: string; role: 'editor' | 'commenter' | 'viewer' }>
     }
     /** As dev.html's host: the open document's connection, for the hand tests' reads. */
     devHost: { connection: () => KitConnection | null }
@@ -46,8 +46,8 @@ const mock: Window['mock'] = {
   notified: [],
   written: null,
   role: 'editor',
-  replica: false,
-  replicas: {},
+  kdmState: false,
+  kdmStates: {},
 }
 window.mock = mock
 let connection: KitConnection | null = null
@@ -79,7 +79,7 @@ async function open(name: string, bytes: ArrayBuffer) {
   let file = bytes
   let version = 1
   const role = mock.role
-  const keeps = mock.replica
+  const keeps = mock.kdmState
   const stampOf = () => (keeps ? contentStamp(file) : String(version))
   frame.src = `/index.html?${Date.now()}`
   connection = await mountKit(frame, {
@@ -108,12 +108,12 @@ async function open(name: string, bytes: ArrayBuffer) {
       },
       ...(keeps
         ? {
-            replicaRead: ({ path }: { path: string }) => {
-              const kept = mock.replicas[path]
+            kdmStateRead: ({ path }: { path: string }) => {
+              const kept = mock.kdmStates[path]
               return kept ? { snapshot: kept.snapshot.slice(0), blobs: kept.blobs.slice(0), fileStamp: kept.fileStamp } : null
             },
-            replicaWrite: ({ path, snapshot, blobs, fileStamp }: { path: string; snapshot: ArrayBuffer; blobs: ArrayBuffer; fileStamp: string }) => {
-              mock.replicas[path] = { snapshot: snapshot.slice(0), blobs: blobs.slice(0), fileStamp, role }
+            kdmStateWrite: ({ path, snapshot, blobs, fileStamp }: { path: string; snapshot: ArrayBuffer; blobs: ArrayBuffer; fileStamp: string }) => {
+              mock.kdmStates[path] = { snapshot: snapshot.slice(0), blobs: blobs.slice(0), fileStamp, role }
             },
           }
         : {}),

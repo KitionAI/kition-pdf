@@ -1,14 +1,14 @@
 //! Kition's collaboration members (engine contract 2, Kition phase 3g): the PDF as a KDM
-//! replica.
+//! KDM state.
 //!
-//! The engine keeps its own `Session` (the command bridge to the replica,
+//! The engine keeps its own `Session` (the command bridge to the KDM state,
 //! `kition_pdf_engine::kdm_bridge`), not a `kition_kit::session::KitSession` directly, so
 //! `kition_kit::export_kit_session!` does not apply here; these members are added by hand with
 //! the exact JS names and shapes `kition-sdk`'s `session::web` gives
 //! (`crates/kition-kit/src/session/web.rs`), so Kition's host code is the same for every kit, as
 //! Kition Slide's and Photo's are. The wasm bindings live in [`crate::web`].
 //!
-//! The replica holds the base PDF and the stream data of edited objects as blobs, so
+//! The KDM state holds the base PDF and the stream data of edited objects as blobs, so
 //! [`PdfDocument::blobs`], [`PdfDocument::add_blobs`] and [`PdfDocument::blobs_since`] move real
 //! content, encoded the same way Kition Photo's do: `(64-char ASCII-hex sha256, u64 LE length,
 //! bytes) * N`. A live change ships only the stream data it added, never the base again.
@@ -32,34 +32,36 @@ fn engine_error(error: impl std::fmt::Display) -> String {
 }
 
 impl PdfDocument {
-    /// Opens a file with the replica a host stored for it (the Kit UI protocol's `replica`
-    /// capability: a PDF cannot carry its own replica): the document is the replica's, so it
-    /// keeps its KDM identity across saves. A file saved from the replica's view (its base with
+    /// Opens a file with the KDM state a host stored for it (the Kit UI protocol's `kdm-state`
+    /// capability: a PDF cannot carry its own KDM state): the document is the KDM state's, so it
+    /// keeps its KDM identity across saves. A file saved from the KDM state's view (its base with
     /// the view's edits appended) opens as it is, and the next save appends to it; a file changed
-    /// since (an older save, edited in another program) is recorded onto the replica as one
-    /// import. A replica that does not open (damaged, a newer schema, a protected base) is
+    /// since (an older save, edited in another program) is recorded onto the KDM state as one
+    /// import. A KDM state that does not open (damaged, a newer schema, a protected base) is
     /// ignored and the file opens as [`PdfDocument::open`] opens it.
     ///
-    /// Empty `bytes` mean there is no file yet, only the replica (a host opening a shared
+    /// Empty `bytes` mean there is no file yet, only the KDM state (a host opening a shared
     /// document for the first time from its sync room's snapshot, to save it as a new file).
-    /// The file wins in the comments too: [`PdfDocument::open_with_replica_keeping`] keeps the
-    /// replica's when the file is unchanged since.
-    pub fn open_with_replica(name: &str, bytes: &[u8], snapshot: &[u8], blobs: &[u8]) -> Result<Self, String> {
-        Self::open_with_replica_keeping(name, bytes, snapshot, blobs, false)
+    /// The file wins in the comments too: [`PdfDocument::open_with_kdm_state_keeping`] keeps the
+    /// KDM state's when the file is unchanged since.
+    pub fn open_with_kdm_state(name: &str, bytes: &[u8], snapshot: &[u8], blobs: &[u8]) -> Result<Self, String> {
+        Self::open_with_kdm_state_keeping(name, bytes, snapshot, blobs, false)
     }
 
-    /// [`PdfDocument::open_with_replica`], with `file_unchanged` (the frame's `fileUnchanged`, the
-    /// fifth argument of `openWithReplica`): the file is as it was when the replica was stored, so
-    /// the comments the replica holds beyond it stay, a commenter's among them (a read-only
+    /// [`PdfDocument::open_with_kdm_state`], with `file_unchanged` (the frame's `fileUnchanged`, the
+    /// fifth argument of `openWithKdmState`): the file is as it was when the KDM state was stored, so
+    /// the comments the KDM state holds beyond it stay, a commenter's among them (a read-only
     /// document's file is never written, Kit UI protocol UI-R7), and the next save appends them
-    /// to the file (`Session::open_with_replica_keeping`). A file changed since wins whole, its
+    /// to the file (`Session::open_with_kdm_state_keeping`). A file changed since wins whole, its
     /// comments with it.
-    pub fn open_with_replica_keeping(name: &str, bytes: &[u8], snapshot: &[u8], blobs: &[u8], file_unchanged: bool) -> Result<Self, String> {
+    pub fn open_with_kdm_state_keeping(name: &str, bytes: &[u8], snapshot: &[u8], blobs: &[u8], file_unchanged: bool) -> Result<Self, String> {
         let restored = (|| -> Result<(Automation, kition_pdf_engine::DocId), String> {
             let blobs = decode_blobs(blobs)?;
             let mut auto = Automation::new();
-            let id =
-                auto.session_mut().open_with_replica_keeping(name.to_owned(), bytes, snapshot, blobs, None, file_unchanged).map_err(engine_error)?;
+            let id = auto
+                .session_mut()
+                .open_with_kdm_state_keeping(name.to_owned(), bytes, snapshot, blobs, None, file_unchanged)
+                .map_err(engine_error)?;
             Ok((auto, id))
         })();
         match restored {
@@ -77,26 +79,26 @@ impl PdfDocument {
                 view_turns: 0,
                 layout: Default::default(),
             }),
-            Err(_) if bytes.is_empty() => Err("the stored replica does not open and there is no file".into()),
+            Err(_) if bytes.is_empty() => Err("the stored KDM state does not open and there is no file".into()),
             Err(_) => Self::open(name, bytes),
         }
     }
 
-    /// Whether the document has made its replica yet: it makes one lazily, on the first edit or
+    /// Whether the document has made its KDM state yet: it makes one lazily, on the first edit or
     /// when asked for it ([`PdfDocument::version`] and the rest).
-    pub fn has_replica(&self) -> bool {
+    pub fn has_kdm_state(&self) -> bool {
         self.auto.session().kdm(self.id).is_some()
     }
 
-    /// The replica's own document id (a `kition-sdk` `DocId`, stable across saves and across
-    /// opening another replica of the same document, never the file's name): Kit UI's generic
-    /// runtime reads this for the Kit UI protocol's `replica/info` message. `None` (`undefined`
-    /// in JS) before the document has made a replica ([`PdfDocument::has_replica`]).
+    /// The KDM state's own document id (a `kition-sdk` `DocId`, stable across saves and across
+    /// opening another KDM state of the same document, never the file's name): Kit UI's generic
+    /// runtime reads this for the Kit UI protocol's `kdmState/info` message. `None` (`undefined`
+    /// in JS) before the document has made a KDM state ([`PdfDocument::has_kdm_state`]).
     pub fn doc_id(&self) -> Option<String> {
         self.auto.session().doc_id(self.id)
     }
 
-    /// The document's replica version (it makes the replica if there is none yet).
+    /// The document's KDM state version (it makes the KDM state if there is none yet).
     pub fn version(&mut self) -> Result<Vec<u8>, String> {
         Ok(self.auto.session_mut().version(self.id).map_err(engine_error)?.encode())
     }
@@ -113,13 +115,13 @@ impl PdfDocument {
         self.auto.session_mut().import_changes(self.id, bytes).map_err(engine_error)
     }
 
-    /// The document's replica as a snapshot, for a peer to open as a new replica of the same
-    /// document ([`PdfDocument::open`]'ing the saved bytes does not: a PDF carries no replica).
+    /// The document's KDM state as a snapshot, for a peer to open as a new KDM state of the same
+    /// document ([`PdfDocument::open`]'ing the saved bytes does not: a PDF carries no KDM state).
     pub fn snapshot(&mut self) -> Result<Vec<u8>, String> {
         self.auto.session_mut().snapshot(self.id).map_err(engine_error)
     }
 
-    /// Undoes the person's last step on the document's replica. `done` is `false`, not an error,
+    /// Undoes the person's last step on the document's KDM state. `done` is `false`, not an error,
     /// when there is nothing to undo.
     pub fn undo(&mut self) -> Result<(bool, Damage), String> {
         let done = self.can_undo();
@@ -145,8 +147,8 @@ impl PdfDocument {
         self.auto.session().get(self.id).is_some_and(|doc| doc.can_redo().is_some())
     }
 
-    /// Runs a command as `origin` (a person, an agent): the replica records it as theirs, and it
-    /// undoes as this replica's own step. Contract 1's [`PdfDocument::execute`](kition_kit::KitDocument::execute)
+    /// Runs a command as `origin` (a person, an agent): the KDM state records it as theirs, and it
+    /// undoes as this KDM state's own step. Contract 1's [`PdfDocument::execute`](kition_kit::KitDocument::execute)
     /// is this with the local person. An agent's call names objects by the ids the reads answer
     /// ([`crate::agent`]).
     pub fn execute_as(&mut self, command: &str, params: Value, origin: &Origin) -> Result<Value, String> {
@@ -166,7 +168,7 @@ impl PdfDocument {
         result
     }
 
-    /// Every blob the document's replica references or can still bring back (the base PDF and
+    /// Every blob the document's KDM state references or can still bring back (the base PDF and
     /// stream data), as one buffer a peer feeds straight into [`PdfDocument::add_blobs`].
     pub fn blobs(&mut self) -> Result<Vec<u8>, String> {
         let blobs = self.auto.session_mut().blobs(self.id).map_err(engine_error)?;
@@ -180,7 +182,7 @@ impl PdfDocument {
         self.auto.session_mut().add_blobs(self.id, &blobs).map_err(engine_error)
     }
 
-    /// The blobs the replica has newly needed since `since` (empty bytes: every blob the current
+    /// The blobs the KDM state has newly needed since `since` (empty bytes: every blob the current
     /// state references), encoded the same way as [`PdfDocument::blobs`]: for live sync, so one
     /// change ships only the blobs it needs rather than the whole store.
     pub fn blobs_since(&mut self, since: &[u8]) -> Result<Vec<u8>, String> {
@@ -189,8 +191,8 @@ impl PdfDocument {
         Ok(encode_blobs(&blobs))
     }
 
-    /// How many times the document left its replica because it refused a write or an undo. The
-    /// document keeps working, undoing from its own history; the next edit makes a fresh replica,
+    /// How many times the document left its KDM state because it refused a write or an undo. The
+    /// document keeps working, undoing from its own history; the next edit makes a fresh KDM state,
     /// which collaborators must resync (its full [`PdfDocument::snapshot`]). Hosts watch this.
     pub fn kdm_resets(&self) -> u32 {
         u32::try_from(self.auto.session().kdm_resets(self.id)).unwrap_or(u32::MAX)
@@ -205,14 +207,14 @@ impl PdfDocument {
         u32::try_from(self.auto.session().kdm_dropped(self.id)).unwrap_or(u32::MAX)
     }
 
-    /// The replicated state, the replica made first if there is none yet.
+    /// The replicated state, the KDM state made first if there is none yet.
     fn replicated_state(&mut self) -> Result<Value, String> {
         self.auto.session_mut().version(self.id).map_err(engine_error)?;
-        let kdm = self.auto.session().kdm(self.id).ok_or("the document has no replica")?;
-        kdm.replica().state_json().map_err(engine_error)
+        let kdm = self.auto.session().kdm(self.id).ok_or("the document has no KDM state")?;
+        kdm.kdm_state().state_json().map_err(engine_error)
     }
 
-    /// Takes a draft's changes (from a replica forked from this one) in as one undo step of the
+    /// Takes a draft's changes (from a KDM state forked from this one) in as one undo step of the
     /// person who accepts it, whoever made the draft (`mergeChanges`, as `kition-sdk`'s
     /// `export_kit_session!` answers it; KitModel M12a: `origin` is who the change is recorded
     /// as, the host passes the agent's): the engine's document follows, and the person's Undo
@@ -236,7 +238,7 @@ impl PdfDocument {
     }
 
     /// Writes the state a snapshot holds (a checkpoint of this document, the Kit UI protocol's
-    /// `replica/restore`) over the document by object id, as one undo step of `origin`'s scope:
+    /// `kdmState/restore`) over the document by object id, as one undo step of `origin`'s scope:
     /// the engine's document follows. Add the blobs it references first. Nothing changes when the
     /// states are equal; another document's snapshot is refused.
     pub fn restore_state(&mut self, snapshot: &[u8], origin: &Origin) -> Result<Damage, String> {
@@ -245,17 +247,17 @@ impl PdfDocument {
 
     /// An agent's reply (JSON text) with every KDM object id it holds as a value or a key named as
     /// the tool interface names the object (its tool id, KitObjectModel OM9: a comment's `/NM`, a
-    /// page's `page:<id>`, a field's `field:<id>`); unchanged without a replica. Text that merely
+    /// page's `page:<id>`, a field's `field:<id>`); unchanged without a KDM state. Text that merely
     /// holds an id stays. The document keeps its own ids.
     ///
     /// The editor sends every `ai/inspect`, `document/check` and `ai/run` reply through this, so
     /// it reads the tool ids of the objects the reply names alone (`ToolIds::show_reply`, through
-    /// `Replica::tool_ids_of`), never the whole document's; a reply naming no object is answered
+    /// `KdmState::tool_ids_of`), never the whole document's; a reply naming no object is answered
     /// as it is.
     pub fn model_reply(&self, value: &str) -> Result<String, String> {
         let value: Value = serde_json::from_str(value).map_err(|error| format!("the reply is not JSON: {error}"))?;
         let Some(kdm) = self.auto.session().kdm(self.id) else { return Ok(value.to_string()) };
-        Ok(kition_kit::kdm::tool_ids::ToolIds::show_reply(kdm.replica(), &value).to_string())
+        Ok(kition_kit::kdm::tool_ids::ToolIds::show_reply(kdm.kdm_state(), &value).to_string())
     }
 
     /// `model/describe` (`KitObjectModel 1.0`), through the document's change exchange
@@ -268,7 +270,7 @@ impl PdfDocument {
     }
 
     /// `model/batch` through the document's change exchange: the batch's model operations run on
-    /// a scratch replica caught up with this one, and their changes come in as an import; its
+    /// a scratch KDM state caught up with this one, and their changes come in as an import; its
     /// commands run in the engine. A failure's message is the error's JSON (`{code, index,
     /// message}`).
     pub fn model_batch(&mut self, request: &str) -> Result<String, String> {
@@ -280,18 +282,18 @@ impl PdfDocument {
         answer.map(|answer| answer.to_string()).map_err(|error| error.to_json().to_string())
     }
 
-    /// What changed since the version `since` (a receipt, `Replica::changes_since`), as
+    /// What changed since the version `since` (a receipt, `KdmState::changes_since`), as
     /// `kition-sdk`'s `session::web` answers it: `{"changes": StateDiff}`, or `{"changes": null,
-    /// "unavailable": "<why>"}` when the replica's log does not hold `since` (another document's
-    /// version, one from before the document was reopened) or there is no replica yet.
+    /// "unavailable": "<why>"}` when the KDM state's log does not hold `since` (another document's
+    /// version, one from before the document was reopened) or there is no KDM state yet.
     pub fn changes_since(&self, since: &[u8]) -> String {
         let Some(kdm) = self.auto.session().kdm(self.id) else {
-            return json!({ "changes": null, "unavailable": "the document has no replica yet" }).to_string();
+            return json!({ "changes": null, "unavailable": "the document has no KDM state yet" }).to_string();
         };
-        let replica = kdm.replica();
+        let kdm_state = kdm.kdm_state();
         let since = if since.is_empty() { Ok(Version::empty()) } else { Version::decode(since) };
-        match since.and_then(|since| replica.changes_since(&since)) {
-            Ok(changes) => json!({ "changes": changes.to_recorded_json(replica.schema()) }),
+        match since.and_then(|since| kdm_state.changes_since(&since)) {
+            Ok(changes) => json!({ "changes": changes.to_recorded_json(kdm_state.schema()) }),
             Err(error) => json!({ "changes": null, "unavailable": error.to_string() }),
         }
         .to_string()
@@ -337,7 +339,7 @@ pub(crate) fn decode_blobs(bytes: &[u8]) -> Result<MemoryBlobs, String> {
 /// The object model (`KitObjectModel 1.0`) over the document's change exchange: `kition-pdf` serves
 /// `model.describe` and `model.batch` headless through `kition_kit::session::model::Exchange`,
 /// and `model.open`, `model.import` and `model.export` with the blobs the changes reference.
-impl kition_kit::session::model::ReplicaPort for PdfDocument {
+impl kition_kit::session::model::KdmStatePort for PdfDocument {
     fn model_schema(&self) -> std::sync::Arc<kition_kit::kdm::Schema> {
         <kdm_model::PdfModel as kition_kit::session::KitModel>::schema()
     }
@@ -364,19 +366,19 @@ impl kition_kit::session::model::ReplicaPort for PdfDocument {
         self.add_blobs(blobs)
     }
 
-    /// The blobs a replica at `since` needs for the changes since then: with empty `since` (a
-    /// full `model.export`), every blob the replica references, the base PDF first among them, so
+    /// The blobs a KDM state at `since` needs for the changes since then: with empty `since` (a
+    /// full `model.export`), every blob the KDM state references, the base PDF first among them, so
     /// the export opens elsewhere (`model.open`, an agent's headless draft) as the same document.
     fn model_blobs_since(&mut self, since: &[u8]) -> Result<Vec<u8>, String> {
         self.blobs_since(since)
     }
 
-    /// A shared PDF with no file yet (a server's headless kit opening a sync room): the replica
+    /// A shared PDF with no file yet (a server's headless kit opening a sync room): the KDM state
     /// alone (its base travels in `blobs`), failing rather than falling back to an empty document.
-    fn model_open_replica(name: &str, snapshot: &[u8], blobs: &[u8]) -> Result<Self, String> {
+    fn model_open_kdm_state(name: &str, snapshot: &[u8], blobs: &[u8]) -> Result<Self, String> {
         let blobs = decode_blobs(blobs)?;
         let mut auto = Automation::new();
-        let id = auto.session_mut().open_with_replica(name.to_owned(), &[], snapshot, blobs, None).map_err(engine_error)?;
+        let id = auto.session_mut().open_with_kdm_state(name.to_owned(), &[], snapshot, blobs, None).map_err(engine_error)?;
         Ok(Self {
             auto,
             id,
@@ -421,13 +423,13 @@ mod tests {
     }
 
     #[test]
-    fn version_and_snapshot_make_a_replica_lazily() {
+    fn version_and_snapshot_make_a_kdm_state_lazily() {
         let mut doc = PdfDocument::open("Report.pdf", &fixture()).unwrap();
-        assert!(!doc.has_replica(), "opening a PDF makes no replica");
+        assert!(!doc.has_kdm_state(), "opening a PDF makes no KDM state");
         assert_eq!(doc.doc_id(), None);
         let version = doc.version().unwrap();
-        assert!(doc.has_replica());
-        assert_eq!(doc.version().unwrap(), version, "asking twice makes no further replica");
+        assert!(doc.has_kdm_state());
+        assert_eq!(doc.version().unwrap(), version, "asking twice makes no further KDM state");
         assert!(!doc.snapshot().unwrap().is_empty());
         assert!(doc.doc_id().is_some_and(|id| !id.is_empty()));
     }
@@ -477,18 +479,18 @@ mod tests {
         assert!(decode_blobs(&malformed).is_err(), "a length claiming more data than exists");
     }
 
-    /// A PDF saved with its replica reopens as that replica: same version, same pixels, not
+    /// A PDF saved with its KDM state reopens as that KDM state: same version, same pixels, not
     /// dirty, and the next save appends to the file.
     #[test]
-    fn a_pdf_reopens_with_its_stored_replica() {
+    fn a_pdf_reopens_with_its_stored_kdm_state() {
         let mut a = PdfDocument::open("Report.pdf", &fixture()).unwrap();
         note(&mut a, 1, "kept");
         let bytes = a.save(None).unwrap();
         let (snapshot, blobs) = (a.snapshot().unwrap(), a.blobs().unwrap());
         a.mark_saved();
         let version = a.version().unwrap();
-        let mut b = PdfDocument::open_with_replica("Report.pdf", &bytes, &snapshot, &blobs).unwrap();
-        assert!(b.has_replica());
+        let mut b = PdfDocument::open_with_kdm_state("Report.pdf", &bytes, &snapshot, &blobs).unwrap();
+        assert!(b.has_kdm_state());
         assert_eq!(b.version().unwrap(), version);
         assert_eq!(b.doc_id(), a.doc_id());
         assert!(!b.dirty());
@@ -498,26 +500,26 @@ mod tests {
         assert_eq!(&next[..bytes.len()], bytes.as_slice(), "the next save appends to the file");
     }
 
-    /// A damaged stored replica never stops the file from opening: it opens plainly.
+    /// A damaged stored KDM state never stops the file from opening: it opens plainly.
     #[test]
-    fn a_damaged_stored_replica_opens_the_file_plainly() {
+    fn a_damaged_stored_kdm_state_opens_the_file_plainly() {
         let bytes = fixture();
         for (snapshot, blobs) in [(&b"not a snapshot"[..], &[][..]), (&[][..], &[1u8, 2, 3][..])] {
-            let doc = PdfDocument::open_with_replica("Report.pdf", &bytes, snapshot, blobs).unwrap();
-            assert!(!doc.has_replica(), "the file opened plainly");
+            let doc = PdfDocument::open_with_kdm_state("Report.pdf", &bytes, snapshot, blobs).unwrap();
+            assert!(!doc.has_kdm_state(), "the file opened plainly");
             assert_eq!(doc.inspect().unwrap()["pages"].as_array().map(Vec::len), Some(2));
         }
-        assert!(PdfDocument::open_with_replica("Report.pdf", b"not a pdf", b"not a snapshot", &[]).is_err());
-        assert!(PdfDocument::open_with_replica("Report.pdf", &[], b"not a snapshot", &[]).is_err());
+        assert!(PdfDocument::open_with_kdm_state("Report.pdf", b"not a pdf", b"not a snapshot", &[]).is_err());
+        assert!(PdfDocument::open_with_kdm_state("Report.pdf", &[], b"not a snapshot", &[]).is_err());
     }
 
-    /// With no file yet (empty bytes), the replica alone opens as the same document.
+    /// With no file yet (empty bytes), the KDM state alone opens as the same document.
     #[test]
-    fn a_replica_opens_without_a_file() {
+    fn a_kdm_state_opens_without_a_file() {
         let mut a = PdfDocument::open("Report.pdf", &fixture()).unwrap();
         note(&mut a, 1, "shared");
         let changes = a.export_changes(&[]).unwrap();
-        let mut b = PdfDocument::open_with_replica("Shared.pdf", &[], &changes, &a.blobs().unwrap()).unwrap();
+        let mut b = PdfDocument::open_with_kdm_state("Shared.pdf", &[], &changes, &a.blobs().unwrap()).unwrap();
         assert_eq!(b.doc_id(), a.doc_id());
         assert_eq!(b.version().unwrap(), a.version().unwrap());
         assert!(!b.dirty());
@@ -525,7 +527,7 @@ mod tests {
         assert!(PdfDocument::open("Shared.pdf", &b.save(None).unwrap()).is_ok());
     }
 
-    /// Two documents of one replica converge through the public SDK surface alone: a comment
+    /// Two documents of one KDM state converge through the public SDK surface alone: a comment
     /// and a form fill each way, with only the blobs a change needs.
     #[test]
     fn two_documents_converge_through_export_and_import_changes() {
@@ -533,7 +535,7 @@ mod tests {
         note(&mut a, 1, "first");
         let bytes = a.save(None).unwrap();
         let (snapshot, blobs) = (a.snapshot().unwrap(), a.blobs().unwrap());
-        let mut b = PdfDocument::open_with_replica("Report.pdf", &bytes, &snapshot, &blobs).unwrap();
+        let mut b = PdfDocument::open_with_kdm_state("Report.pdf", &bytes, &snapshot, &blobs).unwrap();
 
         let since = b.version().unwrap();
         note(&mut a, 2, "from a");
@@ -553,14 +555,14 @@ mod tests {
         assert_eq!(a.kdm_dropped() + b.kdm_dropped(), 0);
     }
 
-    /// The object ids of the document's replica, in order.
+    /// The object ids of the document's KDM state, in order.
     fn object_ids(doc: &PdfDocument) -> Vec<String> {
         let kdm = doc.auto.session().kdm(doc.id).unwrap();
-        kdm.replica().state_json().unwrap()["objects"].as_object().unwrap().keys().cloned().collect()
+        kdm.kdm_state().state_json().unwrap()["objects"].as_object().unwrap().keys().cloned().collect()
     }
 
-    /// An unchanged document reopened with its stored replica saves the file it opened, byte for
-    /// byte, and its replica keeps the document id and every object id; so does the next reopen,
+    /// An unchanged document reopened with its stored KDM state saves the file it opened, byte for
+    /// byte, and its KDM state keeps the document id and every object id; so does the next reopen,
     /// from the reopened document's own snapshot.
     #[test]
     fn an_unchanged_reopened_document_saves_its_bytes_and_keeps_its_object_ids() {
@@ -572,7 +574,7 @@ mod tests {
         let ids = object_ids(&a);
         assert!(ids.len() > 1, "the root and the typed objects: {ids:?}");
         for _ in 0..2 {
-            let mut b = PdfDocument::open_with_replica("Report.pdf", &bytes, &snapshot, &blobs).unwrap();
+            let mut b = PdfDocument::open_with_kdm_state("Report.pdf", &bytes, &snapshot, &blobs).unwrap();
             assert!(!b.dirty());
             assert_eq!(b.save(None).unwrap(), bytes, "an unchanged document saves the file it opened");
             assert_eq!(b.doc_id(), a.doc_id());
@@ -594,7 +596,7 @@ mod tests {
         out
     }
 
-    /// A draft (a replica forked from the document's) merges in as one step of the person's Undo:
+    /// A draft (a KDM state forked from the document's) merges in as one step of the person's Undo:
     /// the comparison beforehand names what the merge does and changes nothing, the engine's
     /// document follows the merge, and Undo and Redo take the whole draft back and again. A draft
     /// made while the document edited too merges key by key (data model 6.6, D3): a draft's
@@ -608,7 +610,7 @@ mod tests {
         note(&mut doc, 1, "before");
         let draft_of = |doc: &mut PdfDocument, page: u32, text: &str| -> (Vec<u8>, Vec<u8>) {
             let base = doc.version().unwrap();
-            let mut draft = PdfDocument::open_with_replica("Report.pdf", &[], &doc.snapshot().unwrap(), &doc.blobs().unwrap()).unwrap();
+            let mut draft = PdfDocument::open_with_kdm_state("Report.pdf", &[], &doc.snapshot().unwrap(), &doc.blobs().unwrap()).unwrap();
             note(&mut draft, page, text);
             (draft.export_changes(&base).unwrap(), draft.blobs_since(&base).unwrap())
         };
@@ -687,7 +689,7 @@ mod tests {
         assert_eq!(doc.kdm_dropped(), 0);
     }
 
-    /// The keys of the document's replica's `overlay` map (the objects its edits wrote).
+    /// The keys of the document's KDM state's `overlay` map (the objects its edits wrote).
     fn overlay_keys(doc: &mut PdfDocument) -> Vec<String> {
         let state = doc.replicated_state().unwrap();
         let pdf = state["objects"].as_object().unwrap().values().find(|object| object["$type"] == "Pdf").cloned();
@@ -696,11 +698,11 @@ mod tests {
     }
 
     /// An earlier state (a checkpoint's snapshot) is written over the document by object id as one
-    /// undo step: the replica holds that state's objects again, under their ids, and Undo takes it
+    /// undo step: the KDM state holds that state's objects again, under their ids, and Undo takes it
     /// back.
     #[test]
     fn a_restored_state_keeps_the_ids_and_undoes_as_one_step() {
-        use kition_kit::kdm::{ActorId, Replica};
+        use kition_kit::kdm::{ActorId, KdmState};
         let mut doc = PdfDocument::open("Report.pdf", &fixture()).unwrap();
         note(&mut doc, 1, "kept");
         let checkpoint = doc.snapshot().unwrap();
@@ -710,7 +712,7 @@ mod tests {
         assert_ne!(damage, Damage::None);
         assert_eq!(contents(&mut doc), ["kept"], "the engine's document follows the restore");
         let schema = <kdm_model::PdfModel as kition_kit::session::KitModel>::schema();
-        let then = Replica::load(schema, &checkpoint, ActorId::random()).unwrap().state_json().unwrap();
+        let then = KdmState::load(schema, &checkpoint, ActorId::random()).unwrap().state_json().unwrap();
         let ids: Vec<String> = then["objects"].as_object().unwrap().keys().cloned().collect();
         assert_eq!(object_ids(&doc), ids, "the checkpoint's objects, under their ids");
         let at = doc.version().unwrap();
@@ -745,7 +747,7 @@ mod tests {
         note(&mut doc, 1, "kept");
         let tool = listed_id(&mut doc, "kept");
         let object = comment_object(&mut doc, &tool);
-        assert_ne!(object, tool, "the KDM object id is the replica's own, not the comment's /NM");
+        assert_ne!(object, tool, "the KDM object id is the KDM state's own, not the comment's /NM");
         let shown: Value =
             serde_json::from_str(&doc.model_reply(&json!({ "target": object, "note": format!("about {object}") }).to_string()).unwrap()).unwrap();
         assert_eq!(shown["target"], json!(tool), "{shown}");
@@ -754,8 +756,8 @@ mod tests {
     }
 
     /// One id per comment at the tool interface: the id `comment.list` gives is the one the receipt
-    /// names, the one `modelBatch` loads by, and after a save and a reopen with the stored replica
-    /// it still names the same comment, behind which the replica keeps the same KDM object.
+    /// names, the one `modelBatch` loads by, and after a save and a reopen with the stored KDM state
+    /// it still names the same comment, behind which the KDM state keeps the same KDM object.
     #[test]
     fn a_comments_id_from_one_answer_works_in_the_next_call_and_after_a_reopen() {
         let mut doc = PdfDocument::open("Report.pdf", &fixture()).unwrap();
@@ -776,15 +778,15 @@ mod tests {
         let bytes = doc.save(None).unwrap();
         let (snapshot, blobs) = (doc.snapshot().unwrap(), doc.blobs().unwrap());
         doc.mark_saved();
-        let mut reopened = PdfDocument::open_with_replica("Report.pdf", &bytes, &snapshot, &blobs).unwrap();
+        let mut reopened = PdfDocument::open_with_kdm_state("Report.pdf", &bytes, &snapshot, &blobs).unwrap();
         assert_eq!(listed_id(&mut reopened, "kept"), tool, "the listed id survives the reopen");
         assert_eq!(load(&mut reopened, &tool)["loaded"][0]["fields"]["body"], "kept");
         assert_eq!(comment_object(&mut reopened, &tool), object, "the same KDM object behind it");
         assert!(reopened.model_batch("not json").is_err());
     }
 
-    /// A receipt names what changed since a version of this replica, and a version from another
-    /// replica's line is unavailable, never an empty change set.
+    /// A receipt names what changed since a version of this KDM state, and a version from another
+    /// KDM state's line is unavailable, never an empty change set.
     #[test]
     fn changes_since_answers_what_changed_or_why_it_cannot() {
         let mut a = PdfDocument::open("Report.pdf", &fixture()).unwrap();
@@ -799,7 +801,7 @@ mod tests {
         assert!(answer["changes"].is_null(), "{answer}");
         assert!(answer["unavailable"].as_str().is_some_and(|why| !why.is_empty()), "{answer}");
     }
-    /// `kition-pdf` serves the object model through `ReplicaPort`: a command and a model edit in
+    /// `kition-pdf` serves the object model through `KdmStatePort`: a command and a model edit in
     /// batches reach the engine, and a read-only batch refuses writes.
     #[test]
     fn serves_the_object_model_over_its_change_exchange() {
@@ -831,7 +833,7 @@ mod tests {
         assert_eq!(comment_count(&mut doc), 0);
     }
 
-    /// What the person sees of the document and what the replica holds: the replica's state hash,
+    /// What the person sees of the document and what the KDM state holds: the KDM state's state hash,
     /// every comment and form field as the kit lists them, and the pixels of the first page.
     fn view(doc: &mut PdfDocument) -> (String, Value, Value, Vec<u8>) {
         let hash = doc.auto.session_mut().state_hash(doc.id).unwrap();
@@ -844,7 +846,7 @@ mod tests {
     /// A draft of `doc` as it is now, `edit` run on it: its changes and the blobs they need.
     fn draft_with(doc: &mut PdfDocument, edit: impl FnOnce(&mut PdfDocument)) -> (Vec<u8>, Vec<u8>) {
         let base = doc.version().unwrap();
-        let mut draft = PdfDocument::open_with_replica("Report.pdf", &[], &doc.snapshot().unwrap(), &doc.blobs().unwrap()).unwrap();
+        let mut draft = PdfDocument::open_with_kdm_state("Report.pdf", &[], &doc.snapshot().unwrap(), &doc.blobs().unwrap()).unwrap();
         edit(&mut draft);
         (draft.export_changes(&base).unwrap(), draft.blobs_since(&base).unwrap())
     }
@@ -857,9 +859,9 @@ mod tests {
 
     /// KitModel M12a: a draft an agent made (the host passes the agent's origin to `mergeChanges`)
     /// is one undo step of the person who accepts it, in the engine's history as in the
-    /// replica's: the person's Undo takes it back and the agent's has nothing to take. With the
+    /// KDM state's: the person's Undo takes it back and the agent's has nothing to take. With the
     /// person's own comment made meanwhile (another page: another overlay key and another page's
-    /// comment list), one Undo gives back the exact state before the merge (the replica's state
+    /// comment list), one Undo gives back the exact state before the merge (the KDM state's state
     /// hash, every comment and field the kit lists, the pixels) and Redo the merged one.
     #[test]
     fn an_agents_draft_merges_as_the_persons_undo_step_and_undo_and_redo_are_exact() {
@@ -873,11 +875,11 @@ mod tests {
         let before = view(&mut doc);
         let answer = doc.merge_changes(&changes, &agent).unwrap();
         assert_ne!(answer["damage"], json!({ "kind": "none" }), "{answer}");
-        assert_eq!(answer["scope"], json!("person"), "the merge answers the person's history, as the replica records it: {answer}");
+        assert_eq!(answer["scope"], json!("person"), "the merge answers the person's history, as the KDM state records it: {answer}");
         assert_eq!(contents(&mut doc), ["before", "from the agent", "meanwhile"], "both sides' comments are there");
         let merged = view(&mut doc);
         let kdm = doc.auto.session().kdm(doc.id).unwrap();
-        assert!(!kdm.can_undo_in(UndoScope::Agent), "the replica holds the merge in the person's history, none in the agent's");
+        assert!(!kdm.can_undo_in(UndoScope::Agent), "the KDM state holds the merge in the person's history, none in the agent's");
         assert!(kdm.can_undo_in(UndoScope::Person));
         assert!(doc.can_undo(), "and so does the engine's");
         assert!(doc.execute_as("edit.undo", json!({}), &agent).is_err(), "the agent has no step to undo");
@@ -887,11 +889,11 @@ mod tests {
         assert_eq!(contents(&mut doc), ["before", "meanwhile"]);
         assert!(doc.redo().unwrap().0);
         assert_eq!(view(&mut doc), merged, "Redo gives back the merged state exactly");
-        assert_eq!(doc.kdm_resets(), 0, "the engine's and the replica's histories stayed in step");
+        assert_eq!(doc.kdm_resets(), 0, "the engine's and the KDM state's histories stayed in step");
     }
 
     /// A restored version undoes and redoes exactly: one Undo gives back the state before the
-    /// restore and Redo the restored one (the replica's state hash, the kit's comments and fields,
+    /// restore and Redo the restored one (the KDM state's state hash, the kit's comments and fields,
     /// the pixels).
     #[test]
     fn a_restore_undoes_and_redoes_exactly() {
@@ -911,16 +913,16 @@ mod tests {
         assert_eq!(doc.kdm_resets(), 0);
     }
 
-    /// The label of the person's next Undo in the engine's history, and the replica's undo depth
+    /// The label of the person's next Undo in the engine's history, and the KDM state's undo depth
     /// of the person's history.
     fn history(doc: &PdfDocument) -> (Option<String>, usize) {
         use kition_kit::kdm::UndoScope;
         let label = doc.auto.session().get(doc.id).and_then(|d| d.can_undo().map(str::to_owned));
-        let depth = doc.auto.session().kdm(doc.id).unwrap().replica().undo_depth(UndoScope::Person);
+        let depth = doc.auto.session().kdm(doc.id).unwrap().kdm_state().undo_depth(UndoScope::Person);
         (label, depth)
     }
 
-    /// The replica's change count (its version's sequence number).
+    /// The KDM state's change count (its version's sequence number).
     fn seq(doc: &mut PdfDocument) -> u64 {
         let version = doc.version().unwrap();
         u64::from_be_bytes(version[version.len() - 8..].try_into().unwrap())
@@ -929,7 +931,7 @@ mod tests {
     /// A draft whose merge leaves the document as it was records nothing (data model 6.6, the
     /// SDK's merge changing nothing): an agent's draft deletes a comment that the person deleted
     /// meanwhile. The merge answers no scope and an empty summary; the state hash, the version, the
-    /// replica's undo depth and the engine's history (the label of the next Undo) are unchanged;
+    /// KDM state's undo depth and the engine's history (the label of the next Undo) are unchanged;
     /// the person's next Undo takes back their own deletion exactly, and Redo deletes it again.
     #[test]
     fn a_draft_whose_merge_changes_nothing_records_nothing() {
@@ -956,7 +958,7 @@ mod tests {
         assert_eq!(view(&mut doc), with_comment, "the next Undo takes back the person's deletion exactly");
         assert!(doc.redo().unwrap().0);
         assert_eq!(view(&mut doc), before.0, "Redo deletes it again");
-        assert_eq!(doc.kdm_resets(), 0, "the engine's and the replica's histories stayed in step");
+        assert_eq!(doc.kdm_resets(), 0, "the engine's and the KDM state's histories stayed in step");
     }
 
     /// The projection sync a merge needs is in the merge's undo step (data model 6.6, D9): an
@@ -1000,7 +1002,7 @@ mod tests {
         note(&mut doc, 1, "before");
         let forked = overlay_of(&doc.replicated_state().unwrap()).0;
         let base = doc.version().unwrap();
-        let mut draft = PdfDocument::open_with_replica("Report.pdf", &[], &doc.snapshot().unwrap(), &doc.blobs().unwrap()).unwrap();
+        let mut draft = PdfDocument::open_with_kdm_state("Report.pdf", &[], &doc.snapshot().unwrap(), &doc.blobs().unwrap()).unwrap();
         note(&mut draft, 2, "from the draft");
         let drafted = overlay_of(&draft.replicated_state().unwrap()).0;
         let mut wrote: Vec<String> = drafted.iter().filter(|(key, value)| forked.get(*key) != Some(value)).map(|(key, _)| key.clone()).collect();
@@ -1013,7 +1015,7 @@ mod tests {
 
         // The KDM's rules alone, the kit's check aside.
         let kdm = doc.auto.session().kdm(doc.id).unwrap();
-        let alone = kdm.replica().merged_state(&changes).unwrap_or_else(|error| panic!("the KDM refuses it by itself: {error}"));
+        let alone = kdm.kdm_state().merged_state(&changes).unwrap_or_else(|error| panic!("the KDM refuses it by itself: {error}"));
         let (overlay, epoch) = overlay_of(&alone);
         let mut stale: Vec<String> = overlay.iter().filter(|(_, entry)| entry["epoch"] != json!(epoch)).map(|(key, _)| key.clone()).collect();
         stale.sort();
@@ -1047,7 +1049,7 @@ mod tests {
         note(&mut doc, 2, "meanwhile");
         doc.add_blobs(&blobs).unwrap();
         let kdm = doc.auto.session().kdm(doc.id).unwrap();
-        let alone = kdm.replica().merged_state(&changes).unwrap_or_else(|error| panic!("the KDM refuses it by itself: {error}"));
+        let alone = kdm.kdm_state().merged_state(&changes).unwrap_or_else(|error| panic!("the KDM refuses it by itself: {error}"));
         let (overlay, epoch) = overlay_of(&alone);
         assert!(overlay.values().any(|entry| entry["epoch"] != json!(epoch)), "the document's entries would be of the old base: {overlay:?}");
         let at = (doc.version().unwrap(), view(&mut doc));
@@ -1074,7 +1076,8 @@ mod tests {
         let state = doc.replicated_state().unwrap();
         let every: Vec<String> = state["objects"].as_object().unwrap().keys().cloned().collect();
         assert!(every.len() > 40, "{}", every.len());
-        let full = |doc: &PdfDocument, reply: &Value| ToolIds::of_replica(doc.auto.session().kdm(doc.id).unwrap().replica()).show_reply_json(reply);
+        let full =
+            |doc: &PdfDocument, reply: &Value| ToolIds::of_kdm_state(doc.auto.session().kdm(doc.id).unwrap().kdm_state()).show_reply_json(reply);
         let keyed: serde_json::Map<String, Value> = [(object.clone(), json!(1))].into_iter().collect();
         for reply in [json!({ "target": object, "note": format!("about {object}") }), json!({ "objects": every, "by": keyed })] {
             let shown: Value = serde_json::from_str(&doc.model_reply(&reply.to_string()).unwrap()).unwrap();

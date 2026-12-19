@@ -1,4 +1,4 @@
-//! Round trips: a PDF written to a replica reads back as the same document. The base comes
+//! Round trips: a PDF written to a KDM state reads back as the same document. The base comes
 //! back byte for byte, and every edit object for object, for the repository's PDFs, an edited
 //! document, and a local corpus (`KITION_PDF_CORPUS=<dir>`, every `.pdf` under it).
 
@@ -12,8 +12,8 @@ use kition_kit::kdm::ActorId;
 use kition_kit::session::{KitModel, MemoryBlobs};
 use kition_pdf_cos::{Document, ObjRef, SaveOptions, write_incremental};
 
-/// `doc` through a replica and a peer opened from its snapshot: the peer's view.
-fn through_replica(doc: &Document) -> PdfSession {
+/// `doc` through a KDM state and a peer opened from its snapshot: the peer's view.
+fn through_kdm_state(doc: &Document) -> PdfSession {
     let a = first(doc);
     peer(&a)
 }
@@ -45,7 +45,7 @@ fn assert_same(doc: &Document, back: &PdfSession) {
 }
 
 /// Whether `object` references an object added since the base (numbered differently by each
-/// replica, so compared through [`view`] instead).
+/// KDM state, so compared through [`view`] instead).
 fn has_new_refs(object: &kition_pdf_cos::Object, max: u32) -> bool {
     use kition_pdf_cos::Object;
     match object {
@@ -60,10 +60,10 @@ fn has_new_refs(object: &kition_pdf_cos::Object, max: u32) -> bool {
 #[test]
 fn a_fresh_document_comes_back_byte_for_byte() {
     let doc = fixture(3);
-    let back = through_replica(&doc);
+    let back = through_kdm_state(&doc);
     assert_eq!(back.document().bytes().as_slice(), doc.bytes().as_slice());
     assert!(!back.document().is_modified(), "no edits");
-    let exported = back.model().export(back.replica(), "x.pdf", back.blobs()).unwrap_or_else(|e| panic!("export: {e}"));
+    let exported = back.model().export(back.kdm_state(), "x.pdf", back.blobs()).unwrap_or_else(|e| panic!("export: {e}"));
     assert_eq!(exported, doc.bytes().as_slice(), "an unedited document exports as its file");
 }
 
@@ -109,8 +109,8 @@ fn the_model_imports_and_loads_a_file() {
     let doc = fixture(2);
     let mut blobs = MemoryBlobs::default();
     let actor = ActorId::random();
-    let replica = PdfModel::import("x.pdf", doc.bytes(), &mut blobs, actor).unwrap_or_else(|e| panic!("import: {e}"));
-    let model = PdfModel::load(&replica, &blobs).unwrap_or_else(|e| panic!("load: {e}"));
+    let kdm_state = PdfModel::import("x.pdf", doc.bytes(), &mut blobs, actor).unwrap_or_else(|e| panic!("import: {e}"));
+    let model = PdfModel::load(&kdm_state, &blobs).unwrap_or_else(|e| panic!("load: {e}"));
     assert_eq!(model.doc.bytes().as_slice(), doc.bytes().as_slice());
 }
 
@@ -121,14 +121,14 @@ fn the_repository_pdfs_round_trip() {
     for path in pdfs {
         let bytes = std::fs::read(&path).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
         let doc = Document::open(Arc::new(bytes)).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
-        let back = through_replica(&doc);
+        let back = through_kdm_state(&doc);
         assert_same(&doc, &back);
         // And with an edit on top.
         let mut edited = doc.clone();
         if page_count(&edited) > 0 {
             add_note(&mut edited, 0, "corpus note");
         }
-        let back = through_replica(&edited);
+        let back = through_kdm_state(&edited);
         assert_same(&edited, &back);
     }
 }
@@ -145,11 +145,11 @@ fn the_local_corpus_round_trips() {
     for path in pdfs {
         let Ok(bytes) = std::fs::read(&path) else { continue };
         let Ok(doc) = Document::open(Arc::new(bytes)) else { continue };
-        let back = through_replica(&doc);
+        let back = through_kdm_state(&doc);
         assert_eq!(back.document().bytes().as_slice(), doc.bytes().as_slice(), "{}", path.display());
         let mut edited = doc.clone();
         if page_count(&edited) > 0 && kition_pdf_annot::add_annotation(&mut edited, &note(), &common::meta("corpus")).is_ok() {
-            let back = through_replica(&edited);
+            let back = through_kdm_state(&edited);
             assert_eq!(comments(back.document()), comments(&edited), "{}", path.display());
         }
         checked += 1;

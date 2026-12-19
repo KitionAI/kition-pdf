@@ -24,7 +24,7 @@ producer extension's incremental semantics.
 
 ## Original objects written again
 
-An original uncompressed object written again at an appended offset reopens with the same replica
+An original uncompressed object written again at an appended offset reopens with the same KDM state
 identity and version, without an extra system import transaction. Both xref entries must be live
 with equal generations, the new offset must be in the appended bytes, and the object counts as
 written only after its exact source value compares equal.
@@ -37,7 +37,7 @@ PDF syntax. Compressed relocation is refused.
 
 ## Metadata created by saving
 
-Saving may create an Info dictionary in the adopted bytes without changing replica history. A later
+Saving may create an Info dictionary in the adopted bytes without changing KDM state history. A later
 metadata edit records the missing trailer reference when it writes that save-created object, so the
 edited metadata stays reachable through undo and redo. Identical overlay references are not written
 again.
@@ -47,15 +47,15 @@ again.
 `doc_save` prepares flattening, serialization, reopening and the derived view data before it calls
 the atomic writer, and checks the known save restrictions before it flattens editable Fill & Sign
 marks. A preparation or writer error keeps the live document, undo and redo, the generation, the
-dirty state, the replica and the destination as they were. After a successful write, the replica
+dirty state, the KDM state and the destination as they were. After a successful write, the KDM state
 keeps its link and history. Crash durability and filesystem races are outside this synchronous
 guarantee.
 
 ## Matching the held file after a save
 
 After the kit adopts an incremental save, a clean view matches the exact acknowledged file and
-rejects the pristine bytes it replaced. The matcher rebuilds the logical replica overlay with cloned
-numbering maps first; it publishes no replica transaction and does not renumber the live view. An
+rejects the pristine bytes it replaced. The matcher rebuilds the logical KDM state overlay with cloned
+numbering maps first; it publishes no KDM state transaction and does not renumber the live view. An
 unreadable logical view refuses the match.
 
 ## Password-protected files
@@ -70,9 +70,9 @@ parameter, and creates fresh parser caches.
 
 ## Known limits
 
-- A full rewrite renumbers the file, and the save acknowledgement rebases the replica: an undo
+- A full rewrite renumbers the file, and the save acknowledgement rebases the KDM state: an undo
   recorded before a full Save As does not change the new base.
-- Undo, redo or importing peer changes can rebuild the view from the replica's older base; a later
+- Undo, redo or importing peer changes can rebuild the view from the KDM state's older base; a later
   incremental save then keeps the original prefix but not the complete last acknowledged file.
 - Checksum-aware full rewriting is not supported.
 - The browser tests use in-memory host storage; real host storage and disk durability are not

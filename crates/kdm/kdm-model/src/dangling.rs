@@ -5,7 +5,7 @@
 //! with a page the other just took back). The merge keeps both, and the reference resolves to
 //! nothing: a page tree listing a page that does not exist is a file viewers refuse ("the
 //! document has no pages"). The view therefore drops such references from the page tree (fixing
-//! `/Count` on the way up) and from the pages' `/Annots`, the same on every replica. Other
+//! `/Count` on the way up) and from the pages' `/Annots`, the same on every KDM state. Other
 //! dangling references read as `null`, as PDF defines.
 
 use std::collections::HashSet;

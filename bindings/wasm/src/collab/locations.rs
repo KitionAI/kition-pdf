@@ -1,4 +1,4 @@
-//! Durable replica addresses and their positions on the displayed PDF pages.
+//! Durable KDM state addresses and their positions on the displayed PDF pages.
 use super::*;
 use kition_kit::kdm::ObjectId;
 
@@ -16,10 +16,10 @@ impl PdfDocument {
             })
             .collect();
         let session = self.auto.session();
-        let replica = session.kdm(self.id).ok_or("missing replica")?.replica();
+        let kdm_state = session.kdm(self.id).ok_or("missing KDM state")?.kdm_state();
         let root = kdm_model::root_id();
-        let pages = replica.list(&root, "pages").map_err(engine_error)?;
-        let get = |id: &ObjectId, field: &str| replica.get(id, field).unwrap_or_default();
+        let pages = kdm_state.list(&root, "pages").map_err(engine_error)?;
+        let get = |id: &ObjectId, field: &str| kdm_state.get(id, field).unwrap_or_default();
         let page_by_tool: HashMap<String, usize> = pages
             .iter()
             .enumerate()
@@ -35,7 +35,7 @@ impl PdfDocument {
         let mut rows = Vec::new();
         for (index, page) in pages.iter().enumerate() {
             for (field, kind) in [("annotations", "comment"), ("links", "link")] {
-                for id in replica.list(page, field).map_err(engine_error)? {
+                for id in kdm_state.list(page, field).map_err(engine_error)? {
                     // The editor names an annotation by its bare id, and a reply's parent so.
                     let parent = if kind == "comment" {
                         get(&id, "replyTo").as_str().map_or(Value::Null, |parent| json!(kdm_model::projection::bare_id(parent)))
@@ -49,7 +49,7 @@ impl PdfDocument {
                 }
             }
         }
-        for id in replica.list(&root, "fields").map_err(engine_error)? {
+        for id in kdm_state.list(&root, "fields").map_err(engine_error)? {
             let widgets = get(&id, "widgets");
             for widget in widgets.as_array().into_iter().flatten() {
                 if let Some(page) = page_for(&widget["page"]) {
@@ -63,7 +63,7 @@ impl PdfDocument {
         let mut levels = vec![(root.clone(), Vec::<usize>::new())];
         while let Some((parent, path)) = levels.pop() {
             for (index, id) in
-                replica.list(&parent, if parent == root { "bookmarks" } else { "children" }).map_err(engine_error)?.into_iter().enumerate()
+                kdm_state.list(&parent, if parent == root { "bookmarks" } else { "children" }).map_err(engine_error)?.into_iter().enumerate()
             {
                 let mut path = path.clone();
                 path.push(index + 1);

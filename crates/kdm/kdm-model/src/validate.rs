@@ -1,6 +1,6 @@
 //! The repair after an import, an undo or redo, a merge or a restore (`KitModel::validate`):
 //! overlay entries of another epoch than the current one are deleted. Their object numbers belong
-//! to another base than the replica's (a full save: redaction, security, sanitizing, a signature,
+//! to another base than the KDM state's (a full save: redaction, security, sanitizing, a signature,
 //! replaced it), so they mean nothing in it and cannot be kept; the session counts them
 //! ([`crate::PdfSession::dropped`]). Only an undo or redo brings such entries: one scope's full
 //! rewrite taken back under the other scope's later edits (the old base returns, the later

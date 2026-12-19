@@ -126,12 +126,12 @@ fn text_selection_is_exposed_as_a_read_only_sdk_command() {
     assert!(Arc::ptr_eq(&doc.doc().unwrap().bytes, &bytes));
 }
 
-/// Whether the replica recorded the last edit as a rebase (a full rewrite of the file).
+/// Whether the KDM state recorded the last edit as a rebase (a full rewrite of the file).
 fn rebased(doc: &PdfDocument) -> bool {
     doc.auto.session().kdm(doc.id).is_some_and(|kdm| kdm.last_written().rebased)
 }
 
-/// Runs `command` and answers the lease it asked for and whether the replica rebased.
+/// Runs `command` and answers the lease it asked for and whether the KDM state rebased.
 fn run(doc: &mut PdfDocument, command: &str, params: Value) -> (String, bool) {
     let scope = doc.lease_scope(command);
     doc.execute(command, params).unwrap_or_else(|error| panic!("{command}: {error}"));
@@ -139,7 +139,7 @@ fn run(doc: &mut PdfDocument, command: &str, params: Value) -> (String, bool) {
 }
 
 /// The editor takes the whole document's lease (`*`, standard 2.0 M21) exactly for the edits the
-/// replica records as a rebase: those rewrite the file in full, and collaborators' edits made
+/// KDM state records as a rebase: those rewrite the file in full, and collaborators' edits made
 /// against the old file meanwhile would be dropped. Every other edit merges and takes none.
 #[test]
 fn asks_for_the_whole_documents_lease_exactly_when_an_edit_rewrites_the_file() {
@@ -239,14 +239,14 @@ fn the_catalog_flags_as_mutating_exactly_what_changes_the_document() {
 }
 
 #[test]
-fn commands_flagged_as_not_mutating_never_commit_to_the_replica() {
+fn commands_flagged_as_not_mutating_never_commit_to_the_kdm_state() {
     let bytes = fixture();
     let commands = PdfDocument::open("Report.pdf", &bytes).unwrap().commands();
     for command in commands.iter().filter(|command| !command.mutates) {
         let mut doc = PdfDocument::open("Report.pdf", &bytes).unwrap();
         let before = doc.version().unwrap();
         let _ = doc.execute(&command.id, json!({}));
-        assert_eq!(doc.version().unwrap(), before, "{} committed to the replica", command.id);
+        assert_eq!(doc.version().unwrap(), before, "{} committed to the KDM state", command.id);
         assert!(!doc.dirty(), "{} made the document unsaved", command.id);
     }
 }

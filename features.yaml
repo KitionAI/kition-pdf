@@ -95,7 +95,7 @@ features:
     priority: P1
     status: has
     requirements: [AX13]
-    cases: [pdf.agent.draft/fill-name, regressions/issue-draft-replica-open]
+    cases: [pdf.agent.draft/fill-name, regressions/issue-draft-kdm-state-open]
     since: "2026-11-17"
   - id: pdf.comments
     title: "Comments: add, reply, edit, set status, mark, lock, hide, delete"
@@ -254,13 +254,13 @@ features:
       - regressions/issue-pdf-dropped-edits-notice
     gap: "Engine tests merge a draft, compare it first and restore a version. A draft merges with later edits of the document object by object (overlay key); a draft and a later edit that both rewrite one object (comments on one page, which both write the page) are refused, not merged, and so are two sides adding to one list (a page's annotations or the page tree is one overlay entry). A draft made before a full rewrite is refused, not merged. The person's undo of a full rewrite under an agent's later edit still drops that edit: the editor says so, it does not prevent it. The editor has no draft bar and no control to save a labelled version: the host compares, merges and records them (web/tests/drafts.mjs drives them through the development host)."
     since: "2026-11-25"
-  - id: pdf.editor.replica-merges-file
-    title: "A PDF changed outside Kition opens with its stored replica: the change shows, recorded as one import, and the document keeps its replica id and object ids (Kit UI protocol UI-R1)"
+  - id: pdf.editor.kdm-state-merges-file
+    title: "A PDF changed outside Kition opens with its stored KDM state: the change shows, recorded as one import, and the document keeps its KDM state id and object ids (Kit UI protocol UI-R1)"
     dimension: [platform, data-safety]
     priority: P1
     status: has
-    paths: [web/src/App.tsx, web/tests/replica.mjs, crates/engine/engine/src/kdm_bridge.rs, crates/engine/engine/tests/kdm_bridge.rs]
-    cases: [pdf.editor.replica-merges-file/outside-change, regressions/issue-pdf-commenter-thread-reopen]
+    paths: [web/src/App.tsx, web/tests/kdm-state.mjs, crates/engine/engine/src/kdm_bridge.rs, crates/engine/engine/tests/kdm_bridge.rs]
+    cases: [pdf.editor.kdm-state-merges-file/outside-change, regressions/issue-pdf-commenter-thread-reopen]
     since: "2026-11-24"
   - id: pdf.editor.host-theme
     title: "The editor follows the host's light or dark theme, live: the pasteboard the engine paints around the PDF's pages is the host's canvas color, and the pages stay white"
@@ -314,7 +314,7 @@ features:
     status: partial
     commands: [comment.add, comment.list, comment.goto]
     paths: [web/src/App.tsx, web/src/SelectionBar.tsx, web/src/page/PageOverlays.tsx, web/src/page/PageMenu.tsx, web/src/comments.ts, crates/engine/automation/src/comments.rs, web/tests/comments-by-hand.mjs, web/tests/host/comments.ts]
-    gap: "A person who may only comment cannot comment on a PDF: a comment is an annotation in the file, so comment.add changes the replica's overlay, its page and its Annotation objects besides the CommentThread and Comment objects, and the SDK's comment backstop refuses that in a read-only session; kit.json declares no collaboration.comments. A comment on text is a highlight over fixed places on the page, so editing the page's text does not move it. A selection across pages takes no comment."
+    gap: "A person who may only comment cannot comment on a PDF: a comment is an annotation in the file, so comment.add changes the KDM state's overlay, its page and its Annotation objects besides the CommentThread and Comment objects, and the SDK's comment backstop refuses that in a read-only session; kit.json declares no collaboration.comments. A comment on text is a highlight over fixed places on the page, so editing the page's text does not move it. A selection across pages takes no comment."
     cases: [pdf.editor.comments-by-hand/select-and-comment, regressions/issue-hand-new-comment-keeps-selection, regressions/issue-hand-panel-row-to-place, regressions/issue-hand-one-comment-field]
     since: "2026-12-16"
   - id: pdf.editor.params-and-fields

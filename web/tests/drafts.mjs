@@ -1,5 +1,5 @@
 // An agent's draft and a restored version in the editor (Kit UI protocol sections 7d and 7m), through
-// the development host with a replica and checkpoints (`?replica=1&checkpoints=1`) on the sample PDF.
+// the development host with a KDM state and checkpoints (`?replica=1&checkpoints=1`) on the sample PDF.
 // The edits are comments: the person adds them with the Sticky note button, the agent on its draft.
 // a. The person comments on page 1; the agent's draft comments on page 2 and is compared (the
 //    comparison names it and the document does not change); the person comments on page 1 again
@@ -76,7 +76,7 @@ const save = async () => {
   const saved = await fileVersion()
   await press('save')
   await until(async () => (await fileVersion()) > saved, 'saved')
-  await until(() => page.evaluate((path) => window.devHost.history.replica(path)?.fileStamp != null, path), 'the replica is stored with the save')
+  await until(() => page.evaluate((path) => window.devHost.history.kdmState(path)?.fileStamp != null, path), 'the KDM state is stored with the save')
 }
 let failures = 0
 

@@ -1,4 +1,4 @@
-//! Writing a COS document to a `kit.pdf` replica: the whole of it ([`write_document`]), what one
+//! Writing a COS document to a `kit.pdf` KDM state: the whole of it ([`write_document`]), what one
 //! edit changed ([`write_changes`]), or a new base ([`rebase`]).
 
 use std::sync::Arc;
@@ -103,7 +103,7 @@ fn write_overlay(tx: &mut Tx<'_>, doc: &Document, pristine: &Document, ids: &mut
     Ok(())
 }
 
-/// Writes `doc` as a new replica's whole content, in its creating transaction: `pristine` (its
+/// Writes `doc` as a new KDM state's whole content, in its creating transaction: `pristine` (its
 /// base opened afresh, sharing its bytes) as the base blob, its edits as the overlay of a new
 /// epoch.
 pub fn write_document(tx: &mut Tx<'_>, doc: &Document, pristine: &Document, ids: &mut Ids, blobs: &mut dyn BlobSink) -> KdmResult<Written> {
@@ -126,7 +126,7 @@ pub fn write_document(tx: &mut Tx<'_>, doc: &Document, pristine: &Document, ids:
 /// against the old base is refused ([`crate::PdfSession::merged_state`]).
 ///
 /// The three registers are written first, always in the same order, so that of two concurrent
-/// rebases every replica keeps all three of the same one.
+/// rebases every KDM state keeps all three of the same one.
 pub fn rebase(tx: &mut Tx<'_>, doc: &Document, pristine: &Document, ids: &mut Ids, blobs: &mut dyn BlobSink) -> KdmResult<Written> {
     let root = root_id();
     let epoch = new_epoch();
@@ -155,9 +155,9 @@ fn slot(doc: &Document, num: u32) -> Option<(u16, Option<Arc<Object>>)> {
     }
 }
 
-/// Writes what `after` changed from `before` (the replica's view as it was) as overlay entries.
+/// Writes what `after` changed from `before` (the KDM state's view as it was) as overlay entries.
 ///
-/// `root` is the replica's base opened afresh: an object `after` no longer edits but its own
+/// `root` is the KDM state's base opened afresh: an object `after` no longer edits but its own
 /// base holds differently from `root` (a saved file the view was rebased on locally, see
 /// [`crate::PdfSession::adopt_local`]) is written as it is there; otherwise its entry is
 /// deleted. When `after` sits on other bytes than `before` (a full save: redaction, security,
@@ -257,7 +257,7 @@ pub fn write_changes(
     }
     // An incremental save can create Info only in the adopted local bytes.
     // Editing that object does not change the local trailer reference, but the
-    // replica's older base still needs the reference to make the edit reachable.
+    // KDM state's older base still needs the reference to make the edit reachable.
     let edited_local_info = !on_root && after.trailer().reference(b"Info").is_some_and(|info| info.num > base_max && wrote.contains(&info.num));
     if edited_local_info {
         let value = trailer_entry(&epoch, after.trailer(), ids, blobs)?;
@@ -274,7 +274,7 @@ pub fn write_changes(
 }
 
 /// On a base of its own (a saved file the view was rebased on locally), a view can reference an
-/// object the save added that the replica has never seen (the information dictionary a save
+/// object the save added that the KDM state has never seen (the information dictionary a save
 /// stamped `/ModDate` into): every such object the write referenced is written too, and what it
 /// references in turn.
 fn write_local_objects(

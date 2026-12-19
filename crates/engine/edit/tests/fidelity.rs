@@ -35,7 +35,7 @@
 //! aggregated) and the aggregate scorecard (`pdf-fidelity.json`, no file names) there.
 //! `KITION_FIDELITY_BASELINE=<file>` fails when the corpus scores below such a scorecard (the
 //! non-regression gate, per leg). Skipped when the corpus variable is unset. The KDM leg of the
-//! product's path (a document through a replica and back) is covered by `kdm-model`'s
+//! product's path (a document through a KDM state and back) is covered by `kdm-model`'s
 //! `tests/roundtrip.rs`.
 //!
 //! The scorer below the kit-specific part is the one of Kition Word, Slide and Sheet, with the

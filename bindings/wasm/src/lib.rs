@@ -364,7 +364,7 @@ pub struct PdfDocument {
     saved_revision: Cell<Option<u64>>,
     /// The canvas around the pages (an editor's canvas color).
     pasteboard: [u8; 4],
-    /// The object model's scratch replica (`modelDescribe`, `modelBatch`), caught up with the
+    /// The object model's scratch KDM state (`modelDescribe`, `modelBatch`), caught up with the
     /// engine's on every call.
     exchange: kition_kit::session::model::Exchange,
     /// What lets a repaint keep the pixels of pages an edit did not touch.
@@ -680,10 +680,10 @@ impl KitDocument for PdfDocument {
     }
 
     /// Reads the file again without dropping this clean session's undo histories: the update
-    /// another program appended is written onto the replica as one import, outside both
+    /// another program appended is written onto the KDM state as one import, outside both
     /// histories, and identities and blobs stay (`Session::reconcile_file`). `false`, changing
     /// nothing, for a document never edited (the host reads the file afresh), a file written
-    /// anew or protected, or a history the replica does not hold.
+    /// anew or protected, or a history the KDM state does not hold.
     fn reconcile_reread(&mut self, fresh: &Self) -> Result<bool, String> {
         let file = fresh.doc().ok_or("the reread document is not open")?.bytes.clone();
         if !self.auto.session_mut().reconcile_file(self.id, file).map_err(|error| error.to_string())? {
@@ -1034,7 +1034,7 @@ impl PdfDocument {
 kition_kit::export_kit_document!(PdfDocument as "PdfDocument");
 
 /// The tools whose edit rewrites the whole file: applying redactions, sanitizing (removing
-/// hidden information), and adding or removing security renumber every object, so the replica
+/// hidden information), and adding or removing security renumber every object, so the KDM state
 /// records them as a rebase, which drops the overlay entries collaborators write against the old
 /// base meanwhile (`kdm-model`'s `validate`). `pdfa.convert` rewrites only an encrypted file (it
 /// removes the encryption).
@@ -1117,7 +1117,7 @@ impl PdfDocument {
     /// The lease the editor takes before running `command` (Kition platform rule M21; Kit UI
     /// protocol section 7b): [`WHOLE_DOCUMENT`] for one that rewrites the file in full (see
     /// [`REWRITES_IN_FULL`]), and for an undo or redo that crosses such a rewrite (it moves the
-    /// replica onto other bytes too); empty for every other command, whose edits merge.
+    /// KDM state onto other bytes too); empty for every other command, whose edits merge.
     pub fn lease_scope(&self, command: &str) -> String {
         let Some(doc) = self.doc() else { return String::new() };
         let rewrites = match tool_name(command) {
@@ -1308,7 +1308,7 @@ pub mod web {
             self.0.execute_as(command, params, &origin).map(|value| value.to_string()).map_err(error)
         }
 
-        /// Every blob the replica references or can still bring back, for a peer's `addBlobs`.
+        /// Every blob the KDM state references or can still bring back, for a peer's `addBlobs`.
         pub fn blobs(&mut self) -> Result<Vec<u8>, JsError> {
             self.0.blobs().map_err(error)
         }
@@ -1381,36 +1381,36 @@ pub mod web {
             self.0.model_batch(request).map_err(error)
         }
 
-        /// What changed since the replica version `since`: `{"changes": StateDiff}`, or
-        /// `{"changes": null, "unavailable"}` when the replica's log does not hold it.
+        /// What changed since the KDM state version `since`: `{"changes": StateDiff}`, or
+        /// `{"changes": null, "unavailable"}` when the KDM state's log does not hold it.
         #[wasm_bindgen(js_name = changesSince)]
         pub fn changes_since(&self, since: &[u8]) -> String {
             self.0.changes_since(since)
         }
 
-        /// Opens a file with the replica a host stored for it (the Kit UI protocol's `replica`
-        /// capability); a replica that does not open is ignored and the file opens plainly.
-        /// `fileUnchanged`: the file is as it was when the replica was stored, so the replica's
+        /// Opens a file with the KDM state a host stored for it (the Kit UI protocol's `kdm-state`
+        /// capability); a KDM state that does not open is ignored and the file opens plainly.
+        /// `fileUnchanged`: the file is as it was when the KDM state was stored, so the KDM state's
         /// comments (a commenter's among them) stay.
-        #[wasm_bindgen(js_name = openWithReplica)]
-        pub fn open_with_replica(
+        #[wasm_bindgen(js_name = openWithKdmState)]
+        pub fn open_with_kdm_state(
             name: &str,
             bytes: &[u8],
             snapshot: &[u8],
             blobs: &[u8],
             file_unchanged: Option<bool>,
         ) -> Result<WebDocument, JsError> {
-            crate::PdfDocument::open_with_replica_keeping(name, bytes, snapshot, blobs, file_unchanged == Some(true)).map(Self).map_err(error)
+            crate::PdfDocument::open_with_kdm_state_keeping(name, bytes, snapshot, blobs, file_unchanged == Some(true)).map(Self).map_err(error)
         }
 
-        /// Whether the document has made its replica yet (it makes one on the first edit).
-        #[wasm_bindgen(getter, js_name = hasReplica)]
-        pub fn has_replica(&self) -> bool {
-            self.0.has_replica()
+        /// Whether the document has made its KDM state yet (it makes one on the first edit).
+        #[wasm_bindgen(getter, js_name = hasKdmState)]
+        pub fn has_kdm_state(&self) -> bool {
+            self.0.has_kdm_state()
         }
 
-        /// The replica's own document id, for the Kit UI protocol's `replica/info` message.
-        /// `undefined` before the document has made a replica.
+        /// The KDM state's own document id, for the Kit UI protocol's `kdmState/info` message.
+        /// `undefined` before the document has made a KDM state.
         #[wasm_bindgen(getter, js_name = docId)]
         pub fn doc_id(&self) -> Option<String> {
             self.0.doc_id()

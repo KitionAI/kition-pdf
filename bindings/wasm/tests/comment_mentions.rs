@@ -76,15 +76,15 @@ fn mentions_are_taken_listed_and_kept_in_the_file() {
     let mut reopened = PdfDocument::open("Mentions.pdf", &saved).unwrap();
     assert_eq!(comments(&mut reopened), want, "saving and opening again keeps the mentions");
 
-    // The replica's shared `Comment` objects hold them as `kdm.CommentMentions`.
+    // The KDM state's shared `Comment` objects hold them as `kdm.CommentMentions`.
     let snapshot = reopened.snapshot().unwrap();
-    let replica = {
+    let kdm_state = {
         use kition_kit::session::KitModel;
-        kition_kit::kdm::Replica::load(kdm_model::PdfModel::schema(), &snapshot, kition_kit::kdm::ActorId::random()).unwrap()
+        kition_kit::kdm::KdmState::load(kdm_model::PdfModel::schema(), &snapshot, kition_kit::kdm::ActorId::random()).unwrap()
     };
-    let report = kition_kit::kdm::testing::conformance(&replica).unwrap();
-    assert!(report.is_clean(), "the replica's mentions hold the shared type:\n{report}");
-    let read: Vec<(String, Vec<Mentioned>)> = kition_kit::kdm::comment::threads(&replica)
+    let report = kition_kit::kdm::testing::conformance(&kdm_state).unwrap();
+    assert!(report.is_clean(), "the KDM state's mentions hold the shared type:\n{report}");
+    let read: Vec<(String, Vec<Mentioned>)> = kition_kit::kdm::comment::threads(&kdm_state)
         .unwrap()
         .into_iter()
         .flat_map(|thread| thread.comments)

@@ -861,7 +861,7 @@ impl Document {
     }
 
     /// Every unsaved edit in object-number order: `(number, generation, object)`, with `None`
-    /// for an object freed. Kition's KDM bridge writes these as a replica's overlay entries.
+    /// for an object freed. Kition's KDM bridge writes these as a KDM state's overlay entries.
     pub fn overlay_entries(&self) -> impl Iterator<Item = (u32, u16, Option<Arc<Object>>)> + '_ {
         self.overlay.iter().map(|(n, s)| match s {
             Slot::Set(g, o) => (*n, *g, Some(o.clone())),
@@ -940,7 +940,7 @@ impl Document {
 
     /// Makes [`Document::add`] take numbers from `next` on, when that is higher than the number
     /// it takes now (numbers in use stay out of reach). Kition's KDM bridge reserves the numbers
-    /// a replica's other objects use this way.
+    /// a KDM state's other objects use this way.
     pub fn raise_next_num(&mut self, next: u32) {
         self.next_num = self.next_num.max(next);
     }

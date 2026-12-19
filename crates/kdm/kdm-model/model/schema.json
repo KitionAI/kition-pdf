@@ -18,7 +18,7 @@
           "kind": "map",
           "type": "OverlayEntry",
           "sample": false,
-          "description": "The edits over the base, one entry per changed PDF object: the key is the object's number in the base (`\"12\"`), `<actor>.<n>` for an object added since the base (the adding replica's actor id in hexadecimal and a counter), or `trailer` for the file trailer when an edit changed it."
+          "description": "The edits over the base, one entry per changed PDF object: the key is the object's number in the base (`\"12\"`), `<actor>.<n>` for an object added since the base (the adding KDM state's actor id in hexadecimal and a counter), or `trailer` for the file trailer when an edit changed it."
         },
         "pages": { "kind": "list", "of": "Page", "label": "pages" },
         "fields": { "kind": "list", "of": "Field", "label": "form fields" },

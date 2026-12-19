@@ -52,7 +52,7 @@ export function installPerformanceProbe({ carriedPixels = false } = {}) {
           probe.engineModuleUrl = new URL(`${request.manifest.module}.js`, request.manifest.base).href
           try { probe.goal.started ??= parent.__kitionPerf?.openStarted ?? now() } catch { probe.goal.started ??= now() }
           pending.set(message.id, { type: 'open' })
-        } else if (['execute', 'tool', 'replicaImport', 'modelBatch'].includes(request?.method)) {
+        } else if (['execute', 'tool', 'kdmStateImport', 'modelBatch'].includes(request?.method)) {
           pending.set(message.id, { type: 'state' })
         } else if (request?.method === 'render' || request?.method === 'renderArea') {
           const { method, width, height } = request

@@ -1,15 +1,15 @@
-//! Whether a saved file holds the replica's view ([`crate::PdfSession::holds`]).
+//! Whether a saved file holds the KDM state's view ([`crate::PdfSession::holds`]).
 //!
-//! A host keeps a PDF's replica beside the file it saved. Saving appended the view's edits to the
+//! A host keeps a PDF's KDM state beside the file it saved. Saving appended the view's edits to the
 //! base as incremental updates, numbering the added objects as that session numbered them,
-//! and stamped `/ModDate`; the replica kept its base. So the file holds the view when it is the
+//! and stamped `/ModDate`; the KDM state kept its base. So the file holds the view when it is the
 //! base itself (and the view has no edits), or when it is the base with appended updates
 //! whose objects are exactly the view's edits: the base's objects by number, the added ones by
 //! where the edited objects reference them (a numbering found while comparing), the document
 //! information dictionary compared without what a save stamps (`/ModDate`, and the document id
 //! when the file carried none, [`crate::identity`]), and streams without `/Length`.
 //!
-//! A false negative is safe (the file then wins, recorded onto the replica); only a match is
+//! A false negative is safe (the file then wins, recorded onto the KDM state); only a match is
 //! taken as "nothing changed".
 
 use std::collections::{HashMap, HashSet, VecDeque};
@@ -126,7 +126,7 @@ pub(crate) fn match_saved(
     let view_trailer = without(view.trailer(), keys);
     let mut saved_trailer = without(saved.trailer(), keys);
     // Saving a file without /ID adds the writer's deterministic default identifier. It may
-    // remain absent from the replica after local saves, which intentionally add no KDM edits.
+    // remain absent from the KDM state after local saves, which intentionally add no KDM edits.
     // Recognize only that exact value; an existing or arbitrarily added ID still must match.
     if !view_trailer.contains(b"ID") && !pristine.trailer().contains(b"ID") {
         let expected_id = generated_file_id(base, SaveOptions::default().id_seed);

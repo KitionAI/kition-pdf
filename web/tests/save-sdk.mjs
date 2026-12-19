@@ -16,7 +16,7 @@ for (let i = 2; i < process.argv.length; i++) {
 if (!options['engine-dir'] || !options.manifest || !options.out) throw new Error('Engine directory, pinned fixture manifest and report are required')
 const hash = bytes => createHash('sha256').update(bytes).digest('hex')
 const safe = error => String(error?.message ?? error).replace(/\/Users\/[^\s:)'"<>]+|\/home\/[^\s:)'"<>]+/g, '<local-path>')
-const report = { schema: 1, status: 'running', scope: 'Direct actual WASM SDK save acknowledgement and replica reopening on the original Type3 fixture', engine: {}, cases: [], errors: [] }
+const report = { schema: 1, status: 'running', scope: 'Direct actual WASM SDK save acknowledgement and KDM state reopening on the original Type3 fixture', engine: {}, cases: [], errors: [] }
 const documents = new Set()
 try {
   const engineDir = resolve(options['engine-dir'])
@@ -74,7 +74,7 @@ try {
   check('remote import after preparation survives stale acknowledgement', () => {
     const doc = open(); add(doc, 'Local A')
     const prepared = doc.save(), version = doc.version()
-    const peer = keep(sdk.PdfDocument.openWithReplica('Peer.pdf', prepared, doc.snapshot(), doc.blobs()))
+    const peer = keep(sdk.PdfDocument.openWithKdmState('Peer.pdf', prepared, doc.snapshot(), doc.blobs()))
     add(peer, 'Remote B')
     doc.addBlobs(peer.blobs()); doc.importChanges(peer.exportChanges(version))
     assert.deepEqual(titles(doc), ['Local A', 'Remote B'])
@@ -98,28 +98,28 @@ try {
     assert.deepEqual(titles(doc), ['Retained checksum edit'])
     prefix(prepared, checksum)
   })
-  check('successful repeated saves preserve exact prefixes and replica identity', () => {
+  check('successful repeated saves preserve exact prefixes and KDM state identity', () => {
     const doc = open()
     assert.deepEqual(Buffer.from(doc.save()), source, 'Unedited bytes are identical')
     doc.markSaved(); assert.equal(doc.dirty, false)
     add(doc, 'First'); const first = doc.save(), firstVersion = doc.version(), snapshot = doc.snapshot(), blobs = doc.blobs(), id = doc.docId
     assert.equal(doc.dirty, true); prefix(first, source)
     doc.markSaved(); assert.equal(doc.dirty, false)
-    const peer = keep(sdk.PdfDocument.openWithReplica('Saved.pdf', first, snapshot, blobs))
+    const peer = keep(sdk.PdfDocument.openWithKdmState('Saved.pdf', first, snapshot, blobs))
     assert.equal(peer.docId, id); assert.deepEqual(titles(peer), ['First']); assert.equal(peer.dirty, false)
     assert.deepEqual(peer.version(), firstVersion, 'Our first incremental save must not import a new collaboration epoch')
     add(doc, 'Second'); const second = doc.save(); prefix(second, first)
     const secondVersion = doc.version(), secondSnapshot = doc.snapshot(), secondBlobs = doc.blobs()
     doc.markSaved(); assert.equal(doc.dirty, false)
     assert.deepEqual(titles(open(second)), ['First', 'Second'])
-    const secondPeer = keep(sdk.PdfDocument.openWithReplica('Second.pdf', second, secondSnapshot, secondBlobs))
+    const secondPeer = keep(sdk.PdfDocument.openWithKdmState('Second.pdf', second, secondSnapshot, secondBlobs))
     assert.equal(secondPeer.docId, id)
     assert.deepEqual(secondPeer.version(), secondVersion, 'Our second incremental save must not import a new collaboration epoch')
     assert.equal(secondPeer.dirty, false)
     add(secondPeer, 'Third'); const third = secondPeer.save(); prefix(third, second)
     const thirdVersion = secondPeer.version(), thirdSnapshot = secondPeer.snapshot(), thirdBlobs = secondPeer.blobs()
     secondPeer.markSaved()
-    const thirdPeer = keep(sdk.PdfDocument.openWithReplica('Third.pdf', third, thirdSnapshot, thirdBlobs))
+    const thirdPeer = keep(sdk.PdfDocument.openWithKdmState('Third.pdf', third, thirdSnapshot, thirdBlobs))
     assert.equal(thirdPeer.docId, id); assert.deepEqual(thirdPeer.version(), thirdVersion)
     assert.deepEqual(titles(thirdPeer), ['First', 'Second', 'Third'])
     execute(doc, 'edit.undo'); assert.deepEqual(titles(doc), ['First'])

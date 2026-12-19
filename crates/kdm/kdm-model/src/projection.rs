@@ -33,7 +33,7 @@
 //!   (`/PieceInfo /KitionPDF /Private /Id`, [`PAGE_ID_KEY`]) when it has one: the kit stores one in
 //!   every page it makes and, before a full rewrite of its own, in every page ([`stamp`]). A page
 //!   without one is named by its object number (`p<number>`), which every incremental save keeps
-//!   (this kit's, a replica's, another program's) and a program that writes the file anew does
+//!   (this kit's, a KDM state's, another program's) and a program that writes the file anew does
 //!   not.
 //! - A comment's id is its `/NM` (its tool id `comment:<id>`, a link's `link:<id>`): every comment
 //!   and link this kit makes has one, and before a full rewrite
@@ -402,7 +402,7 @@ pub fn bookmark_id(parent: Option<&str>, title: &str, occurrence: usize) -> Stri
 /// Whether an id (of a page or a comment, without prefix) is derived from an object number
 /// rather than stored in the file.
 pub fn derived(id: &str) -> bool {
-    // A key: an object number, or `<actor in hex>.<n>` for an object added in a replica.
+    // A key: an object number, or `<actor in hex>.<n>` for an object added in a KDM state.
     let key = |s: &str| match s.split_once('.') {
         Some((actor, n)) => {
             !actor.is_empty() && actor.bytes().all(|b| b.is_ascii_hexdigit()) && !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit())
@@ -587,13 +587,13 @@ fn flags(doc: &Document, annot: &Dict) -> i64 {
 
 const LOCKED: i64 = 1 << 7;
 
-/// The projection of `doc`, objects named by their numbers in it (a document with no replica).
+/// The projection of `doc`, objects named by their numbers in it (a document with no KDM state).
 pub fn project(doc: &Document) -> Projection {
     project_keyed(doc, &|num| num.to_string())
 }
 
 /// The projection of `doc`, an object without a stored id named by `key` of its number: its
-/// overlay key in a replica's view ([`crate::Ids::known_key`]), the same on every replica.
+/// overlay key in a KDM state's view ([`crate::Ids::known_key`]), the same on every KDM state.
 pub fn project_keyed(doc: &Document, key: &dyn Fn(u32) -> String) -> Projection {
     let page_refs: Vec<ObjRef> = kition_pdf_organize::pages(doc).map(|pages| pages.into_iter().map(|page| page.obj).collect()).unwrap_or_default();
     let boxes = kition_pdf_organize::page_boxes(doc).unwrap_or_default();
@@ -1140,7 +1140,7 @@ fn kind_name(kind: kition_pdf_forms::FieldKind) -> &'static str {
     }
 }
 
-/// A fresh id for a page: random, so two replicas never make the same one.
+/// A fresh id for a page: random, so two KDM states never make the same one.
 fn fresh_id() -> String {
     kition_kit::kdm::DocId::new().to_string()
 }
@@ -1247,25 +1247,25 @@ fn is_text(ty: &str, field: &str) -> bool {
     KINDS.get(ty).is_some_and(|kinds| kinds.texts.iter().any(|text| text == field))
 }
 
-/// Whether the replica's objects differ from the projection of `doc` (an old replica without
+/// Whether the KDM state's objects differ from the projection of `doc` (an old KDM state without
 /// them, or one whose merge left them behind its view).
-pub fn differs(replica: &kition_kit::kdm::Replica, doc: &Document, ids: &crate::Ids) -> bool {
+pub fn differs(kdm_state: &kition_kit::kdm::KdmState, doc: &Document, ids: &crate::Ids) -> bool {
     let view = project_keyed(doc, &keyer(ids));
     let root = root_id();
     // Every field the projection gives holds its value, and every register it leaves out is unset.
     let fields_equal = |object: &ObjectId, ty: &str, fields: &Map<String, Value>| {
         fields.iter().all(|(field, value)| {
             if is_text(ty, field) {
-                replica.text(object, field).ok().as_deref() == value.as_str()
+                kdm_state.text(object, field).ok().as_deref() == value.as_str()
             } else {
-                replica.get(object, field).ok().as_ref() == Some(value)
+                kdm_state.get(object, field).ok().as_ref() == Some(value)
             }
         }) && registers(ty)
             .iter()
             .filter(|field| !fields.contains_key(field.as_str()))
-            .all(|field| replica.get(object, field).ok().is_none_or(|value| value.is_null()))
+            .all(|field| kdm_state.get(object, field).ok().is_none_or(|value| value.is_null()))
     };
-    let Ok(pages) = replica.list(&root, "pages") else { return true };
+    let Ok(pages) = kdm_state.list(&root, "pages") else { return true };
     if pages.len() != view.pages.len() {
         return true;
     }
@@ -1273,23 +1273,23 @@ pub fn differs(replica: &kition_kit::kdm::Replica, doc: &Document, ids: &crate::
         if !fields_equal(object, "Page", &page.fields) {
             return true;
         }
-        let Ok(comments) = replica.list(object, "annotations") else { return true };
+        let Ok(comments) = kdm_state.list(object, "annotations") else { return true };
         if comments.len() != page.comments.len()
             || comments.iter().zip(&page.comments).any(|(object, comment)| !fields_equal(object, "Annotation", &comment.fields))
         {
             return true;
         }
-        let Ok(links) = replica.list(object, "links") else { return true };
+        let Ok(links) = kdm_state.list(object, "links") else { return true };
         if links.len() != page.links.len() || links.iter().zip(&page.links).any(|(object, link)| !fields_equal(object, "Link", &link.fields)) {
             return true;
         }
     }
-    let Ok(fields) = replica.list(&root, "fields") else { return true };
+    let Ok(fields) = kdm_state.list(&root, "fields") else { return true };
     if fields.len() != view.fields.len() || fields.iter().zip(&view.fields).any(|(object, field)| !fields_equal(object, "Field", &field.fields)) {
         return true;
     }
     // Comment threads, each with its comments.
-    let Ok(threads) = replica.list(&root, "comments") else { return true };
+    let Ok(threads) = kdm_state.list(&root, "comments") else { return true };
     if threads.len() != view.threads.len() {
         return true;
     }
@@ -1297,7 +1297,7 @@ pub fn differs(replica: &kition_kit::kdm::Replica, doc: &Document, ids: &crate::
         if !fields_equal(object, "CommentThread", &thread.fields) {
             return true;
         }
-        let Ok(comments) = replica.list(object, "comments") else { return true };
+        let Ok(comments) = kdm_state.list(object, "comments") else { return true };
         if comments.len() != thread.comments.len()
             || comments.iter().zip(&thread.comments).any(|(object, comment)| !fields_equal(object, "Comment", &comment.fields))
         {
@@ -1308,7 +1308,7 @@ pub fn differs(replica: &kition_kit::kdm::Replica, doc: &Document, ids: &crate::
     let mut levels: Vec<(ObjectId, &[BookmarkView])> = vec![(root.clone(), &view.bookmarks)];
     while let Some((holder, wanted)) = levels.pop() {
         let field = if holder == root { "bookmarks" } else { "children" };
-        let Ok(held) = replica.list(&holder, field) else { return true };
+        let Ok(held) = kdm_state.list(&holder, field) else { return true };
         if held.len() != wanted.len() {
             return true;
         }
@@ -1322,19 +1322,19 @@ pub fn differs(replica: &kition_kit::kdm::Replica, doc: &Document, ids: &crate::
     false
 }
 
-// ---- Keeping the replica's objects in step ----
+// ---- Keeping the KDM state's objects in step ----
 
 /// Objects of a list by tool id, in order.
 type Named = Vec<(String, ObjectId)>;
 /// Wanted objects of a list: tool id and fields, in order.
 type Wanted<'a> = Vec<(String, &'a Map<String, Value>)>;
 
-/// The objects of one type the replica holds now: tool id → object id, first one kept.
+/// The objects of one type the KDM state holds now: tool id → object id, first one kept.
 fn held(tx: &Tx<'_>, owner: &ObjectId, field: &str, key: &str) -> KdmResult<(Vec<ObjectId>, Named)> {
     let items = tx.list_items(owner, field)?;
     let mut named = Vec::with_capacity(items.len());
     for item in &items {
-        // An object a merge left in the list after another replica deleted it reads as no id: it
+        // An object a merge left in the list after another KDM state deleted it reads as no id: it
         // is taken out.
         let id = if tx.exists(item) { tx.get(item, key)?.as_str().unwrap_or_default().to_owned() } else { String::new() };
         named.push((id, item.clone()));
@@ -1445,7 +1445,7 @@ fn sync_list(
     Ok(out)
 }
 
-/// Keeps the replica's `Page`, `Annotation`, `Link`, `Field`, `Bookmark`, `CommentThread` and
+/// Keeps the KDM state's `Page`, `Annotation`, `Link`, `Field`, `Bookmark`, `CommentThread` and
 /// `Comment` objects in step with `doc`.
 pub fn sync(tx: &mut Tx<'_>, doc: &Document, ids: &crate::Ids) -> KdmResult<()> {
     sync_projection(tx, &project_keyed(doc, &keyer(ids)))

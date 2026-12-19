@@ -60,14 +60,14 @@ struct Snapshot {
     path: Option<String>,
     version: String,
     state_hash: String,
-    replica_id: Option<String>,
+    kdm_state_id: Option<String>,
     resets: u64,
     dropped: u64,
 }
 
 fn snapshot(a: &mut Automation, id: DocId) -> Snapshot {
     let comments = ok(a, "comment.list", json!({ "doc": id.0 }));
-    // Ensure the replica exists before recording identity and counters.
+    // Ensure the KDM state exists before recording identity and counters.
     let version = format!("{:?}", a.session_mut().version(id).unwrap());
     let state_hash = a.session_mut().state_hash(id).unwrap();
     let doc = a.session().get(id).unwrap();
@@ -83,7 +83,7 @@ fn snapshot(a: &mut Automation, id: DocId) -> Snapshot {
         path: doc.path.clone(),
         version,
         state_hash,
-        replica_id: a.session().doc_id(id),
+        kdm_state_id: a.session().doc_id(id),
         resets: a.session().kdm_resets(id),
         dropped: a.session().kdm_dropped(id),
     }
@@ -104,7 +104,7 @@ fn assert_retained(a: &mut Automation, id: DocId, before: &Snapshot) {
     assert_eq!(after.path, before.path);
     assert_eq!(after.version, before.version);
     assert_eq!(after.state_hash, before.state_hash);
-    assert_eq!(after.replica_id, before.replica_id);
+    assert_eq!(after.kdm_state_id, before.kdm_state_id);
     assert_eq!(after.resets, before.resets);
     assert_eq!(after.dropped, before.dropped);
 }
@@ -143,7 +143,7 @@ enum Failure {
 }
 
 #[test]
-fn staged_filesystem_failures_preserve_working_replica_and_real_redo_branch() {
+fn staged_filesystem_failures_preserve_working_kdm_state_and_real_redo_branch() {
     for failure in [Failure::Directory, Failure::StagingOpen, Failure::PartialWrite, Failure::Rename] {
         for (already_saved, full) in [(false, false), (false, true), (true, false), (true, true)] {
             let dir = Workdir::new("staged-failure");
@@ -227,7 +227,7 @@ fn staged_default_save_as_full_and_incremental_commit_exact_bytes() {
         assert_eq!(*doc.bytes, written);
         assert_eq!(doc.edit_generation(), before.generation + 2);
         assert!(!doc.dirty && doc.can_redo().is_none());
-        assert_eq!(a.session().doc_id(id), before.replica_id);
+        assert_eq!(a.session().doc_id(id), before.kdm_state_id);
         assert_eq!(a.session().kdm_resets(id), before.resets);
         assert_eq!(a.session().kdm_dropped(id), before.dropped);
         assert_eq!(ok(&mut a, "comment.list", json!({ "doc": id.0 }))["count"], 1);

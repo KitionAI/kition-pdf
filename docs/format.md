@@ -13,13 +13,13 @@ the model, and a save is incremental, appending only the objects an edit changed
 kit does not understand (other revisions, XMP, embedded files, scripts, XFA packets, signatures)
 stays as it was. A Kition container around it would hold the same bytes again and lose that.
 
-What this page describes is the document's **replica** (`kit.pdf`, `crates/kdm/kdm-model`), the
+What this page describes is the document's **KDM state** (`kit.pdf`, `crates/kdm/kdm-model`), the
 form in which the kit keeps a document in step between people, drafts and checkpoints. Its root,
 the one `Pdf` object (id `pdf`), holds:
 
 - `base`, the PDF the edits apply to, as an asset reference (`KitModel` M30): the file as it was
   opened, or as the last full rewrite left it (applying redactions, sanitizing, changing security,
-  converting an encrypted file to PDF/A). The bytes are the host's; the replica names them by their
+  converting an encrypted file to PDF/A). The bytes are the host's; the KDM state names them by their
   SHA-256;
 - `baseMax`, the highest object number of the base, and `epoch`, which base the edits were written
   against (a full rewrite starts a new epoch and clears the overlay);
@@ -84,7 +84,7 @@ down, after its rotation) and a label:
 (`"quote": "We spent 1,840 on seed"`); it is read from the page, not stored.
 
 An **overlay entry** (`Pdf.overlay`), keyed by the object's number in the base (`"12"`), by
-`<actor>.<n>` for an object added since (the adding replica's actor id in hexadecimal and a
+`<actor>.<n>` for an object added since (the adding KDM state's actor id in hexadecimal and a
 counter), or `trailer`. An object, a freed object, an added annotation its page no longer lists,
 and the trailer (its dictionary without `/Size`, `/Prev` and `/XRefStm`, which every save writes
 anew):
@@ -111,7 +111,7 @@ themselves; everything else is an object told apart by its one member:
 | reference | `{ "ref": "<overlay key>", "gen": 0 }` |
 
 A reference names the object by its overlay key, not its number: two people adding objects at
-once never take the same key, and each replica numbers added objects itself when it reads them.
+once never take the same key, and each KDM state numbers added objects itself when it reads them.
 
 ## Units
 
@@ -158,7 +158,7 @@ annotation, `comment:<id>`, the annotation's `/NM`), comment threads (`thread:<i
 
 ## Round trip
 
-**`.pdf`.** Nothing is read into a model of the kit's own: the replica keeps the file's bytes as
+**`.pdf`.** Nothing is read into a model of the kit's own: the KDM state keeps the file's bytes as
 its base and every edit as the PDF objects it changed, and the file the kit saves is the base with
 those objects appended as one incremental update (a document nothing changed saves as the same
 bytes). Everything in the file is kept: objects the kit does not understand, earlier revisions,
@@ -167,7 +167,7 @@ adding, changing or removing a password, converting an encrypted file to PDF/A, 
 Save As with optimization, saving a damaged file whose cross-reference chain had to be rebuilt)
 writes only the objects reachable from the trailer, renumbered: it drops unreachable objects and
 earlier revisions, which is what redaction and sanitizing are for, and becomes the new base. A
-password is never in the replica; each person opens a protected base with their own.
+password is never in the KDM state; each person opens a protected base with their own.
 
 **Kition's own keys in the file.** Where PDF has no place for something the kit keeps, it writes a
 private key of its own into the dictionary concerned (ISO 32000-2 §7.3.7 lets a reader ignore a key
@@ -199,7 +199,7 @@ Generated from the kit's `model/schema.json` (`kit.pdf`, schema version 1). The 
 | `comments` | list | `CommentThread` | "comment threads" |
 | `epoch` | string |  |  |
 | `fields` | list | `Field` | "form fields" |
-| `overlay` | map | every entry [`OverlayEntry`](#overlayentry) | The edits over the base, one entry per changed PDF object: the key is the object's number in the base (`"12"`), `<actor>.<n>` for an object added since the base (the adding replica's actor id in hexadecimal and a counter), or `trailer` for the file trailer when an edit changed it. |
+| `overlay` | map | every entry [`OverlayEntry`](#overlayentry) | The edits over the base, one entry per changed PDF object: the key is the object's number in the base (`"12"`), `<actor>.<n>` for an object added since the base (the adding KDM state's actor id in hexadecimal and a counter), or `trailer` for the file trailer when an edit changed it. |
 | `pages` | list | `Page` | "pages" |
 
 ### `Annotation`
@@ -413,8 +413,8 @@ The schema describes every value.
 
 ## A minimal file
 
-The replica's content of a one-page PDF (one Letter page, no annotations, fields or bookmarks) just
-opened, as the kit stores it; the kit mints a new epoch and new object ids for every replica, and
+The KDM state's content of a one-page PDF (one Letter page, no annotations, fields or bookmarks) just
+opened, as the kit stores it; the kit mints a new epoch and new object ids for every KDM state, and
 the document id is the one the file's bytes name (a test checks that this is what it stores, its
 minted ids aside):
 

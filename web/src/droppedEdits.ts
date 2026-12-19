@@ -1,5 +1,5 @@
 /**
- * Edits the document's replica dropped (the engine's `kdmDropped`, a count that only grows). An
+ * Edits the document's KDM state dropped (the engine's `kdmDropped`, a count that only grows). An
  * undo or redo of an edit that rewrote the whole file (applying redactions, sanitizing, changing
  * its security) under someone else's later edits brings the other file back, and those edits,
  * made on the file the undo replaced, cannot stay in it: the engine drops them. A draft made on

@@ -1,6 +1,6 @@
 //! A clean session reads its file again, changed by another program, without losing its undo
 //! histories (kition-sdk `KitDocument::reconcile_reread`): the update the other program appended
-//! is written onto the replica as one import, and a later undo takes back only the session's own
+//! is written onto the KDM state as one import, and a later undo takes back only the session's own
 //! edit. A file written anew is not reconciled and leaves the session as it was.
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
 
@@ -56,7 +56,7 @@ fn a_reread_keeps_the_sessions_undo_and_the_files_edit() {
 
     assert_eq!(live.reconcile_reread(&fresh), Ok(true));
     assert!(!live.dirty(), "the reread session holds what the file holds");
-    assert_ne!(live.version().unwrap(), version, "the update was written onto the replica");
+    assert_ne!(live.version().unwrap(), version, "the update was written onto the KDM state");
     assert_eq!(notes(&mut live, 1), ["mine"]);
     assert_eq!(notes(&mut live, 2), ["theirs"]);
     assert!(live.can_undo(), "the session's own step is still undoable");

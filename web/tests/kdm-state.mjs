@@ -1,16 +1,16 @@
-// A PDF changed outside Kition keeps its stored replica (Kit UI protocol UI-R1): through the
-// development host with a replica store, the editor opens, edits and saves the sample; another
-// program (the engine in Node, without the replica) then appends a bookmark to the saved file, and
-// `devHost.reopenChanged` reopens the editor on it with the stored replica handed over. The outside
-// bookmark shows, the document keeps its replica id, and the replica it saves next holds the
+// A PDF changed outside Kition keeps its stored KDM state (Kit UI protocol UI-R1): through the
+// development host with a KDM state store, the editor opens, edits and saves the sample; another
+// program (the engine in Node, without the KDM state) then appends a bookmark to the saved file, and
+// `devHost.reopenChanged` reopens the editor on it with the stored KDM state handed over. The outside
+// bookmark shows, the document keeps its KDM state id, and the KDM state it saves next holds the
 // objects made before the change under the same ids. Opening the file alone (`devHost.open`) is
-// the control: another replica, whose line does not hold the versions from before.
-// Undo steps live in the session, not in the replica, so nothing here asks for undo after a reopen.
-// node tests/replica.mjs [chromium|webkit]
+// the control: another KDM state, whose line does not hold the versions from before.
+// Undo steps live in the session, not in the KDM state, so nothing here asks for undo after a reopen.
+// node tests/kdm-state.mjs [chromium|webkit]
 import { readFile } from 'node:fs/promises'
 import { chromium, webkit } from 'playwright'
 import { createServer } from 'vite'
-import { Replica, parseSchema } from '@kition/sdk/kdm'
+import { KdmState, parseSchema } from '@kition/sdk/kdm'
 
 const which = process.argv[2] ?? 'chromium'
 const path = 'Sample.pdf'
@@ -41,14 +41,14 @@ const until = async (check, tries = 150) => {
 }
 const ask = (command, params = {}) => page.evaluate(async ([command, params]) => (await window.devHost.connection().ai.run([{ command, params }], false)).completed[0].result, [command, params])
 // The edits inside Kition are the host's (`origin: 'system'`, in the editor's forms); the reads are
-// the agent's, which name each comment by its typed id, the id of its replica object.
+// the agent's, which name each comment by its typed id, the id of its KDM state object.
 const edit = (command, params = {}) => page.evaluate(async ([command, params]) => (await window.devHost.connection().ai.run([{ command, params }], false, { origin: 'system' })).completed[0].result, [command, params])
 const titles = async () => (await ask('bookmark.list', { limit: 1000 })).bookmarks.map((item) => item.title)
-const docId = () => page.evaluate(() => window.devHost.connection().replica.info())
+const docId = () => page.evaluate(() => window.devHost.connection().kdmState.info())
 const version = () => page.evaluate(() => window.devHost.connection().ai.version())
 // The kit's schema, as Kition sends it with `ai/changes` (the engine does not describe its own).
 const schema = JSON.parse(await readFile(new URL('../../crates/kdm/kdm-model/model/schema.json', import.meta.url), 'utf8'))
-// What changed since `since` (`changes: null` when the replica's history does not hold it), or the refusal.
+// What changed since `since` (`changes: null` when the KDM state's history does not hold it), or the refusal.
 const changesSince = (since) =>
   page.evaluate(async ([since, schema]) => {
     try {
@@ -60,16 +60,16 @@ const changesSince = (since) =>
 const why = (answer) => answer.error ?? answer.unavailable ?? ''
 const createdIds = (changes) => (changes?.created ?? []).map((object) => object.id).sort()
 const fileVersion = () => page.evaluate((path) => window.devHost.files.get(path).version, path)
-/** The replica the host stores beside the file, as the KDM reads it (`null` without one). */
-const storedReplica = async () => {
+/** The KDM state the host stores beside the file, as the KDM reads it (`null` without one). */
+const storedKdmState = async () => {
   const bytes = await page.evaluate((path) => {
-    const stored = window.devHost.history.replica(path)
+    const stored = window.devHost.history.kdmState(path)
     return stored ? Array.from(new Uint8Array(stored.snapshot)) : null
   }, path)
-  return bytes ? Replica.load(parseSchema(schema), new Uint8Array(bytes)) : null
+  return bytes ? KdmState.load(parseSchema(schema), new Uint8Array(bytes)) : null
 }
 
-/** Another program's save: the file opened without its replica, a bookmark appended, saved. */
+/** Another program's save: the file opened without its KDM state, a bookmark appended, saved. */
 function outsideChange(bytes) {
   const doc = sdk.PdfDocument.open(path, bytes)
   try {
@@ -86,7 +86,7 @@ try {
   const kit = page.frameLocator('#kit')
   await until(async () => Array.isArray(await titles()))
 
-  // Edit and save inside Kition: a bookmark, then a comment whose replica objects are tracked.
+  // Edit and save inside Kition: a bookmark, then a comment whose KDM state objects are tracked.
   await edit('bookmark.add', { page: 1, title: 'Inside' })
   const before = await version()
   await edit('comment.add', { page: 1, kind: 'note', at: [40, 40], body: 'kept' })
@@ -94,15 +94,15 @@ try {
   const made = createdIds(first.changes)
   const keptId = async () => (await ask('comment.list')).threads.find((comment) => comment.comments[0].body === 'kept')?.id ?? null
   const madeComment = await keptId()
-  step('the comment makes replica objects', made.length > 0, made.join(' ') || why(first))
+  step('the comment makes KDM state objects', made.length > 0, made.join(' ') || why(first))
   const id = await docId()
-  step('the document has a replica id', typeof id === 'string' && id.length > 0, String(id))
+  step('the document has a KDM state id', typeof id === 'string' && id.length > 0, String(id))
   await kit.getByTestId('pdf-save').click()
-  await until(async () => (await fileVersion()) > 1 && (await page.evaluate((path) => window.devHost.history.replica(path) !== null, path)))
-  const stored = await page.evaluate((path) => window.devHost.history.replica(path)?.fileStamp ?? null, path)
-  step('the save stores the replica beside the file', stored !== null)
+  await until(async () => (await fileVersion()) > 1 && (await page.evaluate((path) => window.devHost.history.kdmState(path) !== null, path)))
+  const stored = await page.evaluate((path) => window.devHost.history.kdmState(path)?.fileStamp ?? null, path)
+  step('the save stores the KDM state beside the file', stored !== null)
 
-  // Another program changes the saved file; the editor reopens on it with the stored replica.
+  // Another program changes the saved file; the editor reopens on it with the stored KDM state.
   const saved = await page.evaluate((path) => Array.from(new Uint8Array(window.devHost.files.get(path).bytes)), path)
   const changed = outsideChange(new Uint8Array(saved))
   step('the outside program appended to the file', changed.length > saved.length)
@@ -112,18 +112,18 @@ try {
   step('the edits saved before it are there', (await titles()).includes('Inside'))
   const comments = (await ask('comment.list')).threads
   step('the comment is there', comments.some((comment) => comment.comments[0].body === 'kept'), JSON.stringify(comments))
-  step('the document keeps its replica id', (await docId()) === id, String(await docId()))
-  step('the outside change moved the replica on', (await version()) !== before)
-  // Edited and saved again, the replica it reopened with holds the objects made before the change.
+  step('the document keeps its KDM state id', (await docId()) === id, String(await docId()))
+  step('the outside change moved the KDM state on', (await version()) !== before)
+  // Edited and saved again, the KDM state it reopened with holds the objects made before the change.
   await edit('bookmark.add', { page: 1, title: 'After' })
   const stamp = await fileVersion()
   await kit.getByTestId('pdf-save').click()
   await until(async () => (await fileVersion()) > stamp)
-  const reopened = await storedReplica()
+  const reopened = await storedKdmState()
   step('the next save stores the same document', reopened?.docId === id, `${reopened?.docId} with ${reopened?.objectsOfType('Comment').length} comments`)
   const now = await keptId()
   step('the objects made before the change keep their ids', madeComment !== null && made.includes(madeComment) && now === madeComment, `${madeComment} then ${now}`)
-  step('the stored replica is still kept', await page.evaluate((path) => window.devHost.history.replica(path) !== null, path))
+  step('the stored KDM state is still kept', await page.evaluate((path) => window.devHost.history.kdmState(path) !== null, path))
 
   // The control: the same file opened alone keeps the docId the file names (P4, owner approved
   // 2026-12-04) but starts another history, which does not hold the earlier version.

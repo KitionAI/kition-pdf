@@ -4,7 +4,7 @@ feature: pdf.document-identity
 intent: >-
   Through the real kition-pdf process: the kit's first save of a PDF that writes a revision puts
   the document id into the information dictionary (/KitionDocId), so file.identity answers that
-  docId for the file and for a byte copy of it, and opening the file makes the replica under it;
+  docId for the file and for a byte copy of it, and opening the file makes the KDM state under it;
   file.fork writes the source's bytes with a new docId appended to a new file, leaves the source
   unchanged, and never replaces an existing file. A PDF another program wrote carries no docId
   and forks as the same bytes; saving it unchanged writes nothing, and its first save with an

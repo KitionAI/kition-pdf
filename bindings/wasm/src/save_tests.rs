@@ -75,8 +75,8 @@ fn repeated_incremental_saves_rebase_bytes_and_keep_kdm_identity_version_and_und
         assert_eq!(doc.kdm_resets(), 0);
         assert_eq!(doc.kdm_dropped(), 0);
         assert_eq!(doc.save(None).unwrap(), saved, "a no-edit repeat does not append again");
-        let mut reopened = PdfDocument::open_with_replica("Save.pdf", &saved, &snapshot, &blobs).unwrap();
-        assert!(reopened.has_replica());
+        let mut reopened = PdfDocument::open_with_kdm_state("Save.pdf", &saved, &snapshot, &blobs).unwrap();
+        assert!(reopened.has_kdm_state());
         assert_eq!(reopened.doc_id(), identity);
         assert_eq!(reopened.version().unwrap(), version);
         assert_eq!(comment_count(&mut reopened), count);
@@ -107,7 +107,7 @@ fn original_type3_without_info_or_id_keeps_version_after_each_bookmark_save() {
         let blobs = doc.blobs().unwrap();
         doc.mark_saved();
         assert_eq!(doc.version().unwrap(), version);
-        let mut reopened = PdfDocument::open_with_replica("OriginalType3.pdf", &saved, &snapshot, &blobs).unwrap();
+        let mut reopened = PdfDocument::open_with_kdm_state("OriginalType3.pdf", &saved, &snapshot, &blobs).unwrap();
         assert_eq!(reopened.doc_id(), identity);
         assert_eq!(reopened.version().unwrap(), version, "bookmark save {count} must not become an import");
         assert!(!reopened.dirty());
@@ -148,7 +148,7 @@ fn stale_acknowledgement_keeps_undo_and_remote_import_changes() {
     let bytes = doc.save(None).unwrap();
     let snapshot = doc.snapshot().unwrap();
     let blobs = doc.blobs().unwrap();
-    let mut peer = PdfDocument::open_with_replica("Peer.pdf", &bytes, &snapshot, &blobs).unwrap();
+    let mut peer = PdfDocument::open_with_kdm_state("Peer.pdf", &bytes, &snapshot, &blobs).unwrap();
     let since = doc.version().unwrap();
     note(&mut peer, "Remote edit after preparation");
     doc.add_blobs(&peer.blobs_since(&since).unwrap()).unwrap();
@@ -212,7 +212,7 @@ fn incremental_sdk_and_kdm_roundtrip_preserve_unknown_objects_and_checksum_token
         let snapshot = doc.snapshot().unwrap();
         let blobs = doc.blobs().unwrap();
         doc.mark_saved();
-        let mut reopened = PdfDocument::open_with_replica("Unknown.pdf", &saved, &snapshot, &blobs).unwrap();
+        let mut reopened = PdfDocument::open_with_kdm_state("Unknown.pdf", &saved, &snapshot, &blobs).unwrap();
         assert_eq!(reopened.doc_id(), doc.doc_id());
         assert_eq!(reopened.version().unwrap(), doc.version().unwrap());
         note(&mut reopened, "Second annotation");
@@ -328,8 +328,8 @@ fn pinned_corpus_sdk_saves_and_kdm_reopen_are_strict() {
             assert_eq!(doc.version().unwrap(), version);
             assert_eq!(doc.doc_id(), identity);
             assert!(doc.save(None).unwrap() == saved, "no-edit repeat after acknowledgement is byte exact");
-            let mut reopened = PdfDocument::open_with_replica("Corpus.pdf", &saved, &snapshot, &blobs).unwrap();
-            assert!(reopened.has_replica(), "replica must not fall back to a plain file");
+            let mut reopened = PdfDocument::open_with_kdm_state("Corpus.pdf", &saved, &snapshot, &blobs).unwrap();
+            assert!(reopened.has_kdm_state(), "KDM state must not fall back to a plain file");
             assert_eq!(reopened.version().unwrap(), version);
             assert_eq!(reopened.doc_id(), identity);
             assert_eq!(reopened.doc().unwrap().info.pages.len(), case["pages"].as_u64().unwrap() as usize);

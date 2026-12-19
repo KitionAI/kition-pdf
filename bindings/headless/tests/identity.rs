@@ -1,7 +1,7 @@
 //! `file.identity` and `file.fork` (Kit Process Protocol section 5.6, KitModel M7a)
-//! through the real `kition-pdf` process. A `.pdf` embeds no replica, only its document id: the
+//! through the real `kition-pdf` process. A `.pdf` embeds no KDM state, only its document id: the
 //! kit's first save of a file writes it into the information dictionary (`/KitionDocId`,
-//! `kdm_model::identity`), and opening the file again makes the replica under that id. So a PDF
+//! `kdm_model::identity`), and opening the file again makes the KDM state under that id. So a PDF
 //! the kit saved carries its identity and a byte copy carries the same one; a fork writes a new
 //! id into the copy (one incremental update) and leaves the source alone. A PDF another program
 //! wrote carries none and forks as the same bytes; a fork never replaces a file.
@@ -55,7 +55,7 @@ async fn a_pdf_carries_its_identity_and_forks_under_a_new_one() {
     assert!(id.is_some(), "a .pdf the kit saved carries its document id");
     let mut opened = PdfDocument::open("Report.pdf", &bytes).unwrap();
     opened.version().unwrap();
-    assert_eq!(opened.doc_id(), id, "opening the file makes its replica under that id");
+    assert_eq!(opened.doc_id(), id, "opening the file makes its KDM state under that id");
     std::fs::copy(dir.join("Report.pdf"), dir.join("Copy.pdf")).unwrap();
     assert_eq!(kit.identity("Copy.pdf", LIMIT).await.unwrap().doc_id, id);
 

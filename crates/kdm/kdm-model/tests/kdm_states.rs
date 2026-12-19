@@ -1,5 +1,5 @@
-//! Two replicas of one document on one line of changes: an undo after the other replica's edit
-//! takes back only this replica's own step.
+//! Two KDM states of one document on one line of changes: an undo after the other KDM state's edit
+//! takes back only this KDM state's own step.
 
 mod common;
 

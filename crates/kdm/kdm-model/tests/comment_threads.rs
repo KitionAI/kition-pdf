@@ -229,11 +229,11 @@ fn no_projected_value_is_null() {
 }
 
 #[test]
-fn the_replica_holds_the_threads_the_shared_reader_reads() {
+fn the_kdm_state_holds_the_threads_the_shared_reader_reads() {
     let doc = annotated();
     let mut session = first(&doc);
     let read = |session: &kdm_model::PdfSession| -> Vec<Value> {
-        threads(session.replica())
+        threads(session.kdm_state())
             .unwrap()
             .into_iter()
             .map(|thread| {
@@ -276,7 +276,7 @@ fn the_replica_holds_the_threads_the_shared_reader_reads() {
             }),
         ]
     );
-    // A reply and a new review state reach the replica's threads with the edit that makes them.
+    // A reply and a new review state reach the KDM state's threads with the edit that makes them.
     let meta = Meta { date: Some("D:20261122100000Z".into()), id: "r3".into(), author_id: None };
     edit(&mut session, |doc| {
         kition_pdf_annot::add_reply(doc, 0, 4, "Seen", "Dee", &meta).unwrap();
@@ -294,8 +294,8 @@ fn the_replica_holds_the_threads_the_shared_reader_reads() {
             { "author": "Dee", "name": "Dee", "body": "Seen", "created": "2026-11-22T10:00:00Z" }
         ])
     );
-    // The replica holds what the document projects, field for field.
-    assert!(!kdm_model::projection::differs(session.replica(), session.document(), session.model().ids()));
+    // The KDM state holds what the document projects, field for field.
+    assert!(!kdm_model::projection::differs(session.kdm_state(), session.document(), session.model().ids()));
     // Undo takes the reply out of its thread again.
     assert!(session.undo().unwrap().0);
     assert!(session.undo().unwrap().0);

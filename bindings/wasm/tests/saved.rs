@@ -147,56 +147,56 @@ fn every_write_on_every_fixture_is_what_its_saved_file_opens_as() {
     assert!(problems.is_empty(), "{problems:#?}");
 }
 
-/// The typed objects a replica holds, by tool id: each one's fields (lists left out, and registers
+/// The typed objects a KDM state holds, by tool id: each one's fields (lists left out, and registers
 /// that are not set, as the projection leaves them out) and where it is (its holder's tool id and
 /// its place there).
-fn replica_objects(snapshot: &[u8]) -> std::collections::BTreeMap<String, Value> {
+fn kdm_state_objects(snapshot: &[u8]) -> std::collections::BTreeMap<String, Value> {
     use kition_kit::session::KitModel;
-    let replica = kition_kit::kdm::Replica::load(kdm_model::PdfModel::schema(), snapshot, kition_kit::kdm::ActorId::random()).unwrap();
+    let kdm_state = kition_kit::kdm::KdmState::load(kdm_model::PdfModel::schema(), snapshot, kition_kit::kdm::ActorId::random()).unwrap();
     let mut out = std::collections::BTreeMap::new();
     let fields_of = |id: &kition_kit::kdm::ObjectId, ty: &str| -> serde_json::Map<String, Value> {
-        let def = &replica.schema().types[ty];
+        let def = &kdm_state.schema().types[ty];
         def.fields
             .iter()
             .filter(|(_, field)| !field.kind.is_container())
-            .map(|(name, _)| (name.clone(), replica.get(id, name).unwrap_or(Value::Null)))
+            .map(|(name, _)| (name.clone(), kdm_state.get(id, name).unwrap_or(Value::Null)))
             .filter(|(_, value)| !value.is_null())
             .collect()
     };
     let root = kdm_model::root_id();
-    for (at, page) in replica.list(&root, "pages").unwrap().iter().enumerate() {
-        let tool = format!("page:{}", replica.get(page, "id").unwrap().as_str().unwrap());
+    for (at, page) in kdm_state.list(&root, "pages").unwrap().iter().enumerate() {
+        let tool = format!("page:{}", kdm_state.get(page, "id").unwrap().as_str().unwrap());
         out.insert(tool.clone(), json!({ "fields": fields_of(page, "Page"), "at": ["pdf", at] }));
-        for (place, comment) in replica.list(page, "annotations").unwrap().iter().enumerate() {
-            let id = format!("comment:{}", replica.get(comment, "id").unwrap().as_str().unwrap());
+        for (place, comment) in kdm_state.list(page, "annotations").unwrap().iter().enumerate() {
+            let id = format!("comment:{}", kdm_state.get(comment, "id").unwrap().as_str().unwrap());
             let mut fields = fields_of(comment, "Annotation");
-            fields.insert("body".into(), json!(replica.text(comment, "body").unwrap()));
+            fields.insert("body".into(), json!(kdm_state.text(comment, "body").unwrap()));
             out.insert(id, json!({ "fields": fields, "at": [tool, place] }));
         }
-        for (place, link) in replica.list(page, "links").unwrap().iter().enumerate() {
-            let id = format!("link:{}", replica.get(link, "id").unwrap().as_str().unwrap());
+        for (place, link) in kdm_state.list(page, "links").unwrap().iter().enumerate() {
+            let id = format!("link:{}", kdm_state.get(link, "id").unwrap().as_str().unwrap());
             out.insert(id, json!({ "fields": fields_of(link, "Link"), "at": [tool, "links", place] }));
         }
     }
-    for (at, field) in replica.list(&root, "fields").unwrap().iter().enumerate() {
-        let tool = format!("field:{}", replica.get(field, "id").unwrap().as_str().unwrap());
+    for (at, field) in kdm_state.list(&root, "fields").unwrap().iter().enumerate() {
+        let tool = format!("field:{}", kdm_state.get(field, "id").unwrap().as_str().unwrap());
         out.insert(tool, json!({ "fields": fields_of(field, "Field"), "at": ["pdf", at] }));
     }
-    for (at, thread) in replica.list(&root, "comments").unwrap().iter().enumerate() {
-        let tool = format!("thread:{}", replica.get(thread, "id").unwrap().as_str().unwrap());
+    for (at, thread) in kdm_state.list(&root, "comments").unwrap().iter().enumerate() {
+        let tool = format!("thread:{}", kdm_state.get(thread, "id").unwrap().as_str().unwrap());
         out.insert(tool.clone(), json!({ "fields": fields_of(thread, "CommentThread"), "at": ["pdf", "comments", at] }));
-        for (place, comment) in replica.list(thread, "comments").unwrap().iter().enumerate() {
+        for (place, comment) in kdm_state.list(thread, "comments").unwrap().iter().enumerate() {
             // A thread's comment has no tool id of its own (its annotation's is `comment:<id>`).
             let id = format!("{tool}#{place}");
             let mut fields = fields_of(comment, "Comment");
-            fields.insert("body".into(), json!(replica.text(comment, "body").unwrap()));
+            fields.insert("body".into(), json!(kdm_state.text(comment, "body").unwrap()));
             out.insert(id, json!({ "fields": fields, "at": [tool, place] }));
         }
     }
     let mut levels = vec![(root.clone(), "pdf".to_owned(), "bookmarks")];
     while let Some((holder, holder_tool, list)) = levels.pop() {
-        for (at, bookmark) in replica.list(&holder, list).unwrap().iter().enumerate() {
-            let tool = format!("bookmark:{}", replica.get(bookmark, "id").unwrap().as_str().unwrap());
+        for (at, bookmark) in kdm_state.list(&holder, list).unwrap().iter().enumerate() {
+            let tool = format!("bookmark:{}", kdm_state.get(bookmark, "id").unwrap().as_str().unwrap());
             out.insert(tool.clone(), json!({ "fields": fields_of(bookmark, "Bookmark"), "at": [holder_tool, at] }));
             levels.push((bookmark.clone(), tool, "children"));
         }
@@ -204,7 +204,7 @@ fn replica_objects(snapshot: &[u8]) -> std::collections::BTreeMap<String, Value>
     out
 }
 
-/// The typed objects a document reads as (its projection), in [`replica_objects`]' form.
+/// The typed objects a document reads as (its projection), in [`kdm_state_objects`]' form.
 fn projected(doc: &PdfDocument) -> std::collections::BTreeMap<String, Value> {
     use kition_pdf_engine::projection::{bookmark_tool_id, comment_tool_id, field_tool_id, link_tool_id, page_tool_id, thread_tool_id};
     let objects = doc.objects();
@@ -241,7 +241,7 @@ fn projected(doc: &PdfDocument) -> std::collections::BTreeMap<String, Value> {
 }
 
 /// In memory == saved over receipts: after every write family on
-/// every editable fixture file, the typed objects the replica holds (what receipts are told from)
+/// every editable fixture file, the typed objects the KDM state holds (what receipts are told from)
 /// are, object for object and field for field, the objects a reread of the saved file projects;
 /// and every object the write's receipt names reads in the saved file as the receipt says.
 #[test]
@@ -252,12 +252,12 @@ fn every_write_on_every_fixture_receipts_what_its_saved_file_projects() {
     for (name, bytes) in fixtures() {
         for (command, params) in writes() {
             let mut doc = PdfDocument::open("f.pdf", &bytes).unwrap();
-            let before = replica_objects(&doc.snapshot().unwrap());
+            let before = kdm_state_objects(&doc.snapshot().unwrap());
             if doc.execute(command, params.clone()).is_err() {
                 continue;
             }
             ran += 1;
-            let held = replica_objects(&doc.snapshot().unwrap());
+            let held = kdm_state_objects(&doc.snapshot().unwrap());
             let saved = doc.save(None).unwrap();
             let reread = projected(&PdfDocument::open("f.pdf", &saved).unwrap());
             // The receipt: the objects whose fields or place changed, created or deleted.
@@ -274,7 +274,7 @@ fn every_write_on_every_fixture_receipts_what_its_saved_file_projects() {
             }
             if held != reread {
                 let ids: Vec<&String> = held.keys().chain(reread.keys()).filter(|id| held.get(*id) != reread.get(*id)).collect();
-                problems.push(format!("{name} {command} {params}: the replica's objects differ from the saved file's: {ids:?}"));
+                problems.push(format!("{name} {command} {params}: the KDM state's objects differ from the saved file's: {ids:?}"));
             }
         }
     }

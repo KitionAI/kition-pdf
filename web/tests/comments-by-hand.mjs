@@ -283,10 +283,10 @@ async function closePanel() {
   }
 }
 
-// The host keeps each document's replica, as a real host does, when the installed SDK keeps a
-// commenter's comment with it: from @kition/sdk 0.2.6 the frame writes a commenter's replica (a
+// The host keeps each document's KDM state, as a real host does, when the installed SDK keeps a
+// commenter's comment with it: from @kition/sdk 0.2.6 the frame writes a commenter's KDM state (a
 // read-only document's file is never written, Kit UI protocol UI-R7) and opens a file with its
-// replica's `fileUnchanged`. An older SDK does neither, so a commenter's comment cannot outlive
+// KDM state's `fileUnchanged`. An older SDK does neither, so a commenter's comment cannot outlive
 // their session and step 8 checks only the editor's thread; this is the guard on that SDK.
 const SDK_VERSION = JSON.parse(readFileSync(new URL('../node_modules/@kition/sdk/package.json', import.meta.url), 'utf8')).version
 const atLeast = (version, wanted) => {
@@ -294,8 +294,8 @@ const atLeast = (version, wanted) => {
   for (let at = 0; at < 3; at += 1) if (a[at] !== b[at]) return a[at] > b[at]
   return true
 }
-const KEEPS_REPLICAS = atLeast(SDK_VERSION, '0.2.6')
-console.log(`@kition/sdk ${SDK_VERSION}: ${KEEPS_REPLICAS ? 'the host keeps replicas' : "no replicas kept; step 8 cannot check a commenter's thread"}`)
+const KEEPS_KDM_STATES = atLeast(SDK_VERSION, '0.2.6')
+console.log(`@kition/sdk ${SDK_VERSION}: ${KEEPS_KDM_STATES ? 'the host keeps KDM states' : "no KDM states kept; step 8 cannot check a commenter's thread"}`)
 const COMMENTERS = 'A commenter asks about this line'
 
 let first = null
@@ -305,7 +305,7 @@ let saved = null
 let firstAreas = null
 let firstBody = ''
 try {
-  if (KEEPS_REPLICAS) await page.evaluate(() => { window.mock.replica = true })
+  if (KEEPS_KDM_STATES) await page.evaluate(() => { window.mock.kdmState = true })
   await openFixture(memoPdf())
   await page.keyboard.press(`${mod}+0`)
   await settle(400)
@@ -405,7 +405,7 @@ try {
     if (!offered) {
       // The kit declares no comment commands for a commenter (kit.json collaboration.comments): a
       // PDF comment is an annotation in the file, which a read-only session may not change.
-      missing('7-commenter', "a person who may only comment cannot comment on a PDF: a comment is an annotation in the file, so comment.add changes the replica's overlay, its page and its Annotation objects besides the CommentThread and Comment objects, which the SDK's comment backstop refuses in a read-only session; kit.json declares no collaboration.comments")
+      missing('7-commenter', "a person who may only comment cannot comment on a PDF: a comment is an annotation in the file, so comment.add changes the KDM state's overlay, its page and its Annotation objects besides the CommentThread and Comment objects, which the SDK's comment backstop refuses in a read-only session; kit.json declares no collaboration.comments")
       return
     }
     await button.click()
@@ -420,10 +420,10 @@ try {
   })
 
   await stepOf('8-reopen', async () => {
-    if (KEEPS_REPLICAS && commenters) {
-      // The frame writes the commenter's replica after their comment, under the file's stamp.
-      const kept = await until(async () => page.evaluate(() => Object.values(window.mock.replicas).some((r) => r.role === 'commenter')), 60)
-      check('8-reopen', "(setup) the commenter's replica was kept", !!kept)
+    if (KEEPS_KDM_STATES && commenters) {
+      // The frame writes the commenter's KDM state after their comment, under the file's stamp.
+      const kept = await until(async () => page.evaluate(() => Object.values(window.mock.kdmStates).some((r) => r.role === 'commenter')), 60)
+      check('8-reopen', "(setup) the commenter's KDM state was kept", !!kept)
     }
     await page.evaluate(() => { window.mock.role = 'editor' })
     await openFixture(saved ?? memoPdf())
@@ -436,16 +436,16 @@ try {
     check('8-reopen', 'its quote is the same', !!again && norm(again.anchor?.quote) === norm(lineText(0, 6)), JSON.stringify(again?.anchor))
     if (again) await until(async () => (await marker(again.id).count()) === 1, 40)
     check('8-reopen', 'its mark shows', !!again && (await marker(again.id).count()) === 1)
-    const theirs = KEEPS_REPLICAS && commenters ? await saying(COMMENTERS) : null
+    const theirs = KEEPS_KDM_STATES && commenters ? await saying(COMMENTERS) : null
     first = again ?? first
-    if (KEEPS_REPLICAS && commenters) {
-      // The commenter's comment lives in the replica alone; the file is as the editor saved it.
+    if (KEEPS_KDM_STATES && commenters) {
+      // The commenter's comment lives in the KDM state alone; the file is as the editor saved it.
       check('8-reopen', "the commenter's thread is kept", !!theirs, JSON.stringify((await threads()).map((t) => t.comments?.[0]?.body)))
       check('8-reopen', "the commenter's thread: its quote is the same", !!theirs && norm(theirs.anchor?.quote) === norm(lineText(0, 10)), JSON.stringify(theirs?.anchor))
       if (theirs) await until(async () => (await marker(theirs.id).count()) === 1, 40)
       check('8-reopen', "the commenter's thread: its mark shows", !!theirs && (await marker(theirs.id).count()) === 1)
-      // The later steps start from the file as the editor saved it, without replicas, as before.
-      await page.evaluate(() => { window.mock.replica = false; window.mock.replicas = {} })
+      // The later steps start from the file as the editor saved it, without KDM states, as before.
+      await page.evaluate(() => { window.mock.kdmState = false; window.mock.kdmStates = {} })
       await openFixture(saved ?? memoPdf())
       await page.keyboard.press(`${mod}+0`)
       await settle(400)
