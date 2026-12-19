@@ -22,6 +22,8 @@ fn main() -> std::process::ExitCode {
     };
     // Every call this process serves is an agent's: its catalogue and answers name objects by id.
     kition_pdf_kit::serve_agents_only();
-    let backend = Headless::<kition_pdf_kit::PdfDocument>::with_kdm_state_port(kit.clone()).with_file_identity(FileIdentity::NotEmbedded);
+    let backend = Headless::<kition_pdf_kit::PdfDocument>::with_kdm_state_port(kit.clone())
+        .with_comment_members()
+        .with_file_identity(FileIdentity::NotEmbedded);
     kition_headless::serve_backend(&kit, backend)
 }
