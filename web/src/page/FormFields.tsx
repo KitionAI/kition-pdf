@@ -19,6 +19,7 @@ import { useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useSt
 import { Button, IconButton, TesseraIcons, useKitEditor, type RasterView } from '@kition/sdk/editor'
 import { asRect, documentRect, screenBox, turnsOfArea, widgetsOf, type Area, type FieldOption, type FieldWidget, type PageField, type Rect } from './geometry'
 import { focusPages, pagesRegion } from '../focus'
+import { typedText, typedValue } from './fieldValue'
 
 const X = TesseraIcons.XIcon
 
@@ -26,7 +27,7 @@ const X = TesseraIcons.XIcon
 export type FieldSlot = { key: string; field: PageField; widget: FieldWidget; index: number; page: number; rect: Rect; order: number }
 
 /** The kinds of field a person fills on the page (buttons and signatures are the page's own). */
-const FILLABLE = new Set(['text', 'checkbox', 'radio', 'combo', 'list'])
+const FILLABLE = new Set(['text', 'date', 'checkbox', 'radio', 'comboBox', 'listBox'])
 
 /** Every widget of the fillable fields that is on a page and shown, in the document's tab order (then page and place). */
 export function fieldSlots(fields: readonly PageField[]): FieldSlot[] {
@@ -42,14 +43,13 @@ export function fieldSlots(fields: readonly PageField[]): FieldSlot[] {
   return out.sort((a, b) => a.order - b.order || a.page - b.page || a.rect[1] - b.rect[1] || a.rect[0] - b.rect[0])
 }
 
-/** How many fields the document asks to be filled: every field but buttons (the info bar's count). */
+/** How many fields the document asks to be filled: every field but buttons and image buttons (the info bar's count). */
 export function fillableCount(fields: readonly PageField[]) {
-  return fields.filter((field) => field.kind !== 'button').length
+  return fields.filter((field) => field.kind !== 'button' && field.kind !== 'image').length
 }
 
-const optionValue = (option: FieldOption) => (typeof option === 'string' ? option : option.value)
-const optionLabel = (option: FieldOption) => (typeof option === 'string' ? option : option.label || option.value)
-const textOf = (value: unknown) => (value == null || typeof value === 'boolean' ? '' : Array.isArray(value) ? value.map(String).join(', ') : String(value))
+const optionValue = (option: FieldOption) => option.value
+const optionLabel = (option: FieldOption) => option.label || option.value
 
 /** The type size a text control shows its field's text in, in points: its own, else what the engine's auto size takes. */
 function pointSize(field: PageField, rect: Rect) {
@@ -102,7 +102,7 @@ export function FormFields({ fields, pages, view, active, highlight, canFill, fi
   const goTo = (slot: FieldSlot) => {
     const rect = docRect(slot)
     if (rect) reveal(rect)
-    pending.current = { key: slot.key, select: slot.field.kind === 'text' || (slot.field.kind === 'combo' && !!slot.field.editable) }
+    pending.current = { key: slot.key, select: slot.field.kind === 'text' || slot.field.kind === 'date' || (slot.field.kind === 'comboBox' && !!slot.field.editable) }
     redraw((n) => n + 1)
   }
   const tabbable = () => slots.filter(takes)
@@ -177,7 +177,7 @@ export function FormFields({ fields, pages, view, active, highlight, canFill, fi
             zoom={view.zoom}
             takes={takes(slot)}
             focused={focused === slot.key}
-            label={slot.field.tooltip || slot.field.name}
+            label={slot.field.label || slot.field.name}
             noChoice={t('fieldNoChoice')}
             fill={fill}
             hold={hold}
@@ -227,7 +227,7 @@ function FieldControl({ slot, box, turn, zoom, takes, focused, label, noChoice, 
   // A key is down on the drop-down: a change now comes from the keys, not a choice in its list.
   const keyed = useRef(false)
   const name = field.name
-  const text = textOf(field.value)
+  const text = typedText(field)
   const input = useRef<HTMLInputElement | HTMLTextAreaElement | null>(null)
   useLayoutEffect(() => {
     // A fill coming back from the engine leaves the caret (or Tab's selection) where it is.
@@ -266,7 +266,7 @@ function FieldControl({ slot, box, turn, zoom, takes, focused, label, noChoice, 
   const common = {
     className: 'pdf-form-control',
     style,
-    title: field.tooltip || undefined,
+    title: field.label || undefined,
     'aria-label': label,
     'aria-required': field.required || undefined,
     'data-slot': slot.key,
@@ -362,22 +362,22 @@ function FieldControl({ slot, box, turn, zoom, takes, focused, label, noChoice, 
     )
   }
 
-  if (field.kind === 'combo' && !field.editable || field.kind === 'list') {
-    const many = field.kind === 'list' && !!field.multiSelect
+  if (field.kind === 'comboBox' && !field.editable || field.kind === 'listBox') {
+    const many = field.kind === 'listBox' && !!field.multiSelect
     const chosen = Array.isArray(field.value) ? field.value.map(String) : text ? [text] : []
     const options = field.options ?? []
     return (
       <select
         {...common}
         multiple={many}
-        size={field.kind === 'list' ? Math.max(2, Math.min(options.length, Math.floor(box.height / Math.max(1, style.fontSize * 1.15)))) : undefined}
+        size={field.kind === 'listBox' ? Math.max(2, Math.min(options.length, Math.floor(box.height / Math.max(1, style.fontSize * 1.15)))) : undefined}
         value={many ? chosen : chosen[0] ?? ''}
         onChange={(event) => {
           void fill(name, many ? [...event.target.selectedOptions].map((option) => option.value) : event.target.value)
           // A choice in a drop-down's list (not the arrow keys on the closed drop-down) gives the
           // keyboard back to the pages: Linux Chromium otherwise keeps its list over the page,
           // taking the keys, and Cmd+Z right after undoes the choice either way.
-          if (field.kind === 'combo' && !keyed.current) focusPages()
+          if (field.kind === 'comboBox' && !keyed.current) focusPages()
         }}
         onBlur={() => {
           keyed.current = false
@@ -389,14 +389,14 @@ function FieldControl({ slot, box, turn, zoom, takes, focused, label, noChoice, 
         }}
         onKeyUp={() => { keyed.current = false }}
       >
-        {many || field.kind === 'list' ? null : <option value="">{noChoice}</option>}
+        {many || field.kind === 'listBox' ? null : <option value="">{noChoice}</option>}
         {options.map((option) => <option key={optionValue(option)} value={optionValue(option)}>{optionLabel(option)}</option>)}
       </select>
     )
   }
 
   // A text field, or a drop-down that takes typed text: filled as it lets go, or on Enter.
-  const listId = field.kind === 'combo' ? `pdf-page-field-${slot.key.replace(/\W/g, '_')}-options` : undefined
+  const listId = field.kind === 'comboBox' ? `pdf-page-field-${slot.key.replace(/\W/g, '_')}-options` : undefined
   // Enter fills and then gives the keyboard to the pages, whose blur would fill it again: a value
   // already sent is not sent twice (and one the field holds is not sent at all).
   const commit = (element: HTMLInputElement | HTMLTextAreaElement) => {
@@ -404,7 +404,7 @@ function FieldControl({ slot, box, turn, zoom, takes, focused, label, noChoice, 
     sent.current = element.value
     const value = element.value
     const held = reservation.current
-    pendingFill.current = held?.then(drop => drop ? fill(name, value) : undefined) ?? null
+    pendingFill.current = held?.then(drop => drop ? fill(name, typedValue(field, value)) : undefined) ?? null
   }
   const textKeys = (event: KeyboardEvent<HTMLInputElement | HTMLTextAreaElement>) => keys(event, (e) => {
     const element = e.currentTarget as HTMLInputElement | HTMLTextAreaElement

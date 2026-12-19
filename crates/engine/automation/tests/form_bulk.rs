@@ -35,7 +35,7 @@ fn setup(test: &str) -> (Automation, u64, std::path::PathBuf) {
             id,
             Edit::SetFieldProps {
                 name: name.into(),
-                props: Box::new(FieldProps { look: Some(look), tooltip: Some(name.into()), ..Default::default() }),
+                props: Box::new(FieldProps { look: Some(look), label: Some(name.into()), ..Default::default() }),
             },
         )
         .unwrap();
@@ -88,7 +88,7 @@ fn bulk_properties_are_one_undo_step_preserve_other_looks_and_survive_save() {
         let f = doc.form.iter().find(|f| f.name == name).unwrap();
         assert!(f.has(field_flags::REQUIRED));
         assert_eq!(f.value, [name]);
-        assert_eq!(f.tooltip.as_deref(), Some(name));
+        assert_eq!(f.label.as_deref(), Some(name));
     }
     tool(&mut a, "edit_undo", json!({"doc": id}));
     assert_eq!(bytes(&a, id), before);
@@ -144,11 +144,11 @@ fn a_locked_last_field_rolls_back_earlier_changes_and_unlocks_with_the_batch() {
     call(&mut a, json!({"doc": id, "field": "beta", "locked": true}));
     let before = bytes(&a, id);
     let form_before = saved_form(&a, id);
-    assert!(matches!(a.call("form.setProps", &json!({"doc": id, "fields": ["alpha", "beta"], "tooltip": "Shared help"})), Err(ToolError::Failed(_))));
+    assert!(matches!(a.call("form.setProps", &json!({"doc": id, "fields": ["alpha", "beta"], "label": "Shared help"})), Err(ToolError::Failed(_))));
     assert_eq!(bytes(&a, id), before);
     assert_eq!(a.session().get(DocId(id)).unwrap().can_undo(), Some("Change field properties"));
-    call(&mut a, json!({"doc": id, "fields": ["alpha", "beta"], "locked": false, "tooltip": "Shared help"}));
-    assert!(a.session().get(DocId(id)).unwrap().form.iter().all(|f| !f.locked() && f.tooltip.as_deref() == Some("Shared help")));
+    call(&mut a, json!({"doc": id, "fields": ["alpha", "beta"], "locked": false, "label": "Shared help"}));
+    assert!(a.session().get(DocId(id)).unwrap().form.iter().all(|f| !f.locked() && f.label.as_deref() == Some("Shared help")));
     tool(&mut a, "edit_undo", json!({"doc": id}));
     assert_eq!(saved_form(&a, id), form_before);
     std::fs::remove_dir_all(dir).unwrap();

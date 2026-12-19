@@ -19,6 +19,7 @@ pub mod compare;
 pub mod dates;
 pub mod export;
 mod field_detection;
+pub mod instance;
 pub mod kdm_bridge;
 pub mod links;
 pub mod ocr;

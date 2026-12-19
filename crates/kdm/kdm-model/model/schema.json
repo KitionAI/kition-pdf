@@ -144,7 +144,7 @@
       "fields": {
         "id": { "kind": "string", "readOnly": true },
         "name": { "kind": "string", "readOnly": true },
-        "kind": { "kind": "string", "label": "field kind: text, checkbox, radio, combo, list, button or signature", "sample": false },
+        "kind": { "kind": "enum", "values": ["text", "checkbox", "radio", "comboBox", "listBox", "button", "signature", "date", "image"], "label": "the control the field is", "description": "`date` is a text field with the standard date format, `image` a push button that takes a picture when clicked.", "sample": false },
         "value": {
           "kind": "json",
           "label": "value",
@@ -178,7 +178,7 @@
           },
           "description": "A choice field's choices, and a check box's or radio group's export values, in the file's order."
         },
-        "tooltip": { "kind": "string", "optional": true, "label": "tooltip" },
+        "label": { "kind": "string", "optional": true, "label": "what a person knows the field by", "description": "The field's alternate name (`/TU`), which a viewer also shows as its tooltip." },
         "appearance": { "kind": "string", "label": "default appearance", "sample": false },
         "align": { "kind": "enum", "values": ["left", "center", "right"], "label": "alignment" },
         "actions": { "kind": "string", "label": "actions", "sample": false },

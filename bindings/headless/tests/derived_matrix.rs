@@ -331,8 +331,8 @@ fn mine(bytes: &[u8], d: Derived) -> Value {
         Structure => step("bookmark.addFromStructure", json!({})),
         Ocr => step("ocr.recognize", json!({"pages":[2]})),
         TextOverlap => step("text.edit", json!({"page":2,"line":1,"text":"Mine"})),
-        FlattenComments => step("file.flatten", json!({"comments":true,"fields":false})),
-        FlattenFields => step("file.flatten", json!({"comments":false,"fields":true})),
+        FlattenComments => step("file.flatten", json!({"comments":"flatten","fields":"keep"})),
+        FlattenFields => step("file.flatten", json!({"comments":"keep","fields":"flatten"})),
     }
 }
 

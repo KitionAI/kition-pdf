@@ -66,7 +66,7 @@ async fn form_fills_hold_the_values_they_set() {
     let f = Fixture::new(3);
     let mine = |value: &str| step("form.fill", json!({ "values": { "F2": value } }));
     case(&f, &[("form.fill", json!({ "values": { "F3": "theirs" } }))], mine("a"), Want::Applies).await;
-    case(&f, &[("form.setProps", json!({ "field": "F2", "tooltip": "theirs" }))], mine("b"), Want::Applies).await;
+    case(&f, &[("form.setProps", json!({ "field": "F2", "label": "theirs" }))], mine("b"), Want::Applies).await;
     case(&f, &[("form.fill", json!({ "values": { "F2": "theirs" } }))], mine("c"), CHANGED).await;
     case(&f, &[("form.setProps", json!({ "field": "F2", "name": "G2" }))], step("form.fill", json!({ "values": { "F2": "d" } })), CHANGED).await;
     f.shutdown().await;

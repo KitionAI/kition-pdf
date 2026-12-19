@@ -860,7 +860,7 @@ pub fn project_keyed(doc: &Document, key: &dyn Fn(u32) -> String) -> Projection 
         let mut f = Map::new();
         f.insert("id".into(), json!(id));
         f.insert("name".into(), json!(field.name));
-        f.insert("kind".into(), json!(kind_name(field.kind)));
+        f.insert("kind".into(), json!(field.kind_word()));
         f.insert("value".into(), json!(field.value));
         f.insert("default".into(), json!(field.default));
         // The field flags as booleans of their own, in the words `form.listFields` reads.
@@ -872,8 +872,8 @@ pub fn project_keyed(doc: &Document, key: &dyn Fn(u32) -> String) -> Projection 
         }
         // A choice is an object (KitModel M28(e)): its export value and the text shown for it.
         f.insert("options".into(), field.options.iter().map(|(value, label)| json!({ "value": value, "label": label })).collect());
-        if let Some(tooltip) = &field.tooltip {
-            f.insert("tooltip".into(), json!(tooltip));
+        if let Some(label) = &field.label {
+            f.insert("label".into(), json!(label));
         }
         f.insert("appearance".into(), json!(field.da));
         // `/Q` 0, 1, 2 as the words a field's alignment is read in.
@@ -1133,19 +1133,6 @@ pub fn flag_words(kind: kition_pdf_forms::FieldKind, flags: u32) -> Vec<(&'stati
         _ => {}
     }
     words
-}
-
-fn kind_name(kind: kition_pdf_forms::FieldKind) -> &'static str {
-    use kition_pdf_forms::FieldKind;
-    match kind {
-        FieldKind::Text => "text",
-        FieldKind::CheckBox => "checkbox",
-        FieldKind::Radio => "radio",
-        FieldKind::PushButton => "button",
-        FieldKind::Combo => "combo",
-        FieldKind::List => "list",
-        FieldKind::Signature => "signature",
-    }
 }
 
 /// A fresh id for a page: random, so two KDM states never make the same one.

@@ -282,7 +282,8 @@ read-only (kept as read); tool id `field:` + `id`.
 | `editable` | boolean |  | optional, "a combo box takes text of its own" |
 | `fileSelect` | boolean |  | optional, "a text field takes a file's path" |
 | `id` | string |  | read-only |
-| `kind` | string |  | "field kind: text, checkbox, radio, combo, list, button or signature" |
+| `kind` | enum | one of `text`, `checkbox`, `radio`, `comboBox`, `listBox`, `button`, `signature`, `date`, `image` | "the control the field is", `date` is a text field with the standard date format, `image` a push button that takes a picture when clicked. |
+| `label` | string |  | optional, "what a person knows the field by", The field's alternate name (`/TU`), which a viewer also shows as its tooltip. |
 | `maxLength` | integer |  | optional, "maximum length", ≥ 0 |
 | `multiSelect` | boolean |  | optional, "a list box takes several options" |
 | `multiline` | boolean |  | optional, "a text field's text wraps onto several lines" |
@@ -296,7 +297,6 @@ read-only (kept as read); tool id `field:` + `id`.
 | `scroll` | boolean |  | optional, "a text field scrolls to take more text than it shows" |
 | `sort` | boolean |  | optional, "a choice field's options are sorted" |
 | `spellCheck` | boolean |  | optional, "a text or choice field's text is spell-checked" |
-| `tooltip` | string |  | optional, "tooltip" |
 | `value` | json | array of string | "value", A text field's text; a check box's or radio group's selected appearance state (none when off); a choice field's selected export values. |
 | `widgets` | json | array of [`Widget`](#widget) | "widgets", Where the field shows, one widget after another. |
 

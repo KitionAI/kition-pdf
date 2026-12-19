@@ -1,7 +1,7 @@
 //! Form tools: list fields, fill them (several at once, one undo step), clear the form, and
 //! prepare a form (add, change and delete fields).
 
-use kition_pdf_engine::form_scripts::{CalcOp, Calculate, Format, Validate};
+use kition_pdf_engine::form_scripts::{self, CalcOp, Calculate, DateTime, Format, Validate};
 use kition_pdf_engine::{Edit, FieldProps, FieldValue, FormField, FormFieldKind, NewField, field_flags};
 use serde_json::{Value, json};
 
@@ -49,22 +49,21 @@ fn flags_json(f: &kition_pdf_engine::FormField) -> Value {
 }
 
 /// Choice options: each `{"value", "label"}` (the export value and the text shown), as
-/// form.listFields reads them, or a text that is both (the editor's lists).
+/// form.listFields reads them.
 fn options_arg(v: Option<&Value>) -> Result<Option<Vec<(String, String)>>> {
     let Some(v) = v else { return Ok(None) };
     let list = v.as_array().ok_or_else(|| bad("options is a list of {\"value\", \"label\"}"))?;
     list.iter()
-        .map(|item| match item {
-            Value::String(text) => Ok((text.clone(), text.clone())),
-            Value::Object(option) => {
-                let text = |key: &str| option.get(key).and_then(Value::as_str).map(str::to_owned);
-                let value = text("value").ok_or_else(|| bad("each option has a value (a string)"))?;
-                if option.keys().any(|key| key != "value" && key != "label") {
-                    return Err(bad("an option has value and label only"));
-                }
-                Ok((value.clone(), text("label").unwrap_or(value)))
+        .map(|item| {
+            let option = item.as_object().ok_or_else(|| bad("options is a list of {\"value\", \"label\"}"))?;
+            let text = |key: &str| option.get(key).and_then(Value::as_str).map(str::to_owned);
+            if option.keys().any(|key| key != "value" && key != "label") {
+                return Err(bad("an option has value and label only"));
             }
-            _ => Err(bad("options is a list of {\"value\", \"label\"}")),
+            match (text("value"), text("label")) {
+                (Some(value), Some(label)) => Ok((value, label)),
+                _ => Err(bad("each option has a value and a label (strings)")),
+            }
         })
         .collect::<Result<Vec<_>>>()
         .map(Some)
@@ -322,34 +321,160 @@ fn da_size(da: &str) -> f64 {
         .map_or(0.0, |s| s.min(300.0))
 }
 
-fn kind_name(k: FormFieldKind) -> &'static str {
-    match k {
-        FormFieldKind::Text => "text",
-        FormFieldKind::CheckBox => "checkbox",
-        FormFieldKind::Radio => "radio",
-        FormFieldKind::PushButton => "button",
-        FormFieldKind::Combo => "combo",
-        FormFieldKind::List => "list",
-        FormFieldKind::Signature => "signature",
+/// Why `form.fill` did not take a field's value (the fields protocol's `rejected[].reason`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Rejection {
+    /// The value is not of the field's value kind.
+    WrongKind,
+    /// The value is none of the field's options.
+    NotAnOption,
+    /// The field is read-only.
+    Locked,
+    /// The field takes no value (a push button, a signature field).
+    NoValue,
+    /// The text is longer than the field's maximum length.
+    TooLong,
+    /// The picture's attachment is not in the document's session.
+    MissingAsset,
+}
+
+impl Rejection {
+    pub fn word(self) -> &'static str {
+        match self {
+            Self::WrongKind => "wrongKind",
+            Self::NotAnOption => "notAnOption",
+            Self::Locked => "locked",
+            Self::NoValue => "noValue",
+            Self::TooLong => "tooLong",
+            Self::MissingAsset => "missingAsset",
+        }
     }
 }
 
-/// A JSON value → the value for this field (booleans for check boxes, arrays for lists…).
-fn value_for(f: &FormField, v: &Value) -> Result<FieldValue> {
-    let wrong = |what: &str| ToolError::InvalidArgs(format!("{}: {what}", f.name));
-    Ok(match (f.kind, v) {
-        (FormFieldKind::CheckBox, Value::Bool(b)) => FieldValue::Check(*b),
-        (FormFieldKind::Radio, Value::Null) => FieldValue::Radio(None),
-        (FormFieldKind::Radio, Value::String(s)) => FieldValue::Radio(Some(s.clone())),
-        (FormFieldKind::Combo | FormFieldKind::List, Value::Array(a)) => FieldValue::Choice(
-            a.iter().map(|x| x.as_str().map(str::to_owned).ok_or_else(|| wrong("list values must be strings"))).collect::<Result<_>>()?,
-        ),
-        (FormFieldKind::Combo | FormFieldKind::List, Value::String(s)) => FieldValue::Choice(if s.is_empty() { Vec::new() } else { vec![s.clone()] }),
-        (_, Value::String(s)) => FieldValue::Text(s.clone()),
-        (_, Value::Number(n)) => FieldValue::Text(n.to_string()),
-        (_, Value::Bool(b)) => FieldValue::Text(b.to_string()),
-        _ => return Err(wrong("use a string (text, radio option, choice), true/false (check box) or an array (multi-select list)")),
+/// What `form.fill` did with its values (the fields protocol's receipt): the fields it wrote, the
+/// keys that name no field, the fillable fields it was given no value for, the required fields
+/// still without a value afterwards, and the values it refused, each with the reason. These are
+/// the shared shapes of the doc and PDF kits; they belong in the SDK once it defines them.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Receipt {
+    pub entered: Vec<String>,
+    pub unmatched: Vec<String>,
+    pub omitted: Vec<String>,
+    pub required_empty: Vec<String>,
+    pub rejected: Vec<(String, Rejection)>,
+}
+
+impl Receipt {
+    pub fn to_json(&self) -> Value {
+        json!({
+            "entered": self.entered,
+            "unmatched": self.unmatched,
+            "omitted": self.omitted,
+            "requiredEmpty": self.required_empty,
+            "rejected": self.rejected.iter().map(|(name, reason)| json!({ "name": name, "reason": reason.word() })).collect::<Vec<_>>(),
+        })
+    }
+}
+
+/// An ISO 8601 date (`2026-12-18`) as a date, or `None`.
+fn iso_date(text: &str) -> Option<DateTime> {
+    let b = text.as_bytes();
+    if b.len() != 10 || b[4] != b'-' || b[7] != b'-' {
+        return None;
+    }
+    let digits = |r: std::ops::Range<usize>| text.get(r).filter(|t| t.bytes().all(|c| c.is_ascii_digit())).and_then(|t| t.parse::<u32>().ok());
+    let (y, m, d) = (digits(0..4)?, digits(5..7)?, digits(8..10)?);
+    // The format's own parser checks the day exists in its month.
+    let date = form_scripts::parse_date(&format!("{y:04}-{m:02}-{d:02}"), "yyyy-mm-dd")?;
+    (date.y == y as i32 && date.m == m && date.d == d).then_some(date)
+}
+
+/// A field's value as form.listFields reads it, by its value kind (none for a field that takes
+/// none, or an image field, whose picture the file keeps as page content only).
+fn value_json(f: &FormField) -> Option<Value> {
+    Some(match f.value_kind()? {
+        "boolean" => json!(!f.value.is_empty()),
+        "choices" => json!(f.value),
+        "choice" if f.kind == FormFieldKind::Radio => json!(f.value.first().map(|v| f.export_for_state(v))),
+        "number" => json!(f.value.first().and_then(|v| form_scripts::make_number(v))),
+        "date" => {
+            let Format::Date(pattern) = &f.actions.format else { return None };
+            let date = f.value.first().and_then(|v| form_scripts::parse_date(v, pattern));
+            json!(date.map(|d| format!("{:04}-{:02}-{:02}", d.y, d.m, d.d)))
+        }
+        "image" => return None,
+        _ => json!(f.value.first()),
     })
+}
+
+/// The option values a choice field takes: a radio group's export values, a combo or list box's.
+fn option_values(f: &FormField) -> Vec<String> {
+    match f.kind {
+        FormFieldKind::Radio => (0..f.widgets.len()).filter_map(|i| f.export_of(i)).map(str::to_owned).collect(),
+        _ => f.options.iter().map(|(value, _)| value.clone()).collect(),
+    }
+}
+
+/// What a value of `form.fill` writes into field `f`, or why the field does not take it.
+/// `asset` answers the bytes of an attachment by its hash.
+fn entry(f: &FormField, v: &Value, asset: &mut dyn FnMut(&str) -> Option<std::sync::Arc<[u8]>>) -> std::result::Result<Edit, Rejection> {
+    let Some(kind) = f.value_kind() else { return Err(Rejection::NoValue) };
+    if f.read_only() {
+        return Err(Rejection::Locked);
+    }
+    let set = |value: FieldValue| Edit::SetFieldValue { name: f.name.clone(), value };
+    // A text the field's format and range take (the standard keystroke and validate rules).
+    let text = |t: String| -> std::result::Result<Edit, Rejection> {
+        if f.max_len.is_some_and(|max| t.chars().count() > max) {
+            return Err(Rejection::TooLong);
+        }
+        let t = form_scripts::keystroke(&f.actions.format, &f.name, &t).map_err(|_| Rejection::WrongKind)?;
+        form_scripts::validate(&f.actions.validate, &t).map_err(|_| Rejection::WrongKind)?;
+        Ok(set(FieldValue::Text(t)))
+    };
+    let takes = |choice: &str| {
+        let options = option_values(f);
+        options.iter().any(|o| o == choice)
+            || (f.kind == FormFieldKind::Combo && f.has(field_flags::EDIT))
+            || (options.is_empty() && f.kind != FormFieldKind::Radio)
+    };
+    match (kind, v) {
+        ("text", Value::String(t)) => text(t.clone()),
+        ("number", Value::Number(n)) => text(n.as_f64().map(form_scripts::js_number).unwrap_or_else(|| n.to_string())),
+        ("date", Value::String(t)) => {
+            let Format::Date(pattern) = &f.actions.format else { return Err(Rejection::WrongKind) };
+            let date = iso_date(t).ok_or(Rejection::WrongKind)?;
+            text(form_scripts::format_date(date, pattern))
+        }
+        ("boolean", Value::Bool(on)) => Ok(set(FieldValue::Check(*on))),
+        ("choice", Value::String(choice)) => {
+            if !takes(choice) {
+                return Err(Rejection::NotAnOption);
+            }
+            Ok(set(match f.kind {
+                FormFieldKind::Radio => FieldValue::Radio(Some(choice.clone())),
+                _ => FieldValue::Choice(vec![choice.clone()]),
+            }))
+        }
+        ("choices", Value::Array(list)) => {
+            let choices = list.iter().map(|c| c.as_str().map(str::to_owned)).collect::<Option<Vec<_>>>().ok_or(Rejection::WrongKind)?;
+            if !choices.iter().all(|c| takes(c)) {
+                return Err(Rejection::NotAnOption);
+            }
+            Ok(set(FieldValue::Choice(choices)))
+        }
+        ("image", Value::Object(reference)) => {
+            let hash = reference
+                .get("asset")
+                .and_then(Value::as_str)
+                .and_then(kition_pdf_engine::kdm_model::kition_kit::kdm::asset::asset_hash_of)
+                .filter(|_| reference.get("mime").and_then(Value::as_str).is_some_and(|mime| mime.starts_with("image/")))
+                .ok_or(Rejection::WrongKind)?;
+            let bytes = asset(hash).ok_or(Rejection::MissingAsset)?;
+            Ok(Edit::SetFieldImage { name: f.name.clone(), image: std::sync::Arc::new(bytes.to_vec()) })
+        }
+        _ => Err(Rejection::WrongKind),
+    }
 }
 
 impl Automation {
@@ -394,13 +519,7 @@ impl Automation {
                     .collect();
                 let mut v = json!({
                     "name": f.name,
-                    "kind": kind_name(f.kind),
-                    "value": match f.kind {
-                        FormFieldKind::CheckBox => json!(!f.value.is_empty()),
-                        FormFieldKind::List if f.has(field_flags::MULTI_SELECT) => json!(f.value),
-                        FormFieldKind::Radio => json!(f.value.first().map(|v| f.export_for_state(v))),
-                        _ => json!(f.value.first()),
-                    },
+                    "kind": f.kind_word(),
                     "page": w.and_then(|w| w.page).map(|p| p + 1),
                     "frame": rect.map(crate::xywh_f32),
                     "rotation": w.map(|w| (360 - w.rotation.rem_euclid(360)) % 360).unwrap_or(0),
@@ -416,8 +535,15 @@ impl Automation {
                 });
                 let mut more = serde_json::Map::new();
                 let o = &mut more;
-                if let Some(t) = &f.tooltip {
-                    o.insert("tooltip".into(), json!(t));
+                if let Some(t) = &f.label {
+                    o.insert("label".into(), json!(t));
+                }
+                // What it is filled with and its value in that kind (fields protocol).
+                if let Some(kind) = f.value_kind() {
+                    o.insert("valueKind".into(), json!(kind));
+                }
+                if let Some(value) = value_json(f) {
+                    o.insert("value".into(), value);
                 }
                 // The field's flags as form.setProps writes them (`flags`), each a boolean.
                 if let Value::Object(flags) = flags_json(f)
@@ -449,7 +575,8 @@ impl Automation {
                 }
                 match f.kind {
                     FormFieldKind::Radio => {
-                        o.insert("options".into(), json!((0..f.widgets.len()).filter_map(|i| f.export_of(i)).collect::<Vec<_>>()));
+                        // A radio button's export value is both its value and the text it stands for.
+                        o.insert("options".into(), option_values(f).iter().map(|e| json!({ "value": e, "label": e })).collect());
                     }
                     FormFieldKind::Combo | FormFieldKind::List => {
                         o.insert("options".into(), f.options.iter().map(|(e, d)| json!({ "value": e, "label": d })).collect());
@@ -473,24 +600,64 @@ impl Automation {
         Ok(json!({ "count": out.len(), "fields": out }))
     }
 
+    /// `form.fill { values }` (the fields protocol): each value written into the field its key
+    /// names exactly, all in one undo step, and the receipt of what was done with each. A value a
+    /// field does not take is refused with its reason, a key that names no field is unmatched,
+    /// and neither stops the others; nothing is written when no value is taken.
     pub(crate) fn form_fill(&mut self, a: &Args) -> Result<Value> {
-        let doc = self.doc(a)?;
         let values = a
             .get("values")
             .and_then(Value::as_object)
-            .ok_or_else(|| ToolError::InvalidArgs("values must be an object of field name → value".into()))?;
-        if values.is_empty() {
-            return Err(ToolError::InvalidArgs("values is empty".into()));
-        }
+            .ok_or_else(|| ToolError::InvalidArgs("values must be an object of field name → value".into()))?
+            .clone();
+        let id = self.doc(a)?.id;
+        // The attachments of image values: the bytes the document's session holds by hash.
+        let mut blobs: Option<kition_pdf_engine::MemoryBlobs> = None;
+        let mut receipt = Receipt::default();
         let mut edits = Vec::new();
-        for (name, v) in values {
-            let f =
-                doc.form.iter().find(|f| &f.name == name).ok_or_else(|| failed(format!("there is no field named {name:?} (see form.listFields)")))?;
-            edits.push(Edit::SetFieldValue { name: name.clone(), value: value_for(f, v)? });
+        let fields = self.doc(a)?.form.clone();
+        for (name, v) in &values {
+            let Some(f) = fields.iter().find(|f| &f.name == name) else {
+                receipt.unmatched.push(name.clone());
+                continue;
+            };
+            let session = &mut self.session;
+            let mut asset = |hash: &str| blobs.get_or_insert_with(|| session.blobs(id).unwrap_or_default()).0.get(hash).cloned();
+            match entry(f, v, &mut asset) {
+                Ok(edit) => {
+                    edits.push(edit);
+                    receipt.entered.push(name.clone());
+                }
+                Err(reason) => receipt.rejected.push((name.clone(), reason)),
+            }
         }
-        let edit = if edits.len() == 1 { edits.remove(0) } else { Edit::Batch { label: "Fill in form".into(), edits } };
-        let mut out = self.apply(a, edit)?;
-        out["filled"] = json!(values.len());
+        let mut seen = std::collections::HashSet::new();
+        receipt.omitted = fields
+            .iter()
+            .filter(|f| f.value_kind().is_some() && !values.contains_key(&f.name) && seen.insert(&f.name))
+            .map(|f| f.name.clone())
+            .collect();
+        let mut out = match edits.len() {
+            0 => crate::summary(self.doc(a)?),
+            1 => self.apply(a, edits.remove(0))?,
+            _ => self.apply(a, Edit::Batch { label: "Fill in form".into(), edits })?,
+        };
+        let mut seen = std::collections::HashSet::new();
+        receipt.required_empty = self
+            .doc(a)?
+            .form
+            .iter()
+            .filter(|f| {
+                f.value_kind().is_some_and(|kind| kind != "image")
+                    && f.has(field_flags::REQUIRED)
+                    && f.value.iter().all(String::is_empty)
+                    && seen.insert(f.name.clone())
+            })
+            .map(|f| f.name.clone())
+            .collect();
+        if let (Value::Object(out), Value::Object(receipt)) = (&mut out, receipt.to_json()) {
+            out.extend(receipt);
+        }
         Ok(out)
     }
 
@@ -510,14 +677,14 @@ impl Automation {
             "radio" => {
                 NewField::Radio { group: a.opt_str("group")?.map(str::to_owned), export: a.opt_str("export")?.unwrap_or("Choice1").to_owned() }
             }
-            "combo" => NewField::Combo { options: options()?, editable: a.opt_bool("editable")?.unwrap_or(false) },
-            "list" => NewField::List { options: options()?, multi: a.opt_bool("multiSelect")?.unwrap_or(false) },
+            "comboBox" => NewField::Combo { options: options()?, editable: a.opt_bool("editable")?.unwrap_or(false) },
+            "listBox" => NewField::List { options: options()?, multi: a.opt_bool("multiSelect")?.unwrap_or(false) },
             "button" => NewField::Button { caption: a.opt_str("caption")?.unwrap_or("").to_owned() },
             "image" => NewField::Image,
             "signature" => NewField::Signature,
             t => {
                 return Err(ToolError::InvalidArgs(format!(
-                    "kind: unknown field kind {t:?}; use one of text, date, checkbox, radio, combo, list, button, image, signature"
+                    "kind: unknown field kind {t:?}; use one of text, date, checkbox, radio, comboBox, listBox, button, image, signature"
                 )));
             }
         };
@@ -612,7 +779,7 @@ impl Automation {
         Ok(FieldProps {
             rect,
             name: a.opt_str("name")?.map(str::to_owned),
-            tooltip: a.opt_str("tooltip")?.map(str::to_owned),
+            label: a.opt_str("label")?.map(str::to_owned),
             read_only: a.opt_bool("readOnly")?,
             required: a.opt_bool("required")?,
             multiline: a.opt_bool("multiline")?,

@@ -286,7 +286,7 @@ fn readings(doc: &mut PdfDocument) -> Vec<Row> {
         row("form.reset", json!({ "fields": ["F1"] }), &[("field:F1", &["value", "default", "widgets", "name"])], &[], &["calculations"]),
         // No `fields`: every field. was: the whole document.
         row("form.reset", json!({}), &fields3(&["value", "default", "widgets", "name"]), &[("pdf", "fields")], &["calculations"]),
-        row("form.setProps", json!({ "field": "F3", "tooltip": "t" }), &[("field:F3", &["tooltip", "name"])], &[], &[]),
+        row("form.setProps", json!({ "field": "F3", "label": "t" }), &[("field:F3", &["label", "name"])], &[], &[]),
         row("form.setProps", json!({ "field": "F1", "required": true }), &[("field:F1", &["required", "name"])], &[], &[]),
         row("form.setProps", json!({ "field": "F2", "maxLength": 5 }), &[("field:F2", &["maxLength", "name"])], &[], &[]),
         // `frame`: in the coordinates of the page of the field's first widget.

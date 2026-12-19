@@ -472,7 +472,7 @@ fn properties_rename_and_delete() {
         "name",
         &FieldProps {
             name: Some("full_name".into()),
-            tooltip: Some("Your name".into()),
+            label: Some("Your name".into()),
             required: Some(true),
             max_len: Some(Some(20)),
             font_size: Some(9.0),
@@ -483,7 +483,7 @@ fn properties_rename_and_delete() {
     assert_eq!(renamed, "full_name");
     let all = fields(&doc);
     let f = field(&all, "full_name");
-    assert!(f.has(flags::REQUIRED) && f.max_len == Some(20) && f.tooltip.as_deref() == Some("Your name"));
+    assert!(f.has(flags::REQUIRED) && f.max_len == Some(20) && f.label.as_deref() == Some("Your name"));
     assert!(ap(&doc, &f.widgets[0]).contains("/Helv 9 Tf"), "redrawn with the new size");
     let nested = set_props(&mut doc, "address.city", &FieldProps { name: Some("town".into()), ..FieldProps::default() }).unwrap();
     assert_eq!(nested, "address.town", "only the last part changes");
@@ -1159,10 +1159,10 @@ fn a_rotation_refused_as_too_small_changes_nothing_else() {
     // 200 x 3: turned a quarter it would be 3 wide, too small to use.
     let obj = field(&fields(&doc), "thin").widgets[0].obj;
     doc.update_dict(obj, |d| d.set(b"Rect".to_vec(), Object::Array([50.0, 700.0, 250.0, 703.0].iter().map(|v| Object::Real(*v)).collect()))).unwrap();
-    let props = FieldProps { tooltip: Some("changed".into()), rotation: Some((0, 90)), ..FieldProps::default() };
+    let props = FieldProps { label: Some("changed".into()), rotation: Some((0, 90)), ..FieldProps::default() };
     assert!(set_props(&mut doc, "thin", &props).is_err());
     let f = field(&fields(&doc), "thin").clone();
-    assert_eq!(f.tooltip, None, "the tooltip was written before the rotation was refused");
+    assert_eq!(f.label, None, "the label was written before the rotation was refused");
     assert_eq!(f.widgets[0].rotation, 0);
 }
 
@@ -1206,7 +1206,7 @@ fn filling_and_authoring_keep_shared_appearances_and_drop_stale_alternates() {
                 if fill {
                     set_value(&mut doc, &first, &FieldValue::Text("Updated value".into())).unwrap();
                 } else {
-                    set_props(&mut doc, &first, &FieldProps { tooltip: Some("Updated help".into()), ..FieldProps::default() }).unwrap();
+                    set_props(&mut doc, &first, &FieldProps { label: Some("Updated help".into()), ..FieldProps::default() }).unwrap();
                 }
                 assert_eq!(doc.resolve(&source), before, "a shared AP must not change");
                 let bytes = if full {
@@ -1252,8 +1252,8 @@ fn filling_and_authoring_keep_shared_appearances_and_drop_stale_alternates() {
                     assert!(ap(&doc, &first.widgets[0]).contains("(Updated value) Tj"));
                     assert!(other.value.is_empty());
                 } else {
-                    assert_eq!(first.tooltip.as_deref(), Some("Updated help"));
-                    assert_eq!(other.tooltip, None);
+                    assert_eq!(first.label.as_deref(), Some("Updated help"));
+                    assert_eq!(other.label, None);
                 }
             }
         }
@@ -1311,12 +1311,12 @@ fn pushbutton_redraw_resolves_caption_and_layout_after_save_and_reopen() {
                     let widget = field(&fields(&doc), &name).widgets[0].obj;
                     let mk_before = doc.get(widget).as_dict().unwrap().get(b"MK").unwrap().clone();
                     let original_mk = doc.resolve(&mk_before);
-                    set_props(&mut doc, &name, &FieldProps { tooltip: Some("Picture help".into()), ..FieldProps::default() }).unwrap();
+                    set_props(&mut doc, &name, &FieldProps { label: Some("Picture help".into()), ..FieldProps::default() }).unwrap();
                     assert_eq!(doc.get(widget).as_dict().unwrap().get(b"MK"), Some(&mk_before));
                     assert_eq!(doc.resolve(&mk_before), original_mk, "redraw must not rewrite the source MK");
                     let doc = saved(&doc, full);
                     let f = field(&fields(&doc), &name).clone();
-                    assert_eq!(f.tooltip.as_deref(), Some("Picture help"));
+                    assert_eq!(f.label.as_deref(), Some("Picture help"));
                     let w = &f.widgets[0];
                     let wd = doc.get(w.obj);
                     let mk_object = doc.resolve(wd.as_dict().unwrap().get(b"MK").unwrap());
@@ -1364,7 +1364,7 @@ fn check_box_redraw_keeps_down_states_it_still_draws() {
     }
     ap.set(b"D".to_vec(), Object::Dict(down));
     doc.update_dict(widget, |d| d.set(b"AP".to_vec(), Object::Dict(ap))).unwrap();
-    set_props(&mut doc, &name, &FieldProps { tooltip: Some("Tick to agree".into()), ..FieldProps::default() }).unwrap();
+    set_props(&mut doc, &name, &FieldProps { label: Some("Tick to agree".into()), ..FieldProps::default() }).unwrap();
     let ap = doc.get(widget).as_dict().unwrap().get(b"AP").map(|a| doc.resolve(a)).unwrap();
     let d = ap.as_dict().unwrap().get(b"D").map(|d| doc.resolve(d)).expect("down states kept");
     let d = d.as_dict().unwrap();
@@ -1523,9 +1523,7 @@ fn invalid_appearance_patches_are_refused_before_anything_is_written() {
     let mut doc = fixture();
     let before = write_incremental(&doc, &SaveOptions::default()).unwrap();
     for size in [f64::NAN, f64::INFINITY, -1.0] {
-        assert!(
-            set_props(&mut doc, "name", &FieldProps { font_size: Some(size), tooltip: Some("Not applied".into()), ..Default::default() }).is_err()
-        );
+        assert!(set_props(&mut doc, "name", &FieldProps { font_size: Some(size), label: Some("Not applied".into()), ..Default::default() }).is_err());
         assert_eq!(write_incremental(&doc, &SaveOptions::default()).unwrap(), before);
     }
     for patch in [
@@ -1535,7 +1533,7 @@ fn invalid_appearance_patches_are_refused_before_anything_is_written() {
         LookPatch { text: Some([1.1, 0.0, 0.0]), ..Default::default() },
     ] {
         assert!(
-            set_props(&mut doc, "name", &FieldProps { appearance: Some(patch), tooltip: Some("Not applied".into()), ..Default::default() }).is_err()
+            set_props(&mut doc, "name", &FieldProps { appearance: Some(patch), label: Some("Not applied".into()), ..Default::default() }).is_err()
         );
         assert_eq!(write_incremental(&doc, &SaveOptions::default()).unwrap(), before);
     }

@@ -443,34 +443,34 @@ pub fn tools() -> Vec<ToolDef> {
             }),
             &["doc", "from", "to"],
         )),
-        t("form.listFields", "List form fields", "Every interactive form field: name, kind (text, checkbox, radio, combo, list, button, signature), value, options, page, frame ({x, y, width, height}, top-left-origin points) and rotation (0, 90, 180 or 270 degrees, clockwise) of its first widget, read-only and required flags, fontSize (0: auto), align (left, center or right, as form.setProps takes it), and widgets: every widget's page, frame, rotation, tab (its place in the document's tab order), appearance (whether it has one to show) and, for check boxes and radio buttons, its export value and whether it is on.")
+        t("form.listFields", "List form fields", "Every interactive form field: name, label (what a person knows it by), kind (the control: text, checkbox, radio, comboBox, listBox, button, signature, date, image), valueKind (what form.fill takes: text, number, date, boolean, choice, choices, image; none for a button or signature), value (in its value kind: a string, a number, an ISO 8601 date, true/false, an option's value, a list of option values; left out when none), options ({value, label} each), page, frame ({x, y, width, height}, top-left-origin points) and rotation (0, 90, 180 or 270 degrees, clockwise) of its first widget, read-only and required flags, fontSize (0: auto), align (left, center or right, as form.setProps takes it), and widgets: every widget's page, frame, rotation, tab (its place in the document's tab order), appearance (whether it has one to show) and, for check boxes and radio buttons, its export value and whether it is on.")
             .ro()
             .with(schema(json!({ "doc": doc() }), &["doc"])),
         t(
             "form.fill",
             "Fill in form fields",
-            "Set several fields at once (one undo step). values maps field names (from form.listFields) to: a string for text fields, combo boxes and radio groups (an option), true/false for check boxes, an array of strings for multi-select lists. Appearances are regenerated so every viewer shows the values.",
+            "Set several fields at once (one undo step). values maps field names (form.listFields' name, matched exactly) to a value of the field's valueKind: text a string, number a JSON number, date an ISO 8601 date (\"2026-12-18\", shown in the field's format), boolean true/false, choice one option's value, choices a list of option values, image an attachment reference {asset: \"kition-asset:<sha256>\", mime, name?, size?} whose bytes the document holds. Appearances are regenerated so every viewer shows the values. Answers the receipt: entered (the fields written), unmatched (keys that name no field), omitted (fields given no value), requiredEmpty (required fields still empty) and rejected ([{name, reason}], reason wrongKind, notAnOption, locked, noValue, tooLong or missingAsset); a refused value leaves the others to be written.",
         )
-        .with(schema(json!({ "doc": doc(), "values": { "type": "object", "description": "Field name → value." } }), &["doc", "values"])),
+        .with(schema(json!({ "doc": doc(), "values": { "type": "object", "description": "Field name → value, of the field's valueKind." } }), &["doc", "values"])),
         t("form.reset", "Clear form", "Reset fields to their default values: all of them, or only those listed. Undoable.")
             .destructive()
             .with(schema(json!({ "doc": doc(), "fields": { "type": "array", "items": { "type": "string" } } }), &["doc"])),
         t(
             "form.addField",
             "Prepare form: add a field",
-            "Add a form field on a page. kind: text, date, checkbox, radio, combo, list, button, image (a picture placeholder; fill it with form_set_image), signature. frame {x, y, width, height} in points from the top-left of the displayed page. name defaults to the next free name (Text1, Check Box1, Group1, Dropdown1, List Box1, Button1, Image1, Signature1, Date1). Radio buttons join the radio group named by group (a new group otherwise) with the export value export. Returns the field's name. Undoable.",
+            "Add a form field on a page. kind: text, date, checkbox, radio, comboBox, listBox, button, image (a picture placeholder; fill it with form.fill), signature. frame {x, y, width, height} in points from the top-left of the displayed page. name defaults to the next free name (Text1, Check Box1, Group1, Dropdown1, List Box1, Button1, Image1, Signature1, Date1). Radio buttons join the radio group named by group (a new group otherwise) with the export value export. Returns the field's name. Undoable.",
         )
         .with(schema(
             json!({
                 "doc": doc(),
                 "page": { "type": "integer", "minimum": 1 },
-                "kind": { "type": "string", "enum": ["text", "date", "checkbox", "radio", "combo", "list", "button", "image", "signature"] },
+                "kind": { "type": "string", "enum": ["text", "date", "checkbox", "radio", "comboBox", "listBox", "button", "image", "signature"] },
                 "frame": rect_param("The field's widget."),
                 "name": { "type": "string" },
                 "multiline": { "type": "boolean" },
                 "group": { "type": "string", "description": "Radio group to join." },
                 "export": { "type": "string", "description": "Radio button export value (default Choice1)." },
-                "options": { "type": "array", "items": { "oneOf": [{ "type": "string" }, { "type": "object", "properties": { "value": { "type": "string" }, "label": { "type": "string" } }, "required": ["value"], "additionalProperties": false }] }, "description": "Combo box / list box items: each {value, label} (its export value and the text it shows, as form.listFields reads them), or a text that is both." },
+                "options": { "type": "array", "items": { "type": "object", "properties": { "value": { "type": "string" }, "label": { "type": "string" } }, "required": ["value", "label"], "additionalProperties": false }, "description": "Combo box / list box items: each {value, label} (its export value and the text it shows, as form.listFields reads them)." },
                 "editable": { "type": "boolean", "description": "Combo box accepts typed text." },
                 "multiSelect": { "type": "boolean" },
                 "caption": { "type": "string", "description": "Button label." },
@@ -496,7 +496,7 @@ pub fn tools() -> Vec<ToolDef> {
         t(
             "form.setProps",
             "Field properties",
-            "Change field properties: give field for one field, or fields for a list of unique field names (1–1000). A bulk change is atomic and one Undo step; an invalid or locked field leaves every field unchanged. Only the given properties change, and partial appearance changes preserve each field's other colours and font. name (rename), frame (position and size) and rotation require a single field. General and Options: tooltip, readOnly, required, multiline, maxLength (0 = no limit), options (combo/list items), fontSize (0 = auto), format, validate, calculate (the standard AF rules). Options: align (left, center, right), default (Reset form's value; check boxes/radio buttons use their on state, \"\" for off), flags { scroll, richText, password, fileSelect, spellCheck, comb (needs maxLength), sort, editable, multiSelect, commitImmediately }, checkStyle (check boxes/radio buttons: check, circle, cross, diamond, square, star). rotation is 0, 90, 180 or 270 degrees, clockwise, and swaps width/height when the axis changes. Undoable.",
+            "Change field properties: give field for one field, or fields for a list of unique field names (1–1000). A bulk change is atomic and one Undo step; an invalid or locked field leaves every field unchanged. Only the given properties change, and partial appearance changes preserve each field's other colours and font. name (rename), frame (position and size) and rotation require a single field. General and Options: label, readOnly, required, multiline, maxLength (0 = no limit), options (combo box and list box items), fontSize (0 = auto), format, validate, calculate (the standard AF rules). Options: align (left, center, right), default (Reset form's value; check boxes/radio buttons use their on state, \"\" for off), flags { scroll, richText, password, fileSelect, spellCheck, comb (needs maxLength), sort, editable, multiSelect, commitImmediately }, checkStyle (check boxes/radio buttons: check, circle, cross, diamond, square, star). rotation is 0, 90, 180 or 270 degrees, clockwise, and swaps width/height when the axis changes. Undoable.",
         )
         .with({
             let mut input = schema(
@@ -505,12 +505,12 @@ pub fn tools() -> Vec<ToolDef> {
                 "field": { "type": "string", "description": "The field's current name." },
                 "fields": { "type": "array", "items": { "type": "string" }, "minItems": 1, "maxItems": 1000, "uniqueItems": true, "description": "Apply the same changes to these fields in one atomic edit. Use either field or fields." },
                 "name": { "type": "string" },
-                "tooltip": { "type": "string" },
+                "label": { "type": "string", "description": "What a person knows the field by (its alternate name, which viewers also show as its tooltip)." },
                 "readOnly": { "type": "boolean" },
                 "required": { "type": "boolean" },
                 "multiline": { "type": "boolean" },
                 "maxLength": { "type": "integer", "minimum": 0 },
-                "options": { "type": "array", "items": { "oneOf": [{ "type": "string" }, { "type": "object", "properties": { "value": { "type": "string" }, "label": { "type": "string" } }, "required": ["value"], "additionalProperties": false }] }, "description": "Combo box / list box items: each {value, label} (its export value and the text it shows, as form.listFields reads them), or a text that is both." },
+                "options": { "type": "array", "items": { "type": "object", "properties": { "value": { "type": "string" }, "label": { "type": "string" } }, "required": ["value", "label"], "additionalProperties": false }, "description": "Combo box / list box items: each {value, label} (its export value and the text it shows, as form.listFields reads them)." },
                 "align": { "type": "string", "enum": ["left", "center", "right"] },
                 "locked": { "type": "boolean", "description": "Lock the field's properties (only unlocking is accepted while locked)." },
                 "default": { "type": "string" },
@@ -1330,7 +1330,7 @@ pub fn tools() -> Vec<ToolDef> {
             )),
         t("file.flatten", "Flatten", "Merge comment and/or form field appearances into the page content, so they print and display everywhere but can no longer be edited. Undoable until saved.")
             .destructive()
-            .with(schema(json!({ "doc": doc(), "comments": { "type": "boolean", "description": "Flatten comments. Default: true, or the opposite of fields when only fields is given." }, "fields": { "type": "boolean", "description": "Flatten form fields. Default: true, or the opposite of comments when only comments is given." } }), &["doc"])),
+            .with(schema(json!({ "doc": doc(), "comments": { "type": "string", "enum": ["keep", "flatten"], "description": "What becomes of the comments: flatten (merged into the page) or keep. Default: flatten, or the opposite of fields when only fields is given." }, "fields": { "type": "string", "enum": ["keep", "flatten"], "description": "What becomes of the form fields: flatten (merged into the page) or keep. Default: flatten, or the opposite of comments when only comments is given." } }), &["doc"])),
         t("edit_undo", "Undo", "Undo the last edit of a document in one undo history: the person's or the agents' (scope), else that of who runs the tool.")
             .cmd("edit.undo")
             .with(schema(json!({ "doc": doc(), "scope": undo_scope() }), &["doc"])),

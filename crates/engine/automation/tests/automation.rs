@@ -1206,11 +1206,12 @@ fn forms_through_tools() {
     if let Some(cb) = pick("checkbox") {
         values.insert(cb["name"].as_str().unwrap().into(), json!(true));
     }
-    if let Some(combo) = pick("combo") {
-        values.insert(combo["name"].as_str().unwrap().into(), combo["options"][1]["label"].clone());
+    if let Some(combo) = pick("comboBox") {
+        values.insert(combo["name"].as_str().unwrap().into(), combo["options"][1]["value"].clone());
     }
     let r = ok(&mut a, "form.fill", json!({ "doc": doc, "values": values }));
     assert_eq!(r["undo"], "Fill in form");
+    assert_eq!(r["entered"].as_array().unwrap().len(), values.len(), "{r}");
     let after = ok(&mut a, "form.listFields", json!({ "doc": doc }));
     let get = |name: &str| after["fields"].as_array().unwrap().iter().find(|f| f["name"] == name).unwrap()["value"].clone();
     assert_eq!(get(text["name"].as_str().unwrap()), "Filled by an agent");
@@ -1218,7 +1219,9 @@ fn forms_through_tools() {
     let page = text["page"].as_u64().unwrap();
     let found = ok(&mut a, "text.find", json!({ "doc": doc, "text": "Filled by an agent" }));
     assert_eq!(found["count"], 1, "rendered on page {page}");
-    assert!(matches!(a.call("form.fill", &json!({ "doc": doc, "values": { "no such field": "x" } })), Err(ToolError::Failed(_))));
+    // A key that names no field is reported, and writes nothing.
+    let none = ok(&mut a, "form.fill", json!({ "doc": doc, "values": { "no such field": "x" } }));
+    assert_eq!((&none["unmatched"], &none["entered"]), (&json!(["no such field"]), &json!([])), "{none}");
     ok(&mut a, "form.reset", json!({ "doc": doc }));
     let reset = ok(&mut a, "form.listFields", json!({ "doc": doc }));
     let v = reset["fields"].as_array().unwrap().iter().find(|f| f["name"] == text["name"]).unwrap()["value"].clone();
@@ -1992,7 +1995,7 @@ fn flattening_through_tools() {
     ok(&mut a, "file.flatten", json!({ "doc": doc }));
     assert_eq!(ok(&mut a, "comment.list", json!({ "doc": doc }))["count"], 0);
     assert!(page_text(&mut a, doc)[0].contains("Approved"), "the text box is now page text");
-    assert!(matches!(a.call("file.flatten", &json!({ "doc": doc, "comments": false, "fields": false })), Err(ToolError::InvalidArgs(_))));
+    assert!(matches!(a.call("file.flatten", &json!({ "doc": doc, "comments": "keep", "fields": "keep" })), Err(ToolError::InvalidArgs(_))));
 }
 
 #[test]
@@ -2018,7 +2021,7 @@ fn preparing_a_form_through_tools() {
     assert_eq!(
         add(
             &mut a,
-            json!({ "doc": doc, "page": 1, "kind": "combo", "frame": { "x": 20, "y": 60, "width": 160, "height": 22 }, "options": ["Red", "Green"] })
+            json!({ "doc": doc, "page": 1, "kind": "comboBox", "frame": { "x": 20, "y": 60, "width": 160, "height": 22 }, "options": [{ "value": "Red", "label": "Red" }, { "value": "Green", "label": "Green" }] })
         ),
         "Dropdown1"
     );
@@ -2036,16 +2039,16 @@ fn preparing_a_form_through_tools() {
         ),
         "size"
     );
-    let r = ok(&mut a, "form.setProps", json!({ "doc": doc, "field": "Text1", "name": "full name", "required": true, "tooltip": "Your name" }));
+    let r = ok(&mut a, "form.setProps", json!({ "doc": doc, "field": "Text1", "name": "full name", "required": true, "label": "Your name" }));
     assert_eq!(r["field"], "full name");
     ok(&mut a, "form.deleteField", json!({ "doc": doc, "field": "Dropdown1" }));
     ok(&mut a, "form.setProps", json!({ "doc": doc, "field": "full name", "frame": { "x": 30, "y": 20, "width": 160, "height": 22 } }));
     let fields = ok(&mut a, "form.listFields", json!({ "doc": doc }));
     let f = fields["fields"].as_array().unwrap();
     assert_eq!(f.iter().map(|f| f["name"].as_str().unwrap()).collect::<Vec<_>>(), ["full name", "size"]);
-    assert_eq!((f[0]["required"].as_bool(), f[0]["tooltip"].as_str()), (Some(true), Some("Your name")));
+    assert_eq!((f[0]["required"].as_bool(), f[0]["label"].as_str()), (Some(true), Some("Your name")));
     assert_eq!(f[0]["frame"], json!({ "x": 30.0, "y": 20.0, "width": 160.0, "height": 22.0 }), "moved; the frame round-trips in view coordinates");
-    assert_eq!(f[1]["options"], json!(["S", "L"]));
+    assert_eq!(f[1]["options"], json!([{ "value": "S", "label": "S" }, { "value": "L", "label": "L" }]));
     // The mark a check box or radio button shows.
     assert_eq!(f[1]["checkStyle"], "circle", "radio buttons default to a circle");
     ok(&mut a, "form.setProps", json!({ "doc": doc, "field": "size", "checkStyle": "star" }));
@@ -2346,14 +2349,27 @@ fn form_formats_and_calculations_through_tools() {
         "form.setProps",
         json!({ "doc": doc, "field": "Total", "format": { "kind": "number", "decimals": 2, "currency": "$" }, "calculate": { "notation": "Price * Qty" } }),
     );
-    ok(&mut a, "form.fill", json!({ "doc": doc, "values": { "Price": "19.99", "Qty": "3" } }));
+    // A number field takes a JSON number (its value kind); Qty, with no format, a text.
+    let r = ok(&mut a, "form.fill", json!({ "doc": doc, "values": { "Price": 19.99, "Qty": "3" } }));
+    assert_eq!(r["entered"], json!(["Price", "Qty"]), "{r}");
     let f = ok(&mut a, "form.listFields", json!({ "doc": doc }));
     let total = f["fields"].as_array().unwrap().iter().find(|x| x["name"] == "Total").unwrap().clone();
-    assert_eq!((total["value"].as_str(), total["display"].as_str()), (Some("59.97"), Some("$59.97")), "{total}");
+    assert_eq!(
+        (total["valueKind"].as_str(), total["value"].as_f64(), total["display"].as_str()),
+        (Some("number"), Some(59.97), Some("$59.97")),
+        "{total}"
+    );
     assert_eq!(total["calculate"]["notation"], "Price * Qty");
     assert!(page_text(&mut a, doc)[0].contains("$59.97"));
-    let err = a.call("form.fill", &json!({ "doc": doc, "values": { "Price": "-5" } })).unwrap_err();
-    assert!(err.to_string().contains("greater than or equal to 0"), "{err}");
+    // Below the field's range, or a text where a number goes: refused, and nothing changes.
+    let r = ok(&mut a, "form.fill", json!({ "doc": doc, "values": { "Price": -5 } }));
+    assert_eq!(r["rejected"], json!([{ "name": "Price", "reason": "wrongKind" }]), "{r}");
+    let r = ok(&mut a, "form.fill", json!({ "doc": doc, "values": { "Price": "19.99" } }));
+    assert_eq!(r["rejected"], json!([{ "name": "Price", "reason": "wrongKind" }]), "{r}");
+    let price =
+        ok(&mut a, "form.listFields", json!({ "doc": doc }))["fields"].as_array().unwrap().iter().find(|x| x["name"] == "Price").unwrap()["value"]
+            .clone();
+    assert_eq!(price, json!(19.99));
     assert!(matches!(a.call("form.setProps", &json!({ "doc": doc, "field": "Qty", "format": { "kind": "roman" } })), Err(ToolError::InvalidArgs(_))));
 }
 
@@ -3436,9 +3452,9 @@ fn dynamic_xfa_forms_open_render_fill_and_save_through_tools() {
     assert_eq!(info["xfaLayout"]["fields"], 11);
     let fields = ok(&mut a, "form.listFields", json!({ "doc": doc }));
     let family = fields["fields"].as_array().unwrap().iter().find(|f| f["name"] == "familyName").expect("familyName");
-    assert_eq!((family["kind"].as_str(), family["tooltip"].as_str(), family["page"].as_u64()), (Some("text"), Some("Your family name"), Some(1)));
+    assert_eq!((family["kind"].as_str(), family["label"].as_str(), family["page"].as_u64()), (Some("text"), Some("Your family name"), Some(1)));
     let answer = fields["fields"].as_array().unwrap().iter().find(|f| f["name"] == "answer").expect("radio group");
-    assert_eq!(answer["options"], json!(["Y", "N"]));
+    assert_eq!(answer["options"], json!([{ "value": "Y", "label": "Y" }, { "value": "N", "label": "N" }]));
     // The page renders with the widgets' own appearances: the check box's border is drawn.
     let png = a.call("page.render", &json!({ "doc": doc, "page": 1, "dpi": 36 })).unwrap();
     let Content::Png { data, .. } = &png[0] else { panic!("expected an image") };
@@ -4358,4 +4374,155 @@ fn values_read_back_go_back_unchanged() {
         json!({ "doc": doc, "page": 3, "index": image["index"], "frame": image["frame"], "rotation": image["rotation"], "flipH": image["flipH"], "flipV": image["flipV"] }),
     );
     assert_eq!(items(&mut a), listed, "an image's frame, rotation and flips written back");
+}
+
+/// `form.fill` follows the fields protocol: each value is of its field's value kind (one JSON
+/// form each), keys are field names matched exactly, and the answer is the receipt: what was
+/// written, the keys that name no field, the fields given nothing, the required fields still
+/// empty, and each refused value with its reason. A refused value leaves the others to be written.
+#[test]
+fn filling_a_form_answers_the_receipt() {
+    let dir = workdir("receipt");
+    let mut a = auto(&dir);
+    let doc = ok(&mut a, "doc_open", json!({ "path": "a.pdf" }))["doc"].as_u64().unwrap();
+    let frame = |y: i64| json!({ "x": 20, "y": y, "width": 160, "height": 20 });
+    let options = |values: &[&str]| values.iter().map(|v| json!({ "value": v, "label": v.to_uppercase() })).collect::<Vec<_>>();
+    for (i, (kind, name, more)) in [
+        ("text", "name", json!({})),
+        ("text", "notes", json!({})),
+        ("text", "amount", json!({})),
+        ("text", "locked", json!({})),
+        ("date", "Date1", json!({})),
+        ("checkbox", "agree", json!({})),
+        ("comboBox", "colour", json!({ "options": options(&["r", "g"]) })),
+        ("listBox", "tags", json!({ "options": options(&["a", "b", "c"]), "multiSelect": true })),
+        ("button", "Button1", json!({ "caption": "Go" })),
+        ("signature", "Signature1", json!({})),
+        ("image", "Image1", json!({})),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let mut args = json!({ "doc": doc, "page": 1, "kind": kind, "name": name, "frame": frame(20 + 30 * i as i64) });
+        args.as_object_mut().unwrap().extend(more.as_object().unwrap().clone());
+        ok(&mut a, "form.addField", args);
+    }
+    for export in ["S", "L"] {
+        ok(
+            &mut a,
+            "form.addField",
+            json!({ "doc": doc, "page": 1, "kind": "radio", "group": "size", "export": export, "frame": { "x": if export == "S" { 200 } else { 230 }, "y": 20, "width": 14, "height": 14 } }),
+        );
+    }
+    ok(&mut a, "form.setProps", json!({ "doc": doc, "field": "name", "required": true, "maxLength": 5, "label": "Your name" }));
+    ok(&mut a, "form.setProps", json!({ "doc": doc, "field": "amount", "format": { "kind": "number", "decimals": 2, "currency": "" } }));
+    ok(&mut a, "form.setProps", json!({ "doc": doc, "field": "locked", "readOnly": true }));
+
+    // What each field is and takes.
+    let listed = ok(&mut a, "form.listFields", json!({ "doc": doc }));
+    let field = |listed: &Value, name: &str| {
+        listed["fields"].as_array().unwrap().iter().find(|f| f["name"] == name).unwrap_or_else(|| panic!("{name}: {listed}")).clone()
+    };
+    for (name, kind, value_kind) in [
+        ("name", "text", json!("text")),
+        ("amount", "text", json!("number")),
+        ("Date1", "date", json!("date")),
+        ("agree", "checkbox", json!("boolean")),
+        ("size", "radio", json!("choice")),
+        ("colour", "comboBox", json!("choice")),
+        ("tags", "listBox", json!("choices")),
+        ("Image1", "image", json!("image")),
+        ("Button1", "button", Value::Null),
+        ("Signature1", "signature", Value::Null),
+    ] {
+        let f = field(&listed, name);
+        assert_eq!((f["kind"].as_str(), &f["valueKind"]), (Some(kind), &value_kind), "{f}");
+    }
+    assert_eq!(field(&listed, "name")["label"], "Your name");
+    assert_eq!(field(&listed, "size")["options"], json!([{ "value": "S", "label": "S" }, { "value": "L", "label": "L" }]));
+    assert_eq!(field(&listed, "colour")["options"], json!([{ "value": "r", "label": "R" }, { "value": "g", "label": "G" }]));
+    assert!(field(&listed, "Button1").get("value").is_none(), "a button takes no value");
+
+    let missing = format!("kition-asset:{}", "0".repeat(64));
+    let r = ok(
+        &mut a,
+        "form.fill",
+        json!({ "doc": doc, "values": {
+            "name": "Ada Lovelace",
+            "amount": 12.5,
+            "locked": "x",
+            "Date1": "2026-12-18",
+            "agree": true,
+            "size": "L",
+            "colour": "Blue",
+            "tags": ["a", "c"],
+            "Button1": "x",
+            "Signature1": "x",
+            "Image1": { "asset": missing, "mime": "image/png" },
+            "nope": "x",
+        } }),
+    );
+    let sorted = |v: &Value| {
+        let mut list: Vec<String> = v.as_array().unwrap_or_else(|| panic!("{r}")).iter().map(|x| x.as_str().unwrap().to_owned()).collect();
+        list.sort();
+        list
+    };
+    assert_eq!(sorted(&r["entered"]), ["Date1", "agree", "amount", "size", "tags"], "{r}");
+    assert_eq!(sorted(&r["unmatched"]), ["nope"], "{r}");
+    assert_eq!(sorted(&r["omitted"]), ["notes"], "{r}");
+    assert_eq!(sorted(&r["requiredEmpty"]), ["name"], "{r}");
+    let mut rejected: Vec<(String, String)> = r["rejected"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|x| (x["name"].as_str().unwrap().to_owned(), x["reason"].as_str().unwrap().to_owned()))
+        .collect();
+    rejected.sort();
+    let want = [
+        ("Button1", "noValue"),
+        ("Image1", "missingAsset"),
+        ("Signature1", "noValue"),
+        ("colour", "notAnOption"),
+        ("locked", "locked"),
+        ("name", "tooLong"),
+    ];
+    assert_eq!(rejected, want.map(|(n, w)| (n.to_owned(), w.to_owned())), "{r}");
+    assert_eq!(r["undo"], "Fill in form", "what was taken is one undo step");
+
+    // The values read back in their kinds.
+    let listed = ok(&mut a, "form.listFields", json!({ "doc": doc }));
+    for (name, value) in
+        [("Date1", json!("2026-12-18")), ("amount", json!(12.5)), ("agree", json!(true)), ("size", json!("L")), ("tags", json!(["a", "c"]))]
+    {
+        assert_eq!(field(&listed, name)["value"], value, "{name}");
+    }
+    assert_eq!(field(&listed, "Date1")["display"], "12/18/2026", "shown in the field's own format");
+
+    // One JSON form per kind: anything else is wrongKind (a label is not an option's value).
+    let r = ok(
+        &mut a,
+        "form.fill",
+        json!({ "doc": doc, "values": { "agree": "yes", "amount": "12.5", "Date1": "12/18/2026", "size": ["L"], "tags": "a", "Image1": "photo.png", "colour": "R", "name": "Ada" } }),
+    );
+    let mut rejected: Vec<(String, String)> = r["rejected"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|x| (x["name"].as_str().unwrap().to_owned(), x["reason"].as_str().unwrap().to_owned()))
+        .collect();
+    rejected.sort();
+    let want = [
+        ("Date1", "wrongKind"),
+        ("Image1", "wrongKind"),
+        ("agree", "wrongKind"),
+        ("amount", "wrongKind"),
+        ("colour", "notAnOption"),
+        ("size", "wrongKind"),
+        ("tags", "wrongKind"),
+    ];
+    assert_eq!(rejected, want.map(|(n, w)| (n.to_owned(), w.to_owned())), "{r}");
+    assert_eq!((sorted(&r["entered"]), sorted(&r["requiredEmpty"])), (vec!["name".to_owned()], Vec::<String>::new()), "{r}");
+    // Nothing taken: nothing written, and still a receipt.
+    let r = ok(&mut a, "form.fill", json!({ "doc": doc, "values": { "nope": 1 } }));
+    assert_eq!((&r["entered"], &r["unmatched"]), (&json!([]), &json!(["nope"])), "{r}");
 }

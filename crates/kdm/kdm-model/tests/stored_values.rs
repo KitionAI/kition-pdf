@@ -48,7 +48,7 @@ fn open(bytes: Vec<u8>) -> Document {
 /// Two labelled pages (the first with a crop box, the second 600 × 400 and turned a quarter); a
 /// highlight with a reply, a reply to that reply and an `Accepted` state reply; a grey note with a
 /// check reply; a CMYK square with an RGB fill and no name, author or date; a link to a web
-/// address and one to a page; a text field with a value, default, tooltip and maximum length; a
+/// address and one to a page; a text field with a value, default, label and maximum length; a
 /// combo box with choices whose widget is turned; a check box that is on; a bookmark that goes to
 /// a page with a child that goes to another; and a spare object nothing references.
 fn every_feature() -> Document {

@@ -101,7 +101,7 @@ export function App({ host, phrase }: { host: HostConnection; phrase: Phrases })
   // The Undo and Redo buttons name their step ("Undo Add highlight"): the frame asks for `undo` and
   // `redo` as it draws them, and gets the step's name while there is one.
   const historyRef = useRef<UndoHistory | null>(null)
-  // The form's fields by name, with what a person knows them by (their tooltip): a fill's step is
+  // The form's fields by name, with what a person knows them by (their label): a fill's step is
   // named after the field ("Fill in City", "填写“城市”").
   const fieldLabels = useRef(new Map<string, string>())
   const t = useMemo<Strings>(() => {
@@ -1172,7 +1172,7 @@ export function App({ host, phrase }: { host: HostConnection; phrase: Phrases })
     setChosen((item) => item && (objects.comments.find((other) => sameComment(other, item)) ?? null))
   }, [objects.comments])
   objectsRef.current = objects
-  fieldLabels.current = new Map(objects.fields.map((field) => [field.name, field.tooltip?.trim() || field.name]))
+  fieldLabels.current = new Map(objects.fields.map((field) => [field.name, field.label?.trim() || field.name]))
   const [drag, setDrag] = useState<Dragging | null>(null)
   const [hover, setHover] = useState<Hovering | null>(null)
   const [menu, setMenu] = useState<PageMenuTarget | null>(null)
@@ -1732,7 +1732,7 @@ export function App({ host, phrase }: { host: HostConnection; phrase: Phrases })
     },
     addNote: (page, point) => setCard({ kind: 'new', tool: 'note', page, point, rect: null }),
     addText: (page, point) => setCard({ kind: 'new', tool: 'addText', page, point, rect: null }),
-    flattenComments: () => void leased.run('file.flatten', { comments: true, fields: false }),
+    flattenComments: () => void leased.run('file.flatten', { comments: 'flatten', fields: 'keep' }),
     tool: (id) => chooseTool(id),
     addBookmark: (page) => newBookmark(page - 1),
     rotatePage: (page, degrees) => void leased.run('page.rotate', { pages: [page], degrees }),
@@ -2310,7 +2310,7 @@ export function App({ host, phrase }: { host: HostConnection; phrase: Phrases })
                   choosePageComment(null)
                   setMenu(null)
                 }}
-                onReadOnly={(field) => toast('info', t('fieldReadOnly', { name: field.tooltip || field.name }))}
+                onReadOnly={(field) => toast('info', t('fieldReadOnly', { name: field.label || field.name }))}
                 reveal={reveal}
                 handle={formFields}
               />

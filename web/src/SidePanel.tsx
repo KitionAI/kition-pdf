@@ -5,6 +5,7 @@ import type { PdfInfo } from './pdf'
 import { Thumbnails, type PageActions } from './Thumbnails'
 import { Bookmarks, type BookmarkDraft } from './Bookmarks'
 import { focusPages } from './focus'
+import { typedText, typedValue } from './page/fieldValue'
 import { SearchPanel } from './SearchPanel'
 import type { Match } from './searchSession'
 
@@ -16,15 +17,18 @@ const Search = TesseraIcons.SearchIcon
 
 export type Panel = 'pages' | 'bookmarks' | 'fields' | 'search'
 
-type FieldOption = string | { value: string; label: string }
+type FieldOption = { value: string; label: string }
 type FieldItem = {
   name: string
   page: number
   kind: string
+  valueKind?: string
   value: unknown
+  display?: string
+  format?: { kind?: string; pattern?: string } | null
   readOnly?: boolean
   required?: boolean
-  tooltip?: string
+  label?: string
   options?: FieldOption[]
   multiSelect?: boolean
   editable?: boolean
@@ -92,13 +96,13 @@ export function SidePanel({ info, current, onPage, panel, onPanel, selectedPages
 }
 
 
-const optionValue = (option: FieldOption) => (typeof option === 'string' ? option : option.value)
-const optionLabel = (option: FieldOption) => (typeof option === 'string' ? option : option.label || option.value)
+const optionValue = (option: FieldOption) => option.value
+const optionLabel = (option: FieldOption) => option.label || option.value
 
 /**
  * The form's fields, each with a control for its type: a text box, a check box, a group of radio
- * buttons, a drop-down (with free text when the field takes it) or a list; its label (its tooltip,
- * else its name), its type and whether it is required. A control is made again when its value
+ * buttons, a drop-down (with free text when the field takes it) or a list; its label (else its
+ * name), its type and whether it is required. A control is made again when its value
  * changes, so an undo or an agent's fill shows.
  */
 function Fields({ onPage }: { onPage: (index: number) => void }) {
@@ -114,35 +118,35 @@ function Fields({ onPage }: { onPage: (index: number) => void }) {
         const off = field.readOnly || !canFill
         const id = `pdf-field-${field.name}`
         const key = `${field.name}:${JSON.stringify(field.value ?? null)}`
-        const text = field.value == null ? '' : String(field.value)
+        const text = typedText(field)
         const options = field.options ?? []
-        const kind = ['text', 'checkbox', 'radio', 'combo', 'list', 'button', 'signature'].includes(field.kind) ? field.kind : 'text'
+        const kind = ['text', 'date', 'checkbox', 'radio', 'comboBox', 'listBox', 'button', 'signature', 'image'].includes(field.kind) ? field.kind : 'text'
         const textBox = () => (
           <TextInput
             key={key}
             size="xs"
             defaultValue={text}
             disabled={off}
-            aria-label={field.tooltip || field.name}
+            aria-label={field.label || field.name}
             onKeyDown={(event) => {
               // The value is filled as the field lets go, and the keyboard goes back to the pages.
               if (event.key === 'Enter' && !focusPages()) event.currentTarget.blur()
             }}
             onBlur={(event) => {
               const value = event.currentTarget.value
-              if (value !== text) fill(field, value)
+              if (value !== text) fill(field, typedValue(field, value))
             }}
             data-testid={id}
           />
         )
         let control
         if (kind === 'checkbox') {
-          control = <Checkbox key={key} size="xs" checked={field.value === true || field.value === 'Yes'} disabled={off} aria-label={field.tooltip || field.name} onChange={(checked) => fill(field, checked)} testId={id} />
+          control = <Checkbox key={key} size="xs" checked={field.value === true || field.value === 'Yes'} disabled={off} aria-label={field.label || field.name} onChange={(checked) => fill(field, checked)} testId={id} />
         } else if (kind === 'radio') {
           control = (
             <RadioGroup
               className="pdf-field-choices"
-              label={field.tooltip || field.name}
+              label={field.label || field.name}
               name={id}
               orientation="horizontal"
               size="xs"
@@ -153,7 +157,7 @@ function Fields({ onPage }: { onPage: (index: number) => void }) {
               testId={id}
             />
           )
-        } else if (kind === 'combo' && field.editable) {
+        } else if (kind === 'comboBox' && field.editable) {
           // A drop-down that takes free text: typed (the list narrowing to what matches) or picked;
           // filled on Enter, a pick or as the box is left, and the keyboard goes back to the pages.
           control = (
@@ -166,7 +170,7 @@ function Fields({ onPage }: { onPage: (index: number) => void }) {
               filter
               commitOnBlur
               disabled={off}
-              label={field.tooltip || field.name}
+              label={field.label || field.name}
               onCommit={(value) => {
                 if (value !== text) fill(field, value)
               }}
@@ -174,8 +178,8 @@ function Fields({ onPage }: { onPage: (index: number) => void }) {
               testId={id}
             />
           )
-        } else if (kind === 'combo' || kind === 'list') {
-          const many = kind === 'list' && field.multiSelect
+        } else if (kind === 'comboBox' || kind === 'listBox') {
+          const many = kind === 'listBox' && field.multiSelect
           const chosen = Array.isArray(field.value) ? field.value.map(String) : text ? [text] : []
           control = (
             <Select
@@ -184,7 +188,7 @@ function Fields({ onPage }: { onPage: (index: number) => void }) {
               multiple={many}
               value={many ? chosen : chosen[0] ?? ''}
               disabled={off}
-              aria-label={field.tooltip || field.name}
+              aria-label={field.label || field.name}
               onChange={(event) => fill(field, many ? [...event.target.selectedOptions].map((option) => option.value) : event.target.value)}
               data-testid={id}
             >
@@ -192,14 +196,14 @@ function Fields({ onPage }: { onPage: (index: number) => void }) {
               {options.map((option) => <option key={optionValue(option)} value={optionValue(option)}>{optionLabel(option)}</option>)}
             </Select>
           )
-        } else if (kind === 'button' || kind === 'signature') {
-          control = <span className="kui-muted" data-testid={id}>{t(kind === 'button' ? 'fieldButtonNote' : 'fieldSignatureNote')}</span>
+        } else if (kind === 'button' || kind === 'signature' || kind === 'image') {
+          control = <span className="kui-muted" data-testid={id}>{t(kind === 'signature' ? 'fieldSignatureNote' : 'fieldButtonNote')}</span>
         } else {
           control = textBox()
         }
         return (
           <div key={field.name} className="pdf-field" onFocus={() => onPage(field.page - 1)} data-testid={`pdf-field-row-${field.name}`}>
-            <span className="pdf-field-label" title={field.name}>{field.tooltip || field.name}</span>
+            <span className="pdf-field-label" title={field.name}>{field.label || field.name}</span>
             <span className="kui-muted pdf-field-kind" data-testid={`pdf-field-kind-${field.name}`}>
               {t(`field_${kind}`)}
               {field.required ? ` · ${t('fieldRequired')}` : ''}

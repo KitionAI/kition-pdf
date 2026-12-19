@@ -317,7 +317,7 @@ pub struct Field {
     pub kind: FieldKind,
     pub value: Option<String>,
     pub page: Option<usize>,
-    pub tooltip: Option<String>,
+    pub label: Option<String>,
     pub has_actions: bool,
     /// Rect of the first widget, in user space.
     pub rect: Option<[f32; 4]>,
@@ -1109,7 +1109,7 @@ impl<'a> Inspector<'a> {
         let page = widget.and_then(|w| w.get(b"P").ok()).and_then(|p| self.page_of(p)).or_else(|| self.find_widget_page(o, kids));
         let has_actions = d.get(b"AA").is_ok() || widget.is_some_and(|w| w.get(b"AA").is_ok() || w.get(b"A").is_ok());
         let rect = widget.and_then(|w| w.get(b"Rect").ok()).map(|r| rect4(self.resolve(r)));
-        out.push(Field { name: full, kind, value, page, tooltip: self.text(d, b"TU"), has_actions, rect });
+        out.push(Field { name: full, kind, value, page, label: self.text(d, b"TU"), has_actions, rect });
     }
 
     fn find_widget_page(&self, field: &Object, kids: &[Object]) -> Option<usize> {

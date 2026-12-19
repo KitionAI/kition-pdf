@@ -64,7 +64,7 @@ fn writes() -> Vec<(&'static str, Value)> {
         ("comment.move", json!({ "id": "comment:1/1", "moveBy": [33.333, 44.444] })),
         ("comment.setReviewState", json!({ "id": "comment:1/1", "reviewState": "accepted" })),
         ("form.fill", json!({ "values": { "F1": "filled" } })),
-        ("form.setProps", json!({ "field": "F1", "tooltip": "tip", "required": true })),
+        ("form.setProps", json!({ "field": "F1", "label": "tip", "required": true })),
         ("page.rotate", json!({ "pages": [1], "degrees": 90 })),
         ("page.insertBlank", json!({ "at": 1 })),
         ("page.move", json!({ "pages": [1], "to": 2 })),

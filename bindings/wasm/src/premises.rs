@@ -125,9 +125,9 @@ impl PdfDocument {
                 for step in batch["steps"].as_array().into_iter().flatten() {
                     let one = &step["params"];
                     let under = match crate::agent::params(command, one.clone(), &objects) {
-                        Ok(tool) => by_id(command, under(command, &tool, &objects), &crate::agent::named_ids(command, one), &objects),
+                        Ok(tool) => by_id(command, under(command, &tool, &objects), &crate::agent::named_ids(command, one, &objects), &objects),
                         Err(_) => Under {
-                            premises: crate::agent::named_ids(command, one)
+                            premises: crate::agent::named_ids(command, one, &objects)
                                 .into_iter()
                                 .map(|id| Premise { id: json!(id), ..Default::default() })
                                 .collect(),
@@ -143,11 +143,11 @@ impl PdfDocument {
                 return Ok(Some(all));
             }
             return Ok(Some(match crate::agent::params(command, params.clone(), &objects) {
-                Ok(tool) => by_id(command, under(command, &tool, &objects), &crate::agent::named_ids(command, params), &objects),
+                Ok(tool) => by_id(command, under(command, &tool, &objects), &crate::agent::named_ids(command, params, &objects), &objects),
                 // An id that names nothing now: the write rests on that object, which the guard
                 // finds gone since the basis (`deleted`), or the command refuses the id.
                 Err(_) => Under {
-                    premises: crate::agent::named_ids(command, params)
+                    premises: crate::agent::named_ids(command, params, &objects)
                         .into_iter()
                         .map(|id| kition_kit::Premise { id: json!(id), ..Default::default() })
                         .collect(),
@@ -515,7 +515,7 @@ impl Reader {
                                 "options" => json!(field.options),
                                 "da" => json!(field.da),
                                 "quadding" => json!(field.quadding),
-                                "tooltip" => json!(field.tooltip),
+                                "label" => json!(field.label),
                                 "actions" => json!(format!("{:?} {:?}", field.actions, field.button)),
                                 // What a value shows: each widget's appearance state.
                                 "states" => json!(field.widgets.iter().map(|widget| json!([widget.on_state, widget.state])).collect::<Vec<_>>()),
@@ -1100,7 +1100,7 @@ fn field_props(params: &Value) -> Vec<&'static str> {
         ("options", "options"),
         ("frame", "widgets"),
         ("rotation", "widgets"),
-        ("tooltip", "tooltip"),
+        ("label", "label"),
         ("name", "name"),
     ] {
         if params.get(param).is_some() && !fields.contains(&field) {
@@ -1691,7 +1691,8 @@ pub fn region(command: &str, params: &Value, objects: &Projection) -> Option<Val
         "bookmark.addFromStructure" => vec![json!(["headings"])],
         "redaction.apply" => vec![json!(["redaction-inputs", page("pages")])],
         "file.flatten" => {
-            let (comments, fields) = match (params.get("comments").and_then(Value::as_bool), params.get("fields").and_then(Value::as_bool)) {
+            let choice = |key: &str| params.get(key).and_then(Value::as_str).map(|word| word == "flatten");
+            let (comments, fields) = match (choice("comments"), choice("fields")) {
                 (None, None) => (true, true),
                 (Some(c), None) => (c, !c),
                 (None, Some(f)) => (!f, f),

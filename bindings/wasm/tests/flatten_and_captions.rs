@@ -38,15 +38,15 @@ fn counts(doc: &mut PdfDocument) -> (usize, usize) {
 fn flatten_flattens_only_what_it_names() {
     let mut doc = form();
     assert_eq!(counts(&mut doc), (2, 1));
-    run(&mut doc, "file.flatten", json!({ "comments": true }));
+    run(&mut doc, "file.flatten", json!({ "comments": "flatten" }));
     assert_eq!(counts(&mut doc), (2, 0), "naming comments keeps the fields");
 
     let mut doc = form();
-    run(&mut doc, "file.flatten", json!({ "fields": true }));
+    run(&mut doc, "file.flatten", json!({ "fields": "flatten" }));
     assert_eq!(counts(&mut doc), (0, 1), "naming fields keeps the comments");
 
     let mut doc = form();
-    run(&mut doc, "file.flatten", json!({ "comments": false }));
+    run(&mut doc, "file.flatten", json!({ "comments": "keep" }));
     assert_eq!(counts(&mut doc), (0, 1), "comments: false flattens the fields");
 
     let mut doc = form();
@@ -95,7 +95,7 @@ fn a_button_caption_takes_its_text_colour() {
     let mut again = PdfDocument::open("form.pdf", &doc.save(Some("form.pdf")).unwrap()).unwrap();
     assert!(button_pixels(&again, [255, 255, 255]) > 20);
     // Flattening comments keeps the button and its look.
-    run(&mut again, "file.flatten", json!({ "comments": true }));
+    run(&mut again, "file.flatten", json!({ "comments": "flatten" }));
     assert_eq!(counts(&mut again).0, 2);
     assert!(button_pixels(&again, [255, 255, 255]) > 20);
 }

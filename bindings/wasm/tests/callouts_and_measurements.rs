@@ -111,7 +111,7 @@ fn measurements_read_square_units_and_draw_their_labels() {
     assert_eq!(area["label"], json!("32.50 m²"), "{area}");
     assert_eq!(list["measurements"][0]["reading"]["label"], json!("20.00 m"));
     // The captions show the label with the reading: flattened into the page, they are its text.
-    run(&mut doc, "file.flatten", json!({ "comments": true }));
+    run(&mut doc, "file.flatten", json!({ "comments": "flatten" }));
     let text = run(&mut doc, "text.extract", json!({}))["pages"][0]["text"].as_str().unwrap_or_default().to_owned();
     for caption in ["Frontage: 20.00 m", "Brassica bed: 32.50 m²"] {
         assert!(text.contains(caption), "{caption:?} in {text:?}");

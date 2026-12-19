@@ -73,7 +73,7 @@ impl NewField {
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct FieldProps {
     pub name: Option<String>,
-    pub tooltip: Option<String>,
+    pub label: Option<String>,
     pub read_only: Option<bool>,
     pub required: Option<bool>,
     pub multiline: Option<bool>,
@@ -954,7 +954,7 @@ pub fn set_props(doc: &mut Document, name: &str, props: &FieldProps) -> Result<S
     }
     doc.update_dict(f.obj, |d| {
         d.set(b"Ff".to_vec(), Object::Int(ff as i64));
-        if let Some(t) = &props.tooltip {
+        if let Some(t) = &props.label {
             if t.is_empty() {
                 d.remove(b"TU");
             } else {

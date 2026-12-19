@@ -91,17 +91,24 @@ export type PageComment = {
 }
 /** One of a field's widgets (`form.listFields`'s `widgets`): where it is, its place in the tab order, whether it has an appearance to show, and a check box's or radio button's export value and state. */
 export type FieldWidget = { page: number | null; frame: Frame | null; rotation?: number; tab?: number | null; appearance?: boolean; hidden?: boolean; export?: string | null; on?: boolean }
-export type FieldOption = string | { value: string; label: string }
+export type FieldOption = { value: string; label: string }
 /** A form field as `form.listFields` answers it. */
 export type PageField = {
   name: string
   page: number | null
   frame: Frame | null
+  /** The control: text, checkbox, radio, comboBox, listBox, button, signature, date or image. */
   kind: string
+  /** What `form.fill` takes for it: text, number, date, boolean, choice, choices or image. */
+  valueKind?: string
   value?: unknown
+  /** The value in the field's own format (a date as its pattern writes it). */
+  display?: string
+  format?: { kind?: string; pattern?: string } | null
   readOnly?: boolean
   required?: boolean
-  tooltip?: string
+  /** What a person knows the field by. */
+  label?: string
   options?: FieldOption[]
   multiline?: boolean
   multiSelect?: boolean

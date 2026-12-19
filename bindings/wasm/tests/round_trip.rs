@@ -151,7 +151,7 @@ fn form_fields_and_values_survive_save_and_reopen() {
     run(
         &mut doc,
         "form.addField",
-        json!({ "page": 1, "kind": "combo", "name": "size", "frame": { "x": 20, "y": 90, "width": 100, "height": 20 }, "options": ["S", "M", "L"] }),
+        json!({ "page": 1, "kind": "comboBox", "name": "size", "frame": { "x": 20, "y": 90, "width": 100, "height": 20 }, "options": [{ "value": "S", "label": "S" }, { "value": "M", "label": "M" }, { "value": "L", "label": "L" }] }),
     );
     run(&mut doc, "form.fill", json!({ "values": { "name": "Ana 中文", "agree": true, "size": "M" } }));
     let fields = run(&mut doc, "form.listFields", json!({}));

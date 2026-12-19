@@ -1,0 +1,27 @@
+format: 1
+id: pdf.templates/instantiate
+feature: pdf.templates
+intent: >-
+  kition-headless's template conformance check (template_ready, with the page's steps) on sample
+  PDFs, through template.instantiate as a host calls it: a PDF holds no Kition id before or after;
+  the new PDF keeps no earlier revision, leaves the template's comment out by default and keeps it
+  with comments "keep"; a file of no PDF format is template_unsupported, a package of another
+  kit's document template_invalid, and an existing target is never replaced. The format step
+  writes the time of instantiation as the creation and modification time and the author and title
+  given, reports both, gives the same bytes for the same call, and a form template gives a form
+  that fills.
+layer: gate
+tags: [headless]
+source:
+  kind: synthetic
+  from: bindings/headless/tests/templates.rs
+  license: Apache-2.0
+input: []
+steps:
+  - cargo-test: { package: kition-pdf, test: templates, filter: pdfs_instantiate_as_templates_by_the_rules }
+  - cargo-test: { package: kition-pdf, test: templates, filter: the_new_pdf_is_created_now_with_the_properties_given }
+  - cargo-test: { package: kition-pdf, test: templates, filter: a_form_template_gives_a_form_to_fill }
+expected:
+  - actual: out:exit
+    compare: exit
+since: "2026-12-19"

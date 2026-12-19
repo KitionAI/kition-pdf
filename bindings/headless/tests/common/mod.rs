@@ -243,20 +243,7 @@ pub fn as_agent(doc: &PdfDocument, step: &Value) -> Value {
                 params.insert("parent".into(), bookmark_id(&parent));
             }
         }
-        "form.fill" if params["values"].as_object().is_some_and(|values| values.keys().all(|key| !key.starts_with("field:"))) => {
-            let values = params["values"]
-                .as_object()
-                .unwrap()
-                .iter()
-                .map(|(name, value)| (field_id(&json!(name)).as_str().unwrap().to_owned(), value.clone()))
-                .collect();
-            params.insert("values".into(), Value::Object(values));
-        }
-        "form.reset" => {
-            if let Some(Value::Array(names)) = params.remove("fields") {
-                params.insert("ids".into(), Value::Array(names.iter().map(field_id).collect()));
-            }
-        }
+        // form.fill and form.reset name fields by name for an agent too (the fields protocol).
         "form.setProps" if params.contains_key("field") || params.contains_key("fields") => {
             let names: Vec<Value> = match (params.remove("field"), params.remove("fields")) {
                 (Some(one), _) => vec![one],

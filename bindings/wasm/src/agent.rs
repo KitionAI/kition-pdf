@@ -419,16 +419,8 @@ pub(crate) fn params(command: &str, params: Value, objects: &Projection) -> Resu
             convert(&mut map, "parent", "parent", |value| bookmark_path(objects, value, "parent"))?;
         }
         "bookmark.add" => convert(&mut map, "parent", "parent", |value| bookmark_path(objects, value, "parent"))?,
-        "form.fill" => {
-            if let Some(Value::Object(values)) = map.remove("values") {
-                let mut named = Map::new();
-                for (id, value) in values {
-                    named.insert(field_name(objects, &json!(id), "values")?, value);
-                }
-                map.insert("values".into(), Value::Object(named));
-            }
-        }
-        "form.reset" => convert(&mut map, "ids", "fields", |value| field_names(objects, value, "ids"))?,
+        // The fields protocol's form.fill and form.reset name fields by their names, the keys of
+        // `values` (the same in every kit that has fields): the tool takes them as they are.
         "form.setProps" => {
             let mut flags = Map::new();
             for key in FLAGS {
@@ -724,7 +716,7 @@ pub(crate) fn deletions(command: &str, params: &Value, objects: &Projection) -> 
 /// The ids of model objects (pages, comments, links, fields, bookmarks) an agent's parameters of
 /// `command` name, whether or not they name anything now: what a write rests on when an id no
 /// longer resolves, so that the guard says the object was `deleted` since the agent's basis.
-pub(crate) fn named_ids(command: &str, params: &Value) -> Vec<String> {
+pub(crate) fn named_ids(command: &str, params: &Value, objects: &Projection) -> Vec<String> {
     let mut ids = Vec::new();
     // A thread (`thread:…`) rests on its annotation, its first comment (`comment:…`).
     let mut push = |value: &Value| {
@@ -746,11 +738,13 @@ pub(crate) fn named_ids(command: &str, params: &Value) -> Vec<String> {
     if let Some(value) = params.get("anchor").and_then(|anchor| anchor.get("page")) {
         push(value);
     }
-    if command == "form.fill"
-        && let Some(values) = params.get("values").and_then(Value::as_object)
-    {
-        ids.extend(values.keys().cloned());
-    }
+    // form.fill and form.reset name fields by name: what they rest on is each named field's id.
+    let names: Vec<&str> = match command {
+        "form.fill" => params.get("values").and_then(Value::as_object).map(|values| values.keys().map(String::as_str).collect()).unwrap_or_default(),
+        "form.reset" => params.get("fields").and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_str).collect(),
+        _ => Vec::new(),
+    };
+    ids.extend(names.into_iter().filter_map(|name| field_id_of(objects, name)));
     // Page content is no object of the model: its id names its page, which the write rests on.
     let pages: Vec<String> = ids
         .iter()
@@ -1170,8 +1164,8 @@ fn ids_node(what: &str, required: bool) -> Value {
 fn options_node() -> Value {
     json!({
         "type": "array",
-        "items": { "type": "object", "additionalProperties": false, "properties": { "value": { "type": "string", "required": true }, "label": { "type": "string" } } },
-        "description": "Combo box / list box items: each {value, label}, its export value and the text it shows (label left out: the value), as form.listFields reads them.",
+        "items": { "type": "object", "additionalProperties": false, "properties": { "value": { "type": "string", "required": true }, "label": { "type": "string", "required": true } } },
+        "description": "Combo box / list box items: each {value, label}, its export value and the text it shows, as form.listFields reads them.",
     })
 }
 
@@ -1245,15 +1239,6 @@ fn agent_schema(command: &str, schema: &mut Map<String, Value>) {
         }
         "bookmark.add" => {
             set(schema, "parent", json!({ "type": "string", "description": "The parent bookmark's id (\"bookmark:…\"); omit for the top level." }))
-        }
-        "form.fill" => set(
-            schema,
-            "values",
-            json!({ "type": "object", "required": true, "additionalProperties": true, "description": "Field id (\"field:…\", as form.listFields gives it) → value: a string for text fields, combo boxes and radio groups (an option), true/false for check boxes, an array of strings for multi-select lists." }),
-        ),
-        "form.reset" => {
-            schema.remove("fields");
-            set(schema, "ids", ids_node("The fields to reset, by id (\"field:…\"); omit for every field.", false));
         }
         "form.setProps" => {
             schema.remove("field");
@@ -1403,7 +1388,7 @@ const DESCRIPTIONS: &[(&str, &str)] = &[
     ),
     (
         "form.setProps",
-        "Change properties of the fields whose ids `ids` lists (1–1000) in one atomic, undoable edit; an invalid or locked field leaves every field unchanged. Only the given properties change. name (rename), frame (position and size) and rotation (0, 90, 180 or 270, clockwise) change one field. tooltip, readOnly, required, multiline, maxLength (0 = no limit), options, fontSize (0 = auto), format, validate, calculate (each an object as described, or null to remove it), align, default, flags, checkStyle, locked, appearance.",
+        "Change properties of the fields whose ids `ids` lists (1–1000) in one atomic, undoable edit; an invalid or locked field leaves every field unchanged. Only the given properties change. name (rename), frame (position and size) and rotation (0, 90, 180 or 270, clockwise) change one field. label, readOnly, required, multiline, maxLength (0 = no limit), options, fontSize (0 = auto), format, validate, calculate (each an object as described, or null to remove it), align, default, flags, checkStyle, locked, appearance.",
     ),
     (
         "text.edit",
@@ -1467,16 +1452,16 @@ const DESCRIPTIONS: &[(&str, &str)] = &[
     ("bookmark.setPage", "Point the bookmark with this id at page (a page's id). Undoable."),
     (
         "form.listFields",
-        "Every interactive form field: its id (the form commands take it), name, kind (text, checkbox, radio, combo, list, button, signature), value (left out when empty), options, page (its id), frame ({x, y, width, height}, top-left-origin points) and rotation of its first widget, readOnly and required, the flags of its kind as booleans (a text field's multiline, scroll, richText, password, fileSelect, spellCheck, comb; a choice field's sort, editable, multiSelect, spellCheck, commitImmediately; a radio group's radiosInUnison), fontSize (0: auto), align (left, center or right), and widgets: every widget's page, frame, rotation, tab (its place in the tab order), appearance and, for check boxes and radio buttons, its export value and whether it is on.",
+        "Every interactive form field: its id (the commands that change a field take it), name (form.fill and form.reset take it), label (what a person knows it by), kind (the control: text, checkbox, radio, comboBox, listBox, button, signature, date, image), valueKind (what form.fill takes: text, number, date, boolean, choice, choices, image; none for a button or signature), value (in its value kind; left out when empty), required, options ({value, label} each), page (its id), frame ({x, y, width, height}, top-left-origin points) and rotation of its first widget, readOnly, the flags of its kind as booleans (a text field's multiline, scroll, richText, password, fileSelect, spellCheck, comb; a choice field's sort, editable, multiSelect, spellCheck, commitImmediately; a radio group's radiosInUnison), fontSize (0: auto), align (left, center or right), and widgets: every widget's page, frame, rotation, tab (its place in the tab order), appearance and, for check boxes and radio buttons, its export value and whether it is on.",
     ),
     (
         "form.fill",
-        "Set several fields at once (one undo step). values maps field ids (from form.listFields) to: a string for text fields, combo boxes and radio groups (an option), true/false for check boxes, an array of strings for multi-select lists. Appearances are regenerated so every viewer shows the values.",
+        "Fill in fields, one undo step. values maps field names (form.listFields' name, matched exactly) to a value of the field's valueKind: text a string, number a JSON number, date an ISO 8601 date (\"2026-12-18\", shown in the field's format), boolean true/false, choice one option's value, choices a list of option values, image an attachment reference {asset: \"kition-asset:<sha256>\", mime, name?, size?} whose bytes the document holds. Answers the receipt: entered (the fields written), unmatched (keys that name no field), omitted (fields given no value), requiredEmpty (required fields still empty) and rejected ([{name, reason}], reason wrongKind, notAnOption, locked, noValue, tooLong or missingAsset); a refused value leaves the others to be written.",
     ),
-    ("form.reset", "Reset fields to their default values: every field, or those whose ids `ids` lists. Undoable."),
+    ("form.reset", "Reset fields to their default values: every field, or those whose names `fields` lists. Undoable."),
     (
         "form.addField",
-        "Add a form field on page (a page's id) at frame {x, y, width, height} (points from the top-left of the displayed page); answers the new field's id. kind: text, date, checkbox, radio, combo, list, button, image (a picture placeholder), signature. name defaults to the next free name (Text1, Check Box1, …). Radio buttons join the radio group named by group (a new group otherwise) with the export value export. Undoable.",
+        "Add a form field on page (a page's id) at frame {x, y, width, height} (points from the top-left of the displayed page); answers the new field's id. kind: text, date, checkbox, radio, comboBox, listBox, button, image (a picture placeholder), signature. name defaults to the next free name (Text1, Check Box1, …). Radio buttons join the radio group named by group (a new group otherwise) with the export value export. Undoable.",
     ),
     ("form.deleteField", "Delete the form field with this id and all its widgets. Undoable."),
     (
@@ -1534,7 +1519,6 @@ const WRITES_ANSWERING_CHANGED: &[&str] = &[
     "page.move",
     "page.delete",
     "file.flatten",
-    "form.fill",
     "form.reset",
     "form.setProps",
     "form.setTabOrder",

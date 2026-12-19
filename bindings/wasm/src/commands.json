@@ -606,10 +606,141 @@
      "type": "number"
     },
     "fields": {
-     "type": "array"
+     "type": "array",
+     "items": {
+      "type": "object",
+      "additionalProperties": true,
+      "properties": {
+       "name": {
+        "type": "string",
+        "description": "the field's name: form.fill's values take it as the key, matched exactly"
+       },
+       "label": {
+        "type": "string",
+        "description": "what a person knows the field by; left out when it has none"
+       },
+       "kind": {
+        "type": "string",
+        "enum": [
+         "text",
+         "checkbox",
+         "radio",
+         "comboBox",
+         "listBox",
+         "button",
+         "signature",
+         "date",
+         "image"
+        ],
+        "description": "the control the field is"
+       },
+       "valueKind": {
+        "type": "string",
+        "enum": [
+         "text",
+         "number",
+         "date",
+         "boolean",
+         "choice",
+         "choices",
+         "image"
+        ],
+        "description": "what form.fill takes for it; left out for a button or a signature field"
+       },
+       "value": {
+        "type": "json",
+        "description": "the value in its value kind: a string (text), a number (number), an ISO 8601 date (date), true or false (boolean), an option's value (choice), a list of option values (choices); null when empty, left out when the field takes none or is an image field"
+       },
+       "required": {
+        "type": "boolean"
+       },
+       "readOnly": {
+        "type": "boolean"
+       },
+       "options": {
+        "type": "array",
+        "description": "the options of a choice field",
+        "items": {
+         "type": "object",
+         "additionalProperties": false,
+         "properties": {
+          "value": {
+           "type": "string",
+           "description": "the value choosing the option gives the field"
+          },
+          "label": {
+           "type": "string",
+           "description": "the text the field shows for it"
+          }
+         }
+        }
+       }
+      }
+     }
     }
    },
    "type": "object"
+  }
+ },
+ "form.fill": {
+  "output": {
+   "type": "object",
+   "additionalProperties": true,
+   "properties": {
+    "entered": {
+     "type": "array",
+     "items": {
+      "type": "string"
+     },
+     "description": "the fields written"
+    },
+    "unmatched": {
+     "type": "array",
+     "items": {
+      "type": "string"
+     },
+     "description": "the keys of values that name no field"
+    },
+    "omitted": {
+     "type": "array",
+     "items": {
+      "type": "string"
+     },
+     "description": "the fields that take a value and were given none"
+    },
+    "requiredEmpty": {
+     "type": "array",
+     "items": {
+      "type": "string"
+     },
+     "description": "the required fields still without a value afterwards"
+    },
+    "rejected": {
+     "type": "array",
+     "description": "the values a field did not take",
+     "items": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+       "name": {
+        "type": "string"
+       },
+       "reason": {
+        "type": "string",
+        "enum": [
+         "wrongKind",
+         "notAnOption",
+         "locked",
+         "noValue",
+         "tooLong",
+         "missingAsset"
+        ],
+        "description": "wrongKind: not of the field's value kind; notAnOption: none of its options; locked: the field is read-only; noValue: the field takes none; tooLong: longer than its maximum length; missingAsset: the picture's attachment is not in the document"
+       }
+      }
+     }
+    }
+   }
   }
  },
  "link.list": {

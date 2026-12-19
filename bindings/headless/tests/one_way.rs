@@ -86,7 +86,7 @@ async fn the_guides_start_example_runs_as_written() {
     let (tool, input) = start_example();
     assert_eq!(tool, "pdf_run");
     let text = input.to_string();
-    for said in ["application.pdf", "page:p3", "field:name", "<revision>"] {
+    for said in ["application.pdf", "page:p3", "\"values\":{\"name\"", "<revision>"] {
         assert!(text.contains(said), "the example names {said}");
     }
     // `application.pdf`: one page with the required field `name`.
@@ -97,10 +97,8 @@ async fn the_guides_start_example_runs_as_written() {
     f.ok("run", json!({ "steps": [step("form.setProps", json!({ "field": "name", "required": true }))] })).await;
     let (details, revision) = f.inspect().await;
     let page = details["pages"][0]["id"].as_str().unwrap().to_owned();
-    let fields = f.ok("run", json!({ "steps": [step("form.listFields", json!({}))] })).await;
-    let field = fields["completed"][0]["result"]["fields"][0]["id"].as_str().unwrap().to_owned();
-    // The example as written, with the file's path and its ids.
-    let written = text.replace("page:p3", &page).replace("field:name", &field).replace("<revision>", &revision);
+    // The example as written, with the file's path and its ids (form.fill names the field by its name).
+    let written = text.replace("page:p3", &page).replace("<revision>", &revision);
     let mut written: Value = serde_json::from_str(&written).unwrap();
     written["path"] = json!(FILE);
     let ran = tools::call_as(&f.kits, &tool, &written, f.options, ME)
@@ -266,7 +264,7 @@ async fn a_value_read_and_written_back_changes_nothing() {
     let state = |f: &Fixture| on_disk(&f.file()).objects();
     let before = state(&f);
     let back = [
-        step("form.fill", json!({ "values": { field["id"].as_str().unwrap(): field["value"] } })),
+        step("form.fill", json!({ "values": { field["name"].as_str().unwrap(): field["value"] } })),
         step("comment.edit", json!({ "id": comment["id"], "body": comment["body"], "color": comment["color"] })),
         step("link.edit", json!({ "id": link["id"], "url": link["url"], "frame": link["frame"] })),
         step("file.properties", json!({ "set": metadata })),

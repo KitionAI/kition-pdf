@@ -27,12 +27,12 @@ parameters, `pdf_query {"path": …, "describe": "Field"}` a type's members.
 
 ### One example
 
-`application.pdf` has one page, `page:p3`, with the required field `field:name`:
+`application.pdf` has one page, `page:p3`, with the required field named `name`:
 
 ```json
 pdf_run {"path": "application.pdf", "basis": "<revision>", "steps": [
   {"command": "comment.add", "params": {"anchor": {"page": "page:p3", "point": {"x": 72, "y": 60}}, "body": "Please sign by Friday"}},
-  {"command": "form.fill", "params": {"values": {"field:name": "Ada Lovelace"}}},
+  {"command": "form.fill", "params": {"values": {"name": "Ada Lovelace"}}},
   {"command": "page.insertBlank", "as": "cover", "params": {"at": 2}},
   {"command": "page.move", "params": {"pages": ["$cover"], "to": 1}},
   {"command": "page.rotate", "params": {"pages": ["page:p3"], "degrees": 90}},
@@ -50,7 +50,7 @@ A step that makes something answers its `id`: the comment thread's `thread:…`,
 | `pages[0]`: expected a string; no page has the id | name pages by the `id`s `pdf_inspect` lists now |
 | a note's place is `anchor: {page, point}` | a note takes `anchor`; other kinds take `page` and their geometry |
 | has no parameter `index` (it takes `id`) | `link.list`, then the link's `id` |
-| … is no field's id | keys of `form.fill`'s `values` are ids from `form.listFields` |
+| `form.fill` answers `unmatched` or `rejected` | keys of `values` are the fields' `name`s from `form.listFields`; each value is of the field's `valueKind` |
 | … is no id this command takes | ids of page content are places: read the page's list again |
 | no command `X`; did you mean `Y`? | use `Y` (the editor's own commands are not offered) |
 | this kit keeps no current page | leave `target` out; steps name pages |
@@ -109,9 +109,13 @@ file (an image to place, a PDF to insert, a file to attach) is not offered.
 - **Quotes:** a highlight's, underline's, strikethrough's or squiggly line's thread in
   `comment.list` and `comment.goto` has `anchor.quote`, the page text it marks (at most 200
   characters), read from the page; `comment.add` needs none (`find` or `quads` say where).
-- **Form fields** are named by `"field:…"`, as `form.listFields` gives it: `form.fill`'s `values`
-  keys, `form.reset` and `form.setProps` `ids`, `id` elsewhere. `name` is a property (its fully
-  qualified name), which `form.setProps` can change.
+- **Form fields** are named by `"field:…"`, as `form.listFields` gives it: `form.setProps` `ids`,
+  `id` elsewhere. Filling goes by `name` (its fully qualified name, which `form.setProps` can
+  change), the same in every kit that has fields: `form.fill`'s `values` keys and `form.reset`'s
+  `fields`. A value is of the field's `valueKind` (`text` a string, `number` a number, `date`
+  `"2026-12-18"`, `boolean` true/false, `choice` an option's `value`, `choices` a list of them,
+  `image` an attachment reference); the answer says what was `entered`, `unmatched`, `omitted`,
+  `requiredEmpty` and `rejected` (with each `reason`).
 - **Bookmarks** are named by `"bookmark:…"`, as `bookmark.list` gives it (`id`, and `parent` where
   one goes under another). A bookmark's id is made of its titles, so renaming or moving one answers
   its new id.
@@ -190,7 +194,7 @@ are the ones the commands take:
 | `CommentThread` (in the root's `comments`) | `thread:<id of its annotation>` | `anchor` (`page`, the page's id, `point` and `label`), `resolved`, `comments`, `annotation` (its first comment's annotation, `comment:…`); the comment commands take the thread's id, `thread:…`, as `id` |
 | `Comment` (in its thread's `comments`; a part of its thread) | none of its own | `author`, `name`, `body`, `created`, `mentions` (each left out when the file has none), `annotation` |
 | `Link` (in its page's `links`) | `link:<id>`, as `link.list` gives it | `frame`, one of `url`, `toPage` (the page's id) and `other` (another action), `border`, `color`, `strokeWidth`, `highlight` |
-| `Field` (in the root's `fields`) | `field:<id>` | `name` (fully qualified), `kind`, `value`, `default`, `readOnly`, `required` and the flags of its kind (as `form.listFields` reads them), `maxLength`, `options`, `tooltip`, `appearance`, `align`, `actions`, `widgets` (each `page`, `frame`, `state`, `onState`, `locked`, `hidden`, `rotation`) |
+| `Field` (in the root's `fields`) | `field:<id>` | `name` (fully qualified), `kind`, `value`, `default`, `readOnly`, `required` and the flags of its kind (as `form.listFields` reads them), `maxLength`, `options`, `label`, `appearance`, `align`, `actions`, `widgets` (each `page`, `frame`, `state`, `onState`, `locked`, `hidden`, `rotation`) |
 | `Bookmark` (in the root's `bookmarks`, its children in `children`) | `bookmark:<id>` | `title`, `page` (the page's id), `expanded` |
 
 Receipts (`changes`) and `others` name these objects. A comment thread is a top-level comment
@@ -252,7 +256,7 @@ value. A change to a different, unused field still merges.
 | `link.add` | The page and its geometry; `toPage`: that page |
 | `link.addFromUrls` | The URL candidates and rectangles it will link and existing link rectangles; a blank appended page with no new candidates merges |
 | Bookmarks: `bookmark.add` | The target page, the bookmarks along `parent` and the siblings either side of `position` (one put before them refuses `relocated`; one put after does not) |
-| Form fields by id: `form.fill`, `form.reset`, `form.setProps`, `form.deleteField`, `form.setActions` | The field and written or consumed inputs: a fill its replaced `value`, `kind`, relevant flag bits, `maxLength`, relevant choice `options`, `actions` and widget appearance inputs; a reset `value`, `default` and widgets (no `ids`: every field); fills and resets also the calculated fields, their definitions, unwritten source values, formats and calculation order; the properties set (a new `frame` also the page's geometry, a new `name` free); an action going to a page that page |
+| Form fields: `form.fill`, `form.reset` (by name), `form.setProps`, `form.deleteField`, `form.setActions` (by id) | The field and written or consumed inputs: a fill its replaced `value`, `kind`, relevant flag bits, `maxLength`, relevant choice `options`, `actions` and widget appearance inputs; a reset `value`, `default` and widgets (no `fields`: every field); fills and resets also the calculated fields, their definitions, unwritten source values, formats and calculation order; the properties set (a new `frame` also the page's geometry, a new `name` free); an action going to a page that page |
 | `form.addField` | The page and its geometry; a `name` free; no name: every field's name (the new one is made free of them); a radio `group`: that field's identity and type |
 | `form.setTabOrder` | `order`: the pages (all when none) and the `/Tabs` mode replaced, without widget geometry. `id` with `move`: the field and the annotation order of the widgets on its page |
 | `form.detectFields` | The pages' content and geometry, the widgets there and every field's name |
@@ -262,7 +266,7 @@ value. A change to a different, unused field still merges.
 | `file.setInitialView` | How the document opens (page mode and layout, viewer preferences, language, the page it opens at) |
 | `fillSign.setDateFormat` | Nothing of the document (a preference) |
 | `redaction.apply` | The selected marks, their pages' geometry and the content and annotations covered by them; no `pages`: all marks, including marks added by others |
-| `file.flatten` | The selected comments and/or widgets, their order, emitted placement and normal appearances (stored widget values or border settings do not replace an existing `/AP`); unrelated page content, document properties and field tooltips merge |
+| `file.flatten` | The selected comments and/or widgets, their order, emitted placement and normal appearances (stored widget values or border settings do not replace an existing `/AP`); unrelated page content, document properties and field labels merge |
 | `bookmark.addFromStructure` | The tagged headings' levels, titles and destination pages |
 | `file.protect`, `file.unprotect`, `file.removeHidden`, `pdfa.convert`, `file.compareMark`, `edit.undo`, `edit.redo` | The whole document; any change by others refuses |
 
@@ -311,7 +315,7 @@ Where the guard is blind or coarse:
 | Find text | [`text.find`](/kits/pdf/commands/text.find/) `{ "text": "budget", "matchCase": false }` |
 | Rotate pages | [`page.rotate`](/kits/pdf/commands/page.rotate/) `{ "pages": ["page:p4"], "degrees": 90 }` |
 | Place text on a page | [`page.addText`](/kits/pdf/commands/page.addText/) `{ "page": "page:p4", "at": [72, 60], "text": "..." }` |
-| List and fill form fields | [`form.listFields`](/kits/pdf/commands/form.listFields/), then [`form.fill`](/kits/pdf/commands/form.fill/) `{ "values": { "field:name": "..." } }` |
+| List and fill form fields | [`form.listFields`](/kits/pdf/commands/form.listFields/), then [`form.fill`](/kits/pdf/commands/form.fill/) `{ "values": { "name": "..." } }` |
 | List and delete links | [`link.list`](/kits/pdf/commands/link.list/), then [`link.delete`](/kits/pdf/commands/link.delete/) `{ "ids": ["link:…"] }` |
 | List comments | [`comment.list`](/kits/pdf/commands/comment.list/) `{ "resolved": false }` (open threads only) |
 | Comment, reply, resolve | [`comment.add`](/kits/pdf/commands/comment.add/) `{ "anchor": { "page": "page:p4", "point": { "x": 72, "y": 60 } }, "body": "..." }`, then [`comment.reply`](/kits/pdf/commands/comment.reply/) `{ "id": "<thread id>", "body": "..." }` and [`comment.resolve`](/kits/pdf/commands/comment.resolve/) `{ "id": "<thread id>" }` |

@@ -404,7 +404,15 @@ impl Automation {
             "file.new" => self.doc_create(&a)?,
             "file.flatten" => {
                 // Naming one flattens only what it names; naming neither flattens both.
-                let (comments, fields) = match (a.opt_bool("comments")?, a.opt_bool("fields")?) {
+                let choice = |key: &str| -> Result<Option<bool>> {
+                    match a.opt_str(key)? {
+                        None => Ok(None),
+                        Some("flatten") => Ok(Some(true)),
+                        Some("keep") => Ok(Some(false)),
+                        Some(other) => Err(ToolError::InvalidArgs(format!("{key}: {other:?} is neither flatten nor keep"))),
+                    }
+                };
+                let (comments, fields) = match (choice("comments")?, choice("fields")?) {
                     (None, None) => (true, true),
                     (Some(comments), None) => (comments, !comments),
                     (None, Some(fields)) => (!fields, fields),
@@ -2124,7 +2132,7 @@ fn info(d: &Document) -> Value {
         }).collect::<Vec<_>>(),
         "fields": i.fields.iter().map(|f| json!({
             "name": f.name, "kind": field_kind(f.kind), "value": f.value, "page": f.page.map(page1),
-            "tooltip": f.tooltip, "hasActions": f.has_actions,
+            "label": f.label, "hasActions": f.has_actions,
         })).collect::<Vec<_>>(),
         "links": i.links.iter().map(|l| json!({
             "page": page1(l.page), "frame": xywh_f32(view_rect(i, l.page, l.rect)),
@@ -2169,8 +2177,8 @@ fn field_kind(kind: kition_pdf_render::FieldKind) -> &'static str {
         FieldKind::CheckBox => "checkbox",
         FieldKind::Radio => "radio",
         FieldKind::PushButton => "button",
-        FieldKind::Combo => "combo",
-        FieldKind::List => "list",
+        FieldKind::Combo => "comboBox",
+        FieldKind::List => "listBox",
         FieldKind::Signature => "signature",
         FieldKind::Unknown => "unknown",
     }

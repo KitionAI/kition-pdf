@@ -654,6 +654,42 @@ impl KitDocument for PdfDocument {
         Self::open_bytes(name, bytes.to_vec())
     }
 
+    /// A PDF made from a PDF used as a template (`KitTemplates 1.0` TI4, TI5; engine rule E23):
+    /// written anew with no earlier revision, created and modified now, the author and title given
+    /// written, and its comments left out unless `params.comments` keeps them
+    /// ([`kition_pdf_engine::instance`]). A PDF carries no Kition identity, so the fork before it
+    /// (`fork_file`) is the bytes as they are; and the kit has no template format, so the result
+    /// is always a PDF and nothing is lost.
+    fn instantiate_format(
+        bytes: &[u8],
+        format: &str,
+        params: &kition_kit::template::InstantiateFormatParams,
+    ) -> Result<kition_kit::template::InstantiatedFormat, kition_kit::template::TemplateError> {
+        use kition_kit::template::{InstantiatedFormat, TemplateError, TemplateProperties};
+        use kition_pdf_engine::instance::{InstanceError, InstanceOptions};
+        if format != "pdf" || params.instantiates_as.is_some() {
+            return Err(TemplateError::unsupported(format!(
+                "the PDF kit writes no {:?} document from a {format:?} template",
+                params.instantiates_as.as_deref().unwrap_or(format)
+            )));
+        }
+        let options = InstanceOptions {
+            now: &params.now,
+            author: params.properties.author.as_deref(),
+            title: params.properties.title.as_deref(),
+            keep_comments: !params.comments.is_drop(),
+        };
+        let made = kition_pdf_engine::instance::instantiate(bytes, &options).map_err(|error| match error {
+            InstanceError::Unreadable(detail) => TemplateError::invalid(detail),
+            InstanceError::Unwritable(detail) => TemplateError::unsupported(detail),
+        })?;
+        let properties = TemplateProperties {
+            author: params.properties.author.clone().filter(|_| made.author),
+            title: params.properties.title.clone().filter(|_| made.title),
+        };
+        Ok(InstantiatedFormat { bytes: made.bytes, format: format.to_owned(), lossy: Vec::new(), properties })
+    }
+
     /// A host serving this document to an agent owns every file (KHP A29): turn on the engine's
     /// host-only mode ([`hosting`]).
     fn hosted(&mut self, hosting: &kition_kit::host::Hosting) {
@@ -1142,7 +1178,7 @@ impl PdfDocument {
             let batch = batch?;
             return self.execute_for_agent("edit.batch", batch);
         }
-        let named = agent::named_ids(command, &params);
+        let named = agent::named_ids(command, &params, &objects);
         let tool_params = agent::params(command, params, &objects).map_err(|error| format!("{command}: {error}"))?;
         let before = agent::makes(command).then(|| agent::Made::of(&objects));
         let mutates = self.tools().find(|tool| tool.name == tool_name(command)).is_some_and(|tool| !tool.read_only);

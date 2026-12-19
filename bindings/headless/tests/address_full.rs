@@ -363,7 +363,7 @@ async fn unavailable_stored_id_addresses_are_rejected() {
     f.shutdown().await;
     for (command, params, id) in [
         ("page.rotate", json!({"degrees":90}), format!("page:{}", p.id)),
-        ("form.setProps", json!({"tooltip":"mine"}), format!("field:{}", objects.fields[1].id)),
+        ("form.setProps", json!({"label":"mine"}), format!("field:{}", objects.fields[1].id)),
         ("bookmark.add", json!({"page":2,"title":"Mine"}), "bookmark:B2".into()),
     ] {
         let f = Fixture::from_bytes(&bytes, Default::default());

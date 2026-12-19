@@ -1,0 +1,23 @@
+format: 1
+id: pdf.forms.fill/receipt
+feature: pdf.forms.fill
+intent: >-
+  form.listFields reads each field's label, kind (text, checkbox, radio, comboBox, listBox, button,
+  signature, date, image), valueKind and value in that kind, required and options as {value,
+  label}; form.fill takes each value in its value kind's one JSON form by the field's exact name and
+  answers the receipt: entered, unmatched, omitted, requiredEmpty and rejected with each reason
+  (wrongKind, notAnOption, locked, noValue, tooLong, missingAsset). A refused value leaves the
+  others to be written in one undo step; a date reads back as an ISO 8601 date and shows in the
+  field's own format.
+layer: unit
+source:
+  kind: synthetic
+  from: crates/engine/automation/tests/automation.rs (filling_a_form_answers_the_receipt)
+  license: Apache-2.0
+input: []
+steps:
+  - cargo-test: { package: kition-pdf-automation, test: automation, filter: filling_a_form_answers_the_receipt }
+expected:
+  - actual: out:exit
+    compare: exit
+since: "2026-12-19"

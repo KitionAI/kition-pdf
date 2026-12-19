@@ -209,8 +209,8 @@ fn families() -> Vec<Held> {
         held("form.fill", |_| step("form.fill", json!({ "values": { "F2": "mine" } })), their_value, |s| s.field("F2")),
         held(
             "form.setProps",
-            |_| step("form.setProps", json!({ "field": "F2", "tooltip": "mine" })),
-            |_| vec![("form.setProps", json!({ "field": "F2", "tooltip": "theirs" }))],
+            |_| step("form.setProps", json!({ "field": "F2", "label": "mine" })),
+            |_| vec![("form.setProps", json!({ "field": "F2", "label": "theirs" }))],
             |s| s.field("F2"),
         ),
         held("form.reset", |_| step("form.reset", json!({ "fields": ["F2"] })), their_value, |s| s.field("F2")),

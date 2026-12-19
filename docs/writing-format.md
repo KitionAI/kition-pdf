@@ -41,7 +41,7 @@ Themes, layouts and every other parameter that takes one of a fixed list of valu
 | `kind` | `note`, `highlight`, `underline`, `strikethrough`, `squiggly`, `replace`, `rectangle`, `ellipse`, `line`, `arrow`, `ink`, `textBox`, `stamp`, `polygon`, `cloud`, `polyline`, `callout`, `caret` | `comment.add` |
 | `kind` | `headerFooter`, `watermark`, `background` | `file.removeMarks` |
 | `kind` | `text`, `check`, `cross`, `dot`, `line`, `date`, `signature`, `initials` | `fillSign.add` |
-| `kind` | `text`, `checkbox`, `radio`, `combo`, `list`, `button`, `signature` | `form.addField` |
+| `kind` | `text`, `date`, `checkbox`, `radio`, `comboBox`, `listBox`, `button`, `image`, `signature` | `form.addField` |
 | `kind` | `distance`, `perimeter`, `area` | `measure.getInfo` |
 | `language` | `en` | `ocr.recognize` |
 | `layout` | `default`, `single`, `continuous`, `twoUp`, `twoUpContinuous`, `twoUpCover`, `twoUpContinuousCover` | `file.setInitialView` |
@@ -147,8 +147,8 @@ Defaults the engine states in its schemas (other defaults are named in the param
 - `file.auditSpace` (reads): How many bytes each kind of content takes and its share of the file (from 0 to 1) (PDF Optimizer ▸ Audit space usage): images, content streams, fonts, forms, comments, structure, bookmarks, … and document overhead. No parameters.
 - `file.listRevisions` (reads): List the document's saved revisions (oldest first): each incremental update is one. Returns revision number, where it ends in the file and its size, and which signatures sign exactly that revision. No parameters.
 - `file.flatten` (writes): Merge comment and/or form field appearances into the page content, so they print and display everywhere but can no longer be edited. Undoable until saved.
-  - `comments` boolean, Flatten comments. Default: true, or the opposite of fields when only fields is given.
-  - `fields` boolean, Flatten form fields. Default: true, or the opposite of comments when only comments is given.
+  - `comments` string, one of `keep` | `flatten`, What becomes of the comments: flatten (merged into the page) or keep. Default: flatten, or the opposite of fields when only fields is given.
+  - `fields` string, one of `keep` | `flatten`, What becomes of the form fields: flatten (merged into the page) or keep. Default: flatten, or the opposite of comments when only comments is given.
 
 ### Edit PDF
 
@@ -284,24 +284,24 @@ Defaults the engine states in its schemas (other defaults are named in the param
 
 ### Forms
 
-- `form.listFields` (reads): Every interactive form field: its id (the form commands take it), name, kind (text, checkbox, radio, combo, list, button, signature), value (left out when empty), options, page (its id), frame ({x, y, width, height}, top-left-origin points) and rotation of its first widget, readOnly and required, the flags of its kind as booleans (a text field's multiline, scroll, richText, password, fileSelect, spellCheck, comb; a choice field's sort, editable, multiSelect, spellCheck, commitImmediately; a radio group's radiosInUnison), fontSize (0: auto), align (left, center or right), and widgets: every widget's page, frame, rotation, tab (its place in the tab order), appearance and, for check boxes and radio buttons, its export value and whether it is on. No parameters.
-- `form.fill` (writes): Set several fields at once (one undo step). values maps field ids (from form.listFields) to: a string for text fields, combo boxes and radio groups (an option), true/false for check boxes, an array of strings for multi-select lists. Appearances are regenerated so every viewer shows the values.
-  - `values` object, required, Field id ("field:…", as form.listFields gives it) → value: a string for text fields, combo boxes and radio groups (an option), true/false for check boxes, an array of strings for multi-select lists.
-- `form.reset` (writes): Reset fields to their default values: every field, or those whose ids `ids` lists. Undoable.
-  - `ids` string[], The fields to reset, by id ("field:…"); omit for every field.
-- `form.addField` (writes): Add a form field on page (a page's id) at frame {x, y, width, height} (points from the top-left of the displayed page); answers the new field's id. kind: text, date, checkbox, radio, combo, list, button, image (a picture placeholder), signature. name defaults to the next free name (Text1, Check Box1, …). Radio buttons join the radio group named by group (a new group otherwise) with the export value export. Undoable.
+- `form.listFields` (reads): Every interactive form field: its id (the commands that change a field take it), name (form.fill and form.reset take it), label (what a person knows it by), kind (the control: text, checkbox, radio, comboBox, listBox, button, signature, date, image), valueKind (what form.fill takes: text, number, date, boolean, choice, choices, image; none for a button or signature), value (in its value kind; left out when empty), required, options ({value, label} each), page (its id), frame ({x, y, width, height}, top-left-origin points) and rotation of its first widget, readOnly, the flags of its kind as booleans (a text field's multiline, scroll, richText, password, fileSelect, spellCheck, comb; a choice field's sort, editable, multiSelect, spellCheck, commitImmediately; a radio group's radiosInUnison), fontSize (0: auto), align (left, center or right), and widgets: every widget's page, frame, rotation, tab (its place in the tab order), appearance and, for check boxes and radio buttons, its export value and whether it is on. No parameters.
+- `form.fill` (writes): Fill in fields, one undo step. values maps field names (form.listFields' name, matched exactly) to a value of the field's valueKind: text a string, number a JSON number, date an ISO 8601 date ("2026-12-18", shown in the field's format), boolean true/false, choice one option's value, choices a list of option values, image an attachment reference {asset: "kition-asset:<sha256>", mime, name?, size?} whose bytes the document holds. Answers the receipt: entered (the fields written), unmatched (keys that name no field), omitted (fields given no value), requiredEmpty (required fields still empty) and rejected ([{name, reason}], reason wrongKind, notAnOption, locked, noValue, tooLong or missingAsset); a refused value leaves the others to be written.
+  - `values` object, required, Field name → value, of the field's valueKind.
+- `form.reset` (writes): Reset fields to their default values: every field, or those whose names `fields` lists. Undoable.
+  - `fields` string[]
+- `form.addField` (writes): Add a form field on page (a page's id) at frame {x, y, width, height} (points from the top-left of the displayed page); answers the new field's id. kind: text, date, checkbox, radio, comboBox, listBox, button, image (a picture placeholder), signature. name defaults to the next free name (Text1, Check Box1, …). Radio buttons join the radio group named by group (a new group otherwise) with the export value export. Undoable.
   - `caption` string, Button label.
   - `editable` boolean, Combo box accepts typed text.
   - `export` string, Radio button export value (default Choice1).
   - `frame` object, required, The field's widget. {x, y, width, height} in points from the top-left of the displayed page (y down).
   - `group` string, Radio group to join.
-  - `kind` string, required, one of `text` | `checkbox` | `radio` | `combo` | `list` | `button` | `signature`
+  - `kind` string, required, one of `text` | `date` | `checkbox` | `radio` | `comboBox` | `listBox` | `button` | `image` | `signature`
   - `multiSelect` boolean
   - `multiline` boolean
   - `name` string
-  - `options` object[], Combo box / list box items: each {value, label}, its export value and the text it shows (label left out: the value), as form.listFields reads them.
+  - `options` object[], Combo box / list box items: each {value, label}, its export value and the text it shows, as form.listFields reads them.
   - `page` string, required, The page: a page's id ("page:…"), as pdf_inspect lists the pages.
-- `form.setProps` (writes): Change properties of the fields whose ids `ids` lists (1–1000) in one atomic, undoable edit; an invalid or locked field leaves every field unchanged. Only the given properties change. name (rename), frame (position and size) and rotation (0, 90, 180 or 270, clockwise) change one field. tooltip, readOnly, required, multiline, maxLength (0 = no limit), options, fontSize (0 = auto), format, validate, calculate (each an object as described, or null to remove it), align, default, flags, checkStyle, locked, appearance.
+- `form.setProps` (writes): Change properties of the fields whose ids `ids` lists (1–1000) in one atomic, undoable edit; an invalid or locked field leaves every field unchanged. Only the given properties change. name (rename), frame (position and size) and rotation (0, 90, 180 or 270, clockwise) change one field. label, readOnly, required, multiline, maxLength (0 = no limit), options, fontSize (0 = auto), format, validate, calculate (each an object as described, or null to remove it), align, default, flags, checkStyle, locked, appearance.
   - `align` string, one of `left` | `center` | `right`
   - `appearance` object, Appearance tab: border, fill, textColor ({"rgb": "#RRGGBB"}, or null for none), width (0–12 points; 1 thin, 2 medium, 3 thick), style (solid, dashed, beveled, inset, underline), font (helvetica, times, courier).
   - `calculate` object or null, Calculate tab: {"operation": "sum"|"product"|"average"|"minimum"|"maximum", "fields": ["a", "b"]}, {"notation": "Price * Qty"} (simplified field notation), or null to remove it.
@@ -320,7 +320,7 @@ Defaults the engine states in its schemas (other defaults are named in the param
   - `multiSelect` boolean, A field flag, as form.listFields reads it in `flags`.
   - `multiline` boolean
   - `name` string
-  - `options` object[], Combo box / list box items: each {value, label}, its export value and the text it shows (label left out: the value), as form.listFields reads them.
+  - `options` object[], Combo box / list box items: each {value, label}, its export value and the text it shows, as form.listFields reads them.
   - `password` boolean, A field flag, as form.listFields reads it in `flags`.
   - `radiosInUnison` boolean, A field flag, as form.listFields reads it in `flags`.
   - `readOnly` boolean
@@ -330,7 +330,7 @@ Defaults the engine states in its schemas (other defaults are named in the param
   - `scroll` boolean, A field flag, as form.listFields reads it in `flags`.
   - `sort` boolean, A field flag, as form.listFields reads it in `flags`.
   - `spellCheck` boolean, A field flag, as form.listFields reads it in `flags`.
-  - `tooltip` string
+  - `label` string, What a person knows the field by (its alternate name, which viewers also show as its tooltip).
   - `validate` object or null, Validate tab: {"min": 0, "max": 100} (either may be left out), or null to remove it.
 - `form.setTabOrder` (writes): Set the tab order of pages (default all): row (top to bottom, left to right), column, structure, or annotations (unspecified). Or order tabs manually: `field` with `move` earlier|later moves that field one place on its page. Returns the resulting order of fields. Undoable.
   - `id` string, The form field's id ("field:…"), as form.listFields gives it.

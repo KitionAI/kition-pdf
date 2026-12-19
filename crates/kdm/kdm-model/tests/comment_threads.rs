@@ -178,7 +178,7 @@ fn annotations_leave_out_what_they_do_not_have() {
     assert_eq!(widget["frame"], json!({ "x": 72, "y": 168, "width": 228, "height": 24 }));
     assert!(widget.get("state").is_none() && widget.get("onState").is_none(), "{widget}");
     let field = &objects.field("Name").unwrap().fields;
-    assert!(field.get("maxLength").is_none() && field.get("tooltip").is_none(), "{field:?}");
+    assert!(field.get("maxLength").is_none() && field.get("label").is_none(), "{field:?}");
     assert_eq!(objects.bookmarks[0].fields.get("page"), None, "a bookmark that goes nowhere has no page");
 }
 

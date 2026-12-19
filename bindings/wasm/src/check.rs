@@ -824,7 +824,7 @@ mod tests {
             options: Vec::new(),
             da: String::new(),
             quadding: 0,
-            tooltip: None,
+            label: None,
             widgets: Vec::new(),
             actions: Default::default(),
             button: None,

@@ -1164,7 +1164,7 @@ fn preparing_a_form_adds_renames_and_deletes_fields() {
     let names = |s: &Session| s.get(id).unwrap().form.iter().map(|f| f.name.clone()).collect::<Vec<_>>();
     assert_eq!(names(&s), ["Text1", "Check Box1", "Text2"]);
     assert_eq!(s.get(id).unwrap().can_undo(), Some("Add field"));
-    let props = FieldProps { name: Some("email".into()), tooltip: Some("Your e-mail".into()), required: Some(true), ..Default::default() };
+    let props = FieldProps { name: Some("email".into()), label: Some("Your e-mail".into()), required: Some(true), ..Default::default() };
     s.apply(id, Edit::SetFieldProps { name: "Text2".into(), props: Box::new(props) }).unwrap();
     s.apply(id, Edit::DeleteField { name: "Check Box1".into() }).unwrap();
     assert_eq!(names(&s), ["Text1", "email"]);
@@ -2280,7 +2280,7 @@ fn dynamic_xfa_forms_are_laid_out_on_open_filled_and_saved_incrementally() {
     let names: Vec<&str> = doc.form.iter().map(|f| f.name.as_str()).collect();
     assert!(names.contains(&"familyName") && names.contains(&"answer") && names.contains(&"what2"), "{names:?}");
     let family = doc.form.iter().find(|f| f.name == "familyName").unwrap();
-    assert_eq!((family.tooltip.as_deref(), family.max_len), (Some("Your family name"), Some(30)));
+    assert_eq!((family.label.as_deref(), family.max_len), (Some("Your family name"), Some(30)));
     let answer = doc.form.iter().find(|f| f.name == "answer").unwrap();
     assert_eq!(answer.widgets.iter().filter_map(|w| w.on_state.clone()).collect::<Vec<_>>(), ["Y", "N"]);
     assert!(page_texts(&s, id)[0].contains("Sample Form"), "{:?}", page_texts(&s, id));

@@ -126,7 +126,9 @@ pub struct Field {
     pub da: String,
     /// Quadding: 0 left, 1 centred, 2 right.
     pub quadding: i64,
-    pub tooltip: Option<String>,
+    /// What a person knows the field by (`/TU`, the alternate name a viewer also shows as the
+    /// field's tooltip).
+    pub label: Option<String>,
     pub widgets: Vec<Widget>,
     /// Format, validate and calculate scripts (the AF functions), see [`af`].
     pub actions: af::Actions,
@@ -146,6 +148,44 @@ impl Field {
     /// Locked (Field Properties ▸ General ▸ Locked): its properties can't be changed.
     pub fn locked(&self) -> bool {
         self.widgets.iter().any(|w| w.locked)
+    }
+
+    /// The control the field is, in the words every kit's form fields use: `text`, `checkbox`,
+    /// `radio`, `comboBox`, `listBox`, `button`, `signature`, and `date` (a text field with the
+    /// standard date format) and `image` (a push button that takes a picture when clicked).
+    pub fn kind_word(&self) -> &'static str {
+        match self.kind {
+            FieldKind::Text if matches!(self.actions.format, af::Format::Date(_)) => "date",
+            FieldKind::Text => "text",
+            FieldKind::CheckBox => "checkbox",
+            FieldKind::Radio => "radio",
+            FieldKind::PushButton if self.button == Some(af::ButtonAction::ImportIcon) => "image",
+            FieldKind::PushButton => "button",
+            FieldKind::Combo => "comboBox",
+            FieldKind::List => "listBox",
+            FieldKind::Signature => "signature",
+        }
+    }
+
+    /// What the field is filled with (`form.fill`'s values): `text`, `number` (a text field with
+    /// the standard number or percent format), `date` (the standard date format), `boolean` (a
+    /// check box), `choice` (one option: a radio group, a combo box, a list box), `choices` (a
+    /// list box that takes several) or `image` (an image field); `None` for a push button or a
+    /// signature field, which take no value.
+    pub fn value_kind(&self) -> Option<&'static str> {
+        Some(match self.kind {
+            FieldKind::Text => match self.actions.format {
+                af::Format::Date(_) => "date",
+                af::Format::Number { .. } | af::Format::Percent { .. } => "number",
+                _ => "text",
+            },
+            FieldKind::CheckBox => "boolean",
+            FieldKind::Radio | FieldKind::Combo => "choice",
+            FieldKind::List if self.has(flags::MULTI_SELECT) => "choices",
+            FieldKind::List => "choice",
+            FieldKind::PushButton if self.button == Some(af::ButtonAction::ImportIcon) => "image",
+            FieldKind::PushButton | FieldKind::Signature => return None,
+        })
     }
 
     /// Check boxes and radio groups with `/Opt` (PDF 1.4): one export value per widget, in widget
@@ -812,7 +852,7 @@ fn walk(
         options,
         da: inh.da.clone().unwrap_or_else(|| "/Helv 0 Tf 0 g".into()),
         quadding: inh.q.unwrap_or(0),
-        tooltip: d.get(b"TU").and_then(|o| text_of(&doc.resolve(o))),
+        label: d.get(b"TU").and_then(|o| text_of(&doc.resolve(o))),
         widgets,
         actions,
         button,

@@ -38,6 +38,14 @@ features:
     paths: [bindings/headless/src/main.rs, bindings/headless/tests/identity.rs, crates/kdm/kdm-model/src/identity.rs, crates/engine/cos/src/writer.rs, kit.json]
     cases: [pdf.document-identity/info-doc-id]
     since: "2026-11-20"
+  - id: pdf.templates
+    title: "A PDF is a template: template.instantiate makes a new PDF with no earlier revision, created and modified now, with the author and title given and its comments left out unless kept (KitTemplates 1.0)"
+    dimension: [platform, data-safety]
+    priority: P1
+    status: has
+    paths: [kit.json, crates/engine/engine/src/instance.rs, bindings/wasm/src/lib.rs, bindings/headless/tests/templates.rs]
+    cases: [pdf.templates/instantiate]
+    since: "2026-12-19"
   - id: pdf.agent.premises
     title: "An agent's write lands only on what it observed: what each write rests on is held against other writers"
     dimension: [function, ai]
@@ -136,10 +144,10 @@ features:
     priority: P0
     status: has
     commands: [form.addField, form.fill, form.listFields]
-    paths: [bindings/wasm/tests/round_trip.rs, web/tests/hand/forms.mjs, web/tests/hand/fields-panel.mjs]
+    paths: [bindings/wasm/tests/round_trip.rs, crates/engine/automation/src/forms.rs, crates/engine/automation/tests/automation.rs, web/src/page/fieldValue.ts, web/tests/hand/forms.mjs, web/tests/hand/fields-panel.mjs]
     gap: "In the editor text, check box, radio and drop-down fields are filled on the page and in the Fields panel (web/tests/hand/forms.mjs, fields-panel.mjs); adding a field (form.addField) goes only through the parameters dialog, its rectangle dragged on the page."
     target: "Adobe Acrobat"
-    cases: [pdf.forms.fill/save-reopen]
+    cases: [pdf.forms.fill/save-reopen, pdf.forms.fill/receipt]
     since: "2026-11-17"
   - id: pdf.links.edit
     title: "Web and page links survive saving and reopening"

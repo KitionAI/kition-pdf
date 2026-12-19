@@ -1,7 +1,7 @@
 // The form fields panel and the parameters dialog by hand:
 // node tests/hand/fields-panel.mjs [chromium|webkit]
 // The panel draws each field for its type: a drop-down lists its options by name, radio buttons are
-// a group, labels are the fields' tooltips with their type and whether they are required; a
+// a group, labels are the fields' labels with their type and whether they are required; a
 // value an undo takes back shows in its box. The parameters dialog names its fields as people
 // do, takes pages as 3 and 2-4 and starts on the current page; a value it cannot use is refused at
 // its field, and a command that fails keeps the dialog and what was typed, the error under the
