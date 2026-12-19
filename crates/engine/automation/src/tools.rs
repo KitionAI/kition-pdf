@@ -117,7 +117,7 @@ fn color_or_none(what: &str) -> Value {
 /// Who runs a comment command that changes a comment, as the host names them (KitCommon CM-C12):
 /// the editor passes them so the one permission rule applies.
 fn caller_author() -> Value {
-    json!({ "type": "string", "description": "Who changes the comment: their identity as the host names people. A person who may only comment changes only their own comments, and anyone who names themselves changes only their own comments' text." })
+    json!({ "type": "string", "description": "Who changes the comment: their identity as the host names people. Only its author changes a comment's text, and a person who may only comment changes only their own comments (the person the session serves is matched by their name too)." })
 }
 
 /// The display name of who runs a comment command that changes a comment ([`caller_author`]).

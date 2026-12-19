@@ -96,8 +96,9 @@ file (an image to place, a PDF to insert, a file to attach) is not offered.
   `link.list` give them (their annotation's `/NM` after the prefix). `comment.*` and `link.edit`
   take it as `id`, `comment.delete` and `link.delete` as `ids`; `comment` names one reply.
 - **Who may change a comment:** the person's role (KitCommon CM-C12): one who may only comment
-  edits, deletes and moves only their own comments; anyone who names themselves (`author`,
-  `name`) changes only their own comments' text; one who may only view changes none.
+  edits, deletes and moves only their own comments (deleting a reply deletes the replies under
+  it, which must be theirs too); a comment's text is changed only by its author, whoever is named
+  (`author`, `name`, or the person the session serves); one who may only view changes none.
 - **Mentions:** `comment.add`, `comment.reply` and `comment.edit` take
   `mentions: [{person, name, start, length}]`, the people the body mentions, each where the body
   says "@" + their name, `start` and `length` in UTF-16 units of the body (as a JavaScript string

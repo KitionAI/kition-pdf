@@ -1175,12 +1175,18 @@ fn resolves(state: ReviewState) -> bool {
 
 impl Automation {
     /// Refuses the comment command `command` when the session's [`CommentRole`] does not allow it
-    /// (KitCommon CM-C12): every comment write for `view`; for `comment`, an edit, delete or move of
-    /// a comment that is not the caller's (a thread's delete and move: every comment in it); and for
-    /// anyone who names themselves (`author`, `name`), a change of another person's comment text.
-    /// A comment is the caller's by the identity the session holds beside its name (`author`), else
-    /// by its name (`name`, or `author` when the comment holds a name alone; for a call that names
-    /// no one, the person's name the editor gave, `setCommentName`).
+    /// (KitCommon CM-C12): every comment write for `view`; in every role, a change of another
+    /// person's comment text (`comment.edit` with `body` or `mentions`); for `comment`, also any
+    /// other edit, and a delete or move, of a comment that is not the caller's (a reply's delete:
+    /// it and every reply under it, which go with it; a thread's delete and move: every comment in
+    /// it).
+    ///
+    /// Who the caller is: the identity the call names (`author`; the editor passes the host's,
+    /// CM-C5), and the display name of the person the session serves (`setCommentName`) for a
+    /// person's call, else the name the call gives (`name`; an agent's own). A comment is the
+    /// caller's by that identity when it holds one beside its name, else by its name. A caller no
+    /// one names (a host that names no one, as a headless one may) has nothing to be matched by,
+    /// and changes comment text as the role allows.
     pub(crate) fn comment_rights(&self, command: &str, a: &Args) -> Result<()> {
         if !COMMENT_WRITES.contains(&command) {
             return Ok(());
@@ -1190,7 +1196,9 @@ impl Automation {
             return Err(ToolError::InvalidArgs(format!("read-only: {command}: the person may only view this document's comments")));
         }
         let given = |key: &str| a.opt_str(key).ok().flatten().filter(|value| !value.is_empty());
-        let (who, name) = (given("author"), given("name"));
+        let person = self.session.origin().kind.as_str() == "person";
+        let who = given("author");
+        let name = if person { self.comment_name.as_deref().or(given("name")) } else { given("name") };
         let text = command == "comment.edit" && (a.0.get("body").is_some() || a.0.get("mentions").is_some());
         let own_only = match command {
             "comment.edit" => role == CommentRole::Comment || (text && (who.is_some() || name.is_some())),
@@ -1202,21 +1210,19 @@ impl Automation {
         }
         let all = self.comments(a)?;
         let reply = a.opt_str("comment")?.filter(|c| Some(*c) != a.opt_str("id").ok().flatten());
-        let targets: Vec<&Annotation> = if command == "comment.edit" || reply.is_some() {
+        let targets: Vec<&Annotation> = if command == "comment.edit" {
             let (page, index) = self.comment_in_thread(a)?;
             all.iter().filter(|c| c.page == page && c.index == index).collect()
+        } else if reply.is_some() {
+            let (page, index) = self.comment_in_thread(a)?;
+            with_replies(&all, all.iter().find(|c| c.page == page && c.index == index))
         } else {
             let (page, index) = self.comment_target(a)?;
-            let root = all.iter().find(|c| c.page == page && c.index == index);
-            let root_name = root.and_then(|c| c.name.clone());
-            root.into_iter().chain(all.iter().filter(|c| root_name.as_deref().is_some_and(|root| descends_from(&all, c, root)))).collect()
+            with_replies(&all, all.iter().find(|c| c.page == page && c.index == index))
         };
         let own = |c: &Annotation| match c.author_id.as_deref().filter(|id| !id.is_empty()) {
             Some(id) => who == Some(id),
-            // A call that names no one is the person's: their name (`setCommentName`) is theirs.
-            None => c.author.as_deref().is_some_and(|author| {
-                name == Some(author) || who == Some(author) || (who.is_none() && name.is_none() && self.comment_name.as_deref() == Some(author))
-            }),
+            None => c.author.as_deref().is_some_and(|author| name == Some(author) || who == Some(author)),
         };
         if targets.iter().all(|c| own(c)) {
             return Ok(());
@@ -1224,6 +1230,12 @@ impl Automation {
         let what = if text { "its text is changed only by its author" } else { "only its author changes it" };
         Err(ToolError::InvalidArgs(format!("invalid-params: {command}: {what} (KitCommon CM-C12)")))
     }
+}
+
+/// The comment `at` and every reply under it, at any depth (what deleting it deletes).
+fn with_replies<'a>(all: &'a [Annotation], at: Option<&'a Annotation>) -> Vec<&'a Annotation> {
+    let top = at.and_then(|c| c.name.clone());
+    at.into_iter().chain(all.iter().filter(|c| top.as_deref().is_some_and(|top| descends_from(all, c, top)))).collect()
 }
 
 /// Whether `reply` is under the comment whose `/NM` is `root`, at any depth.
