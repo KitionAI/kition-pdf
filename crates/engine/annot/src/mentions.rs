@@ -235,9 +235,9 @@ impl CommentIds {
 
     /// Takes what `doc` holds in its comments' private keys: every comment's the first time (an
     /// older file's keys, a KDM state's), then those of the objects changed since it was opened or
-    /// saved, where a changed comment without mentions has none. What a comment's object no longer
-    /// holds (a save rewrote it without the keys, or the document was opened again from its file)
-    /// stays.
+    /// saved. What a comment's object does not hold (a save rewrote it without the keys, or the
+    /// document was opened again from its file) stays: only an edit of its mentions or text says
+    /// it has none ([`CommentIds::take_mentions`]).
     pub fn harvest(&mut self, doc: &Document) {
         let changed: Vec<ObjRef> = if self.seeded {
             doc.modified_objects().into_iter().map(|num| ObjRef::new(num, 0)).collect()
@@ -256,13 +256,25 @@ impl CommentIds {
             if let Some(author) = crate::text_value(doc, d, crate::AUTHOR_ID_KEY) {
                 self.set_author(&id, &author);
             }
-            let body = contents(doc, d);
             if d.get(MENTIONS_KEY).is_some() {
+                let body = contents(doc, d);
                 self.set_mentions(&id, &body, fitting_mentions(&body, &stored(doc, d)));
-            } else if doc.is_edited(r.num) {
-                self.set_mentions(&id, &body, Vec::new());
             }
         }
+    }
+
+    /// Takes the mentions of the comment at `(page, index)` of `doc` as an edit of its text or
+    /// mentions left them (its key held them first, [`CommentIds::restore_keys`]): none when its
+    /// object holds none.
+    pub fn take_mentions(&mut self, doc: &Document, page: usize, index: usize) {
+        let Some(&page_ref) = crate::page_refs(doc).unwrap_or_default().get(page) else { return };
+        let Some(entry) = crate::annots(doc, page_ref).into_iter().nth(index) else { return };
+        let object = doc.resolve(&entry);
+        let Some(d) = object.as_dict() else { return };
+        let Some(id) = crate::text_value(doc, d, b"NM") else { return };
+        let body = contents(doc, d);
+        let mentions = if d.get(MENTIONS_KEY).is_some() { fitting_mentions(&body, &stored(doc, d)) } else { Vec::new() };
+        self.set_mentions(&id, &body, mentions);
     }
 
     /// Writes into the comment at `(page, index)` of `doc` the keys its object lacks and the session

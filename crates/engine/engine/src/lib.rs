@@ -2669,6 +2669,12 @@ impl Session {
             let _ = guard(|| Self::refresh(doc));
             return Err(e);
         }
+        // The comments whose text or mentions the edit changed have the mentions it left them.
+        if let Some(editor) = doc.editor.as_ref() {
+            for (page, index) in comment_text_targets(&edit) {
+                doc.comment_ids.take_mentions(&editor.cos, page, index);
+            }
+        }
         // The edit stands: it is one transaction of the KDM state.
         if let Some(editor) = doc.editor.as_ref() {
             let password = editor.keys.reopen.clone().or_else(|| editor.keys.render.clone());
