@@ -7,7 +7,7 @@
 //! Geometry follows the automation convention: points from the top-left of the displayed page,
 //! y down. It is converted to PDF user space (crop box, `/Rotate`) here.
 
-use kition_pdf_engine::kdm_model::kition_kit::comments::{Caller, Role};
+use kition_pdf_engine::kdm_model::kition_kit::comments::{Caller, RUN_LABEL, Role};
 use kition_pdf_engine::kdm_model::kition_kit::kdm::OriginKind;
 use kition_pdf_engine::{
     CommentMention, DeviceColor, Edit, LineEnding, Markup, NOTE_SIZE, NewAnnotation, NoteIcon, ReviewState, Rgb, Shape, StampGroup, StampKind, Style,
@@ -1220,7 +1220,7 @@ impl Automation {
     ///
     /// Who the caller is: the identity the call names (`author`; the editor passes the host's,
     /// CM-C5), and the display name of the person the session serves (`setCommentName`) for a
-    /// person's call, else the name the call gives (`name`; an agent's own). A comment is the
+    /// person's call or a step the editor runs for the person (`ai/run`), else the name the call gives (`name`; an agent's own). A comment is the
     /// caller's by that identity when it holds one beside its name, else by its name. A caller no
     /// one names (a host that names no one, as a headless one may) has nothing to be matched by,
     /// and changes comment text as the role allows.
@@ -1233,7 +1233,9 @@ impl Automation {
             return Err(ToolError::InvalidArgs(format!("read-only: {command}: the person may only view this document's comments")));
         }
         let given = |key: &str| a.opt_str(key).ok().flatten().filter(|value| !value.is_empty());
-        let person = self.session.origin().kind.as_str() == "person";
+        let origin = self.session.origin();
+        // A step the editor runs for the person (`ai/run`) is the person's, as `author_of` writes it.
+        let person = origin.kind == OriginKind::Person || (origin.kind == OriginKind::Agent && origin.label.as_deref() == Some(RUN_LABEL));
         let who = given("author");
         let name = if person { self.comment_name.as_deref().or(given("name")) } else { given("name") };
         let text = command == "comment.edit" && (a.0.get("body").is_some() || a.0.get("mentions").is_some());

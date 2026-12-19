@@ -123,3 +123,26 @@ fn a_step_the_editor_runs_for_the_person_carries_their_name() {
         [(json!("From the page"), json!("Robin"), json!("Robin")), (json!("From an agent"), json!("claude-code-x3k9"), json!("claude-code-x3k9"))]
     );
 }
+
+/// A step the editor runs for the person (`ai/run`) is the person's under CM-C12 too: it changes
+/// the text of the person's own comments only.
+#[test]
+fn a_step_the_editor_runs_for_the_person_changes_only_the_persons_text() {
+    use kition_kit::comments::{CommentMembers, RUN_LABEL, Role};
+    use kition_kit::kdm::Origin;
+    let mut doc = PdfDocument::create("StepRights.pdf", 612, 792).unwrap();
+    doc.execute("comment.add", json!({ "page": 1, "kind": "note", "at": [100, 100], "body": "Ann's", "name": "Ann" })).unwrap();
+    doc.execute("comment.add", json!({ "page": 1, "kind": "note", "at": [300, 100], "body": "Robin's", "name": "Robin" })).unwrap();
+    doc.set_comment_role(Role::Edit);
+    doc.set_comment_name("Robin");
+    let run_step = Origin::agent("person:robin").with_label(RUN_LABEL);
+    let ann = thread_saying(&mut doc, "Ann's");
+    let refused = doc.execute_as("comment.edit", json!({ "id": ann, "body": "Robin's step was here" }), &run_step).unwrap_err();
+    assert!(refused.contains("only by its author"), "{refused}");
+    let refused = doc.execute_as("comment.edit", json!({ "id": ann, "body": "Named Ann", "name": "Ann" }), &run_step).unwrap_err();
+    assert!(refused.contains("only by its author"), "naming Ann does not make Ann's comment the step's: {refused}");
+    let robin = thread_saying(&mut doc, "Robin's");
+    doc.execute_as("comment.edit", json!({ "id": robin, "body": "Robin's, edited" }), &run_step).unwrap();
+    let bodies: Vec<Value> = comments(&mut doc).into_iter().map(|(body, _, _)| body).collect();
+    assert!(bodies.contains(&json!("Ann's")) && bodies.contains(&json!("Robin's, edited")), "{bodies:?}");
+}
