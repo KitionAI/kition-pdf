@@ -7,7 +7,7 @@
 //! Geometry follows the automation convention: points from the top-left of the displayed page,
 //! y down. It is converted to PDF user space (crop box, `/Rotate`) here.
 
-use kition_pdf_engine::kdm_model::kition_kit::comments::{Caller, RUN_LABEL, Role};
+use kition_pdf_engine::kdm_model::kition_kit::comments::{Caller, Role, is_own};
 use kition_pdf_engine::kdm_model::kition_kit::kdm::OriginKind;
 use kition_pdf_engine::{
     CommentMention, DeviceColor, Edit, LineEnding, Markup, NOTE_SIZE, NewAnnotation, NoteIcon, ReviewState, Rgb, Shape, StampGroup, StampKind, Style,
@@ -1218,12 +1218,16 @@ impl Automation {
     /// it and every reply under it, which go with it; a thread's delete and move: every comment in
     /// it).
     ///
-    /// Who the caller is: the identity the call names (`author`; the editor passes the host's,
-    /// CM-C5), and the display name of the person the session serves (`setCommentName`) for a
-    /// person's call or a step the editor runs for the person (`ai/run`), else the name the call gives (`name`; an agent's own). A comment is the
-    /// caller's by that identity when it holds one beside its name, else by its name. A caller no
-    /// one names (a host that names no one, as a headless one may) has nothing to be matched by,
-    /// and changes comment text as the role allows.
+    /// Who the caller is comes from the session's origin, by the rule of the shared comment
+    /// commands (`kition_kit::comments::Caller::serving`, `is_own`): the principal it writes as
+    /// (an agent of the person, `agent:<p>`, for an agent's call), and its display name (the
+    /// person's `setCommentName` for a person's call or a step the editor runs for the person,
+    /// `ai/run`; an agent's own label otherwise). `author` names the caller only on a person's call
+    /// (the editor passes the host's identity, CM-C5) or when it is the caller's own principal; any
+    /// other caller naming another author is refused, and a `name` the call gives never makes a
+    /// comment the caller's. A comment is the caller's by the identity it holds beside its name,
+    /// else by its name. A call that names no one (a host or agent with no display name) has
+    /// nothing a name-only comment is matched by, so it changes no such comment's text.
     pub(crate) fn comment_rights(&self, command: &str, a: &Args) -> Result<()> {
         if !COMMENT_WRITES.contains(&command) {
             return Ok(());
@@ -1232,15 +1236,20 @@ impl Automation {
         if role == CommentRole::View {
             return Err(ToolError::InvalidArgs(format!("read-only: {command}: the person may only view this document's comments")));
         }
-        let given = |key: &str| a.opt_str(key).ok().flatten().filter(|value| !value.is_empty());
         let origin = self.session.origin();
-        // A step the editor runs for the person (`ai/run`) is the person's, as `author_of` writes it.
-        let person = origin.kind == OriginKind::Person || (origin.kind == OriginKind::Agent && origin.label.as_deref() == Some(RUN_LABEL));
-        let who = given("author");
-        let name = if person { self.comment_name.as_deref().or(given("name")) } else { given("name") };
+        let caller = Caller::serving(&origin, Role::Edit, self.comment_name.as_deref());
+        let who = match a.opt_str("author")?.filter(|author| !author.is_empty()) {
+            Some(author) if caller.person || author == caller.principal => author.to_owned(),
+            Some(author) => {
+                return Err(ToolError::InvalidArgs(format!(
+                    "invalid-params: {command}: `author` is {author:?}, not the caller: leave it out, a comment is written as its caller"
+                )));
+            }
+            None => caller.principal.clone(),
+        };
         let text = command == "comment.edit" && (a.0.get("body").is_some() || a.0.get("mentions").is_some());
         let own_only = match command {
-            "comment.edit" => role == CommentRole::Comment || (text && (who.is_some() || name.is_some())),
+            "comment.edit" => role == CommentRole::Comment || text,
             "comment.delete" | "comment.move" => role == CommentRole::Comment,
             _ => false,
         };
@@ -1259,9 +1268,12 @@ impl Automation {
             let (page, index) = self.comment_target(a)?;
             with_replies(&all, all.iter().find(|c| c.page == page && c.index == index))
         };
-        let own = |c: &Annotation| match c.author_id.as_deref().filter(|id| !id.is_empty()) {
-            Some(id) => who == Some(id),
-            None => c.author.as_deref().is_some_and(|author| name == Some(author) || who == Some(author)),
+        // An identity beside the name is matched alone; a name-only comment (another program's, or
+        // one written without an identity) by its name.
+        let own = |c: &Annotation| {
+            let name = c.author.as_deref().filter(|name| !name.is_empty());
+            let author = c.author_id.as_deref().filter(|id| !id.is_empty()).or(name).unwrap_or_default();
+            !author.is_empty() && is_own(author, name, &who, caller.name.as_deref())
         };
         if targets.iter().all(|c| own(c)) {
             return Ok(());

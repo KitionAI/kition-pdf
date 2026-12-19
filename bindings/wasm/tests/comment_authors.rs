@@ -70,6 +70,13 @@ fn thread_saying(doc: &mut PdfDocument, body: &str) -> Value {
     listed["threads"].as_array().unwrap().iter().find(|thread| thread["comments"][0]["body"] == body).unwrap()["id"].clone()
 }
 
+/// The thread whose first comment says `body`, by the id `comment.list` gives an agent
+/// (`thread:<id>`), which an agent's call names it by.
+fn thread_saying_as(doc: &mut PdfDocument, body: &str, origin: &kition_kit::kdm::Origin) -> Value {
+    let listed = doc.execute_as("comment.list", json!({}), origin).unwrap();
+    listed["threads"].as_array().unwrap().iter().find(|thread| thread["comments"][0]["body"] == body).unwrap()["id"].clone()
+}
+
 /// A comment's text is changed only by its author, in every role (KitCommon CM-C12): a person's
 /// call that names no one is the person the session serves (`setCommentName`), and a name the call
 /// gives does not make another's comment theirs. Another's comment is still an editor's to
@@ -136,13 +143,82 @@ fn a_step_the_editor_runs_for_the_person_changes_only_the_persons_text() {
     doc.set_comment_role(Role::Edit);
     doc.set_comment_name("Robin");
     let run_step = Origin::agent("person:robin").with_label(RUN_LABEL);
-    let ann = thread_saying(&mut doc, "Ann's");
+    let ann = thread_saying_as(&mut doc, "Ann's", &run_step);
     let refused = doc.execute_as("comment.edit", json!({ "id": ann, "body": "Robin's step was here" }), &run_step).unwrap_err();
     assert!(refused.contains("only by its author"), "{refused}");
     let refused = doc.execute_as("comment.edit", json!({ "id": ann, "body": "Named Ann", "name": "Ann" }), &run_step).unwrap_err();
     assert!(refused.contains("only by its author"), "naming Ann does not make Ann's comment the step's: {refused}");
-    let robin = thread_saying(&mut doc, "Robin's");
+    let robin = thread_saying_as(&mut doc, "Robin's", &run_step);
     doc.execute_as("comment.edit", json!({ "id": robin, "body": "Robin's, edited" }), &run_step).unwrap();
     let bodies: Vec<Value> = comments(&mut doc).into_iter().map(|(body, _, _)| body).collect();
     assert!(bodies.contains(&json!("Ann's")) && bodies.contains(&json!("Robin's, edited")), "{bodies:?}");
+}
+
+/// Who changes a comment's text comes from the session's origin, as the shared comment commands
+/// take it (`kition_kit::comments::Caller::serving`), not from what the call says (KitCommon
+/// CM-C12): an agent is its principal and its own label, so it changes the text of its own
+/// comments only, whatever `name` it gives; an `author` that is not the caller's own principal is
+/// refused unless a person gives it (the editor naming its person, CM-C5).
+#[test]
+fn an_agents_identity_is_its_origins_not_the_calls() {
+    use kition_kit::comments::{CommentMembers, Role};
+    use kition_kit::kdm::Origin;
+    let mut doc = PdfDocument::create("AgentRights.pdf", 612, 792).unwrap();
+    doc.execute("comment.add", json!({ "page": 1, "kind": "note", "at": [100, 100], "body": "Ann's", "author": "user:ann", "name": "Ann" })).unwrap();
+    doc.execute("comment.add", json!({ "page": 1, "kind": "note", "at": [300, 100], "body": "Cy's", "name": "Cy" })).unwrap();
+    doc.set_comment_role(Role::Edit);
+    let agent = Origin::agent("person:local").with_label("claude-code-x3k9");
+    let thread = thread_saying_as(&mut doc, "Cy's", &agent);
+    doc.execute_as("comment.reply", json!({ "id": thread, "body": "The agent's" }), &agent).unwrap();
+    for body in ["Ann's", "Cy's"] {
+        let id = thread_saying_as(&mut doc, body, &agent);
+        let refused = doc.execute_as("comment.edit", json!({ "id": id, "body": "The agent was here" }), &agent).unwrap_err();
+        assert!(refused.contains("only by its author"), "{body}: {refused}");
+    }
+    let cy = thread_saying_as(&mut doc, "Cy's", &agent);
+    let refused = doc.execute_as("comment.edit", json!({ "id": cy, "body": "Cy, says the agent", "name": "Cy" }), &agent).unwrap_err();
+    assert!(refused.contains("only by its author"), "a name the agent gives does not make Cy's comment its own: {refused}");
+    let ann = thread_saying_as(&mut doc, "Ann's", &agent);
+    let refused = doc.execute_as("comment.edit", json!({ "id": ann, "body": "Ann, says the agent", "author": "user:ann" }), &agent).unwrap_err();
+    assert!(refused.contains("not the caller"), "an agent names no other author: {refused}");
+    // Its own reply (written with its label, as `agent:local`) is its to change.
+    let listed = doc.execute_as("comment.list", json!({}), &agent).unwrap();
+    let reply = listed["threads"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .flat_map(|thread| thread["comments"].as_array().unwrap().clone())
+        .find(|comment| comment["body"] == "The agent's")
+        .unwrap()["id"]
+        .clone();
+    doc.execute_as("comment.edit", json!({ "id": cy, "comment": reply, "body": "The agent's, edited" }), &agent).unwrap();
+    let bodies: Vec<Value> = comments(&mut doc).into_iter().map(|(body, _, _)| body).collect();
+    assert!(bodies.contains(&json!("The agent's, edited")) && bodies.contains(&json!("Cy's")) && bodies.contains(&json!("Ann's")), "{bodies:?}");
+}
+
+/// A call that names no one (no `setCommentName`, no `author`) has no identity a comment could be
+/// matched by: it changes the text of no comment, not even one written without a name, and still
+/// restyles and deletes as its role allows. Naming the author the comment holds (as the editor
+/// passes its person's identity) makes it theirs.
+#[test]
+fn a_call_that_names_no_one_changes_no_comments_text() {
+    use kition_kit::comments::{CommentMembers, Role};
+    let mut doc = PdfDocument::create("Nameless.pdf", 612, 792).unwrap();
+    doc.execute("comment.add", json!({ "page": 1, "kind": "note", "at": [100, 100], "body": "Cy's", "name": "Cy" })).unwrap();
+    doc.execute("comment.add", json!({ "page": 1, "kind": "note", "at": [300, 100], "body": "Nobody's" })).unwrap();
+    doc.set_comment_role(Role::Edit);
+    for body in ["Cy's", "Nobody's"] {
+        let id = thread_saying(&mut doc, body);
+        let refused = doc.execute("comment.edit", json!({ "id": id, "body": "edited" })).unwrap_err();
+        assert!(refused.contains("only by its author"), "{body}: {refused}");
+        let refused = doc.execute("comment.edit", json!({ "id": id, "body": "edited", "name": "Cy" })).unwrap_err();
+        assert!(refused.contains("only by its author"), "{body}: a name the call gives is no identity: {refused}");
+    }
+    let cy = thread_saying(&mut doc, "Cy's");
+    doc.execute("comment.edit", json!({ "id": cy, "color": { "rgb": "#FF0000" } })).unwrap();
+    doc.execute("comment.edit", json!({ "id": cy, "body": "Cy's, edited", "author": "Cy" })).unwrap();
+    let nobody = thread_saying(&mut doc, "Nobody's");
+    doc.execute("comment.delete", json!({ "id": nobody })).unwrap();
+    let bodies: Vec<Value> = comments(&mut doc).into_iter().map(|(body, _, _)| body).collect();
+    assert_eq!(bodies, [json!("Cy's, edited")]);
 }
