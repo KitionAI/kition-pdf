@@ -91,7 +91,7 @@ async function open(name: string, bytes: ArrayBuffer) {
       bytes: bytes.slice(0),
       version: stampOf(),
       ...(mock.role === 'editor' ? {} : { readOnly: true }),
-      comments: { me: ME.id, name: ME.name, canComment: mock.role !== 'viewer', othersReadOnly: false },
+      comments: { me: ME.id, name: ME.name, canComment: mock.role !== 'viewer' },
     },
     theme,
     locale: 'en-US',

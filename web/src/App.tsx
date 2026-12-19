@@ -2141,9 +2141,8 @@ export function App({ host, phrase }: { host: HostConnection; phrase: Phrases })
     // panel's field waits for a place, a selection gives it its place instead.
     ...(selection.selected?.text && !placing ? { onNew: () => { pendingNew.current = null; composeOnSelection() } } : {}),
     formatTime: (created: string) => shownDate(created, host.init.locale) || created,
-    // A PDF's comments are anyone's to change: what the engine allows (a locked one keeps its look).
-    canEdit: () => leased.enabled('comment.edit'),
-    canDelete: () => leased.enabled('comment.delete'),
+    // Who edits and deletes which comment: the one rule (KitCommon CM-C12), the panel's default,
+    // which the kit's comment commands apply too (`CommentRole`).
     // The panel's search, its filters (open, resolved, all, the person's own and those that
     // mention them) and its order (the document's, or newest first); all threads at first.
     searchable: true,

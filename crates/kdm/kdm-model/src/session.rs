@@ -68,10 +68,9 @@ impl PdfSession {
         Self::create_as(doc, password, crate::identity::of(doc))
     }
 
-    /// [`PdfSession::create`] under the document id `doc_id`; the id the file carries wins
-    /// ([`crate::identity`]).
+    /// [`PdfSession::create`] under the document id `doc_id` (a file carries none,
+    /// [`crate::identity`]).
     pub fn create_as(doc: &Document, password: Option<&str>, doc_id: DocId) -> Result<Self> {
-        let doc_id = crate::identity::embedded(doc).unwrap_or(doc_id);
         if doc.bytes().is_empty() {
             return Err(kit_err("a document made in memory has no base file to replicate; save it first"));
         }
@@ -530,8 +529,7 @@ impl PdfSession {
         if !doc.is_modified() && crate::write::same_trailer(doc.trailer(), pristine.trailer()) {
             return Ok(doc.bytes().as_ref().clone());
         }
-        let opts = kition_pdf_cos::SaveOptions { doc_id: crate::identity::to_write(&doc, self.doc_id()), ..Default::default() };
-        kition_pdf_cos::write_incremental(&doc, &opts).map_err(kit_err)
+        kition_pdf_cos::write_incremental(&doc, &kition_pdf_cos::SaveOptions::default()).map_err(kit_err)
     }
 
     pub fn export_changes(&self, since: &Version) -> Result<Vec<u8>> {

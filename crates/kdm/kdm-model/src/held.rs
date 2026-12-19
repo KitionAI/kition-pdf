@@ -6,8 +6,8 @@
 //! base itself (and the view has no edits), or when it is the base with appended updates
 //! whose objects are exactly the view's edits: the base's objects by number, the added ones by
 //! where the edited objects reference them (a numbering found while comparing), the document
-//! information dictionary compared without what a save stamps (`/ModDate`, and the document id
-//! when the file carried none, [`crate::identity`]), and streams without `/Length`.
+//! information dictionary compared without what a save stamps (`/ModDate`, and the document id an
+//! older build wrote, which a save drops), and streams without `/Length`.
 //!
 //! A false negative is safe (the file then wins, recorded onto the KDM state); only a match is
 //! taken as "nothing changed".
@@ -15,10 +15,11 @@
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::sync::Arc;
 
-use kition_pdf_cos::{DOC_ID_KEY, Dict, Document, Object, SaveOptions, XrefEntry, generated_file_id};
+use kition_pdf_cos::{Dict, Document, OLD_DOC_ID_KEY, Object, SaveOptions, XrefEntry, generated_file_id};
 
-/// What a save stamps into the information dictionary, beside the view's edits.
-const STAMPED: &[&[u8]] = &[b"ModDate", DOC_ID_KEY];
+/// What a save stamps into the information dictionary, beside the view's edits: `/ModDate`, and the
+/// document id an older build wrote, which a save drops.
+const STAMPED: &[&[u8]] = &[b"ModDate", OLD_DOC_ID_KEY];
 
 /// Most objects compared before giving up (the file then counts as changed).
 const MAX_COMPARED: usize = 200_000;

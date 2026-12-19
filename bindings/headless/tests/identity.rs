@@ -1,10 +1,8 @@
 //! `file.identity` and `file.fork` (Kit Process Protocol section 5.6, KitModel M7a)
-//! through the real `kition-pdf` process. A `.pdf` embeds no KDM state, only its document id: the
-//! kit's first save of a file writes it into the information dictionary (`/KitionDocId`,
-//! `kdm_model::identity`), and opening the file again makes the KDM state under that id. So a PDF
-//! the kit saved carries its identity and a byte copy carries the same one; a fork writes a new
-//! id into the copy (one incremental update) and leaves the source alone. A PDF another program
-//! wrote carries none and forks as the same bytes; a fork never replaces a file.
+//! through the real `kition-pdf` process. A `.pdf` embeds no KDM state and carries no Kition
+//! identity (document-data A1): no save writes a document id into it. So a PDF the kit saved, a
+//! byte copy and a PDF another program wrote carry none, and each forks as the same bytes; a fork
+//! never replaces a file.
 
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
 
@@ -50,23 +48,19 @@ async fn a_pdf_carries_its_identity_and_forks_under_a_new_one() {
     let kit = launch(&dir).await;
     assert!(kit.serves("file.identity"), "{}", kit.capabilities());
 
-    // The file carries the identity the kit's save wrote, and a byte copy carries the same one.
-    let id = kit.identity("Report.pdf", LIMIT).await.unwrap().doc_id;
-    assert!(id.is_some(), "a .pdf the kit saved carries its document id");
-    let mut opened = PdfDocument::open("Report.pdf", &bytes).unwrap();
-    opened.version().unwrap();
-    assert_eq!(opened.doc_id(), id, "opening the file makes its KDM state under that id");
+    // The file the kit saved, and a byte copy, carry no identity.
+    assert_eq!(kit.identity("Report.pdf", LIMIT).await.unwrap().doc_id, None, "a .pdf the kit saved carries no document id");
+    assert!(!String::from_utf8_lossy(&bytes).contains("KitionDocId"));
     std::fs::copy(dir.join("Report.pdf"), dir.join("Copy.pdf")).unwrap();
-    assert_eq!(kit.identity("Copy.pdf", LIMIT).await.unwrap().doc_id, id);
+    assert_eq!(kit.identity("Copy.pdf", LIMIT).await.unwrap().doc_id, None);
 
-    // A fork writes the source's bytes with a new document id to a new file.
+    // A fork is the source's bytes, with no id, in a new file.
     let fork = kit.fork("Report.pdf", "Fork.pdf", LIMIT).await.unwrap();
-    assert!(fork.doc_id.is_some() && fork.doc_id != id, "a fork is a new document");
+    assert_eq!(fork.doc_id, None, "the fork names no document");
     assert_eq!(fork.name, "Fork.pdf");
     assert!(!fork.version.is_empty());
-    assert!(std::fs::read(dir.join("Fork.pdf")).unwrap().starts_with(&bytes), "the fork keeps the source's bytes and appends its id");
+    assert_eq!(std::fs::read(dir.join("Fork.pdf")).unwrap(), bytes, "the fork is the source's bytes");
     assert_eq!(std::fs::read(dir.join("Report.pdf")).unwrap(), bytes, "the source is unchanged");
-    assert_eq!(kit.identity("Fork.pdf", LIMIT).await.unwrap().doc_id, fork.doc_id);
 
     // The fork opens as any PDF, with the source's pages and comment.
     let mut forked = PdfDocument::open("Fork.pdf", &std::fs::read(dir.join("Fork.pdf")).unwrap()).unwrap();
@@ -113,14 +107,15 @@ async fn a_pdf_another_program_wrote_carries_none_until_the_kit_saves_it() {
     assert_eq!(fork.doc_id, None);
     assert_eq!(std::fs::read(dir.join("Fork.pdf")).unwrap(), bytes, "a file without an id forks unchanged");
 
-    // Opening and saving it unchanged writes nothing; the first save with an edit writes its id.
+    // Opening and saving it unchanged writes nothing; a save with an edit writes no id either.
     let mut doc = PdfDocument::open("Plain.pdf", &bytes).unwrap();
     assert_eq!(doc.save(None).unwrap(), bytes, "an unchanged save leaves the file alone");
     doc.execute("comment.add", json!({ "page": 1, "kind": "note", "at": [50, 50], "body": "First" })).unwrap();
     let saved = doc.save(None).unwrap();
     assert!(saved.starts_with(&bytes));
     std::fs::write(dir.join("Plain.pdf"), &saved).unwrap();
-    assert_eq!(kit.identity("Plain.pdf", LIMIT).await.unwrap().doc_id, doc.doc_id());
+    assert!(!String::from_utf8_lossy(&saved).contains("KitionDocId"));
+    assert_eq!(kit.identity("Plain.pdf", LIMIT).await.unwrap().doc_id, None);
     kit.shutdown(Duration::from_secs(5)).await;
     let _ = std::fs::remove_dir_all(dir);
 }

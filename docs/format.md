@@ -32,8 +32,8 @@ the one `Pdf` object (id `pdf`), holds:
   (`crates/kdm/kdm-model/src/projection.rs`) and never reads them back into the file; the object
   model refuses writes to them, and the kit's commands change the PDF instead.
 
-The document id (`KitModel` M7) is in the PDF itself, `/Info /KitionDocId`; a file without one has
-the id its bytes name (a UUID of their SHA-256). The two error codes of a Kition container do not
+A PDF carries no Kition identity (document-data A1): the KDM state's document id (`KitModel` M7)
+is the one the file's bytes name (a UUID of their SHA-256), never written into the file. The two error codes of a Kition container do not
 exist here: a file that does not parse as a PDF is reported as `pdf.unreadable` by the kit's check,
 and there is no newer format version a reader could refuse.
 

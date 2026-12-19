@@ -186,27 +186,18 @@ value):
 
 ### Document identity
 
-A PDF carries its Kition document id (KitModel M7) in a private key of its information
-dictionary, `/Info /KitionDocId` (a text string; `crates/kdm/kdm-model/src/identity.rs`). The
-information dictionary is metadata, which every DocMDP level allows and other programs keep when
-they save; the catalog's `/PieceInfo` would count as a change of the document's structure and
-invalidate a signature, and the trailer's `/ID` changes when other programs save.
+A PDF carries no Kition identity (document-data A1): no save writes a document id into it, and
+the `/Info /KitionDocId` an older build wrote is not read and is dropped whenever a save writes the
+information dictionary (`crates/engine/cos/src/writer.rs`, `OLD_DOC_ID_KEY`).
 
-- The id is written by the kit's first save that writes a revision anyway (the editor's save, a
-  live checkpoint, the headless `model.save`): opening a file, or saving one nothing changed,
-  leaves its bytes alone. A file certified with DocMDP level 1 never gets one. A save keeps the id
-  a file already carries.
-- Opening a file that carries an id makes its KDM state under that id, so a byte copy is the same
-  document. A file without one has the id its bytes name (a version 8 UUID of their SHA-256), so
-  the same file opened twice, in the editor or headless, is the same document and saves the same
-  bytes; the id is kept across KDM state resets. A document the kit creates (New, from images or
-  text) carries a new id from the start.
-- `file.identity` reads it and `file.fork` writes a new one into the copy, as one incremental
-  update (`bindings/headless/src/identity.rs`; the protocol reads an identity as an embedded
-  KDM state, so the kit answers with a KDM state that holds only the id). A file another program wrote
-  carries none and forks as the same bytes.
+- A KDM state made for a file has the id the file's bytes name (a version 8 UUID of their SHA-256,
+  `crates/kdm/kdm-model/src/identity.rs`), so the same file opened twice, in the editor or headless,
+  is the same document; the id is kept across KDM state resets. It is the KDM state's own, never
+  written into the file.
+- `file.identity` answers none and `file.fork` writes the same bytes (`FileIdentity::NotEmbedded`,
+  `bindings/headless/src/main.rs`).
 - A saved file still "holds" its KDM state's view when its information dictionary differs only by
-  what a save stamps (`/ModDate`, the id): `held.rs`.
+  what a save stamps or drops (`/ModDate`, an older build's id): `held.rs`.
 
 ### What a save keeps and what a full rewrite drops
 

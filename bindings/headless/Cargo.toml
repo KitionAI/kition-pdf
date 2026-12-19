@@ -12,11 +12,11 @@ workspace = true
 [dependencies]
 kition-pdf-kit = { path = "../wasm" }
 kition-headless = { workspace = true }
-# file.identity and file.fork: the document id in the PDF's information dictionary.
-kdm-model = { workspace = true }
-kition-kit-server = { workspace = true }
 
 [dev-dependencies]
+# kdm_state.rs, viewer.rs, workspace_only.rs, document_text.rs: the KDM state and the server's types.
+kdm-model = { workspace = true }
+kition-kit-server = { workspace = true }
 # workspace_only.rs makes a PDF with an added picture with the engine, outside the kit.
 kition-pdf-engine = { workspace = true }
 # outside.rs writes a file anew with its objects renumbered, as another program does.

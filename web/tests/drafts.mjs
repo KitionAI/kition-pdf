@@ -1,5 +1,5 @@
 // An agent's draft and a restored version in the editor (Kit UI protocol sections 7d and 7m), through
-// the development host with a KDM state and checkpoints (`?replica=1&checkpoints=1`) on the sample PDF.
+// the development host with a KDM state and checkpoints (`?kdm-state=1&checkpoints=1`) on the sample PDF.
 // The edits are comments: the person adds them with the Sticky note button, the agent on its draft.
 // a. The person comments on page 1; the agent's draft comments on page 2 and is compared (the
 //    comparison names it and the document does not change); the person comments on page 1 again
@@ -81,7 +81,7 @@ const save = async () => {
 let failures = 0
 
 try {
-  await page.goto(`http://127.0.0.1:${server.httpServer.address().port}/dev.html?locale=en-US&replica=1&checkpoints=1`)
+  await page.goto(`http://127.0.0.1:${server.httpServer.address().port}/dev.html?locale=en-US&kdm-state=1&checkpoints=1`)
   await page.waitForFunction(() => document.getElementById('status')?.textContent?.includes(' open in '), null, { timeout: 60000 })
   await openComments()
   const sample = (await shown()).length

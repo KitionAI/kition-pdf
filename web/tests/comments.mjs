@@ -425,19 +425,26 @@ try {
   })
 
   await part('the panel\'s Edit mentions a person', async () => {
+    // The one permission rule (KitCommon CM-C12): a comment's text is its author's to edit, so the
+    // panel offers no Edit on another person's comment (the fixture's note) and the person edits
+    // their own reply.
     await row(fixture.id).click()
     await until(async () => (await pageNumber()) === NOTE.page, 40)
-    await row(fixture.id).getByTestId('pdf-comments-panel-thread-edit').first().click()
+    await step('the panel offers no Edit on another person\'s comment', (await row(fixture.id).getByTestId('pdf-comments-panel-thread-edit').count()) === 0)
+    await row(t1.id).click()
+    await until(async () => (await pageNumber()) === 1, 40)
+    const before = `Thanks @${BO.name} will do`
+    await row(t1.id).getByTestId('pdf-comments-panel-thread-edit').nth(1).click()
     const field = kit.getByTestId('pdf-comments-panel-thread-editor-input')
     await field.waitFor({ timeout: 5000 })
     await page.keyboard.press('End')
     await page.keyboard.type(' ')
     await step('"@" in the panel\'s Edit offers the host\'s people', await mention('pdf-comments-panel-thread-editor', 'love', ADA))
     await kit.getByTestId('pdf-comments-panel-thread-editor-send').click()
-    const body = `${NOTE.contents} @${ADA.name}`
-    await until(async () => (await saying(NOTE.contents))?.comments[0].body === body, 60)
-    const comment = (await saying(NOTE.contents))?.comments[0]
-    await step('the edited comment has its mention', same(norm(comment?.mentions), [mentionOf(ADA, body)]), JSON.stringify(comment))
+    const body = `${before} @${ADA.name}`
+    await until(async () => (await saying(T1))?.comments.some((comment) => comment.body === body), 60)
+    const comment = (await saying(T1))?.comments.find((each) => each.body === body)
+    await step('the edited comment has its mention', same(norm(comment?.mentions), [mentionOf(BO, body), mentionOf(ADA, body)]), JSON.stringify(comment))
     await page.waitForTimeout(500)
     const { notified } = await host()
     await step('the host is told of the person the edit adds', notified.length === 4 && same(notified[3].people, [ADA.id]), JSON.stringify(notified))
@@ -537,10 +544,9 @@ try {
     const saved = savedMentions(Buffer.from(written ?? '', 'base64'))
     const t1Body = before.find((thread) => thread.id === t1.id)?.comments[0]
     const reply = before.find((thread) => thread.id === t1.id)?.comments.find((comment) => comment.body.startsWith('Thanks'))
-    const note = before.find((thread) => thread.id === fixture.id)?.comments[0]
-    const wanted = [t1Body, reply, note].map((comment) => ({ contents: comment?.body, mentions: norm(comment?.mentions) }))
+    const wanted = [t1Body, reply].map((comment) => ({ contents: comment?.body, mentions: norm(comment?.mentions) }))
     const has = (item) => saved.some((entry) => entry.contents === item.contents && same(entry.mentions, item.mentions))
-    await step('saved, each comment that mentions people says "@Name" in /Contents and holds them in /KitionMentions', wanted.every(has) && saved.length === 3, JSON.stringify(saved))
+    await step('saved, each comment that mentions people says "@Name" in /Contents and holds them in /KitionMentions', wanted.every(has) && saved.length === 2, JSON.stringify(saved))
     await step('(setup) the saved mentions are person, name, start and length', saved.every((entry) => entry.mentions.every((item) => typeof item.person === 'string' && typeof item.name === 'string' && Number.isInteger(item.start) && Number.isInteger(item.length))), JSON.stringify(saved))
 
     await openFixture(Buffer.from(written, 'base64'))

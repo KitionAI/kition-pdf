@@ -236,12 +236,11 @@ impl KitModel for PdfModel {
         Ok(kdm_state)
     }
 
-    /// The view saved incrementally on its base (a full rewrite when the view needs one).
-    /// A file that carries no document id yet gets the KDM state's (`identity`).
-    fn export(&self, kdm_state: &KdmState, _name: &str, _blobs: &dyn BlobSource) -> Result<Vec<u8>> {
+    /// The view saved incrementally on its base (a full rewrite when the view needs one). The file
+    /// carries no Kition identity (document-data A1).
+    fn export(&self, _kdm_state: &KdmState, _name: &str, _blobs: &dyn BlobSource) -> Result<Vec<u8>> {
         if self.doc.is_modified() || !write::same_trailer(self.doc.trailer(), self.pristine.trailer()) {
-            let opts = kition_pdf_cos::SaveOptions { doc_id: identity::to_write(&self.doc, kdm_state.doc_id()), ..Default::default() };
-            kition_pdf_cos::write_incremental(&self.doc, &opts).map_err(kit_err)
+            kition_pdf_cos::write_incremental(&self.doc, &kition_pdf_cos::SaveOptions::default()).map_err(kit_err)
         } else {
             Ok(self.doc.bytes().to_vec())
         }

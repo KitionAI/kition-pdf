@@ -27,6 +27,44 @@ pub(crate) fn author_identity(a: &Args) -> Option<String> {
     (!author.is_empty() && author != name).then(|| author.to_owned())
 }
 
+/// What the person a session serves may do with comments, by the host's permission (KitCommon
+/// CM-C12): `edit` writes, replies, resolves, changes only their own comments' text, and deletes or
+/// moves any comment; `comment` the same but deletes and moves only their own (a thread only when
+/// every comment in it is theirs); `view` changes no comment. A PDF's comment commands are its own,
+/// so this kit applies the rule itself ([`Automation::comment_rights`]).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum CommentRole {
+    #[default]
+    Edit,
+    Comment,
+    View,
+}
+
+impl CommentRole {
+    /// The role named `edit`, `comment` or `view`.
+    pub fn parse(name: &str) -> Option<Self> {
+        match name {
+            "edit" => Some(Self::Edit),
+            "comment" => Some(Self::Comment),
+            "view" => Some(Self::View),
+            _ => None,
+        }
+    }
+}
+
+/// The comment commands that change a comment.
+const COMMENT_WRITES: &[&str] = &[
+    "comment.add",
+    "comment.reply",
+    "comment.edit",
+    "comment.delete",
+    "comment.move",
+    "comment.resolve",
+    "comment.setReviewState",
+    "comment.mark",
+    "comment.lock",
+];
+
 pub(crate) fn author_of(a: &Args) -> Result<String> {
     Ok(a.opt_str("name")?.or(a.opt_str("author")?).unwrap_or_default().to_string())
 }
@@ -1145,6 +1183,55 @@ fn with_mentions(edit: Edit, mentions: Vec<CommentMention>) -> Edit {
 /// Whether a review state closes a thread (`comment.list`'s `resolved`).
 fn resolves(state: ReviewState) -> bool {
     !matches!(state, ReviewState::None)
+}
+
+impl Automation {
+    /// Refuses the comment command `command` when the session's [`CommentRole`] does not allow it
+    /// (KitCommon CM-C12): every comment write for `view`; for `comment`, an edit, delete or move of
+    /// a comment that is not the caller's (a thread's delete and move: every comment in it); and for
+    /// anyone who names themselves (`author`, `name`), a change of another person's comment text.
+    /// A comment is the caller's by the identity the file holds beside its name (`author`), else by
+    /// its name (`name`, or `author` when the comment holds a name alone).
+    pub(crate) fn comment_rights(&self, command: &str, a: &Args) -> Result<()> {
+        if !COMMENT_WRITES.contains(&command) {
+            return Ok(());
+        }
+        let role = self.comment_role;
+        if role == CommentRole::View {
+            return Err(ToolError::InvalidArgs(format!("read-only: {command}: the person may only view this document's comments")));
+        }
+        let given = |key: &str| a.opt_str(key).ok().flatten().filter(|value| !value.is_empty());
+        let (who, name) = (given("author"), given("name"));
+        let text = command == "comment.edit" && (a.0.get("body").is_some() || a.0.get("mentions").is_some());
+        let own_only = match command {
+            "comment.edit" => role == CommentRole::Comment || (text && (who.is_some() || name.is_some())),
+            "comment.delete" | "comment.move" => role == CommentRole::Comment,
+            _ => false,
+        };
+        if !own_only {
+            return Ok(());
+        }
+        let all = self.comments(a)?;
+        let reply = a.opt_str("comment")?.filter(|c| Some(*c) != a.opt_str("id").ok().flatten());
+        let targets: Vec<&Annotation> = if command == "comment.edit" || reply.is_some() {
+            let (page, index) = self.comment_in_thread(a)?;
+            all.iter().filter(|c| c.page == page && c.index == index).collect()
+        } else {
+            let (page, index) = self.comment_target(a)?;
+            let root = all.iter().find(|c| c.page == page && c.index == index);
+            let root_name = root.and_then(|c| c.name.clone());
+            root.into_iter().chain(all.iter().filter(|c| root_name.as_deref().is_some_and(|root| descends_from(&all, c, root)))).collect()
+        };
+        let own = |c: &Annotation| match c.author_id.as_deref().filter(|id| !id.is_empty()) {
+            Some(id) => who == Some(id),
+            None => c.author.as_deref().is_some_and(|author| name == Some(author) || who == Some(author)),
+        };
+        if targets.iter().all(|c| own(c)) {
+            return Ok(());
+        }
+        let what = if text { "its text is changed only by its author" } else { "only its author changes it" };
+        Err(ToolError::InvalidArgs(format!("invalid-params: {command}: {what} (KitCommon CM-C12)")))
+    }
 }
 
 /// Whether `reply` is under the comment whose `/NM` is `root`, at any depth.

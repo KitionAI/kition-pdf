@@ -81,7 +81,7 @@ function outsideChange(bytes) {
 }
 
 try {
-  await page.goto(`${origin}/dev.html?replica=1`)
+  await page.goto(`${origin}/dev.html?kdm-state=1`)
   await page.waitForFunction(() => document.getElementById('status')?.textContent?.includes(' open in '), null, { timeout: 60000 })
   const kit = page.frameLocator('#kit')
   await until(async () => Array.isArray(await titles()))

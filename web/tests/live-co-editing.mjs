@@ -5,7 +5,7 @@ import { openHand, FILE } from './hand/harness.mjs'
 import { handPdf, MARKS } from './hand/fixture.mjs'
 
 const which = process.argv[2] ?? 'chromium'
-const h = await openHand('live-co-editing', which, { query: 'locale=en-US&replica=1&live=1&presence=1&leases=1&checkpoints=1' })
+const h = await openHand('live-co-editing', which, { query: 'locale=en-US&kdm-state=1&live=1&presence=1&leases=1&checkpoints=1' })
 const { page, kit, frame } = h
 const schema = parseSchema(JSON.parse(await readFile(new URL('../../crates/kdm/kdm-model/model/schema.json', import.meta.url))))
 const ada = { name: 'Ada', principal: 'peer-ada', color: '#bd4776' }

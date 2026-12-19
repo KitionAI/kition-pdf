@@ -81,44 +81,24 @@ pub struct Link {
     pub(crate) undo_steps: Vec<u32>,
     /// The same for the redo steps (beside `Editor::redo`).
     pub(crate) redo_steps: Vec<u32>,
-    /// The document id when there is no KDM state: the one the file carries, or the one the
-    /// KDM state had before a reset (a KDM state made again keeps it).
+    /// The document id when there is no KDM state: the one the KDM state had before a reset (a KDM
+    /// state made again keeps it). A file carries none (document-data A1).
     pub(crate) identity: Option<KdmDocId>,
-    /// The bytes of the file the document was read from: a file that carries no id has the one
-    /// they name ([`kdm_model::identity::from_content`]), worked out when first asked for.
+    /// The bytes of the file the document was read from: the document has the id they name
+    /// ([`kdm_model::identity::from_content`]), worked out when first asked for.
     source: Option<Arc<Vec<u8>>>,
     content_id: std::sync::OnceLock<KdmDocId>,
 }
 
 impl Link {
     pub(crate) fn new(cos: Option<&kition_pdf_cos::Document>) -> Self {
-        Self {
-            synced: cos.cloned(),
-            identity: cos.and_then(kdm_model::identity::embedded),
-            source: cos.map(|cos| cos.bytes().clone()),
-            ..Self::default()
-        }
+        Self { synced: cos.cloned(), source: cos.map(|cos| cos.bytes().clone()), ..Self::default() }
     }
 
-    /// The document id: the KDM state's, else the one it had or the file carries, else the one the
-    /// file's bytes name (the same file opened twice is the same document until a save writes it).
-    pub(crate) fn doc_id(&self) -> Option<KdmDocId> {
-        self.kdm.as_ref().map(PdfSession::doc_id).or_else(|| self.file_identity())
-    }
-
-    /// The id the document had or the file carries, else the one the file's bytes name.
+    /// The id the document had, else the one the file's bytes name (the same file opened twice is
+    /// the same document).
     fn file_identity(&self) -> Option<KdmDocId> {
         self.identity.or_else(|| self.source.as_ref().map(|bytes| *self.content_id.get_or_init(|| kdm_model::identity::from_content(bytes))))
-    }
-
-    /// What a save writes as the file's document id (`SaveOptions::doc_id`), when `cos` carries
-    /// none yet and may carry one ([`kdm_model::identity`]): this document's id, or a new one
-    /// for a document that has none yet (a KDM state made later takes the one the file carries).
-    pub(crate) fn doc_id_to_write(&self, cos: &kition_pdf_cos::Document) -> Option<String> {
-        if kition_pdf_cos::info_doc_id(cos).is_some() || !kdm_model::identity::may_carry(cos) {
-            return None;
-        }
-        Some(self.doc_id().unwrap_or_default().to_string())
     }
 
     /// The KDM state, made now from what it last saw if there is none yet.

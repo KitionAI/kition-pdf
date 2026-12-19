@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- A PDF carries no Kition identity: no save writes `/Info /KitionDocId`, and one an older file holds is not read and is dropped when a save writes the information dictionary. `file.identity` answers none and `file.fork` writes the same bytes; a KDM state made for a file has the id its bytes name.
+- One comment permission rule (KitCommon CM-C12) in the kit's own comment commands, by the person's role (`setCommentRole`: edit, comment, view): a commenter edits, deletes and moves only their own comments (a thread only when every comment in it is theirs), anyone who names themselves changes only their own comments' text, and one who may only view changes none. `comment.edit`, `comment.delete` and `comment.move` take `author` and `name`. The comments panel's own `canEdit`/`canDelete` are gone (the SDK's default applies).
+- The development host is opened with `?kdm-state=1` (was `?replica=1`); the test host no longer sends `othersReadOnly`.
+
 ## 0.2.6
 
 - Changes since 0.2.5.

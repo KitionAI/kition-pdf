@@ -2903,11 +2903,7 @@ impl Session {
         if !editor.cos.is_modified() {
             return Ok(editor.cos.bytes().clone());
         }
-        let opts = SaveOptions {
-            mod_date: editor.edited.map(kition_pdf_cos::pdf_date),
-            doc_id: doc.link.doc_id_to_write(&editor.cos),
-            ..SaveOptions::default()
-        };
+        let opts = SaveOptions { mod_date: editor.edited.map(kition_pdf_cos::pdf_date), ..SaveOptions::default() };
         guard(|| write_incremental(&editor.cos, &opts)).map_err(EditError::Write)?.map(Arc::new).map_err(|e| EditError::Write(e.to_string()))
     }
 
@@ -2919,11 +2915,7 @@ impl Session {
             return Err(EditError::Signed);
         }
         let editor = doc.editor.as_ref().ok_or_else(|| EditError::ReadOnly(doc.read_only_reason.clone().unwrap_or_default()))?;
-        let opts = SaveOptions {
-            mod_date: editor.edited.map(kition_pdf_cos::pdf_date),
-            doc_id: doc.link.doc_id_to_write(&editor.cos),
-            ..SaveOptions::default()
-        };
+        let opts = SaveOptions { mod_date: editor.edited.map(kition_pdf_cos::pdf_date), ..SaveOptions::default() };
         guard(|| write_full(&editor.cos, &opts)).map_err(EditError::Write)?.map(Arc::new).map_err(|e| EditError::Write(e.to_string()))
     }
 
@@ -3372,12 +3364,8 @@ impl Session {
     }
 
     fn write_new(&self, doc: &kition_pdf_cos::Document) -> Result<Arc<Vec<u8>>, EditError> {
-        // A new document is one of its own from the start: it carries a new document id.
-        let opts = SaveOptions {
-            mod_date: self.now().map(kition_pdf_cos::pdf_date),
-            doc_id: Some(kdm_model::kition_kit::kdm::DocId::new().to_string()),
-            ..SaveOptions::default()
-        };
+        // A new document carries no Kition identity (document-data A1).
+        let opts = SaveOptions { mod_date: self.now().map(kition_pdf_cos::pdf_date), ..SaveOptions::default() };
         write_full(doc, &opts).map(Arc::new).map_err(|e| EditError::Write(e.to_string()))
     }
 

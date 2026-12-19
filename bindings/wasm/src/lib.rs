@@ -1166,6 +1166,14 @@ impl PdfDocument {
         Ok(out)
     }
 
+    /// What the person this document is open for may do with comments: `edit`, `comment` or `view`
+    /// (KitCommon CM-C12); the comment commands apply the one rule by it.
+    pub fn set_comment_role(&mut self, role: &str) -> Result<(), String> {
+        let role = kition_pdf_automation::CommentRole::parse(role).ok_or_else(|| format!("unknown comment role {role:?}: edit, comment or view"))?;
+        self.auto.set_comment_role(role);
+        Ok(())
+    }
+
     /// The canvas around the pages in `#rrggbb` (the editor's canvas color).
     pub fn set_backdrop(&mut self, color: &str) -> Result<(), String> {
         let hex = color.trim().trim_start_matches('#');
@@ -1220,6 +1228,13 @@ pub mod web {
 
     #[wasm_bindgen(js_class = "PdfDocument", wasm_bindgen = kition_kit::wasm_bindgen)]
     impl WebDocument {
+        /// What the person may do with comments (`edit`, `comment`, `view`), which the editor sets
+        /// when the document opens (KitCommon CM-C12).
+        #[wasm_bindgen(js_name = setCommentRole)]
+        pub fn set_comment_role(&mut self, role: &str) -> Result<(), JsError> {
+            self.0.set_comment_role(role).map_err(error)
+        }
+
         /// The canvas around the pages in `#rrggbb` (the editor's canvas color).
         #[wasm_bindgen(js_name = setBackdrop)]
         pub fn set_backdrop(&mut self, color: &str) -> Result<(), JsError> {

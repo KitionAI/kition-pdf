@@ -15,6 +15,7 @@
 
 mod a11y;
 mod comments;
+pub use comments::CommentRole;
 mod content;
 mod conventions;
 mod find;
@@ -128,6 +129,8 @@ pub struct Automation {
     texts: HashMap<DocId, TextCache>,
     /// Each document's search in the find bar (`edit.find`).
     finds: HashMap<DocId, find::FindState>,
+    /// What the person this session serves may do with comments (KitCommon CM-C12).
+    comment_role: CommentRole,
 }
 
 impl Default for Automation {
@@ -138,7 +141,22 @@ impl Default for Automation {
 
 impl Automation {
     pub fn new() -> Self {
-        Self { session: Session::new(), root: None, renderers: HashMap::new(), texts: HashMap::new(), finds: HashMap::new() }
+        Self {
+            session: Session::new(),
+            root: None,
+            renderers: HashMap::new(),
+            texts: HashMap::new(),
+            finds: HashMap::new(),
+            comment_role: CommentRole::default(),
+        }
+    }
+
+    /// What the person this session serves may do with comments: `edit` (the default, as for a
+    /// headless session, which the host opens only for one who may edit), `comment` or `view`, as
+    /// the host's permission says (the editor sets it when a document opens, `setCommentRole`).
+    /// The comment commands apply the one rule by it (KitCommon CM-C12, [`CommentRole`]).
+    pub fn set_comment_role(&mut self, role: CommentRole) {
+        self.comment_role = role;
     }
 
     /// Confine every path the tools read or write to `root` (relative paths resolve inside it).
@@ -202,6 +220,7 @@ impl Automation {
             return Err(hosted_refusal(name));
         }
         let a = Args(args);
+        self.comment_rights(name, &a)?;
         // The comments this tool writes are by the person the host names (CM-C5): `author` is
         // their identity when `name` gives their display name too.
         let author = comments::author_identity(&a);

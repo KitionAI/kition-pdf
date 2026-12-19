@@ -114,6 +114,17 @@ fn color_or_none(what: &str) -> Value {
 }
 
 /// Properties that pick one comment thread: its `id` (from comment.list).
+/// Who runs a comment command that changes a comment, as the host names them (KitCommon CM-C12):
+/// the editor passes them so the one permission rule applies.
+fn caller_author() -> Value {
+    json!({ "type": "string", "description": "Who changes the comment: their identity as the host names people. A person who may only comment changes only their own comments, and anyone who names themselves changes only their own comments' text." })
+}
+
+/// The display name of who runs a comment command that changes a comment ([`caller_author`]).
+fn caller_name() -> Value {
+    json!({ "type": "string", "description": "Who changes the comment: their display name, which a comment without an identity is matched by." })
+}
+
 fn comment_ref(mut extra: Value) -> Value {
     if let Some(props) = extra.as_object_mut() {
         props.insert("doc".into(), doc());
@@ -903,11 +914,13 @@ pub fn tools() -> Vec<ToolDef> {
                 "width": { "type": "number", "unit": "pt", "minimum": 0 },
                 "fill": color_or_none("Interior colour of a rectangle, oval or polygon"),
                 "frame": rect_param("Move/resize the comment."),
+                "author": caller_author(),
+                "name": caller_name(),
             })),
             &["doc", "id"],
         )),
         t("comment.move", "Move a comment", "Move a thread's annotation so the top-left of its rectangle is at anchor.point {x, y} (points from the top-left of the displayed page). A thread stays on its page: anchor.page, when given, is its page. Undoable.").with(schema(
-            comment_ref(json!({ "anchor": anchor() })),
+            comment_ref(json!({ "anchor": anchor(), "author": caller_author(), "name": caller_name() })),
             &["doc", "id", "anchor"],
         )),
         t("comment.goto", "Go to a comment", "The thread with this id, as comment.list answers it, to show its anchor and select it.").ro().with(schema(comment_ref(json!({})), &["doc", "id"])),
@@ -921,7 +934,14 @@ pub fn tools() -> Vec<ToolDef> {
             .ro().with(schema(comment_ref(json!({ "layer": { "type": "string", "enum": ["background", "image"], "default": "background" }, "dpi": { "type": "number", "minimum": 1, "maximum": 600, "default": 96 } })), &["doc", "id"])),
         t("comment.delete", "Delete a comment", "Delete a thread with its pop-up and replies, or, with `comment`, one reply of it (with the replies to that reply). Undoable.")
             .destructive()
-            .with(schema(comment_ref(json!({ "comment": { "type": "string", "description": "One reply of the thread (its id in comment.list's comments). Default: the whole thread." } })), &["doc", "id"])),
+            .with(schema(
+                comment_ref(json!({
+                    "comment": { "type": "string", "description": "One reply of the thread (its id in comment.list's comments). Default: the whole thread." },
+                    "author": caller_author(),
+                    "name": caller_name(),
+                })),
+                &["doc", "id"],
+            )),
         t(
             "file.protect",
             "Protect with passwords",

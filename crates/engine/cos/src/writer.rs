@@ -141,9 +141,6 @@ fn write_indirect(num: u32, generation: u16, o: &Object, out: &mut Vec<u8>) {
 pub struct SaveOptions {
     /// Replace or add `/Info /ModDate` with this PDF date string (e.g. from `pdf_date`).
     pub mod_date: Option<String>,
-    /// The document id to write as `/Info /KitionDocId` ([`DOC_ID_KEY`]) when the document
-    /// carries none yet; one it carries is kept.
-    pub doc_id: Option<String>,
     /// Seed for a new file identifier when the document has none (deterministic in tests).
     pub id_seed: u64,
     /// Full saves: pack non-stream objects into compressed object streams with a cross-reference
@@ -153,7 +150,7 @@ pub struct SaveOptions {
 
 impl Default for SaveOptions {
     fn default() -> Self {
-        Self { mod_date: None, doc_id: None, id_seed: 0x5052_494E_5443_5241, object_streams: true }
+        Self { mod_date: None, id_seed: 0x5052_494E_5443_5241, object_streams: true }
     }
 }
 
@@ -536,46 +533,26 @@ fn write_xref_stream(out: &mut Vec<u8>, base: u64, trailer: &mut Dict, mut rows:
     trailer.set(b"Size".to_vec(), Object::Int(num as i64 + 1));
 }
 
-/// The private key of the document information dictionary that holds the Kition document id a
-/// file carries (ISO 32000-2 §14.3.3 allows keys of one's own there): a PDF text string.
-pub const DOC_ID_KEY: &[u8] = b"KitionDocId";
+/// The private key of the information dictionary in which older builds wrote a Kition document id.
+/// A PDF carries no Kition identity (document-data A1): the key is not read, nor written, and a
+/// save that writes the information dictionary drops it.
+pub const OLD_DOC_ID_KEY: &[u8] = b"KitionDocId";
 
-/// The document id the file carries in its information dictionary ([`DOC_ID_KEY`]), if any.
-pub fn info_doc_id(doc: &Document) -> Option<String> {
-    let info = doc.trailer().get(b"Info").cloned()?;
-    let info = doc.resolve(&info);
-    let id = info.as_dict()?.get(DOC_ID_KEY)?;
-    let id = doc.resolve(id);
-    let text = std::str::from_utf8(&id.as_string()?.bytes).ok()?.trim().to_owned();
-    (!text.is_empty()).then_some(text)
-}
-
-/// Writes what a save stamps into the information dictionary: `/ModDate`, and the document id
-/// when the file carries none yet.
+/// Writes what a save stamps into the information dictionary: `/ModDate`, dropping the document id
+/// an older build wrote there ([`OLD_DOC_ID_KEY`]).
 fn stamp_info(doc: &mut Document, opts: &SaveOptions) {
-    let mut entries: Vec<(&[u8], Object)> = Vec::new();
-    if let Some(date) = &opts.mod_date {
-        entries.push((b"ModDate", Object::String(PdfString::literal(date.as_bytes().to_vec()))));
-    }
-    if let Some(id) = opts.doc_id.as_ref().filter(|_| info_doc_id(doc).is_none()) {
-        entries.push((DOC_ID_KEY, Object::String(PdfString::literal(id.as_bytes().to_vec()))));
-    }
-    if entries.is_empty() {
-        return;
-    }
+    let Some(date) = &opts.mod_date else { return };
+    let value = Object::String(PdfString::literal(date.as_bytes().to_vec()));
     match doc.trailer().get(b"Info").cloned() {
         Some(Object::Ref(r)) => {
             let _ = doc.update_dict(r, |d| {
-                for (key, value) in &entries {
-                    d.set(key.to_vec(), value.clone());
-                }
+                d.set(b"ModDate".to_vec(), value.clone());
+                d.remove(OLD_DOC_ID_KEY);
             });
         }
         _ => {
             let mut info = Dict::new();
-            for (key, value) in entries {
-                info.set(key.to_vec(), value);
-            }
+            info.set(b"ModDate".to_vec(), value);
             let r = doc.add(info);
             doc.trailer_mut().set(b"Info".to_vec(), Object::Ref(r));
         }

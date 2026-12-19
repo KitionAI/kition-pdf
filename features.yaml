@@ -31,11 +31,11 @@ features:
     cases: [pdf.document-text/pages-in-reading-order]
     since: "2026-11-17"
   - id: pdf.document-identity
-    title: "A host reads the document id a .pdf carries (/Info /KitionDocId, written by the kit's first save) and forks it under a new one (file.identity, file.fork; Kit Process Protocol 5.6)"
+    title: "A .pdf carries no Kition identity: file.identity answers none and file.fork writes the same bytes (Kit Process Protocol 5.6); no save writes /Info /KitionDocId"
     dimension: [platform, data-safety]
     priority: P1
     status: has
-    paths: [bindings/headless/src/main.rs, bindings/headless/src/identity.rs, bindings/headless/tests/identity.rs, crates/kdm/kdm-model/src/identity.rs, crates/engine/cos/src/writer.rs, kit.json]
+    paths: [bindings/headless/src/main.rs, bindings/headless/tests/identity.rs, crates/kdm/kdm-model/src/identity.rs, crates/engine/cos/src/writer.rs, kit.json]
     cases: [pdf.document-identity/info-doc-id]
     since: "2026-11-20"
   - id: pdf.agent.premises
