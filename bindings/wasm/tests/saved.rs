@@ -56,7 +56,8 @@ fn fixtures() -> Vec<(String, Vec<u8>)> {
 
 /// Representative writes: a property, a move, a structural write, a creation of each kind, a value.
 /// A comment thread is written `comment:<page>/<place in /Annots>` and `moveBy` is a move by an
-/// offset from where it is; [`resolved`] turns them into the thread's id and `comment.move`'s point.
+/// offset from where it is; [`resolved`] turns them into the thread's id (and a text edit's author)
+/// and `comment.move`'s point.
 fn writes() -> Vec<(&'static str, Value)> {
     vec![
         ("comment.add", json!({ "page": 1, "kind": "note", "at": [123.456, 77.7], "body": "added" })),
@@ -88,6 +89,10 @@ fn resolved(doc: &mut PdfDocument, params: &Value) -> Option<Value> {
     let listed = doc.execute("comment.list", json!({ "page": page })).ok()?;
     let thread = listed["threads"].as_array()?.iter().find(|thread| thread["index"] == index)?.clone();
     params["id"] = thread["id"].clone();
+    // A comment's text is changed by its author (KitCommon CM-C12): the edit names them.
+    if params.get("body").is_some() && params.get("author").is_none() && thread["comments"][0]["author"].is_string() {
+        params["author"] = thread["comments"][0]["author"].clone();
+    }
     if let Some(by) = params.as_object_mut().unwrap().remove("moveBy") {
         let (x, y) = (thread["frame"]["x"].as_f64()? + by[0].as_f64()?, thread["frame"]["y"].as_f64()? + by[1].as_f64()?);
         params["anchor"] = json!({ "point": { "x": x, "y": y } });

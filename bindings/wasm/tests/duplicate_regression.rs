@@ -8,7 +8,7 @@ use serde_json::json;
 #[test]
 fn duplicated_pages_store_fresh_annotation_names() {
     let mut pdf = PdfDocument::create("copy.pdf", 612, 792).unwrap();
-    pdf.execute("comment.add", json!({"page": 1, "kind": "note", "at": [100, 100], "body": "original"})).unwrap();
+    pdf.execute("comment.add", json!({"page": 1, "kind": "note", "at": [100, 100], "body": "original", "author": "Ada"})).unwrap();
     let parent = pdf.execute("comment.list", json!({})).unwrap()["threads"][0]["id"].clone();
     pdf.execute("comment.reply", json!({"id": parent, "body": "reply"})).unwrap();
     pdf.execute("page.duplicate", json!({"pages": [1]})).unwrap();
@@ -40,7 +40,7 @@ fn duplicated_pages_store_fresh_annotation_names() {
         assert_eq!(json!(page + 1), thread["page"]);
         assert_eq!(thread["comments"][1]["body"], "reply");
     }
-    reopened.execute("comment.edit", json!({"id": parent, "body": "changed original"})).unwrap();
+    reopened.execute("comment.edit", json!({"id": parent, "body": "changed original", "author": "Ada"})).unwrap();
     let comments = reopened.execute("comment.list", json!({"page": 2})).unwrap();
     assert!(comments["threads"].as_array().unwrap().iter().any(|c| c["comments"][0]["body"] == "original"));
 }

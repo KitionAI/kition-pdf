@@ -38,11 +38,15 @@ fn reopen(doc: &mut PdfDocument, seq: u64) -> PdfDocument {
     peer
 }
 
+/// Who writes the notes [`pair`] makes and changes their text ([`edit`]; KitCommon CM-C12: only a
+/// comment's author changes its text).
+const AUTHOR: &str = "Ann";
+
 fn pair() -> Vec<PdfDocument> {
     let mut original = PdfDocument::create("test.pdf", 600, 800).unwrap();
     original.execute("page.insertBlank", json!({"at":2})).unwrap();
     for page in [1, 2] {
-        original.execute("comment.add", json!({"page":page,"kind":"note","at":[45,60],"body":format!("n{page}")})).unwrap();
+        original.execute("comment.add", json!({"page":page,"kind":"note","at":[45,60],"body":format!("n{page}"),"author":AUTHOR})).unwrap();
     }
     let mut doc = PdfDocument::open("test.pdf", &original.save(None).unwrap()).unwrap();
     let peer = reopen(&mut doc, 0);
@@ -60,7 +64,7 @@ fn bodies(doc: &mut PdfDocument) -> Vec<(String, String)> {
         .collect()
 }
 fn edit(doc: &mut PdfDocument, id: &str, text: &str) {
-    doc.execute("comment.edit", json!({"id":id,"body":text})).unwrap();
+    doc.execute("comment.edit", json!({"id":id,"body":text,"author":AUTHOR})).unwrap();
 }
 
 #[test]

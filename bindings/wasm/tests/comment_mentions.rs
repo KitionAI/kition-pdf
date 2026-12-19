@@ -40,9 +40,13 @@ fn mentions_of(doc: &mut PdfDocument, body: &str) -> Value {
     all.iter().find(|(b, _)| b == body).map(|(_, m)| m.clone()).unwrap_or_else(|| panic!("no comment {body:?} in {all:?}"))
 }
 
+/// Who writes and changes the comments these tests edit.
+const ME: &str = "Ann";
+
 /// A note with `body` and `mentions` (none when `null`) on page 1; answers the thread's id.
 fn note(doc: &mut PdfDocument, body: &str, mentions: Value) -> Value {
-    let mut params = json!({ "page": 1, "kind": "note", "at": [100, 100], "body": body });
+    // Written as Ann, who changes its text (the caller's own comment, KitCommon CM-C12).
+    let mut params = json!({ "page": 1, "kind": "note", "at": [100, 100], "body": body, "author": ME });
     if !mentions.is_null() {
         params["mentions"] = mentions;
     }
@@ -134,7 +138,7 @@ fn a_mention_the_body_does_not_say_is_refused() {
         let attempts = [
             ("comment.add", json!({ "page": 1, "kind": "note", "at": [100, 300], "body": body, "mentions": mentions })),
             ("comment.reply", json!({ "id": thread, "body": body, "mentions": mentions })),
-            ("comment.edit", json!({ "id": thread, "body": body, "mentions": mentions })),
+            ("comment.edit", json!({ "id": thread, "author": ME, "body": body, "mentions": mentions })),
         ];
         for (command, params) in attempts {
             let error = doc.execute(command, params).expect_err(&format!("{command} takes a mention {why}"));
@@ -143,8 +147,11 @@ fn a_mention_the_body_does_not_say_is_refused() {
         }
     }
     // The same mentions where the body says them are taken.
-    doc.execute("comment.edit", json!({ "id": thread, "body": body, "mentions": [mention("user:ada", "Ada", 3), mention("user:bo", "Bo", 12)] }))
-        .unwrap();
+    doc.execute(
+        "comment.edit",
+        json!({ "id": thread, "author": ME, "body": body, "mentions": [mention("user:ada", "Ada", 3), mention("user:bo", "Bo", 12)] }),
+    )
+    .unwrap();
     assert_eq!(mentions_of(&mut doc, body), json!([mention("user:ada", "Ada", 3), mention("user:bo", "Bo", 12)]));
 }
 
@@ -159,37 +166,38 @@ fn an_edit_replaces_the_mentions_it_gives_and_keeps_those_its_text_leaves_alone(
     );
 
     // Without `mentions`: a mention the change does not touch stays, moved with the text.
-    doc.execute("comment.edit", json!({ "id": thread, "body": "Hello @Ada and @Bo" })).unwrap();
+    doc.execute("comment.edit", json!({ "id": thread, "author": ME, "body": "Hello @Ada and @Bo" })).unwrap();
     assert_eq!(mentions_of(&mut doc, "Hello @Ada and @Bo"), json!([mention("user:ada", "Ada", 6), mention("user:bo", "Bo", 15)]));
     // One the change touches goes.
-    doc.execute("comment.edit", json!({ "id": thread, "body": "Hello @Ann and @Bo" })).unwrap();
+    doc.execute("comment.edit", json!({ "id": thread, "author": ME, "body": "Hello @Ann and @Bo" })).unwrap();
     assert_eq!(mentions_of(&mut doc, "Hello @Ann and @Bo"), json!([mention("user:bo", "Bo", 15)]));
     // A change of another member (the colour) keeps them.
-    doc.execute("comment.edit", json!({ "id": thread, "color": { "rgb": "#FF0000" } })).unwrap();
+    doc.execute("comment.edit", json!({ "id": thread, "author": ME, "color": { "rgb": "#FF0000" } })).unwrap();
     assert_eq!(mentions_of(&mut doc, "Hello @Ann and @Bo"), json!([mention("user:bo", "Bo", 15)]));
 
     // With `mentions`: they replace the comment's, with or without a new body.
-    doc.execute("comment.edit", json!({ "id": thread, "mentions": [mention("user:ann", "Ann", 6)] })).unwrap();
+    doc.execute("comment.edit", json!({ "id": thread, "author": ME, "mentions": [mention("user:ann", "Ann", 6)] })).unwrap();
     assert_eq!(mentions_of(&mut doc, "Hello @Ann and @Bo"), json!([mention("user:ann", "Ann", 6)]));
     doc.execute(
         "comment.edit",
-        json!({ "id": thread, "body": "Hello @Ann and @Bo", "mentions": [mention("user:ann", "Ann", 6), mention("user:bo", "Bo", 15)] }),
+        json!({ "id": thread, "author": ME, "body": "Hello @Ann and @Bo", "mentions": [mention("user:ann", "Ann", 6), mention("user:bo", "Bo", 15)] }),
     )
     .unwrap();
     assert_eq!(mentions_of(&mut doc, "Hello @Ann and @Bo"), json!([mention("user:ann", "Ann", 6), mention("user:bo", "Bo", 15)]));
     // `[]` removes them all: the list leaves the member out.
-    doc.execute("comment.edit", json!({ "id": thread, "mentions": [] })).unwrap();
+    doc.execute("comment.edit", json!({ "id": thread, "author": ME, "mentions": [] })).unwrap();
     assert_eq!(mentions_of(&mut doc, "Hello @Ann and @Bo"), Value::Null);
     // One undo step takes back an edit of the text and its mentions together.
-    doc.execute("comment.edit", json!({ "id": thread, "body": "Hey @Cy", "mentions": [mention("user:cy", "Cy", 4)] })).unwrap();
+    doc.execute("comment.edit", json!({ "id": thread, "author": ME, "body": "Hey @Cy", "mentions": [mention("user:cy", "Cy", 4)] })).unwrap();
     assert_eq!(mentions_of(&mut doc, "Hey @Cy"), json!([mention("user:cy", "Cy", 4)]));
     doc.execute("edit.undo", json!({})).unwrap();
     assert_eq!(mentions_of(&mut doc, "Hello @Ann and @Bo"), Value::Null);
 
     // A reply's mentions follow its own edits.
-    let reply = doc.execute("comment.reply", json!({ "id": thread, "body": "Ask @Dee", "mentions": [mention("user:dee", "Dee", 4)] })).unwrap();
+    let reply =
+        doc.execute("comment.reply", json!({ "id": thread, "author": ME, "body": "Ask @Dee", "mentions": [mention("user:dee", "Dee", 4)] })).unwrap();
     let reply = reply["comment"]["id"].clone();
-    doc.execute("comment.edit", json!({ "id": thread, "comment": reply, "body": "Please ask @Dee" })).unwrap();
+    doc.execute("comment.edit", json!({ "id": thread, "author": ME, "comment": reply, "body": "Please ask @Dee" })).unwrap();
     assert_eq!(mentions_of(&mut doc, "Please ask @Dee"), json!([mention("user:dee", "Dee", 11)]));
 }
 
