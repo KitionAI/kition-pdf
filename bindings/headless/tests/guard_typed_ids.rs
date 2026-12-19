@@ -28,7 +28,8 @@ use serde_json::{Value, json};
 /// What the families' writes and changes are built from: the fixture as the agent observed it.
 struct Seen {
     objects: Projection,
-    /// The editor's comment ids, by page (from 1): the first thread on each page.
+    /// The annotation ids of the first thread on each page, by page (from 1); a colleague's step
+    /// names the thread by it (`common::as_editor`).
     comments: Vec<String>,
     /// The editor's link places, by page.
     links: Vec<Value>,
@@ -349,7 +350,9 @@ fn seen(bytes: &[u8]) -> Seen {
     let mut links = Vec::new();
     for page in 1..=4u64 {
         let threads = doc.execute("comment.list", json!({ "page": page })).unwrap();
-        comments.push(threads["threads"][0]["id"].as_str().unwrap().to_owned());
+        // The thread's annotation: comment.list names the thread `thread:<its id>`.
+        let thread = threads["threads"][0]["id"].as_str().unwrap();
+        comments.push(thread.strip_prefix("thread:").unwrap_or_else(|| panic!("a thread's id: {thread}")).to_owned());
         let all = doc.execute("link.list", json!({})).unwrap();
         links.push(all["links"].as_array().unwrap().iter().find(|link| link["page"] == page).unwrap()["index"].clone());
     }

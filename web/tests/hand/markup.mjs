@@ -158,7 +158,7 @@ try {
     const at = await toScreen(NOTE.page - 1, 510, 82)
     await step('the chosen comment is framed where it is on the page', !!outline && at.x > outline.x && at.x < outline.x + outline.width && at.y > outline.y && at.y < outline.y + outline.height, JSON.stringify([outline, at]))
     await step('the Comments tab\'s Delete is on with a comment chosen', await remove.isEnabled())
-    const note = async () => (await comments()).find((item) => item.id === 'fixture-note' || item.comments[0].body?.startsWith('Fixture') || item.comments[0].body === 'Edited note')
+    const note = async () => (await comments()).find((item) => item.id === 'thread:fixture-note' || item.comments[0].body?.startsWith('Fixture') || item.comments[0].body === 'Edited note')
     // Edit in place (the chosen thread's first comment).
     await kit.getByTestId('pdf-comments-panel-thread-edit').first().click()
     const text = kit.getByTestId('pdf-comments-panel-thread-editor-input')

@@ -123,7 +123,7 @@ fn fixture() -> Vec<u8> {
         ("form.setProps", json!({"field":"F2","format":{"kind":"number","decimals":2}})),
         ("form.addField", json!({"page":2,"kind":"radio","name":"R","frame": { "x": 320, "y": 600, "width": 18, "height": 18 }})),
         ("form.addField", json!({"page":2,"kind":"text","name":"S","frame": { "x": 350, "y": 600, "width": 50, "height": 18 }})),
-        ("comment.add", json!({"page":2,"kind":"textbox","frame": { "x": 300, "y": 400, "width": 160, "height": 50 },"body":"box"})),
+        ("comment.add", json!({"page":2,"kind":"textbox","frame": { "x": 300, "y": 400, "width": 160, "height": 50 },"body":"box","author":AGENT})),
         ("measure.setScale", json!({"page":2,"unitsPerPoint":0.5,"unit":"m"})),
         ("redaction.mark", json!({"page":1,"frame": { "x": 60, "y": 40, "width": 200, "height": 50 }})),
         ("page.addText", json!({"page":2,"at":[72,150],"text":"https://example.com/old"})),
@@ -592,7 +592,10 @@ fn outside_inputs_really_change_the_mark_and_widget() {
     for writer in WRITERS {
         let changed = mutate(&bytes, writer, Input::Redaction);
         let comments = kition_pdf_kit::PdfDocument::open(FILE, &changed).unwrap().execute("comment.list", json!({})).unwrap();
-        assert!(comments["threads"].as_array().unwrap().iter().any(|c| c["id"] == "colleague-redaction" && c["page"] == 3), "{writer:?}: {comments}");
+        assert!(
+            comments["threads"].as_array().unwrap().iter().any(|c| c["id"] == "thread:colleague-redaction" && c["page"] == 3),
+            "{writer:?}: {comments}"
+        );
         let changed = open(&mutate(&bytes, writer, Input::Group));
         let fields = kition_pdf_forms::fields(&changed);
         let widget = fields.iter().find(|f| f.name == "R").unwrap().widgets[0].obj;

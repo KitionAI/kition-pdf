@@ -126,8 +126,8 @@ test('a comment\'s time reads the forms the engine answers', async () => {
   assert.equal(sameComment({ id: null, page: 1, index: 1 }, { id: null, page: 1, index: 1 }), true)
   assert.deepEqual(commentRef({ id: 'a2', page: 2, index: 3 }), { id: 'a2' })
   // A `comment.list` thread: its first comment is the item's text, the rest its replies.
-  const [item] = commentItems({ threads: [{ id: 'n1', page: 2, index: 1, kind: 'note', reviewState: 'accepted', comments: [{ id: 'n1', author: 'Ada', body: 'Root', created: '2026-11-20 10:00' }, { id: 'r1', author: 'Bob', body: 'Reply' }] }] })
-  assert.deepEqual([item.id, item.author, item.contents, item.modified, statusOf(item)], ['n1', 'Ada', 'Root', '2026-11-20 10:00', 'accepted'])
-  assert.deepEqual(item.replies.map((reply) => [reply.id, reply.author, reply.contents]), [['r1', 'Bob', 'Reply']])
+  const [item] = commentItems({ threads: [{ id: 'thread:n1', page: 2, index: 1, kind: 'note', reviewState: 'accepted', comments: [{ id: 'comment:n1', author: 'Ada', body: 'Root', created: '2026-11-20 10:00' }, { id: 'comment:r1', author: 'Bob', body: 'Reply' }] }] })
+  assert.deepEqual([item.id, item.author, item.contents, item.modified, statusOf(item)], ['thread:n1', 'Ada', 'Root', '2026-11-20 10:00', 'accepted'])
+  assert.deepEqual(item.replies.map((reply) => [reply.id, reply.author, reply.contents]), [['comment:r1', 'Bob', 'Reply']])
   assert.deepEqual(commentItems({ comments: [] }), [])
 })

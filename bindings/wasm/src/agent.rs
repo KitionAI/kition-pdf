@@ -283,11 +283,11 @@ fn link_id_at(objects: &Projection, page: u64, index: u64) -> Option<String> {
     objects.link_at(page, index).map(|(_, link)| projection::link_tool_id(&link.id))
 }
 
-/// A thread's id (`thread:…`) as the tool takes it (its annotation's own id).
-fn thread_bare(value: &Value) -> Result<Value, String> {
+/// A thread's id (`thread:…`), which the tool takes as it is.
+fn thread_named(value: &Value) -> Result<Value, String> {
     let id = value.as_str().ok_or("`id` is a thread's id (\"thread:…\", as comment.list gives it)")?;
     id.strip_prefix(projection::THREAD_PREFIX)
-        .map(|bare| json!(bare))
+        .map(|_| value.clone())
         .ok_or_else(|| format!("`id`: {id:?} is no thread's id; a thread's id starts with \"thread:\" (comment.list gives it), a comment's (\"comment:…\") goes in `comment`"))
 }
 
@@ -394,7 +394,7 @@ pub(crate) fn params(command: &str, params: Value, objects: &Projection) -> Resu
     }
     // A thread is named by `thread:<id>`, one of its comments by `comment:<id>`.
     if command.starts_with("comment.") {
-        convert(&mut map, "id", "id", thread_bare)?;
+        convert(&mut map, "id", "id", thread_named)?;
         convert(&mut map, "comment", "comment", comment_named)?;
     }
     match command {
@@ -891,10 +891,7 @@ pub(crate) fn answer(command: &str, answer: Value, asked: &Value, before: Option
             for thread in map.get_mut("threads").and_then(Value::as_array_mut).into_iter().flatten().filter_map(Value::as_object_mut) {
                 thread.remove("page");
                 thread.remove("index");
-                // The thread `thread:…`; its comments are `comment:…` as the tool lists them.
-                if let Some(id) = thread.get("id").and_then(Value::as_str).map(thread_id) {
-                    thread.insert("id".into(), json!(id));
-                }
+                // The thread `thread:…` and its comments `comment:…`, as the tool lists them.
                 if let Some(kind) = thread.get("kind").and_then(Value::as_str).map(agent_kind) {
                     thread.insert("kind".into(), json!(kind));
                 }

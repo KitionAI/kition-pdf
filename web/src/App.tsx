@@ -217,8 +217,8 @@ export function App({ host, phrase }: { host: HostConnection; phrase: Phrases })
   const clearSelectionRef = useRef<() => void>(() => undefined)
   const applyRef = useRef<(params: Record<string, unknown>) => Promise<void> | void>(() => undefined)
   const afterDelete = useCallback((command: string, params: Record<string, unknown> | undefined, result: string | null) => {
-    // A reply named by `comment` (`comment:<its id>`) is not the thread, whose first comment is `comment:<thread id>`.
-    if (result == null || command !== 'comment.delete' || !params?.id || (params.comment && params.comment !== `comment:${params.id}`)) return
+    // A reply named by `comment` (`comment:<its id>`) is not the thread (`thread:<id>`), whose first comment is `comment:<id>`.
+    if (result == null || command !== 'comment.delete' || typeof params?.id !== 'string' || (params.comment && params.comment !== params.id.replace(/^thread:/, 'comment:'))) return
     if (chosenRef.current?.id === params.id) {
       chosenRef.current = null
       setChosen(null)

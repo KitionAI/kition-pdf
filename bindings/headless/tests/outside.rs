@@ -58,7 +58,8 @@ async fn an_unrelated_change_applies_and_others_names_the_document() {
     // `others` lists them in the order of their ids, and a comment's id is random.
     let mut changed: Vec<&str> = others["changed"].as_array().unwrap().iter().map(|c| c["id"].as_str().unwrap()).collect();
     let theirs = read_on_disk(&f.file(), "comment.list", json!({ "page": 3 }))["threads"][0]["id"].clone();
-    let (annotation, thread) = (format!("comment:{}", theirs.as_str().unwrap()), format!("thread:{}", theirs.as_str().unwrap()));
+    let thread = theirs.as_str().unwrap().to_owned();
+    let annotation = thread.replacen("thread:", "comment:", 1);
     let mut want = vec![annotation.as_str(), thread.as_str(), "pdf"];
     changed.sort_unstable();
     want.sort_unstable();
@@ -876,7 +877,7 @@ async fn independent_writer_incremental_comment() {
     assert!(others["deleted"].as_array().unwrap().is_empty(), "{others}");
     let notes = read_on_disk(&f.file(), "comment.list", json!({ "page": 3 }));
     assert!(
-        notes["threads"].as_array().unwrap().iter().any(|c| c["comments"][0]["body"] == "from lopdf" && c["id"] == format!("a{}", note.0)),
+        notes["threads"].as_array().unwrap().iter().any(|c| c["comments"][0]["body"] == "from lopdf" && c["id"] == format!("thread:a{}", note.0)),
         "{notes}"
     );
     f.shutdown().await;

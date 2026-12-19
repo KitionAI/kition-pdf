@@ -82,7 +82,7 @@ fn threads_hold_the_annotation_its_replies_and_the_last_review_state() {
         tool_threads(&objects),
         json!([
             {
-                "id": "hl",
+                "id": "thread:hl",
                 "anchor": { "page": "page:p3", "point": { "x": 72, "y": 72 }, "label": "Page 1" },
                 "resolved": true,
                 "comments": [
@@ -92,7 +92,7 @@ fn threads_hold_the_annotation_its_replies_and_the_last_review_state() {
                 ]
             },
             {
-                "id": "n1",
+                "id": "thread:n1",
                 "anchor": { "page": "page:p3", "point": { "x": 300, "y": 272 }, "label": "Page 1" },
                 "resolved": false,
                 "comments": [
@@ -100,7 +100,7 @@ fn threads_hold_the_annotation_its_replies_and_the_last_review_state() {
                 ]
             },
             {
-                "id": "a16",
+                "id": "thread:a16",
                 "anchor": { "page": "page:p3", "point": { "x": 100, "y": 642 }, "label": "Page 1" },
                 "resolved": false,
                 "comments": [
@@ -108,7 +108,7 @@ fn threads_hold_the_annotation_its_replies_and_the_last_review_state() {
                 ]
             },
             {
-                "id": "p2",
+                "id": "thread:p2",
                 "anchor": { "page": "page:p4", "point": { "x": 50, "y": 100 }, "label": "Page 2" },
                 "resolved": false,
                 "comments": [

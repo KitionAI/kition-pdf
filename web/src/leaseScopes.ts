@@ -116,8 +116,9 @@ function scopes(scene: Scene, cmd: string, p: Params): (Scope | typeof WHOLE)[] 
   if (LEASE_FREE.has(cmd)) return []
   if (/^comment\./.test(cmd)) {
     if (cmd === 'comment.edit' && 'body' in p && !['color','frame','width','fill','opacity'].some(k => k in p)) return []
-    // `comment` names one comment by its id in comment.list (`comment:<annotation id>`), `id` the thread.
-    const named = typeof p.comment === 'string' ? p.comment.replace(/^comment:/, '') : p.id
+    // `comment` names one comment by its id in comment.list (`comment:<annotation id>`), `id` the
+    // thread (`thread:<annotation id>`).
+    const named = typeof p.comment === 'string' ? p.comment.replace(/^comment:/, '') : typeof p.id === 'string' ? p.id.replace(/^thread:/, '') : p.id
     const row = rows.find(r => r.kind === 'comment' && matches(r, named))
     if (!row) return fallback()
     return members(scene, row, cmd === 'comment.delete' || cmd === 'comment.move')

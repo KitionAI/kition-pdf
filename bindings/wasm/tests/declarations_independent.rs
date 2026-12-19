@@ -97,10 +97,10 @@ fn row(command: &'static str, params: Value, holds: &[(&str, &[&'static str])], 
 fn readings(doc: &mut PdfDocument) -> Vec<Row> {
     let (l1, l2) = (link(doc, 1), link(doc, 2));
     let tb = text_box(doc);
-    // Comment threads are named by their id (comments.rs `comment_target`): the thread at page P,
-    // place I in /Annots (`comment:P/I`).
+    // Comment threads are named by their id (comments.rs `comment_target`, `thread:<id>`): the
+    // thread at page P, place I in /Annots (`comment:P/I`).
     let objects = doc.objects();
-    let comment = |page: u64, index: u64| objects.comment_at(page, index).unwrap().1.id.clone();
+    let comment = |page: u64, index: u64| kition_pdf_engine::projection::thread_tool_id(&objects.comment_at(page, index).unwrap().1.id);
     let (c11, c21, c31, ctb) = (comment(1, 1), comment(2, 1), comment(3, 1), comment(3, tb));
     let pages = |fields: &'static [&'static str]| -> Vec<(&'static str, &'static [&'static str])> {
         vec![("page:1", fields), ("page:2", fields), ("page:3", fields)]

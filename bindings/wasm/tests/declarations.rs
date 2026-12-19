@@ -79,6 +79,10 @@ const ADDRESS_ALLOW: &[(&str, &str, &str)] = &[
     ("fillSign.add", "name", "the author's name shown (KitCommon CM-C5): it names nothing in the document"),
 ];
 
+/// Who writes the fixture's notes and changes their text (KitCommon CM-C12: only a comment's
+/// author changes its text).
+const AUTHOR: &str = "Ann";
+
 pub fn fixture() -> PdfDocument {
     let mut doc = PdfDocument::create("Report.pdf", 612, 792).unwrap();
     for at in 2..=3 {
@@ -86,7 +90,7 @@ pub fn fixture() -> PdfDocument {
     }
     for n in 1..=3 {
         doc.execute("page.addText", json!({ "page": n, "at": [72, 60], "text": format!("Page {n}") })).unwrap();
-        doc.execute("comment.add", json!({ "page": n, "kind": "note", "at": [100, 100], "body": format!("note {n}") })).unwrap();
+        doc.execute("comment.add", json!({ "page": n, "kind": "note", "at": [100, 100], "body": format!("note {n}"), "author": AUTHOR })).unwrap();
         doc.execute(
             "form.addField",
             json!({ "page": n, "kind": "text", "frame": { "x": 72, "y": 600, "width": 228, "height": 24 }, "name": format!("F{n}") }),
@@ -190,10 +194,10 @@ fn the_kit_keeps_no_editor_state_and_no_command_reads_one() {
 }
 
 /// A comment named in a row as `comment:<page>/<place in /Annots>` (the names [`as_expected`]
-/// gives), as its id on `objects`: comment threads take only their id.
+/// gives), as the id of its thread on `objects` (`thread:<its id>`): comment threads take only their id.
 fn comment_named(name: &str, objects: &kition_pdf_engine::projection::Projection) -> Option<String> {
     let (page, index) = name.strip_prefix("comment:")?.split_once('/')?;
-    Some(objects.comment_at(page.parse().ok()?, index.parse().ok()?)?.1.id.clone())
+    Some(kition_pdf_engine::projection::thread_tool_id(&objects.comment_at(page.parse().ok()?, index.parse().ok()?)?.1.id))
 }
 
 /// `params` with an `id` written as `comment:<page>/<index>` replaced by that comment's id.
@@ -208,7 +212,7 @@ fn with_ids(params: &Value, objects: &kition_pdf_engine::projection::Projection)
 /// Writes with parameters valid on [`fixture`] (a comment's `id` as [`with_ids`] reads it).
 fn writes() -> Vec<(&'static str, Value)> {
     vec![
-        ("comment.edit", json!({ "id": "comment:2/1", "body": "x" })),
+        ("comment.edit", json!({ "id": "comment:2/1", "body": "x", "author": AUTHOR })),
         ("comment.edit", json!({ "id": "comment:2/1", "color": { "rgb": "#0078D6" } })),
         ("comment.move", json!({ "id": "comment:2/1", "anchor": { "point": { "x": 110, "y": 110 } } })),
         ("comment.setReviewState", json!({ "id": "comment:1/1", "reviewState": "accepted" })),
@@ -345,7 +349,12 @@ fn a_seeded_sample_of_writes_holds_every_object_it_changes() {
                     let holds = premise.and_then(|premise| premise.fields.clone());
                     // Check the supplied output as well as the hold on the value replaced.
                     if command == "comment.edit"
-                        && params["id"].as_str().map(kition_pdf_engine::projection::comment_tool_id).as_deref() == Some(id.as_str())
+                        && params["id"]
+                            .as_str()
+                            .and_then(|id| id.strip_prefix("thread:"))
+                            .map(kition_pdf_engine::projection::comment_tool_id)
+                            .as_deref()
+                            == Some(id.as_str())
                         && params.get("body").is_some()
                     {
                         assert_eq!(now[id].0["body"], params["body"]);

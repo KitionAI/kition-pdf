@@ -44,19 +44,19 @@ test('a command the table does not know locks the pages it names, else the whole
 })
 
 test('an edit of an object that is not there locks the whole document', () => {
-  assert.deepEqual(keys('comment.move', { id: 'gone' }), [WHOLE])
+  assert.deepEqual(keys('comment.move', { id: 'thread:gone' }), [WHOLE])
   assert.deepEqual(keys('form.fill', { values: { Nobody: 'x' } }), [WHOLE])
   assert.deepEqual(keys('link.delete', { page: 1, index: 4 }), [page('p1'), object('p1', 'c1'), object('p1', 'c2')])
 })
 
 test('the table still names the objects an edit touches', () => {
-  assert.deepEqual(keys('comment.move', { id: 'n1' }), [object('p1', 'c1'), object('p1', 'c2')])
+  assert.deepEqual(keys('comment.move', { id: 'thread:n1' }), [object('p1', 'c1'), object('p1', 'c2')])
   assert.deepEqual(keys('form.fill', { values: { City: 'Oslo' } }), [object('p2', 'f1')])
   assert.deepEqual(keys('link.edit', { page: 2, index: 1 }), [object('p2', 'l1')])
   // Typing a comment's text merges by character: no lease.
-  assert.deepEqual(keys('comment.edit', { id: 'n1', body: 'more' }), [])
+  assert.deepEqual(keys('comment.edit', { id: 'thread:n1', body: 'more' }), [])
   // One comment of a thread, by its id in comment.list (`comment:<annotation id>`).
-  assert.deepEqual(keys('comment.edit', { id: 'n1', comment: 'comment:n2', color: { rgb: '#FF0000' } }), [object('p1', 'c2')])
+  assert.deepEqual(keys('comment.edit', { id: 'thread:n1', comment: 'comment:n2', color: { rgb: '#FF0000' } }), [object('p1', 'c2')])
 })
 
 test('lease-free commands take nothing, unless someone else rewrites the file', () => {
@@ -68,7 +68,7 @@ test('lease-free commands take nothing, unless someone else rewrites the file', 
 
 test('a batch takes its steps\' leases, and the whole document when any step needs it', () => {
   assert.deepEqual(keys('edit.batch', { steps: [{ command: 'comment.add', params: {} }] }), [])
-  assert.deepEqual(keys('edit.batch', { steps: [{ command: 'comment.move', params: { id: 'n2' } }] }), [object('p1', 'c2')])
+  assert.deepEqual(keys('edit.batch', { steps: [{ command: 'comment.move', params: { id: 'thread:n2' } }] }), [object('p1', 'c2')])
   assert.deepEqual(keys('edit.batch', { steps: [{ command: 'comment.add', params: {} }, { command: 'file.flatten', params: {} }] }), [WHOLE])
 })
 
@@ -76,5 +76,5 @@ test('the engine\'s whole-document lease wins: a rewrite, and an undo or redo ac
   assert.deepEqual(keys('redaction.apply', {}, WHOLE), [WHOLE])
   assert.deepEqual(keys('edit.undo', {}, WHOLE), [WHOLE])
   assert.deepEqual(keys('edit.redo', {}, WHOLE), [WHOLE])
-  assert.deepEqual(keys('comment.move', { id: 'n1' }, WHOLE), [WHOLE])
+  assert.deepEqual(keys('comment.move', { id: 'thread:n1' }, WHOLE), [WHOLE])
 })

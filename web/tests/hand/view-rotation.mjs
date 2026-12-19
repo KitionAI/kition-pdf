@@ -100,7 +100,7 @@ try {
     await press(`${mod}+Shift+Equal`)
     await until(async () => (await rotation()) === 90, 40)
     await toPage(2)
-    const square = (await comments()).find((item) => item.id === MARKS.square.id)
+    const square = (await comments()).find((item) => item.id === `thread:${MARKS.square.id}`)
     const at = await onScreen(1, ...middleOf(MARKS.square.rect))
     await page.mouse.click(at.x, at.y)
     await until(async () => (await kit.getByTestId('pdf-comment-outline').count()) === 1, 30)
@@ -110,14 +110,14 @@ try {
     await step('its frame is turned with the page', !!outline && outline.height > outline.width, JSON.stringify(outline))
     const zoom = (await view()).zoom
     await drag(at, { x: at.x + 40, y: at.y })
-    await until(async () => JSON.stringify((await comments()).find((item) => item.id === MARKS.square.id)?.rect) !== JSON.stringify(square.rect), 60)
-    const moved = (await comments()).find((item) => item.id === MARKS.square.id)
+    await until(async () => JSON.stringify((await comments()).find((item) => item.id === `thread:${MARKS.square.id}`)?.rect) !== JSON.stringify(square.rect), 60)
+    const moved = (await comments()).find((item) => item.id === `thread:${MARKS.square.id}`)
     const [dx, dy] = [moved.rect[0] - square.rect[0], moved.rect[1] - square.rect[1]]
     // 40 px right on the turned view is 40 px up the page.
     await step('a drag to the right moves it up its page, as the view shows', Math.abs(dx) < 1.5 && Math.abs(dy + 40 / zoom) < 2, `${dx.toFixed(1)}, ${dy.toFixed(1)} (zoom ${zoom.toFixed(3)})`)
     await press(`${mod}+z`)
-    await until(async () => JSON.stringify((await comments()).find((item) => item.id === MARKS.square.id)?.rect) === JSON.stringify(square.rect), 60)
-    await step('one Cmd+Z takes the move back and the view stays turned', JSON.stringify((await comments()).find((item) => item.id === MARKS.square.id)?.rect) === JSON.stringify(square.rect) && (await rotation()) === 90)
+    await until(async () => JSON.stringify((await comments()).find((item) => item.id === `thread:${MARKS.square.id}`)?.rect) === JSON.stringify(square.rect), 60)
+    await step('one Cmd+Z takes the move back and the view stays turned', JSON.stringify((await comments()).find((item) => item.id === `thread:${MARKS.square.id}`)?.rect) === JSON.stringify(square.rect) && (await rotation()) === 90)
     await press('Escape')
   })
 

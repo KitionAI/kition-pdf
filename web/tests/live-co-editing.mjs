@@ -120,7 +120,7 @@ try {
   assert.equal(await page.locator('#status span').evaluate(e => e.style.color), 'rgb(189, 71, 118)')
   for (const [lease, command, params] of [
     [scope, 'page.rotate', { pages: [2], degrees: 90 }], [scope, 'page.delete', { pages: [2] }],
-    [scope, 'page.move', { pages: [2], to: 1 }], [pageScope, 'comment.delete', { id: MARKS.note.id }],
+    [scope, 'page.move', { pages: [2], to: 1 }], [pageScope, 'comment.delete', { id: `thread:${MARKS.note.id}` }],
   ]) {
     await peers([], [held(lease)])
     const refusal = await page.evaluate(async step => {
@@ -133,7 +133,7 @@ try {
   await peers([], [])
   await drag(false)
   const start = await h.view()
-  await remote('comment.edit', { id: MARKS.square.id, body: 'peer change' })
+  await remote('comment.edit', { id: `thread:${MARKS.square.id}`, body: 'peer change', author: MARKS.note.author })
   await page.mouse.move(at.x + 40, at.y + 20)
   await page.mouse.up()
   const moved = () => h.ask('comment.list').then(r => r.threads.find(t => t.comments[0].body === MARKS.note.contents))
@@ -144,18 +144,18 @@ try {
   const field = kit.getByTestId('pdf-note-text')
   await field.fill('local composing')
   await field.evaluate(el => { el.setSelectionRange(2, 6); el.dispatchEvent(new CompositionEvent('compositionstart', { bubbles: true, data: 'ing' })) })
-  await remote('comment.edit', { id: MARKS.square.id, body: 'another change' })
+  await remote('comment.edit', { id: `thread:${MARKS.square.id}`, body: 'another change', author: MARKS.note.author })
   assert.deepEqual(await field.evaluate(el => [el === document.activeElement, el.value, el.selectionStart, el.selectionEnd]), [true, 'local composing', 2, 6])
   assert.deepEqual(await h.view(), start)
   await field.evaluate(el => el.dispatchEvent(new CompositionEvent('compositionend', { bubbles: true })))
   const base = MARKS.note.contents
   await field.fill(base + ' from me')
-  await remote('comment.edit', { id: MARKS.note.id, body: 'Ada: ' + base })
+  await remote('comment.edit', { id: `thread:${MARKS.note.id}`, body: 'Ada: ' + base, author: MARKS.note.author })
   await kit.getByTestId('pdf-note-post').click()
   assert(await h.until(async () => (await h.ask('comment.list')).threads.some(t => t.comments[0].body === 'Ada: ' + base + ' from me')), 'posting a local draft keeps concurrent text in the same note')
   await page.mouse.dblclick(p.x, p.y)
   await field.waitFor()
-  await remote('comment.delete', { id: MARKS.note.id })
+  await remote('comment.delete', { id: `thread:${MARKS.note.id}` })
   await field.waitFor({ state: 'detached' })
   assert(await h.until(() => kit.getByTestId('pdf-comment-outline').count().then(n => n === 0)))
   const form = kit.getByTestId('pdf-page-field-observer')

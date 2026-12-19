@@ -849,11 +849,14 @@ fn comment_threads_follow_kit_common() {
     let only = &thread["comments"][0];
     assert_eq!(
         (only["id"].as_str(), only["author"].as_str(), only["name"].as_str(), only["body"].as_str()),
-        (Some(format!("comment:{first}").as_str()), Some("Ada"), Some("Ada"), Some("First"))
+        (Some(format!("comment:{}", first.trim_start_matches("thread:")).as_str()), Some("Ada"), Some("Ada"), Some("First"))
     );
     // A comment's id names no thread, and a thread's id no comment.
-    assert!(a.call("comment.resolve", &json!({ "doc": doc, "id": format!("comment:{first}") })).is_err());
-    assert!(a.call("comment.edit", &json!({ "doc": doc, "id": first, "comment": first, "body": "Bare" })).is_err());
+    assert!(first.starts_with("thread:") && second.starts_with("thread:"), "comment.add answers the thread's id: {first} {second}");
+    let bare = first.trim_start_matches("thread:");
+    assert!(a.call("comment.resolve", &json!({ "doc": doc, "id": format!("comment:{bare}") })).is_err());
+    assert!(a.call("comment.resolve", &json!({ "doc": doc, "id": bare })).is_err(), "a bare id names no thread");
+    assert!(a.call("comment.edit", &json!({ "doc": doc, "id": first, "comment": first, "body": "Bare", "author": "Ada" })).is_err());
     assert!(only["created"].is_string(), "{only}");
 
     // A reply answers its id; it can be edited and deleted as one comment of the thread.
@@ -861,14 +864,14 @@ fn comment_threads_follow_kit_common() {
         .as_str()
         .unwrap()
         .to_owned();
-    ok(&mut a, "comment.edit", json!({ "doc": doc, "id": first, "comment": reply, "body": "An edited reply" }));
-    ok(&mut a, "comment.edit", json!({ "doc": doc, "id": first, "body": "First, edited" }));
+    ok(&mut a, "comment.edit", json!({ "doc": doc, "id": first, "comment": reply, "body": "An edited reply", "author": "Bob" }));
+    ok(&mut a, "comment.edit", json!({ "doc": doc, "id": first, "body": "First, edited", "author": "Ada" }));
     let thread = ok(&mut a, "comment.goto", json!({ "doc": doc, "id": first }))["thread"].clone();
     let bodies: Vec<&str> = thread["comments"].as_array().unwrap().iter().filter_map(|c| c["body"].as_str()).collect();
     assert_eq!(bodies, ["First, edited", "An edited reply"]);
     assert_eq!(thread["comments"][1]["id"], reply.as_str());
     // A comment of another thread is not one of this thread's.
-    assert!(a.call("comment.edit", &json!({ "doc": doc, "id": second, "comment": reply, "body": "Wrong thread" })).is_err());
+    assert!(a.call("comment.edit", &json!({ "doc": doc, "id": second, "comment": reply, "body": "Wrong thread", "author": "Bob" })).is_err());
     ok(&mut a, "comment.delete", json!({ "doc": doc, "id": first, "comment": reply }));
     let thread = ok(&mut a, "comment.goto", json!({ "doc": doc, "id": first }))["thread"].clone();
     assert_eq!(thread["comments"].as_array().unwrap().len(), 1, "the reply alone is gone: {thread}");
@@ -938,12 +941,12 @@ fn comments_through_tools() {
     ok(
         &mut a,
         "comment.add",
-        json!({ "doc": doc, "page": 1, "kind": "rectangle", "frame": { "x": 10, "y": 10, "width": 50, "height": 30 }, "color": { "rgb": "#0078D6" }, "width": 3 }),
+        json!({ "doc": doc, "page": 1, "kind": "rectangle", "frame": { "x": 10, "y": 10, "width": 50, "height": 30 }, "color": { "rgb": "#0078D6" }, "width": 3, "author": "Ada" }),
     );
     ok(
         &mut a,
         "comment.add",
-        json!({ "doc": doc, "page": 1, "kind": "textbox", "frame": { "x": 10, "y": 200, "width": 180, "height": 40 }, "body": "Hello", "fontSize": 10 }),
+        json!({ "doc": doc, "page": 1, "kind": "textbox", "frame": { "x": 10, "y": 200, "width": 180, "height": 40 }, "body": "Hello", "fontSize": 10, "author": "Ada" }),
     );
     ok(&mut a, "comment.add", json!({ "doc": doc, "page": 1, "kind": "ink", "strokes": [[[10, 280], [50, 260], [90, 285]]] }));
     ok(&mut a, "comment.add", json!({ "doc": doc, "page": 3, "kind": "arrow", "from": [10, 10], "to": [100, 100] }));
@@ -972,7 +975,7 @@ fn comments_through_tools() {
     // Edit by id; several changes are one undo step. A move is its own command (comment.move).
     let rect_id = rect["id"].as_str().unwrap().to_string();
     ok(&mut a, "comment.move", json!({ "doc": doc, "id": rect_id, "anchor": { "point": { "x": 15, "y": 15 } } }));
-    ok(&mut a, "comment.edit", json!({ "doc": doc, "id": rect_id, "color": { "rgb": "#FF0000" }, "body": "moved" }));
+    ok(&mut a, "comment.edit", json!({ "doc": doc, "id": rect_id, "color": { "rgb": "#FF0000" }, "body": "moved", "author": "Ada" }));
     let list = ok(&mut a, "comment.list", json!({ "doc": doc, "page": 1 }));
     let rect = list["threads"].as_array().unwrap().iter().find(|c| c["kind"] == "rectangle").unwrap().clone();
     assert_eq!((rect["color"]["rgb"].as_str(), rect["comments"][0]["body"].as_str()), (Some("#FF0000"), Some("moved")));
@@ -991,7 +994,7 @@ fn comments_through_tools() {
     // stay, the height follows the wrapped lines.
     let tb = list["threads"].as_array().unwrap().iter().find(|c| c["kind"] == "textbox").unwrap().clone();
     let long = "the quick brown fox jumps over the lazy dog ".repeat(3);
-    ok(&mut a, "comment.edit", json!({ "doc": doc, "id": tb["id"], "body": long.trim_end() }));
+    ok(&mut a, "comment.edit", json!({ "doc": doc, "id": tb["id"], "body": long.trim_end(), "author": "Ada" }));
     let list = ok(&mut a, "comment.list", json!({ "doc": doc, "page": 1 }));
     let tb = list["threads"].as_array().unwrap().iter().find(|c| c["kind"] == "textbox").unwrap().clone();
     let r: Vec<f64> = corners(&tb["frame"]);

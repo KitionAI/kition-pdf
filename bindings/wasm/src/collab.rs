@@ -340,8 +340,8 @@ pub(crate) fn decode_blobs(bytes: &[u8]) -> Result<MemoryBlobs, String> {
 /// `model.describe` and `model.batch` headless through `kition_kit::session::model::Exchange`,
 /// and `model.open`, `model.import` and `model.export` with the blobs the changes reference.
 /// The comments as a `mirror` comments part matches them (Kit UI protocol UI-R8): by the id
-/// `comment.list` gives a comment (`comment:` and the annotation's `/NM`; its thread is the bare
-/// `/NM`). The file holds the comments; the part gives back
+/// `comment.list` gives a comment (`comment:` and the annotation's `/NM`; its thread is
+/// `thread:` and the `/NM`). The file holds the comments; the part gives back
 /// only the authors' and mentioned people's user ids, which a PDF Kition writes holds no place for:
 /// the session keeps them ([`kition_pdf_engine::Document::comment_ids`]).
 impl kition_kit::comments::OwnComments for PdfDocument {
@@ -992,8 +992,8 @@ mod tests {
         let mut doc = PdfDocument::open("Report.pdf", &fixture()).unwrap();
         note(&mut doc, 1, "kept");
         note(&mut doc, 2, "gone");
-        // The editor's comment commands take the annotation's own id.
-        let gone = listed_id(&mut doc, "gone").trim_start_matches("comment:").to_owned();
+        // The comment commands take the thread's id: `thread:` and the annotation's own id.
+        let gone = listed_id(&mut doc, "gone").replacen("comment:", "thread:", 1);
         let (changes, blobs) = draft_with(&mut doc, |draft| {
             draft.execute("comment.delete", json!({ "id": gone })).unwrap();
         });

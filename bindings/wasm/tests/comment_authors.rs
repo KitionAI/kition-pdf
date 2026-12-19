@@ -222,3 +222,42 @@ fn a_call_that_names_no_one_changes_no_comments_text() {
     let bodies: Vec<Value> = comments(&mut doc).into_iter().map(|(body, _, _)| body).collect();
     assert_eq!(bodies, [json!("Cy's, edited")]);
 }
+
+/// The comment commands name a thread `thread:<id>` and a comment `comment:<id>`, the tool ids the
+/// object model declares for them (KitModel M23): `comment.list`, the answers and the comments part
+/// carry them, for the editor and agents alike; a bare id, or a comment's id where a thread's is
+/// asked, is refused, and an edit by the ids changes the comment (KitCommon CM-C1, document-data
+/// review 2 #11).
+#[test]
+fn threads_and_comments_are_named_by_their_prefixed_ids_only() {
+    use kition_kit::comments::OwnComments;
+    let mut doc = PdfDocument::create("Ids.pdf", 612, 792).unwrap();
+    let made = doc.execute("comment.add", json!({ "page": 1, "kind": "note", "at": [100, 100], "body": "Here", "author": "Ann" })).unwrap();
+    let thread = made["comment"]["id"].as_str().unwrap().to_owned();
+    assert!(thread.starts_with("thread:"), "comment.add answers the thread's id: {made}");
+    let listed = doc.execute("comment.list", json!({})).unwrap();
+    let first = listed["threads"][0]["comments"][0]["id"].as_str().unwrap().to_owned();
+    assert_eq!(listed["threads"][0]["id"], json!(thread), "{listed}");
+    let annotation = thread.strip_prefix("thread:").unwrap();
+    assert_eq!(first, format!("comment:{annotation}"), "the thread's first comment is its annotation: {listed}");
+    let reply = doc.execute("comment.reply", json!({ "id": thread, "body": "There", "author": "Bo" })).unwrap()["comment"]["id"].clone();
+    assert!(reply.as_str().is_some_and(|id| id.starts_with("comment:")), "{reply}");
+    // The comments part holds the same ids.
+    let part = doc.comment_list().unwrap();
+    assert_eq!(part["threads"][0]["id"], json!(thread), "{part}");
+    let ids: Vec<&Value> = part["threads"][0]["comments"].as_array().unwrap().iter().map(|c| &c["id"]).collect();
+    assert_eq!(ids, [&json!(first), &reply], "{part}");
+    // A bare id, or a comment's id, names no thread; a bare id names no comment.
+    for id in [json!(annotation), json!(first)] {
+        assert!(doc.execute("comment.reply", json!({ "id": id, "body": "x", "author": "Ann" })).is_err(), "{id} is no thread's id");
+    }
+    let bare_reply = reply.as_str().unwrap().trim_start_matches("comment:");
+    assert!(doc.execute("comment.edit", json!({ "id": thread, "comment": bare_reply, "body": "x", "author": "Bo" })).is_err());
+    // An edit by the prefixed ids changes the comment.
+    doc.execute("comment.edit", json!({ "id": thread, "comment": reply, "body": "Elsewhere", "author": "Bo" })).unwrap();
+    doc.execute("comment.edit", json!({ "id": thread, "body": "Right here", "author": "Ann" })).unwrap();
+    let bodies: Vec<Value> = comments(&mut doc).into_iter().map(|(body, _, _)| body).collect();
+    assert_eq!(bodies, [json!("Right here"), json!("Elsewhere")]);
+    let gone = doc.execute("comment.goto", json!({ "id": thread })).unwrap();
+    assert_eq!(gone["thread"]["id"], json!(thread), "{gone}");
+}

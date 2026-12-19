@@ -186,8 +186,10 @@ impl ThreadView {
     /// comments part holds each id once).
     pub fn tool_json(&self) -> Value {
         let mut out = Map::new();
-        out.insert("id".into(), json!(self.id));
-        out.extend(self.fields.iter().filter(|(key, _)| key.as_str() != "annotation").map(|(key, value)| (key.clone(), value.clone())));
+        out.insert("id".into(), json!(thread_tool_id(&self.id)));
+        out.extend(
+            self.fields.iter().filter(|(key, _)| !matches!(key.as_str(), "annotation" | "id")).map(|(key, value)| (key.clone(), value.clone())),
+        );
         let comments: Vec<Value> = self
             .comments
             .iter()

@@ -17,6 +17,12 @@ use kition_pdf_kit::PdfDocument;
 use serde_json::{Value, json};
 
 pub const ME: &str = "agent-me";
+
+/// Who the server's agent writes comments as: the agent of the person the host serves
+/// (`kition_kit::comments::author_of` of origin `agent` for `person:local`). The fixture's notes
+/// are its own, so its steps may change their text (KitCommon CM-C12: only a comment's author
+/// changes its text).
+pub const AGENT: &str = "agent:local";
 pub const FILE: &str = "Report.pdf";
 
 pub fn kit() -> &'static KitDefinition {
@@ -24,7 +30,7 @@ pub fn kit() -> &'static KitDefinition {
 }
 
 /// A PDF of `pages` Letter pages, page `n` (from 1) with the text `Page n` at the top, one note
-/// comment `note n` at (100, 100 + n), a text field `F<n>` and a bookmark `B<n>` to it.
+/// comment `note n` at (100, 100 + n) written as [`AGENT`], a text field `F<n>` and a bookmark `B<n>` to it.
 pub fn fixture_doc(pages: usize) -> PdfDocument {
     let mut doc = PdfDocument::create(FILE, 612, 792).unwrap();
     for at in 2..=pages {
@@ -32,7 +38,7 @@ pub fn fixture_doc(pages: usize) -> PdfDocument {
     }
     for n in 1..=pages {
         doc.execute("page.addText", json!({ "page": n, "at": [72, 60], "text": format!("Page {n}") })).unwrap();
-        doc.execute("comment.add", json!({ "page": n, "kind": "note", "at": [100, 100 + n], "body": format!("note {n}") })).unwrap();
+        doc.execute("comment.add", json!({ "page": n, "kind": "note", "at": [100, 100 + n], "body": format!("note {n}"), "author": AGENT })).unwrap();
         doc.execute(
             "form.addField",
             json!({ "page": n, "kind": "text", "frame": { "x": 72, "y": 600, "width": 228, "height": 24 }, "name": format!("F{n}") }),
@@ -60,11 +66,35 @@ pub fn colleague(file: &Path, steps: &[(&str, Value)]) -> Vec<Value> {
     let mut doc = PdfDocument::open(FILE, &std::fs::read(file).unwrap()).unwrap();
     let answers = steps
         .iter()
-        .map(|(command, params)| doc.execute(command, params.clone()).unwrap_or_else(|error| panic!("colleague's {command}: {error}")))
+        .map(|(command, params)| {
+            doc.execute(command, as_editor(command, params.clone())).unwrap_or_else(|error| panic!("colleague's {command}: {error}"))
+        })
         .collect();
     std::fs::write(file, doc.save(Some(FILE)).unwrap()).unwrap();
     backdate(file, at);
     answers
+}
+
+/// A colleague's comment step as the engine takes it: a thread named `thread:<id>` (a test that
+/// names it by its annotation, bare or `comment:<id>`, means that annotation's thread), one of its
+/// comments `comment:<id>`; a change of a comment's text names its author, [`AGENT`], whose the
+/// fixture's notes are (KitCommon CM-C12: a call that names no one changes no comment's text).
+pub fn as_editor(command: &str, mut params: Value) -> Value {
+    let Some(map) = params.as_object_mut().filter(|_| command.starts_with("comment.")) else { return params };
+    if let Some(id) = map.get_mut("id")
+        && let Some(named) = id.as_str().filter(|id| !id.starts_with("thread:"))
+    {
+        *id = json!(format!("thread:{}", named.strip_prefix("comment:").unwrap_or(named)));
+    }
+    if let Some(comment) = map.get_mut("comment")
+        && let Some(named) = comment.as_str().filter(|id| !id.starts_with("comment:"))
+    {
+        *comment = json!(format!("comment:{named}"));
+    }
+    if command == "comment.edit" && (map.contains_key("body") || map.contains_key("mentions")) && !map.contains_key("author") {
+        map.insert("author".into(), json!(AGENT));
+    }
+    params
 }
 
 /// The file as a new engine reads it.

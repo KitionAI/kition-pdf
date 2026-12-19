@@ -945,12 +945,12 @@ impl Holds<'_> {
         Some(page)
     }
 
-    /// A comment thread as a command names it, by `id` (its annotation's id), wherever it is;
-    /// with `comment` (`comment:<annotation id>`), one comment of it (a reply), which holds
-    /// `fields` while the thread must still be there. `geometry`: the write converts page
-    /// coordinates (a move, a new rectangle).
+    /// A comment thread as a command names it, by `id` (`thread:<its annotation's id>`),
+    /// wherever it is; with `comment` (`comment:<annotation id>`), one comment of it (a reply),
+    /// which holds `fields` while the thread must still be there. `geometry`: the write converts
+    /// page coordinates (a move, a new rectangle).
     fn comment(&mut self, params: &Value, fields: &[&str], geometry: bool) {
-        let Some(id) = params.get("id").and_then(Value::as_str) else { return };
+        let Some(id) = thread_named(params) else { return };
         let target = comment_named(params).filter(|comment| *comment != id);
         match target {
             Some(comment) => {
@@ -1327,7 +1327,7 @@ pub fn under(command: &str, params: &Value, objects: &Projection) -> Under {
         "link.addFromUrls" => {}
         // ---- Comment threads, by id (and one comment of a thread by `comment`).
         "comment.edit" => {
-            let target = comment_named(params).or_else(|| params.get("id").and_then(Value::as_str));
+            let target = comment_named(params).or_else(|| thread_named(params));
             let free_text = target.is_some_and(|id| {
                 objects.comment(id).is_some_and(|(_, _, c)| matches!(c.fields.get("kind").and_then(Value::as_str), Some("textBox" | "callout")))
             });
@@ -1444,6 +1444,12 @@ pub fn under(command: &str, params: &Value, objects: &Projection) -> Under {
         under.content.push(ContentPremise { id: json!(ROOT), field: STATE_FIELD.to_owned(), region });
     }
     under
+}
+
+/// The annotation id of the thread a call's `id` names (`thread:<annotation id>`, as
+/// `comment.list` gives a thread).
+fn thread_named(params: &Value) -> Option<&str> {
+    params.get("id").and_then(Value::as_str).and_then(|id| id.strip_prefix(projection::THREAD_PREFIX))
 }
 
 /// The annotation id of the comment a call's `comment` names (`comment:<annotation id>`, as

@@ -20,7 +20,8 @@ const { page, kit, step, until, part, finish, mod, status, openFixture, ask, vie
 const local = ([x0, y0, x1, y1]) => [x0, 792 - y1, x1, 792 - y0]
 const middle = (rect) => [(rect[0] + rect[2]) / 2, (rect[1] + rect[3]) / 2]
 const comments = async () => ((await ask('comment.list')).threads ?? []).map(withCorners)
-const byId = async (id) => (await comments()).find((item) => item.id === id)
+// comment.list names a thread `thread:<its annotation's /NM>`.
+const byId = async (id) => (await comments()).find((item) => item.id === `thread:${id}`)
 const cursor = () => kit.getByTestId('kit-canvas-surface').evaluate((element) => getComputedStyle(element).cursor)
 const outline = () => kit.getByTestId('pdf-comment-outline')
 const near = (a, b, tolerance = 1.5) => Math.abs(a - b) <= tolerance

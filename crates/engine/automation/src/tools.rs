@@ -128,7 +128,7 @@ fn caller_name() -> Value {
 fn comment_ref(mut extra: Value) -> Value {
     if let Some(props) = extra.as_object_mut() {
         props.insert("doc".into(), doc());
-        props.insert("id".into(), json!({ "type": "string", "description": "The thread's id (from comment.list): its annotation's /NM, or for one without, the id the object model gives it. A reply names no thread." }));
+        props.insert("id".into(), json!({ "type": "string", "description": "The thread's id as comment.list gives it (`thread:…`: its annotation's /NM, or for one without, the id the object model gives it). A reply names no thread." }));
     }
     extra
 }
@@ -770,7 +770,7 @@ pub fn tools() -> Vec<ToolDef> {
             .ro().cmd("measure.snap").with(schema(json!({"doc":doc(),"page":{"type":"integer","minimum":1},"at":point(),"tolerance":{"type":"number","minimum":0,"maximum":10000},"endpoints":{"type":"boolean"},"midpoints":{"type":"boolean"},"intersections":{"type":"boolean"},"paths":{"type":"boolean"}}), &["doc","page","at"])),
         t("measure_export", "Export measurements as CSV", "Atomically write saved measurement values, labels, authors and scale ratios as spreadsheet-safe CSV. Returns how many unsupported measurements were left out.")
             .cmd("measure.export").with(schema(json!({"doc":doc(),"out":path_arg()}), &["doc","out"])),
-        t("comment.list", "List comments", "Every comment thread (an annotation other than links, form widgets, pop-ups and replies) in document order: its id, anchor { page, point, label, quote } (page as a string, point the top-left of its rectangle, quote the text a highlight, underline, strikeout or squiggly line marks, read from the page under it: at most 200 characters, left out when it marks no text), resolved (its review state is accepted, rejected, cancelled or completed), comments (the thread's first comment, then its replies, each with id, author, name, body, created: ISO 8601 UTC, empty when the file gives no date, and mentions: the people the body mentions, [{person, name, start, length}] in UTF-16 units of the body, left out when none), and this kit's own page, index, kind (the word comment.add takes: note, highlight, rectangle, oval, arrow, textbox, callout, cloud, replace…; redaction for a redaction mark), frame ({x, y, width, height}), areas (one page-local rectangle per visible text markup quad), color (a text box's text colour, else the annotation's) and fill (a rectangle's, oval's or polygon's interior), each one object told apart by its member in the colour space the file writes it in: {\"rgb\": \"#RRGGBB\"}, {\"gray\": g} or {\"cmyk\": [c, m, y, k]} with fractions from 0 to 1, as comment.edit takes them, reviewState (none, accepted, rejected, cancelled or completed; left out when no reply set one), marked and locked. A member the thread does not have is left out.")
+        t("comment.list", "List comments", "Every comment thread (an annotation other than links, form widgets, pop-ups and replies) in document order: its id (`thread:…`, which the comment commands take as `id`), anchor { page, point, label, quote } (page as a string, point the top-left of its rectangle, quote the text a highlight, underline, strikeout or squiggly line marks, read from the page under it: at most 200 characters, left out when it marks no text), resolved (its review state is accepted, rejected, cancelled or completed), comments (the thread's first comment, then its replies, each with id, author, name, body, created: ISO 8601 UTC, empty when the file gives no date, and mentions: the people the body mentions, [{person, name, start, length}] in UTF-16 units of the body, left out when none), and this kit's own page, index, kind (the word comment.add takes: note, highlight, rectangle, oval, arrow, textbox, callout, cloud, replace…; redaction for a redaction mark), frame ({x, y, width, height}), areas (one page-local rectangle per visible text markup quad), color (a text box's text colour, else the annotation's) and fill (a rectangle's, oval's or polygon's interior), each one object told apart by its member in the colour space the file writes it in: {\"rgb\": \"#RRGGBB\"}, {\"gray\": g} or {\"cmyk\": [c, m, y, k]} with fractions from 0 to 1, as comment.edit takes them, reviewState (none, accepted, rejected, cancelled or completed; left out when no reply set one), marked and locked. A member the thread does not have is left out.")
             .ro()
             .with(schema(
                 json!({
@@ -937,7 +937,7 @@ pub fn tools() -> Vec<ToolDef> {
             .destructive()
             .with(schema(
                 comment_ref(json!({
-                    "comment": { "type": "string", "description": "One reply of the thread (its id in comment.list's comments). Default: the whole thread." },
+                    "comment": { "type": "string", "description": "One reply of the thread (its id in comment.list's comments, `comment:…`). Default: the whole thread." },
                     "author": caller_author(),
                     "name": caller_name(),
                 })),
