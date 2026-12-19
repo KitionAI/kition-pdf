@@ -237,6 +237,8 @@ const valueOf = (body) => {
 const kept = (list) => list.map((thread) => ({ page: thread.page, resolved: thread.resolved === true, comments: thread.comments.map(({ author, name, body, mentions }) => ({ author, name, body, mentions: norm(mentions) })) }))
 
 try {
+  // The host keeps the KDM state and its comments part (UI-R8): author and mention ids come back on reopen from there.
+  await page.evaluate(() => { window.mock.kdmState = true })
   await openFixture()
   await showPanel()
   const fixture = (await threads()).find((thread) => thread.comments[0]?.body === NOTE.contents)

@@ -2,7 +2,7 @@ format: 1
 id: pdf.editor.kdm-state-merges-file/outside-change
 feature: pdf.editor.kdm-state-merges-file
 intent: >-
-  Through the development host with a KDM state store (`?replica=1`), the editor adds a bookmark and a
+  Through the development host with a KDM state store (`?kdm-state=1`), the editor adds a bookmark and a
   comment and saves; another program appends a bookmark to the saved file, and `devHost.reopenChanged`
   reopens the editor on it with the stored KDM state. The outside bookmark and the edits from before show,
   the KDM state id is the same, and the KDM state the editor saves next is the same document with the

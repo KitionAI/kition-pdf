@@ -6,10 +6,11 @@
  * input opens in the editor (as in dev.html: the hand tests' `openFixture`), and the bytes of the
  * last write (a save) are kept, so a test reads the saved file and opens it again. With
  * `mock.kdmState`, read when a file is opened, the host keeps each document's KDM state by path, as a
- * real host does (capability `kdm-state`), and a file's stamp is its content's, so a file opened
+ * real host does (capability `kdm-state`), with the comments part written with it (author and mention
+ * ids, which a saved PDF does not carry), and a file's stamp is its content's, so a file opened
  * again as it was saved is unchanged since its KDM state was stored (the frame's `fileUnchanged`).
  */
-import { mountKit, type KitConnection } from '@kition/sdk/host'
+import { mountKit, type KitConnection, type KitionComments } from '@kition/sdk/host'
 
 type Person = { id: string; name: string }
 
@@ -31,8 +32,8 @@ declare global {
       role: 'editor' | 'commenter' | 'viewer'
       /** Whether the next file opened keeps its KDM state in this host (`host/kdmStateRead`, `host/kdmStateWrite`). */
       kdmState: boolean
-      /** The KDM states kept, by path; `role` is who wrote each one last. */
-      kdmStates: Record<string, { snapshot: ArrayBuffer; blobs: ArrayBuffer; fileStamp: string; role: 'editor' | 'commenter' | 'viewer' }>
+      /** The KDM states kept, by path, each with the comments part written with it (UI-R8); `role` is who wrote each one last. */
+      kdmStates: Record<string, { snapshot: ArrayBuffer; blobs: ArrayBuffer; fileStamp: string; comments: KitionComments | null; role: 'editor' | 'commenter' | 'viewer' }>
     }
     /** As dev.html's host: the open document's connection, for the hand tests' reads. */
     devHost: { connection: () => KitConnection | null }
@@ -110,10 +111,11 @@ async function open(name: string, bytes: ArrayBuffer) {
         ? {
             kdmStateRead: ({ path }: { path: string }) => {
               const kept = mock.kdmStates[path]
-              return kept ? { snapshot: kept.snapshot.slice(0), blobs: kept.blobs.slice(0), fileStamp: kept.fileStamp } : null
+              return kept ? { snapshot: kept.snapshot.slice(0), blobs: kept.blobs.slice(0), fileStamp: kept.fileStamp, comments: kept.comments ? structuredClone(kept.comments) : null } : null
             },
-            kdmStateWrite: ({ path, snapshot, blobs, fileStamp }: { path: string; snapshot: ArrayBuffer; blobs: ArrayBuffer; fileStamp: string }) => {
-              mock.kdmStates[path] = { snapshot: snapshot.slice(0), blobs: blobs.slice(0), fileStamp, role }
+            // The comments part goes with the KDM state, in the same write (UI-R8), as the development host keeps it.
+            kdmStateWrite: ({ path, snapshot, blobs, fileStamp, comments }: { path: string; snapshot: ArrayBuffer; blobs: ArrayBuffer; fileStamp: string; comments?: KitionComments | null }) => {
+              mock.kdmStates[path] = { snapshot: snapshot.slice(0), blobs: blobs.slice(0), fileStamp, comments: comments ? structuredClone(comments) : null, role }
             },
           }
         : {}),

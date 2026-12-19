@@ -2,7 +2,7 @@ format: 1
 id: pdf.collab.drafts/editor-drafts
 feature: pdf.collab.drafts
 intent: >-
-  Through the development host with a KDM state and checkpoints (`?replica=1&checkpoints=1`) on the
+  Through the development host with a KDM state and checkpoints (`?kdm-state=1&checkpoints=1`) on the
   sample PDF, the person adds sticky notes with the Sticky note button. An agent's draft adds a
   comment on page 2; its comparison lists the comment and changes nothing; the person comments on
   page 1 meanwhile; the merged draft and both of the person's comments show in the Comments panel.
