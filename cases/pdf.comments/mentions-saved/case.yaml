@@ -2,14 +2,14 @@ format: 1
 id: pdf.comments/mentions-saved
 feature: pdf.comments
 intent: >-
-  A .pdf keeps the people its comments mention: the body stays the plain "@Name" in /Contents, which any reader shows, and the people and their ranges are the annotation's private key /KitionMentions, which a reader that does not know it ignores (ISO 32000-2 7.3.7). Saving and opening again gives the same mentions, in comment.list and in the KDM state's shared Comment objects; a mention whose text no longer says "@" + its name (another program changed the text) is dropped when the file is read.
+  A .pdf keeps the people its comments mention beside the file, never in it (no user id goes into a file, KitCommon CM-C13): the body stays the plain "@Name" in /Contents, which any reader shows, and a save writes no /KitionMentions. The session keeps the mentions across saves and the KDM state's shared Comment objects hold them; a file opened again alone mentions no one until the comments part stored with it gives the mentions back (reconcileComments), only for a comment whose text is still the part's (another program changed the text: none).
 layer: gate
 dimension: conversion
 source: { kind: synthetic, from: bindings/wasm/tests/comment_mentions.rs, license: owned }
 input: []
 steps:
-  - cargo-test: { package: kition-pdf-kit, test: comment_mentions, filter: mentions_are_taken_listed_and_kept_in_the_file }
-  - cargo-test: { package: kition-pdf-kit, test: comment_mentions, filter: a_saved_mention_whose_text_changed_is_dropped_on_reading }
+  - cargo-test: { package: kition-pdf-kit, test: comment_mentions, filter: mentions_are_taken_listed_and_kept_beside_the_file }
+  - cargo-test: { package: kition-pdf-kit, test: comment_mentions, filter: a_mention_whose_text_another_program_changed_is_not_given_back }
 expected:
   - actual: out:exit
     compare: exit

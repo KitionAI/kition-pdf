@@ -1579,3 +1579,33 @@ pub fn sync_projection(tx: &mut Tx<'_>, view: &Projection) -> KdmResult<()> {
     }
     Ok(())
 }
+
+/// `projection` with the session's comment user ids ([`kition_pdf_annot::CommentIds`]) where its
+/// objects hold none: a comment's `author` when it is only the name the file gives, and its
+/// `mentions` when it has none and its text is the one they were given for.
+pub fn with_comment_ids(projection: &mut Projection, ids: &kition_pdf_annot::CommentIds) {
+    let author_of = |id: &str, fields: &mut Map<String, Value>| {
+        let Some(author) = ids.author(id) else { return };
+        let name = fields.get("name").and_then(Value::as_str).map(str::to_owned);
+        let held = fields.get("author").and_then(Value::as_str).map(str::to_owned);
+        if held.is_none() || held == name {
+            fields.insert("author".into(), json!(author));
+        }
+    };
+    for page in &mut projection.pages {
+        for comment in &mut page.comments {
+            author_of(&comment.id, &mut comment.fields);
+        }
+    }
+    for thread in &mut projection.threads {
+        for comment in &mut thread.comments {
+            author_of(&comment.id, &mut comment.fields);
+            if !comment.fields.contains_key("mentions") {
+                let body = comment.fields.get("body").and_then(Value::as_str).unwrap_or_default().to_owned();
+                if let Some(mentions) = ids.mentions(&comment.id, &body).filter(|mentions| !mentions.is_empty()) {
+                    comment.fields.insert("mentions".into(), json!(mentions));
+                }
+            }
+        }
+    }
+}

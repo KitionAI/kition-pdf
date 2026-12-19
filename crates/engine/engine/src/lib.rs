@@ -312,6 +312,10 @@ pub struct Document {
     comments_panel: bool,
     /// The identity the comments the next edits write are by ([`Session::set_comment_author`]).
     comment_author: Option<String>,
+    /// The comments' user ids the file holds no place for ([`kition_pdf_annot::CommentIds`]): what
+    /// [`Document::projection`] and the comment list show when the document's objects do not
+    /// hold them (opened again from its file, or saved since).
+    comment_ids: kition_pdf_annot::CommentIds,
 }
 
 impl Document {
@@ -325,7 +329,50 @@ impl Document {
     /// The document's typed objects (pages, comments, form fields) with their ids, as its
     /// KDM state holds them ([`projection`]); `None` when it can't be read for editing.
     pub fn projection(&self) -> Option<projection::Projection> {
-        self.editor.as_ref().map(|e| self.link.projection(&e.cos))
+        self.editor.as_ref().map(|e| {
+            let mut projection = self.link.projection(&e.cos);
+            projection::with_comment_ids(&mut projection, &self.comment_ids);
+            projection
+        })
+    }
+
+    /// The comments' user ids the session keeps beside the document (author, mentions), which no
+    /// save writes into the file.
+    pub fn comment_ids(&self) -> &kition_pdf_annot::CommentIds {
+        &self.comment_ids
+    }
+
+    /// Takes what the document's objects hold of its comments' user ids into
+    /// [`Document::comment_ids`], and shows the session's on the comment list where the objects
+    /// hold none (a file saved or opened again holds none).
+    fn keep_comment_ids(&mut self) {
+        if let Some(editor) = self.editor.as_ref() {
+            self.comment_ids.harvest(&editor.cos);
+        }
+        for annotation in &mut self.info.annotations {
+            if annotation.author_id.is_none()
+                && let Some(author) = annotation.name.as_deref().and_then(|id| self.comment_ids.author(id))
+            {
+                annotation.author_id = Some(author.to_owned());
+            }
+        }
+    }
+
+    /// Gives the comments back user ids a `mirror` comments part holds (Kit UI protocol UI-R8):
+    /// `author` (a comment's author's user id) and `mentions` (the people it mentions, for its text
+    /// `body`), by the comment's id. The session keeps them ([`Document::comment_ids`]); the file
+    /// and the undo history are as they were.
+    pub fn restore_comment_ids(&mut self, id: &str, body: &str, author: Option<&str>, mentions: Option<Vec<kition_pdf_annot::CommentMention>>) {
+        if let Some(editor) = self.editor.as_ref() {
+            self.comment_ids.harvest(&editor.cos);
+        }
+        if let Some(author) = author {
+            self.comment_ids.set_author(id, author);
+        }
+        if let Some(mentions) = mentions {
+            self.comment_ids.set_mentions(id, body, mentions);
+        }
+        self.keep_comment_ids();
     }
 
     /// PDF Optimizer ▸ Audit space usage.
@@ -1622,6 +1669,16 @@ impl EditCtx {
     }
 }
 
+/// The comments (page, index) whose text or mentions `edit` changes.
+fn comment_text_targets(edit: &Edit) -> Vec<(usize, usize)> {
+    match edit {
+        Edit::SetAnnotationContents { page, index, .. } | Edit::SetAnnotationMentions { page, index, .. } => vec![(*page, *index)],
+        Edit::WithMentions { edit, .. } => comment_text_targets(edit),
+        Edit::Batch { edits, .. } => edits.iter().flat_map(comment_text_targets).collect(),
+        _ => Vec::new(),
+    }
+}
+
 /// Perform an edit on a working copy (the caller discards it on error).
 fn run_edit(doc: &mut kition_pdf_cos::Document, edit: &Edit, cx: &mut EditCtx) -> Result<(), EditError> {
     match edit {
@@ -2541,6 +2598,7 @@ impl Session {
             link,
             comments_panel: false,
             comment_author: None,
+            comment_ids: kition_pdf_annot::CommentIds::default(),
         });
         Ok(id)
     }
@@ -2550,6 +2608,21 @@ impl Session {
     /// (`kition_pdf_annot::AUTHOR_ID_KEY`); `None` writes the name alone.
     pub fn set_comment_author(&mut self, id: DocId, author: Option<String>) -> Result<(), EditError> {
         self.doc_mut(id)?.comment_author = author;
+        Ok(())
+    }
+
+    /// Gives comment `comment` of document `id` back the user ids a `mirror` comments part holds
+    /// ([`Document::restore_comment_ids`]): kept by the session, not written into the file, no undo
+    /// step.
+    pub fn restore_comment_ids(
+        &mut self,
+        id: DocId,
+        comment: &str,
+        body: &str,
+        author: Option<&str>,
+        mentions: Option<Vec<kition_pdf_annot::CommentMention>>,
+    ) -> Result<(), EditError> {
+        self.doc_mut(id)?.restore_comment_ids(comment, body, author, mentions);
         Ok(())
     }
 
@@ -2632,6 +2705,14 @@ impl Session {
             return Ok(None);
         }
         let mut next = editor.cos.clone();
+        // A comment whose text or mentions change gets the user ids the session keeps for it back
+        // into its object first (a file saved or opened again holds none), so its mentions follow
+        // the text and the KDM state takes them; no save writes them.
+        for (page, index) in comment_text_targets(edit) {
+            guard(|| doc.comment_ids.restore_keys(&mut next, page, index))
+                .unwrap_or_else(|m| Err(kition_pdf_annot::AnnotError::Invalid(m)))
+                .map_err(EditError::from)?;
+        }
         // `next` is a copy: if the edit fails or crashes, the document is unchanged.
         guard(|| run_edit(&mut next, edit, &mut cx))
             .unwrap_or_else(|m| Err(EditError::Invalid(format!("{} failed unexpectedly ({m}); the document was not changed", edit.label()))))?;
@@ -2858,6 +2939,7 @@ impl Session {
         doc.display = display_bytes(Some(editor), &bytes);
         doc.renderer = RenderPool::new(doc.display.clone(), render_threads(), doc.config.clone());
         doc.bytes = bytes;
+        doc.keep_comment_ids();
         Ok(())
     }
 

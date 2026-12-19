@@ -40,18 +40,6 @@ pub enum CommentRole {
     View,
 }
 
-impl CommentRole {
-    /// The role named `edit`, `comment` or `view`.
-    pub fn parse(name: &str) -> Option<Self> {
-        match name {
-            "edit" => Some(Self::Edit),
-            "comment" => Some(Self::Comment),
-            "view" => Some(Self::View),
-            _ => None,
-        }
-    }
-}
-
 /// The comment commands that change a comment.
 const COMMENT_WRITES: &[&str] = &[
     "comment.add",
@@ -1190,8 +1178,9 @@ impl Automation {
     /// (KitCommon CM-C12): every comment write for `view`; for `comment`, an edit, delete or move of
     /// a comment that is not the caller's (a thread's delete and move: every comment in it); and for
     /// anyone who names themselves (`author`, `name`), a change of another person's comment text.
-    /// A comment is the caller's by the identity the file holds beside its name (`author`), else by
-    /// its name (`name`, or `author` when the comment holds a name alone).
+    /// A comment is the caller's by the identity the session holds beside its name (`author`), else
+    /// by its name (`name`, or `author` when the comment holds a name alone; for a call that names
+    /// no one, the person's name the editor gave, `setCommentName`).
     pub(crate) fn comment_rights(&self, command: &str, a: &Args) -> Result<()> {
         if !COMMENT_WRITES.contains(&command) {
             return Ok(());
@@ -1224,7 +1213,10 @@ impl Automation {
         };
         let own = |c: &Annotation| match c.author_id.as_deref().filter(|id| !id.is_empty()) {
             Some(id) => who == Some(id),
-            None => c.author.as_deref().is_some_and(|author| name == Some(author) || who == Some(author)),
+            // A call that names no one is the person's: their name (`setCommentName`) is theirs.
+            None => c.author.as_deref().is_some_and(|author| {
+                name == Some(author) || who == Some(author) || (who.is_none() && name.is_none() && self.comment_name.as_deref() == Some(author))
+            }),
         };
         if targets.iter().all(|c| own(c)) {
             return Ok(());

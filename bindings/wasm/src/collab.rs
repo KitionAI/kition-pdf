@@ -339,6 +339,58 @@ pub(crate) fn decode_blobs(bytes: &[u8]) -> Result<MemoryBlobs, String> {
 /// The object model (`KitObjectModel 1.0`) over the document's change exchange: `kition-pdf` serves
 /// `model.describe` and `model.batch` headless through `kition_kit::session::model::Exchange`,
 /// and `model.open`, `model.import` and `model.export` with the blobs the changes reference.
+/// The comments as a `mirror` comments part matches them (Kit UI protocol UI-R8): by the id
+/// `comment.list` gives (the annotation's `/NM`). The file holds the comments; the part gives back
+/// only the authors' and mentioned people's user ids, which a PDF Kition writes holds no place for:
+/// the session keeps them ([`kition_pdf_engine::Document::comment_ids`]).
+impl kition_kit::comments::OwnComments for PdfDocument {
+    fn comment_list(&self) -> kition_kit::session::Result<Value> {
+        let doc = self.auto.session().get(self.id).ok_or("the document is not open")?;
+        let threads: Vec<Value> = doc.projection().map(|p| p.threads.iter().map(|thread| thread.tool_json()).collect()).unwrap_or_default();
+        Ok(json!({ "threads": threads }))
+    }
+
+    fn restore_comments(&mut self, restorations: &[kition_kit::comments::Restoration]) -> kition_kit::session::Result<()> {
+        let listed = self.comment_list()?;
+        let bodies: HashMap<String, String> = listed["threads"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(|thread| thread["comments"].as_array())
+            .flatten()
+            .filter_map(|comment| Some((comment["id"].as_str()?.to_owned(), comment["body"].as_str().unwrap_or_default().to_owned())))
+            .collect();
+        for restored in restorations {
+            let body = bodies.get(&restored.id).map(String::as_str).unwrap_or_default();
+            self.auto
+                .session_mut()
+                .restore_comment_ids(self.id, &restored.id, body, restored.author.as_deref(), restored.mentions.clone())
+                .map_err(engine_error)?;
+        }
+        Ok(())
+    }
+}
+
+impl kition_kit::comments::CommentMembers for PdfDocument {
+    fn reconcile_comments(&mut self, part: &kition_kit::kdm::comments_part::KitionComments) -> Result<Value, String> {
+        let changed = kition_kit::comments::reconcile_own(self, part).map_err(engine_error)?;
+        serde_json::to_value(if changed { Damage::Full } else { Damage::None }).map_err(engine_error)
+    }
+
+    fn set_comment_role(&mut self, role: kition_kit::comments::Role) {
+        use kition_pdf_automation::CommentRole;
+        self.auto.set_comment_role(match role {
+            kition_kit::comments::Role::Edit => CommentRole::Edit,
+            kition_kit::comments::Role::Comment => CommentRole::Comment,
+            kition_kit::comments::Role::View => CommentRole::View,
+        });
+    }
+
+    fn set_comment_name(&mut self, name: &str) {
+        self.auto.set_comment_name(name);
+    }
+}
+
 impl kition_kit::session::model::KdmStatePort for PdfDocument {
     fn model_schema(&self) -> std::sync::Arc<kition_kit::kdm::Schema> {
         <kdm_model::PdfModel as kition_kit::session::KitModel>::schema()

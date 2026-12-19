@@ -74,6 +74,7 @@ impl PreparedView {
         doc.links = self.links;
         doc.signatures = self.signatures;
         doc.xfa = self.xfa;
+        doc.keep_comment_ids();
     }
 }
 

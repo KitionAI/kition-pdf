@@ -2,7 +2,9 @@
 //!
 //! PDF has no mention of its own: the comment's text (`/Contents`) says "@Name" as plain text, which
 //! every reader shows, and the people and where the text names them are the annotation's private
-//! key [`MENTIONS_KEY`] (ISO 32000-2 §7.3.7: a reader ignores keys it does not know). It holds an
+//! key [`MENTIONS_KEY`] in the open document and its KDM state (ISO 32000-2 §7.3.7: a reader
+//! ignores keys it does not know); no save writes it (user ids stay beside the file, [`CommentIds`]).
+//! It holds an
 //! array of dictionaries, one per mention in the order the text says them:
 //! `<< /Person (user:42) /Name (Ada) /Start 4 /Length 4 >>`, `/Person` the person's id as the host
 //! names people, `/Name` the name shown, and `/Start` and `/Length` the "@Name" they cover in
@@ -180,6 +182,112 @@ pub fn set_mentions(doc: &mut Document, page: usize, index: usize, mentions: &[C
         touch(d, meta);
     })?;
     Ok(())
+}
+
+/// The user ids of a document's comments that its file holds no place for, kept by the session
+/// beside the document (document-data A1, KitCommon CM-C13): each comment's author's user id
+/// (`/KitionAuthor`) and the people its text mentions (`/KitionMentions`), by the comment's id (its
+/// `/NM`, as `comment.list` names it). A save writes neither key (`kition_pdf_cos::PRIVATE_COMMENT_KEYS`),
+/// and a document opened again from its file has neither: the session's ids are what the editor
+/// shows then, filled from what the document held while it was open ([`CommentIds::harvest`]), from
+/// an older file's keys, and from the comments part stored with it (`reconcileComments`).
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct CommentIds {
+    by_id: std::collections::BTreeMap<String, HeldIds>,
+    /// Every comment of the document was read once (an older file's keys).
+    seeded: bool,
+}
+
+/// What [`CommentIds`] holds of one comment.
+#[derive(Clone, Debug, Default, PartialEq)]
+struct HeldIds {
+    author: Option<String>,
+    /// The mentions, with the text they were given for: they hold while the comment says it.
+    mentions: Option<(String, Vec<CommentMention>)>,
+}
+
+impl CommentIds {
+    /// The user id of comment `id`'s author, when the session knows it.
+    pub fn author(&self, id: &str) -> Option<&str> {
+        self.by_id.get(id).and_then(|held| held.author.as_deref())
+    }
+
+    /// The people comment `id` mentions while its text is `body`, when the session knows them
+    /// (none when the text is not the one they were given for).
+    pub fn mentions(&self, id: &str, body: &str) -> Option<Vec<CommentMention>> {
+        let (said, mentions) = self.by_id.get(id)?.mentions.as_ref()?;
+        (said == body).then(|| fitting_mentions(body, mentions))
+    }
+
+    /// Keeps `author` as comment `id`'s author's user id.
+    pub fn set_author(&mut self, id: &str, author: &str) {
+        if !id.is_empty() && !author.is_empty() {
+            self.by_id.entry(id.to_owned()).or_default().author = Some(author.to_owned());
+        }
+    }
+
+    /// Keeps `mentions` as the people comment `id` mentions while its text is `body`.
+    pub fn set_mentions(&mut self, id: &str, body: &str, mentions: Vec<CommentMention>) {
+        if !id.is_empty() {
+            self.by_id.entry(id.to_owned()).or_default().mentions = Some((body.to_owned(), mentions));
+        }
+    }
+
+    /// Takes what `doc` holds in its comments' private keys: every comment's the first time (an
+    /// older file's keys, a KDM state's), then those of the objects changed since it was opened or
+    /// saved, where a changed comment without mentions has none. What a comment's object no longer
+    /// holds (a save rewrote it without the keys, or the document was opened again from its file)
+    /// stays.
+    pub fn harvest(&mut self, doc: &Document) {
+        let changed: Vec<ObjRef> = if self.seeded {
+            doc.modified_objects().into_iter().map(|num| ObjRef::new(num, 0)).collect()
+        } else {
+            self.seeded = true;
+            let pages = crate::page_refs(doc).unwrap_or_default();
+            pages.into_iter().flat_map(|page| crate::annots(doc, page)).filter_map(|entry| entry.as_ref()).collect()
+        };
+        for r in changed {
+            let object = doc.get(r);
+            let Some(d) = object.as_dict() else { continue };
+            if d.name(b"Type").is_some_and(|t| t != b"Annot") || d.name(b"Subtype").is_none() {
+                continue;
+            }
+            let Some(id) = crate::text_value(doc, d, b"NM") else { continue };
+            if let Some(author) = crate::text_value(doc, d, crate::AUTHOR_ID_KEY) {
+                self.set_author(&id, &author);
+            }
+            let body = contents(doc, d);
+            if d.get(MENTIONS_KEY).is_some() {
+                self.set_mentions(&id, &body, fitting_mentions(&body, &stored(doc, d)));
+            } else if doc.is_edited(r.num) {
+                self.set_mentions(&id, &body, Vec::new());
+            }
+        }
+    }
+
+    /// Writes into the comment at `(page, index)` of `doc` the keys its object lacks and the session
+    /// knows ([`CommentIds::author`], [`CommentIds::mentions`] for its text), before an edit of its
+    /// text or mentions, which keeps them in step with the text. The keys stay in the document
+    /// while it is open and in its KDM state; no save writes them.
+    pub fn restore_keys(&self, doc: &mut Document, page: usize, index: usize) -> Result<(), AnnotError> {
+        let (_, r) = annot_ref(doc, page, index)?;
+        let d = annot_dict(doc, r);
+        let Some(id) = crate::text_value(doc, &d, b"NM") else { return Ok(()) };
+        let author = self.author(&id).filter(|_| d.get(crate::AUTHOR_ID_KEY).is_none()).map(str::to_owned);
+        let mentions = self.mentions(&id, &contents(doc, &d)).filter(|m| !m.is_empty() && d.get(MENTIONS_KEY).is_none());
+        if author.is_none() && mentions.is_none() {
+            return Ok(());
+        }
+        doc.update_dict(r, |d| {
+            if let Some(author) = &author {
+                d.set(crate::AUTHOR_ID_KEY.to_vec(), PdfString::text(author));
+            }
+            if let Some(mentions) = &mentions {
+                write(d, mentions);
+            }
+        })?;
+        Ok(())
+    }
 }
 
 #[cfg(test)]

@@ -41,7 +41,7 @@ fn report() -> Vec<u8> {
 }
 
 #[tokio::test]
-async fn a_pdf_carries_its_identity_and_forks_under_a_new_one() {
+async fn a_pdf_carries_no_identity_and_forks_as_the_same_bytes() {
     let dir = workspace("doc-id");
     let bytes = report();
     std::fs::write(dir.join("Report.pdf"), &bytes).unwrap();
@@ -97,7 +97,7 @@ fn outside() -> Vec<u8> {
 }
 
 #[tokio::test]
-async fn a_pdf_another_program_wrote_carries_none_until_the_kit_saves_it() {
+async fn a_pdf_another_program_wrote_carries_none_and_the_kits_save_adds_none() {
     let dir = workspace("outside");
     let bytes = outside();
     std::fs::write(dir.join("Plain.pdf"), &bytes).unwrap();

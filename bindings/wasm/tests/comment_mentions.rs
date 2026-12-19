@@ -3,9 +3,10 @@
 //! `start` and `length` in UTF-16 units of the body) where the body says "@" + the name, and refuse
 //! any other; `comment.list` answers them on each comment (left out when there are none); an edit
 //! with `mentions` replaces them, an edit without keeps those whose text it did not touch. The body
-//! stays the plain "@Name" in `/Contents`; the people and their ranges are the annotation's private
-//! key `/KitionMentions`, which a reader that does not know it ignores. Opening the file again gives
-//! the same mentions, and a mention whose text no longer says "@" + its name is dropped.
+//! stays the plain "@Name" in `/Contents`; the people and their ranges are kept beside the file,
+//! never in it (no user id goes into a file, KitCommon CM-C13): the session keeps them across saves
+//! and the KDM state holds them; a file opened again alone gets them back from the comments part
+//! stored with it, for a comment whose text is still the part's.
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
 
 use kition_kit::KitDocument;
@@ -49,8 +50,16 @@ fn note(doc: &mut PdfDocument, body: &str, mentions: Value) -> Value {
     out["comment"]["id"].clone()
 }
 
+/// The comments part `comment.list` answers in `doc` (Kit UI protocol UI-R8), as a host stores it.
+fn part_of(doc: &mut PdfDocument) -> kition_kit::kdm::comments_part::KitionComments {
+    let threads = doc.execute("comment.list", json!({})).unwrap()["threads"].clone();
+    let part = json!({ "format": "kition-comments/1", "role": "mirror", "file": { "sha256": "0".repeat(64) }, "threads": threads });
+    kition_kit::kdm::comments_part::parse(part.to_string().as_bytes()).unwrap()
+}
+
 #[test]
-fn mentions_are_taken_listed_and_kept_in_the_file() {
+fn mentions_are_taken_listed_and_kept_beside_the_file() {
+    use kition_kit::comments::CommentMembers;
     let mut doc = PdfDocument::create("Mentions.pdf", 612, 792).unwrap();
     // "😀" is two UTF-16 units: the mention after it starts at 3, as a JavaScript string counts.
     let first = "😀 @Ada Lovelace, ask @李雷";
@@ -66,18 +75,23 @@ fn mentions_are_taken_listed_and_kept_in_the_file() {
     ];
     assert_eq!(comments(&mut doc), want, "comment.list answers each comment's mentions, none for a comment without");
 
-    // The text stays plain in /Contents; the mentions are the private key beside it.
+    // The KDM state (taken now) holds them, as below.
+    let snapshot = doc.snapshot().unwrap();
+    // The text stays plain in /Contents; no mention and no user id is in the file.
+    let part = part_of(&mut doc);
     let saved = doc.save(None).unwrap();
     let text = String::from_utf8_lossy(&saved);
     assert!(text.contains("(Thanks @Bo)"), "the body is the plain text");
-    assert!(text.contains("/KitionMentions"), "the mentions are Kition's private key");
-    assert_eq!(text.matches("/KitionMentions").count(), 2, "only the comments that mention someone carry the key");
+    assert!(!text.contains("/KitionMentions") && !text.contains("user:bo"), "no mention is in the file");
+    assert_eq!(comments(&mut doc), want, "the session keeps the mentions across the save");
 
+    // Opened again alone, the file has no mentions; the comments part gives them back.
     let mut reopened = PdfDocument::open("Mentions.pdf", &saved).unwrap();
-    assert_eq!(comments(&mut reopened), want, "saving and opening again keeps the mentions");
+    assert!(comments(&mut reopened).iter().all(|(_, mentions)| mentions.is_null()), "the file alone mentions no one");
+    reopened.reconcile_comments(&part).unwrap();
+    assert_eq!(comments(&mut reopened), want, "the comments part gives the mentions back");
 
     // The KDM state's shared `Comment` objects hold them as `kdm.CommentMentions`.
-    let snapshot = reopened.snapshot().unwrap();
     let kdm_state = {
         use kition_kit::session::KitModel;
         kition_kit::kdm::KdmState::load(kdm_model::PdfModel::schema(), &snapshot, kition_kit::kdm::ActorId::random()).unwrap()
@@ -180,18 +194,28 @@ fn an_edit_replaces_the_mentions_it_gives_and_keeps_those_its_text_leaves_alone(
 }
 
 #[test]
-fn a_saved_mention_whose_text_changed_is_dropped_on_reading() {
+fn a_mention_whose_text_another_program_changed_is_not_given_back() {
+    use kition_kit::comments::CommentMembers;
     let mut doc = PdfDocument::create("Changed.pdf", 612, 792).unwrap();
     note(&mut doc, "Hi @Ada and @Bo", json!([mention("user:ada", "Ada", 3), mention("user:bo", "Bo", 12)]));
+    let part = part_of(&mut doc);
     let saved = doc.save(None).unwrap();
-    // Another program changes the text and keeps the key it does not know (same length, so the
-    // file's offsets stay right).
+    // Another program changes the text (same length, so the file's offsets stay right).
     let (from, to) = (b"(Hi @Ada and @Bo)".as_slice(), b"(Hi @Ida and @Bo)".as_slice());
     let at = saved.windows(from.len()).position(|w| w == from).expect("the body is in the file as plain text");
     let mut changed = saved.clone();
     changed[at..at + to.len()].copy_from_slice(to);
     let mut reopened = PdfDocument::open("Changed.pdf", &changed).unwrap();
-    assert_eq!(comments(&mut reopened), vec![(json!("Hi @Ida and @Bo"), json!([mention("user:bo", "Bo", 12)]))]);
+    reopened.reconcile_comments(&part).unwrap();
+    assert_eq!(
+        comments(&mut reopened),
+        vec![(json!("Hi @Ida and @Bo"), Value::Null)],
+        "a body changed since the part was taken gets no mention back"
+    );
+    // The same file unchanged gets them back.
+    let mut same = PdfDocument::open("Changed.pdf", &saved).unwrap();
+    same.reconcile_comments(&part).unwrap();
+    assert_eq!(comments(&mut same), vec![(json!("Hi @Ada and @Bo"), json!([mention("user:ada", "Ada", 3), mention("user:bo", "Bo", 12)]))]);
 }
 
 #[test]

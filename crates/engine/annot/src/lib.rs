@@ -21,7 +21,7 @@ pub mod links;
 mod mentions;
 
 pub use mentions::{
-    CommentMention, MAX_MENTIONS, MENTIONS_KEY, annotation_mentions, fitting_mentions, mention_problem, moved_mentions, set_mentions,
+    CommentIds, CommentMention, MAX_MENTIONS, MENTIONS_KEY, annotation_mentions, fitting_mentions, mention_problem, moved_mentions, set_mentions,
 };
 
 #[cfg(test)]
@@ -630,7 +630,8 @@ pub struct Meta {
 
 /// The private key of an annotation dictionary that holds its author's identity (the host's id
 /// of the person, KitCommon CM-C5), beside `/T`, their display name (ISO 32000-2 §7.3.7 allows
-/// keys of one's own): a PDF text string.
+/// keys of one's own): a PDF text string. The open document and its KDM state hold it; no save
+/// writes it (`kition_pdf_cos::PRIVATE_COMMENT_KEYS`, [`CommentIds`]).
 pub const AUTHOR_ID_KEY: &[u8] = b"KitionAuthor";
 
 /// Review states a reply can set (§12.5.6.3, Table 172; the Set status command).

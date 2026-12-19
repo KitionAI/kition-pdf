@@ -173,6 +173,11 @@ password is never in the KDM state; each person opens a protected base with thei
 private key of its own into the dictionary concerned (ISO 32000-2 §7.3.7 lets a reader ignore a key
 it does not know), so another reader shows the document as it would without it:
 
+No user id goes into a file (KitCommon CM-C13): the two keys below hold user ids, so the kit keeps
+them in the open document and its KDM state only, and no save writes them
+(`kition_pdf_cos::PRIVATE_COMMENT_KEYS`); a file an older build wrote may hold them, and they are
+read then. The comments part stored beside the file gives them back when it opens.
+
 - `/KitionAuthor` in a comment annotation: the identity of the person who wrote it, beside `/T`,
   their display name.
 - `/KitionMentions` in a comment annotation: the people its text mentions, an array of

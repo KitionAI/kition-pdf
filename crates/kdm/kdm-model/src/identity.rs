@@ -72,7 +72,7 @@ mod tests {
     /// A save writes no document id, and drops the one an older build wrote; the id of a file's
     /// KDM state is the one its bytes name.
     #[test]
-    fn a_save_writes_the_id_once_and_keeps_the_one_the_file_carries() {
+    fn a_save_writes_no_id_and_drops_the_one_an_older_build_wrote() {
         let old = open(pdf("", &[], Some("<< /Producer (x) /KitionDocId (0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b) >>")));
         assert_eq!(of(&old), from_content(old.bytes()), "the id an older build wrote is not read");
         assert_ne!(of(&old).to_string(), "0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b");
@@ -89,7 +89,7 @@ mod tests {
     }
 
     #[test]
-    fn a_fork_replaces_the_id_and_keeps_the_rest() {
+    fn a_files_kdm_state_id_follows_its_bytes() {
         let doc = open(pdf("", &[], None));
         assert_eq!(of(&doc), of(&open(doc.bytes().to_vec())), "the same file is the same document");
         assert_ne!(of(&doc), of(&open(pdf("/Lang (en)", &[], None))), "other bytes, another document");

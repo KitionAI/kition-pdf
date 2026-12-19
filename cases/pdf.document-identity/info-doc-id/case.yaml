@@ -17,8 +17,8 @@ source:
   license: Apache-2.0
 input: []
 steps:
-  - cargo-test: { package: kition-pdf, test: identity, filter: a_pdf_carries_its_identity_and_forks_under_a_new_one }
-  - cargo-test: { package: kition-pdf, test: identity, filter: a_pdf_another_program_wrote_carries_none_until_the_kit_saves_it }
+  - cargo-test: { package: kition-pdf, test: identity, filter: a_pdf_carries_no_identity_and_forks_as_the_same_bytes }
+  - cargo-test: { package: kition-pdf, test: identity, filter: a_pdf_another_program_wrote_carries_none_and_the_kits_save_adds_none }
   - cargo-test: { package: kdm-model, filter: "identity::tests" }
 expected:
   - actual: out:exit

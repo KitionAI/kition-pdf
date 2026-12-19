@@ -9,8 +9,9 @@
 // - Typing "@" in a new comment, a reply, the panel's Edit and the row's edit in place offers the
 //   host's people; the comment is posted with its mentions (comment.list), the panel marks them,
 //   and the host is told once, with the people mentioned (an edit: the people it adds). Saved, the
-//   annotation's /Contents says "@Name" and its /KitionMentions holds each person, name, start and
-//   length; opened again, comment.list gives the same mentions (pdf.editor.comments-panel/mentions).
+//   annotation's /Contents says "@Name" and the file holds no user id (no /KitionMentions); opened
+//   again with the comments part stored beside it, comment.list gives the same mentions
+//   (pdf.editor.comments-panel/mentions).
 // - A thread's whole life in the panel: new, reply, edit, go to, resolve, delete, save, reopen
 //   (pdf.editor.comments-panel/thread-life).
 // - The search, filters and sort with the editor's own thread actions (the review state, the text
@@ -230,33 +231,6 @@ const valueOf = (body) => {
   } catch {
     return null
   }
-}
-
-/**
- * The annotations on the pages of a saved PDF (those a page's /Annots names: a deleted one is no
- * more on its page) that hold mentions: their text and their /KitionMentions, in this test's shape.
- */
-function savedMentions(bytes) {
-  const objects = pdfObjects(bytes)
-  const onPages = new Set()
-  for (const body of objects.values()) {
-    if (!/\/Type\s*\/Page\b/.test(body)) continue
-    const dict = valueOf(body)
-    if (dict?.Type !== 'Page') continue
-    const annots = dict.Annots?.ref !== undefined ? valueOf(objects.get(dict.Annots.ref) ?? '') : dict.Annots
-    for (const item of Array.isArray(annots) ? annots : []) if (item?.ref !== undefined) onPages.add(item.ref)
-  }
-  const found = []
-  for (const [number, body] of objects) {
-    if (!onPages.has(number) || !body.includes('/KitionMentions')) continue
-    const dict = valueOf(body)
-    if (!dict || typeof dict !== 'object' || !Array.isArray(dict.KitionMentions)) continue
-    found.push({
-      contents: dict.Contents,
-      mentions: dict.KitionMentions.map((item) => ({ person: item.Person, name: item.Name, start: item.Start, length: item.Length })),
-    })
-  }
-  return found
 }
 
 /** What must stay the same through a save and a reopen: each thread's page, state and comments. */
@@ -541,13 +515,13 @@ try {
     await until(() => page.evaluate(() => window.mock.written !== null), 100)
     const written = await page.evaluate(() => window.mock.written)
     await step('the document is saved', !!written)
-    const saved = savedMentions(Buffer.from(written ?? '', 'base64'))
+    const bytes = Buffer.from(written ?? '', 'base64')
     const t1Body = before.find((thread) => thread.id === t1.id)?.comments[0]
     const reply = before.find((thread) => thread.id === t1.id)?.comments.find((comment) => comment.body.startsWith('Thanks'))
-    const wanted = [t1Body, reply].map((comment) => ({ contents: comment?.body, mentions: norm(comment?.mentions) }))
-    const has = (item) => saved.some((entry) => entry.contents === item.contents && same(entry.mentions, item.mentions))
-    await step('saved, each comment that mentions people says "@Name" in /Contents and holds them in /KitionMentions', wanted.every(has) && saved.length === 2, JSON.stringify(saved))
-    await step('(setup) the saved mentions are person, name, start and length', saved.every((entry) => entry.mentions.every((item) => typeof item.person === 'string' && typeof item.name === 'string' && Number.isInteger(item.start) && Number.isInteger(item.length))), JSON.stringify(saved))
+    const contents = [...pdfObjects(bytes).values()].map((body) => valueOf(body)?.Contents).filter((text) => typeof text === 'string')
+    await step('saved, each comment that mentions people says "@Name" in /Contents', [t1Body, reply].every((comment) => contents.includes(comment?.body)), JSON.stringify(contents))
+    // No user id goes into the file (KitCommon CM-C13): the comments part stored with it keeps them.
+    await step('the saved file holds no /KitionMentions and no /KitionAuthor', !bytes.includes('/KitionMentions') && !bytes.includes('/KitionAuthor'))
 
     await openFixture(Buffer.from(written, 'base64'))
     await showPanel()

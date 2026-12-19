@@ -131,6 +131,9 @@ pub struct Automation {
     finds: HashMap<DocId, find::FindState>,
     /// What the person this session serves may do with comments (KitCommon CM-C12).
     comment_role: CommentRole,
+    /// The person's display name (`setCommentName`): a comment whose author is only this name is
+    /// theirs (KitCommon CM-C12).
+    comment_name: Option<String>,
 }
 
 impl Default for Automation {
@@ -148,6 +151,7 @@ impl Automation {
             texts: HashMap::new(),
             finds: HashMap::new(),
             comment_role: CommentRole::default(),
+            comment_name: None,
         }
     }
 
@@ -157,6 +161,13 @@ impl Automation {
     /// The comment commands apply the one rule by it (KitCommon CM-C12, [`CommentRole`]).
     pub fn set_comment_role(&mut self, role: CommentRole) {
         self.comment_role = role;
+    }
+
+    /// The display name of the person this session serves (the editor sets it when a document
+    /// opens, `setCommentName`; empty clears it): a comment whose author is only this name is
+    /// theirs when a call names no one (KitCommon CM-C12, `kition_kit::comments::is_own`).
+    pub fn set_comment_name(&mut self, name: &str) {
+        self.comment_name = (!name.trim().is_empty()).then(|| name.to_owned());
     }
 
     /// Confine every path the tools read or write to `root` (relative paths resolve inside it).

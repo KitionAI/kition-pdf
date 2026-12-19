@@ -195,6 +195,7 @@ pub fn write_incremental(doc: &Document, opts: &SaveOptions) -> Result<Vec<u8>, 
         match obj {
             Some(o) => {
                 offsets.insert(num, (base + out.len() as u64, generation, true));
+                let o = without_private_keys(&o);
                 write_indirect(num, generation, &prepared(&doc, num, num, generation, &o), &mut out);
             }
             None => {
@@ -444,7 +445,8 @@ fn renumber(o: &Object, map: &HashMap<ObjRef, u32>) -> Object {
     match o {
         Object::Ref(r) => map.get(r).map(|n| Object::Ref(ObjRef::new(*n, 0))).unwrap_or(Object::Null),
         Object::Array(a) => Object::Array(a.iter().map(|x| renumber(x, map)).collect()),
-        Object::Dict(d) => Object::Dict(d.iter().map(|(k, v)| (k.clone(), renumber(v, map))).collect()),
+        // A full save writes no private key of the session's ([`PRIVATE_COMMENT_KEYS`]).
+        Object::Dict(d) => Object::Dict(d.iter().filter(|(k, _)| !is_private_key(k)).map(|(k, v)| (k.clone(), renumber(v, map))).collect()),
         Object::Stream(s) => Object::Stream(Stream { dict: s.dict.iter().map(|(k, v)| (k.clone(), renumber(v, map))).collect(), raw: s.raw.clone() }),
         other => other.clone(),
     }
@@ -531,6 +533,28 @@ fn write_xref_stream(out: &mut Vec<u8>, base: u64, trailer: &mut Dict, mut rows:
     write_indirect(num, 0, &Object::Stream(stream), out);
     let _ = write!(out, "startxref\n{xref_at}\n%%EOF\n");
     trailer.set(b"Size".to_vec(), Object::Int(num as i64 + 1));
+}
+
+/// The private keys of a comment annotation in which Kition keeps, while a document is open, its
+/// author's user id (`/KitionAuthor`) and the people its text mentions with their user ids
+/// (`/KitionMentions`). No user id goes into a file (KitCommon CM-C13, document-data A1): no save
+/// writes them, in an appended revision or a full rewrite; the session keeps them beside the
+/// document and the KDM state holds them. A file an older build wrote may still hold them in the
+/// objects a save leaves as they were.
+pub const PRIVATE_COMMENT_KEYS: [&[u8]; 2] = [b"KitionAuthor", b"KitionMentions"];
+
+fn is_private_key(key: &[u8]) -> bool {
+    PRIVATE_COMMENT_KEYS.contains(&key)
+}
+
+/// `o` as a save writes it: a dictionary without [`PRIVATE_COMMENT_KEYS`].
+fn without_private_keys(o: &Object) -> Cow<'_, Object> {
+    match o {
+        Object::Dict(d) if d.iter().any(|(k, _)| is_private_key(k)) => {
+            Cow::Owned(Object::Dict(d.iter().filter(|(k, _)| !is_private_key(k)).map(|(k, v)| (k.clone(), v.clone())).collect()))
+        }
+        _ => Cow::Borrowed(o),
+    }
 }
 
 /// The private key of the information dictionary in which older builds wrote a Kition document id.
@@ -622,6 +646,37 @@ mod tests {
         assert!(reread(&mut reader, dict, false).is_ok());
         assert!(reread(&mut reader, dict, true).is_err(), "a dictionary where a stream was traversed");
         assert!(reread(&mut reader, ObjRef::new(9999, 0), false).is_err(), "nothing where an object was traversed");
+    }
+
+    /// No save writes a comment's user ids ([`PRIVATE_COMMENT_KEYS`]), appended or rewritten in
+    /// full; the document keeps them while it is open, and every other key is written.
+    #[test]
+    fn no_save_writes_the_private_comment_keys() {
+        let options = SaveOptions { object_streams: false, ..SaveOptions::default() };
+        let base = Document::open(std::sync::Arc::new(write_full(&Document::new_empty(), &options).unwrap())).unwrap();
+        let mut doc = base.clone();
+        let mut annot = Dict::new();
+        annot.set(b"Type".to_vec(), Object::name("Annot"));
+        annot.set(b"T".to_vec(), Object::String(PdfString::literal(b"Ada".to_vec())));
+        annot.set(b"KitionAuthor".to_vec(), Object::String(PdfString::literal(b"user:42".to_vec())));
+        annot.set(b"KitionMentions".to_vec(), Object::Array(Vec::new()));
+        let r = doc.add(Object::Dict(annot));
+        // Referred to, so a full rewrite (which walks from the catalog) writes it too.
+        let root = doc.root().unwrap();
+        doc.update_dict(root, |d| d.set(b"Annotation".to_vec(), Object::Ref(r))).unwrap();
+        for object_streams in [false, true] {
+            let options = SaveOptions { object_streams, ..SaveOptions::default() };
+            for saved in [write_incremental(&doc, &options).unwrap(), write_full(&doc, &options).unwrap()] {
+                let reopened = Document::open(std::sync::Arc::new(saved)).unwrap();
+                let written: Vec<Object> = reopened.object_numbers().into_iter().map(|num| (*reopened.get(ObjRef::new(num, 0))).clone()).collect();
+                assert!(written.iter().any(|o| o.as_dict().is_some_and(|d| d.get(b"T").is_some())), "the annotation is written");
+                assert!(
+                    written.iter().all(|o| o.as_dict().is_none_or(|d| PRIVATE_COMMENT_KEYS.iter().all(|key| d.get(key).is_none()))),
+                    "no user id is written"
+                );
+            }
+        }
+        assert!(doc.get(r).as_dict().is_some_and(|d| d.get(b"KitionAuthor").is_some()), "the open document keeps it");
     }
 
     #[test]

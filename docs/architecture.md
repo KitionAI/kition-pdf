@@ -77,13 +77,21 @@ A comment is a PDF annotation on every host: the comments panel reads threads fr
 comment threads itself (capability `comment-anchors`, Kition One) is not handed the PDF's: the
 editor turns the host connection's `commentAnchors` off before it draws (`web/src/hostComments.ts`).
 The author's display name is `/T`; the identity the host gives (`author` beside `name`, KitCommon
-CM-C5) is written beside it as the private key `/KitionAuthor` (`kition_pdf_annot::AUTHOR_ID_KEY`),
-and `comment.list` answers it as `author` (the name for a comment without one).
+CM-C5) is kept beside the file, never in it (KitCommon CM-C13): the document's objects hold it as
+the private key `/KitionAuthor` (`kition_pdf_annot::AUTHOR_ID_KEY`) while it is open, and so does
+its KDM state, but no save writes the key (`kition_pdf_cos::PRIVATE_COMMENT_KEYS`). The session
+keeps the ids across saves (`kition_pdf_annot::CommentIds`, `Document::comment_ids`): taken from
+the objects after every change, from an older file's keys when it opens, and from the comments
+part stored with the file (`reconcileComments`, `kition_kit::comments::reconcile_own`, by `/NM`);
+they are put back into a comment's object before its text or mentions change. `comment.list`
+answers the id as `author` (the name for a comment without one).
 The people a comment mentions (KitCommon CM-C11, the shared `kdm.CommentMentions`) are taken by
 `comment.add`, `comment.reply` and `comment.edit` (`mentions`) only where the text says "@" + their
 name; the text stays the plain "@Name" in `/Contents`, and the people and their ranges are the
-private key `/KitionMentions` (`kition_pdf_annot::MENTIONS_KEY`, [format.md](format.md#round-trip)),
-read back only where the text still says them.
+private key `/KitionMentions` (`kition_pdf_annot::MENTIONS_KEY`, [format.md](format.md#round-trip))
+of the open document, read only where the text still says them, and kept beside the file like the
+author's id: no save writes them, and a file opened again alone gets them back from its comments
+part for a comment whose text is still the part's.
 The panel is the SDK's (`commentOptions` in `web/src/App.tsx`): a search, the filters Open,
 Resolved, All and Mine, and the document's order or newest first; "@" in its fields offers the
 people the host finds (`people.mention`), and the host is told whom a posted comment mentions

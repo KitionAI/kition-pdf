@@ -2,7 +2,7 @@ format: 1
 id: pdf.editor.comments-panel/mentions
 feature: pdf.editor.comments-panel
 intent: >-
-  Typing "@" in a new comment, a reply, the panel's Edit and a row's edit in place offers the people the host finds (people.mention); the comment is posted with each person mentioned and where (comment.list), the panel marks them, and the host is told once with the people mentioned (an edit: only those it adds). Saved, each such annotation's /Contents says "@Name" and its /KitionMentions holds the person, name, start and length; opened again, comment.list gives the same mentions and the panel marks them.
+  Typing "@" in a new comment, a reply, the panel's Edit and a row's edit in place offers the people the host finds (people.mention); the comment is posted with each person mentioned and where (comment.list), the panel marks them, and the host is told once with the people mentioned (an edit: only those it adds). Saved, each such annotation's /Contents says "@Name" and the file holds no /KitionMentions or /KitionAuthor (no user id in a file, KitCommon CM-C13); opened again with the comments part stored beside it, comment.list gives the same mentions and the panel marks them.
 layer: gate
 dimension: collab
 source:
