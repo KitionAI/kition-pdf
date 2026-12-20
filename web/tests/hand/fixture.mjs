@@ -34,7 +34,9 @@ export const MARKS = {
   pageLink: { page: 1, rect: [72, 656, 300, 670], to: 7 },
   urlLink: { page: 1, rect: [72, 251, 300, 265], url: 'https://example.org/aurora' },
   square: { page: 2, rect: [300, 480, 420, 560], id: 'fixture-square', contents: 'Square comment' },
-  note: { page: 2, rect: [520, 600, 540, 620], id: 'fixture-note-2', contents: 'Second note', author: 'Fixture author' },
+  // Written by the development host's person (dev.html's "Local User", user:local), whose text it is
+  // to change by hand (KitCommon CM-C12: only a comment's author changes its text).
+  note: { page: 2, rect: [520, 600, 540, 620], id: 'fixture-note-2', contents: 'Second note', author: 'Local User' },
   rotated: { page: 8, rect: [100, 600, 200, 700], id: 'fixture-rotated', rotate: 90 },
 }
 

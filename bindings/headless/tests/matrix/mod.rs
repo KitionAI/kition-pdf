@@ -560,9 +560,19 @@ pub fn reads(bytes: &[u8], stable: &BTreeSet<String>) -> Value {
     // New UUIDs may differ between the two executions. Existing stored identities must match.
     fn ids(v: &mut Value, stable: &BTreeSet<String>, names: &mut BTreeMap<String, String>) {
         match v {
-            Value::String(s) if !stable.contains(s) && (s.starts_with("kition-") || s.len() == 36) => {
+            // A thread's and a comment's ids are their annotation's, prefixed (`thread:`, `comment:`).
+            Value::String(s)
+                if {
+                    let bare = s.strip_prefix("thread:").or_else(|| s.strip_prefix("comment:")).unwrap_or(s);
+                    !stable.contains(bare) && (bare.starts_with("kition-") || bare.len() == 36)
+                } =>
+            {
+                let (prefix, bare) = match s.split_once(':') {
+                    Some((prefix @ ("thread" | "comment"), bare)) => (format!("{prefix}:"), bare.to_owned()),
+                    _ => (String::new(), s.clone()),
+                };
                 let next = format!("new-id-{}", names.len());
-                *s = names.entry(s.clone()).or_insert(next).clone();
+                *s = format!("{prefix}{}", names.entry(bare).or_insert(next));
             }
             Value::Object(o) => {
                 for v in o.values_mut() {

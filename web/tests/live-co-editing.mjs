@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
 import { KdmState, parseSchema } from '@kition/sdk/kdm'
 import { openHand, FILE } from './hand/harness.mjs'
-import { handPdf, MARKS } from './hand/fixture.mjs'
+import { handPdf, MARKS, NOTE } from './hand/fixture.mjs'
 
 const which = process.argv[2] ?? 'chromium'
 const h = await openHand('live-co-editing', which, { query: 'locale=en-US&kdm-state=1&live=1&presence=1&leases=1&checkpoints=1' })
@@ -133,7 +133,7 @@ try {
   await peers([], [])
   await drag(false)
   const start = await h.view()
-  await remote('comment.edit', { id: `thread:${MARKS.square.id}`, body: 'peer change', author: MARKS.note.author })
+  await remote('comment.edit', { id: `thread:${MARKS.square.id}`, body: 'peer change', author: NOTE.author })
   await page.mouse.move(at.x + 40, at.y + 20)
   await page.mouse.up()
   const moved = () => h.ask('comment.list').then(r => r.threads.find(t => t.comments[0].body === MARKS.note.contents))
@@ -144,7 +144,7 @@ try {
   const field = kit.getByTestId('pdf-note-text')
   await field.fill('local composing')
   await field.evaluate(el => { el.setSelectionRange(2, 6); el.dispatchEvent(new CompositionEvent('compositionstart', { bubbles: true, data: 'ing' })) })
-  await remote('comment.edit', { id: `thread:${MARKS.square.id}`, body: 'another change', author: MARKS.note.author })
+  await remote('comment.edit', { id: `thread:${MARKS.square.id}`, body: 'another change', author: NOTE.author })
   assert.deepEqual(await field.evaluate(el => [el === document.activeElement, el.value, el.selectionStart, el.selectionEnd]), [true, 'local composing', 2, 6])
   assert.deepEqual(await h.view(), start)
   await field.evaluate(el => el.dispatchEvent(new CompositionEvent('compositionend', { bubbles: true })))

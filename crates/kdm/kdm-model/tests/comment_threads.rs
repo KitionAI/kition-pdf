@@ -64,7 +64,8 @@ fn annotated() -> Document {
     Document::open(Arc::new(bytes)).unwrap()
 }
 
-/// The threads as the `comment.*` tools answer them (without the kit's own members).
+/// The threads as the `comment.*` tools answer them (without the kit's own members): every
+/// comment has an author, empty when the file names none (the comments part requires one).
 fn tool_threads(objects: &Projection) -> Value {
     Value::Array(objects.threads.iter().map(|thread| thread.tool_json()).collect())
 }
@@ -104,7 +105,7 @@ fn threads_hold_the_annotation_its_replies_and_the_last_review_state() {
                 "anchor": { "page": "page:p3", "point": { "x": 100, "y": 642 }, "label": "Page 1" },
                 "resolved": false,
                 "comments": [
-                    { "id": "comment:a16", "body": "" }
+                    { "id": "comment:a16", "author": "", "body": "" }
                 ]
             },
             {
@@ -112,7 +113,7 @@ fn threads_hold_the_annotation_its_replies_and_the_last_review_state() {
                 "anchor": { "page": "page:p4", "point": { "x": 50, "y": 100 }, "label": "Page 2" },
                 "resolved": false,
                 "comments": [
-                    { "id": "comment:p2", "body": "Turned", "created": "2026-01-01T00:00:00Z" }
+                    { "id": "comment:p2", "author": "", "body": "Turned", "created": "2026-01-01T00:00:00Z" }
                 ]
             }
         ])

@@ -24,9 +24,9 @@ pub const ME: &str = "agent-me";
 /// changes its text).
 pub const AGENT: &str = "agent:local";
 
-/// The origin the server runs an agent's steps with: the agent of the person the host serves,
-/// who writes comments as [`AGENT`]. A test that replays an agent's step on a document of its own
-/// runs it so (`PdfDocument::execute_as`), as the same caller.
+/// The origin the server runs a [`Fixture`]'s agent steps with: an agent of the person the host
+/// serves, with no label, who writes comments as [`AGENT`]. A test that replays an agent's step on
+/// a document of its own runs it so (`PdfDocument::execute_as`), as the same caller.
 pub fn server_agent() -> kition_kit::kdm::Origin {
     kition_kit::kdm::Origin::agent("person:local")
 }

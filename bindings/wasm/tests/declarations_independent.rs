@@ -184,6 +184,8 @@ fn readings(doc: &mut PdfDocument) -> Vec<Row> {
         row("bookmark.delete", json!({ "path": [2] }), &[], &[], &["all"]),
         row("bookmark.move", json!({ "path": [3], "position": 1 }), &[], &[], &["all"]),
         row("bookmark.setPage", json!({ "path": [1], "page": 2 }), &[], &[], &["all"]),
+        // Every comment write holds the thread it names (`thread:P/I`): that it is there, and its
+        // `resolved` for a write that reads the review state.
         // ---- Comments (comments.rs comment_target: a thread by its id, wherever its page is; no
         // page or place in /Annots is named, so none is held).
         row("comment.add", json!({ "page": 2, "kind": "note", "at": [300, 300], "body": "n" }), &[("page:2", G)], &[("pdf", "pages")], &[]),
@@ -199,27 +201,27 @@ fn readings(doc: &mut PdfDocument) -> Vec<Row> {
             &["covered"],
         ),
         // annot reply: copies the comment's /Rect and /C. was: only that it is there.
-        row("comment.reply", json!({ "id": c21, "body": "r" }), &[("comment:2/1", &["frame", "color"])], &[], &[]),
+        row("comment.reply", json!({ "id": c21, "body": "r" }), &[("thread:2/1", STAR), ("comment:2/1", &["frame", "color"])], &[], &[]),
         row(
             "comment.setReviewState",
             json!({ "id": c11, "reviewState": "accepted" }),
-            &[("comment:1/1", &["reviewState", "frame", "color"])],
+            &[("thread:1/1", &["resolved"]), ("comment:1/1", &["reviewState", "frame", "color"])],
             &[],
             &[],
         ),
         // comment.resolve: reads the state the thread has, then writes a state reply like
         // comment.setReviewState.
-        row("comment.resolve", json!({ "id": c11 }), &[("comment:1/1", &["reviewState", "frame", "color"])], &[], &[]),
+        row("comment.resolve", json!({ "id": c11 }), &[("thread:1/1", &["resolved"]), ("comment:1/1", &["reviewState", "frame", "color"])], &[], &[]),
         // annot set_marked: copies /Rect.
-        row("comment.mark", json!({ "id": c31, "marked": true }), &[("comment:3/1", &["marked", "frame"])], &[], &[]),
-        row("comment.lock", json!({ "id": c31, "locked": true }), &[("comment:3/1", &["locked"])], &[], &[]),
-        row("comment.edit", json!({ "id": c21, "body": "x" }), &[("comment:2/1", &["body", "kind"])], &[], &[]),
+        row("comment.mark", json!({ "id": c31, "marked": true }), &[("thread:3/1", STAR), ("comment:3/1", &["marked", "frame"])], &[], &[]),
+        row("comment.lock", json!({ "id": c31, "locked": true }), &[("thread:3/1", STAR), ("comment:3/1", &["locked"])], &[], &[]),
+        row("comment.edit", json!({ "id": c21, "body": "x" }), &[("thread:2/1", STAR), ("comment:2/1", &["body", "kind"])], &[], &[]),
         // New text in a text box refits the box (annot set_contents fitted_box: /Rect, /BS).
         // was: the text only.
         row(
             "comment.edit",
             json!({ "id": ctb, "body": "longer text" }),
-            &[(&format!("comment:3/{tb}"), &["body", "kind", "frame", "strokeWidth"])],
+            &[(&format!("thread:3/{tb}"), STAR), (&format!("comment:3/{tb}"), &["body", "kind", "frame", "strokeWidth"])],
             &[],
             &[],
         ),
@@ -228,11 +230,11 @@ fn readings(doc: &mut PdfDocument) -> Vec<Row> {
         row(
             "comment.move",
             json!({ "id": c21, "anchor": { "point": { "x": 105, "y": 105 } } }),
-            &[("page:2", G), ("comment:2/1", &["frame"])],
+            &[("thread:2/1", STAR), ("page:2", G), ("comment:2/1", &["frame"])],
             &[],
             &[],
         ),
-        row("comment.delete", json!({ "id": c31 }), &[("comment:3/1", STAR)], &[], &[]),
+        row("comment.delete", json!({ "id": c31 }), &[("thread:3/1", STAR), ("comment:3/1", STAR)], &[], &[]),
         // comment.hide: a view setting of the session (engine set_hide_comments); the file does
         // not change. was: the whole document.
         row("comment.hide", json!({ "hidden": true }), &[], &[], &[]),
@@ -474,6 +476,9 @@ fn as_row(held: &Under, objects: &Projection) -> Holds {
             }
             if let Some(comment) = page.comments.iter().find(|comment| kition_pdf_engine::projection::comment_tool_id(&comment.id) == id) {
                 return format!("comment:{}/{}", number + 1, comment.index);
+            }
+            if let Some(comment) = page.comments.iter().find(|comment| kition_pdf_engine::projection::thread_tool_id(&comment.id) == id) {
+                return format!("thread:{}/{}", number + 1, comment.index);
             }
             if let Some(link) = page.links.iter().find(|link| kition_pdf_engine::projection::link_tool_id(&link.id) == id) {
                 return format!("link:{}/{}", number + 1, link.index);
