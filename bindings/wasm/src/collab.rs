@@ -946,6 +946,26 @@ mod tests {
         assert_eq!(doc.kdm_resets(), 0, "the engine's and the KDM state's histories stayed in step");
     }
 
+    /// A draft the editor forks from a save of the document (the saved bytes and the KDM state)
+    /// keeps the KDM state when a comment holds its author's user id, which no save writes into
+    /// the file: the saved file holds the view all the same, so the draft does not start again
+    /// from the file, and it merges beside the person's comment made meanwhile.
+    #[test]
+    fn a_draft_forked_from_a_save_merges_when_a_comment_holds_its_authors_id() {
+        let mut doc = PdfDocument::open("Report.pdf", &fixture()).unwrap();
+        doc.execute("comment.add", json!({ "page": 1, "kind": "note", "at": [100, 100], "body": "first", "author": "user:ann", "name": "Ann" }))
+            .unwrap();
+        let base = doc.version().unwrap();
+        let saved = doc.save(None).unwrap();
+        let mut draft = PdfDocument::open_with_kdm_state("Report.pdf", &saved, &doc.snapshot().unwrap(), &doc.blobs().unwrap()).unwrap();
+        note(&mut draft, 2, "from the agent");
+        let (changes, blobs) = (draft.export_changes(&base).unwrap(), draft.blobs_since(&base).unwrap());
+        note(&mut doc, 1, "meanwhile");
+        doc.add_blobs(&blobs).unwrap();
+        doc.merge_changes(&changes, &Origin::agent("agent:drafter")).unwrap();
+        assert_eq!(contents(&mut doc), ["first", "from the agent", "meanwhile"]);
+    }
+
     /// A restored version undoes and redoes exactly: one Undo gives back the state before the
     /// restore and Redo the restored one (the KDM state's state hash, the kit's comments and fields,
     /// the pixels).

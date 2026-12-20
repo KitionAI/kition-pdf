@@ -7,7 +7,8 @@
 //! whose objects are exactly the view's edits: the base's objects by number, the added ones by
 //! where the edited objects reference them (a numbering found while comparing), the document
 //! information dictionary compared without what a save stamps (`/ModDate`, and the document id an
-//! older build wrote, which a save drops), and streams without `/Length`.
+//! older build wrote, which a save drops), every dictionary without the user ids a save never
+//! writes (a comment's `/KitionAuthor` and `/KitionMentions`), and streams without `/Length`.
 //!
 //! A false negative is safe (the file then wins, recorded onto the KDM state); only a match is
 //! taken as "nothing changed".
@@ -15,7 +16,7 @@
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::sync::Arc;
 
-use kition_pdf_cos::{Dict, Document, OLD_DOC_ID_KEY, Object, SaveOptions, XrefEntry, generated_file_id};
+use kition_pdf_cos::{Dict, Document, OLD_DOC_ID_KEY, Object, PRIVATE_COMMENT_KEYS, SaveOptions, XrefEntry, generated_file_id};
 
 /// What a save stamps into the information dictionary, beside the view's edits: `/ModDate`, and the
 /// document id an older build wrote, which a save drops.
@@ -77,8 +78,14 @@ fn same(a: &Object, b: &Object, base_max: u32, m: &mut Matching, depth: usize) -
     }
 }
 
+/// Two dictionaries with the same entries, besides the user ids a save never writes
+/// ([`PRIVATE_COMMENT_KEYS`]: a comment's author and mentioned people, kept beside the file).
 fn same_dict(x: &Dict, y: &Dict, base_max: u32, m: &mut Matching, depth: usize) -> bool {
-    x.len() == y.len() && x.iter().all(|(k, v)| y.get(k).is_some_and(|w| same(v, w, base_max, m, depth + 1)))
+    let kept = |d: &Dict| d.iter().filter(|(k, _)| !PRIVATE_COMMENT_KEYS.contains(&k.as_slice())).count();
+    kept(x) == kept(y)
+        && x.iter()
+            .filter(|(k, _)| !PRIVATE_COMMENT_KEYS.contains(&k.as_slice()))
+            .all(|(k, v)| y.get(k).is_some_and(|w| same(v, w, base_max, m, depth + 1)))
 }
 
 /// The live objects `file`'s appended updates wrote (at or after byte `from`).

@@ -416,7 +416,8 @@ try {
     if (!field) return
     const body = `${COMMENTERS} `
     await write(field, body)
-    commenters = await postedOn('7-commenter', 'a commenter', body, 0, 10, before)
+    // The comment is posted as written, its trailing space trimmed.
+    commenters = await postedOn('7-commenter', 'a commenter', COMMENTERS, 0, 10, before)
   })
 
   await stepOf('8-reopen', async () => {
