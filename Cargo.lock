@@ -413,6 +413,15 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "7f8f80099a98041a3d1622845c271458a2d73e688351bf3cb999266764b81d48"
 
 [[package]]
+name = "core_maths"
+version = "0.1.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "77745e017f5edba1a9c1d854f6f3a52dac8a12dd5af5d2f54aecf61e43d80d30"
+dependencies = [
+ "libm",
+]
+
+[[package]]
 name = "cpubits"
 version = "0.1.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -886,6 +895,29 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "b8eb065f3251655b3c90e22e5e363f310fc5332fb3402e37bbc94752283248f6"
 dependencies = [
  "bytemuck",
+]
+
+[[package]]
+name = "fontconfig-parser"
+version = "0.5.9"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "371ed091fc542446597d799cc6fe2839f763edd49b89208b4cad2973674452dd"
+dependencies = [
+ "roxmltree 0.21.3",
+]
+
+[[package]]
+name = "fontdb"
+version = "0.23.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "457e789b3d1202543297a350643cf459f836cade38934e7a4cf6a39e7cde2905"
+dependencies = [
+ "fontconfig-parser",
+ "log",
+ "memmap2",
+ "slotmap",
+ "tinyvec",
+ "ttf-parser",
 ]
 
 [[package]]
@@ -1436,7 +1468,7 @@ dependencies = [
 
 [[package]]
 name = "kdm-model"
-version = "0.2.6"
+version = "0.2.7"
 dependencies = [
  "kition-kit",
  "kition-pdf-annot",
@@ -1459,13 +1491,27 @@ dependencies = [
 ]
 
 [[package]]
+name = "kition-document-store"
+version = "0.2.10"
+source = "git+https://github.com/KitionAI/kition-sdk?rev=2566d2d0df033ac7437b255556d0c1392284a3e5#2566d2d0df033ac7437b255556d0c1392284a3e5"
+dependencies = [
+ "hex",
+ "kition-kdm",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+ "uuid",
+]
+
+[[package]]
 name = "kition-headless"
-version = "0.2.3"
-source = "git+https://github.com/KitionAI/kition-sdk?rev=58cf84238ae69dcc39a62cefe378cee61241fae0#58cf84238ae69dcc39a62cefe378cee61241fae0"
+version = "0.2.10"
+source = "git+https://github.com/KitionAI/kition-sdk?rev=2566d2d0df033ac7437b255556d0c1392284a3e5#2566d2d0df033ac7437b255556d0c1392284a3e5"
 dependencies = [
  "kition-kit",
  "kition-kit-host",
  "kition-kit-server",
+ "kition-package",
  "png 0.17.16",
  "serde_json",
  "tokio",
@@ -1473,8 +1519,8 @@ dependencies = [
 
 [[package]]
 name = "kition-kdm"
-version = "0.2.3"
-source = "git+https://github.com/KitionAI/kition-sdk?rev=58cf84238ae69dcc39a62cefe378cee61241fae0#58cf84238ae69dcc39a62cefe378cee61241fae0"
+version = "0.2.10"
+source = "git+https://github.com/KitionAI/kition-sdk?rev=2566d2d0df033ac7437b255556d0c1392284a3e5#2566d2d0df033ac7437b255556d0c1392284a3e5"
 dependencies = [
  "serde",
  "serde_json",
@@ -1485,11 +1531,12 @@ dependencies = [
 
 [[package]]
 name = "kition-kit"
-version = "0.2.3"
-source = "git+https://github.com/KitionAI/kition-sdk?rev=58cf84238ae69dcc39a62cefe378cee61241fae0#58cf84238ae69dcc39a62cefe378cee61241fae0"
+version = "0.2.10"
+source = "git+https://github.com/KitionAI/kition-sdk?rev=2566d2d0df033ac7437b255556d0c1392284a3e5#2566d2d0df033ac7437b255556d0c1392284a3e5"
 dependencies = [
  "js-sys",
  "kition-kdm",
+ "kition-kit-process-protocol",
  "serde",
  "serde_json",
  "sha2 0.10.9",
@@ -1499,9 +1546,10 @@ dependencies = [
 
 [[package]]
 name = "kition-kit-host"
-version = "0.2.3"
-source = "git+https://github.com/KitionAI/kition-sdk?rev=58cf84238ae69dcc39a62cefe378cee61241fae0#58cf84238ae69dcc39a62cefe378cee61241fae0"
+version = "0.2.10"
+source = "git+https://github.com/KitionAI/kition-sdk?rev=2566d2d0df033ac7437b255556d0c1392284a3e5#2566d2d0df033ac7437b255556d0c1392284a3e5"
 dependencies = [
+ "fontdb",
  "hex",
  "kition-kit-process-protocol",
  "landlock",
@@ -1516,9 +1564,10 @@ dependencies = [
 
 [[package]]
 name = "kition-kit-process-protocol"
-version = "0.2.3"
-source = "git+https://github.com/KitionAI/kition-sdk?rev=58cf84238ae69dcc39a62cefe378cee61241fae0#58cf84238ae69dcc39a62cefe378cee61241fae0"
+version = "0.2.10"
+source = "git+https://github.com/KitionAI/kition-sdk?rev=2566d2d0df033ac7437b255556d0c1392284a3e5#2566d2d0df033ac7437b255556d0c1392284a3e5"
 dependencies = [
+ "kition-kdm",
  "serde",
  "serde_json",
  "thiserror",
@@ -1527,11 +1576,12 @@ dependencies = [
 
 [[package]]
 name = "kition-kit-server"
-version = "0.2.3"
-source = "git+https://github.com/KitionAI/kition-sdk?rev=58cf84238ae69dcc39a62cefe378cee61241fae0#58cf84238ae69dcc39a62cefe378cee61241fae0"
+version = "0.2.10"
+source = "git+https://github.com/KitionAI/kition-sdk?rev=2566d2d0df033ac7437b255556d0c1392284a3e5#2566d2d0df033ac7437b255556d0c1392284a3e5"
 dependencies = [
  "kition-kdm",
  "kition-kit-process-protocol",
+ "kition-package",
  "serde",
  "serde_json",
  "thiserror",
@@ -1540,17 +1590,19 @@ dependencies = [
 
 [[package]]
 name = "kition-kits"
-version = "0.2.3"
-source = "git+https://github.com/KitionAI/kition-sdk?rev=58cf84238ae69dcc39a62cefe378cee61241fae0#58cf84238ae69dcc39a62cefe378cee61241fae0"
+version = "0.2.10"
+source = "git+https://github.com/KitionAI/kition-sdk?rev=2566d2d0df033ac7437b255556d0c1392284a3e5#2566d2d0df033ac7437b255556d0c1392284a3e5"
 dependencies = [
  "base64",
  "hex",
  "jsonschema",
+ "kition-document-store",
  "kition-kdm",
  "kition-kit",
  "kition-kit-host",
  "kition-kit-process-protocol",
  "kition-office-core",
+ "kition-package",
  "rand 0.9.5",
  "serde",
  "serde_json",
@@ -1564,13 +1616,13 @@ dependencies = [
 
 [[package]]
 name = "kition-media-bitstream"
-version = "0.2.3"
-source = "git+https://github.com/KitionAI/kition-sdk?rev=58cf84238ae69dcc39a62cefe378cee61241fae0#58cf84238ae69dcc39a62cefe378cee61241fae0"
+version = "0.2.10"
+source = "git+https://github.com/KitionAI/kition-sdk?rev=2566d2d0df033ac7437b255556d0c1392284a3e5#2566d2d0df033ac7437b255556d0c1392284a3e5"
 
 [[package]]
 name = "kition-media-isobmff"
-version = "0.2.3"
-source = "git+https://github.com/KitionAI/kition-sdk?rev=58cf84238ae69dcc39a62cefe378cee61241fae0#58cf84238ae69dcc39a62cefe378cee61241fae0"
+version = "0.2.10"
+source = "git+https://github.com/KitionAI/kition-sdk?rev=2566d2d0df033ac7437b255556d0c1392284a3e5#2566d2d0df033ac7437b255556d0c1392284a3e5"
 dependencies = [
  "kition-media-bitstream",
  "thiserror",
@@ -1579,7 +1631,7 @@ dependencies = [
 [[package]]
 name = "kition-office-core"
 version = "0.1.0"
-source = "git+https://github.com/KitionAI/kition-sdk?rev=58cf84238ae69dcc39a62cefe378cee61241fae0#58cf84238ae69dcc39a62cefe378cee61241fae0"
+source = "git+https://github.com/KitionAI/kition-sdk?rev=2566d2d0df033ac7437b255556d0c1392284a3e5#2566d2d0df033ac7437b255556d0c1392284a3e5"
 dependencies = [
  "kition-kdm",
  "kurbo",
@@ -1589,8 +1641,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "kition-package"
+version = "0.2.10"
+source = "git+https://github.com/KitionAI/kition-sdk?rev=2566d2d0df033ac7437b255556d0c1392284a3e5#2566d2d0df033ac7437b255556d0c1392284a3e5"
+dependencies = [
+ "kition-kdm",
+ "serde_json",
+ "zip",
+]
+
+[[package]]
 name = "kition-pdf"
-version = "0.2.6"
+version = "0.2.7"
 dependencies = [
  "kdm-model",
  "kition-headless",
@@ -1610,7 +1672,7 @@ dependencies = [
 
 [[package]]
 name = "kition-pdf-a11y"
-version = "0.2.6"
+version = "0.2.7"
 dependencies = [
  "kition-pdf-content",
  "kition-pdf-cos",
@@ -1621,7 +1683,7 @@ dependencies = [
 
 [[package]]
 name = "kition-pdf-annot"
-version = "0.2.6"
+version = "0.2.7"
 dependencies = [
  "hayro-syntax",
  "kition-kit",
@@ -1633,7 +1695,7 @@ dependencies = [
 
 [[package]]
 name = "kition-pdf-automation"
-version = "0.2.6"
+version = "0.2.7"
 dependencies = [
  "base64",
  "image",
@@ -1652,18 +1714,18 @@ dependencies = [
 
 [[package]]
 name = "kition-pdf-compare"
-version = "0.2.6"
+version = "0.2.7"
 
 [[package]]
 name = "kition-pdf-content"
-version = "0.2.6"
+version = "0.2.7"
 dependencies = [
  "kition-pdf-cos",
 ]
 
 [[package]]
 name = "kition-pdf-cos"
-version = "0.2.6"
+version = "0.2.7"
 dependencies = [
  "hayro-syntax",
  "kition-pdf-crypt",
@@ -1675,7 +1737,7 @@ dependencies = [
 
 [[package]]
 name = "kition-pdf-create"
-version = "0.2.6"
+version = "0.2.7"
 dependencies = [
  "encoding_rs",
  "hayro-syntax",
@@ -1690,7 +1752,7 @@ dependencies = [
 
 [[package]]
 name = "kition-pdf-crypt"
-version = "0.2.6"
+version = "0.2.7"
 dependencies = [
  "aes",
  "md-5",
@@ -1702,7 +1764,7 @@ dependencies = [
 
 [[package]]
 name = "kition-pdf-edit"
-version = "0.2.6"
+version = "0.2.7"
 dependencies = [
  "hayro-syntax",
  "kition-pdf-annot",
@@ -1718,7 +1780,7 @@ dependencies = [
 
 [[package]]
 name = "kition-pdf-engine"
-version = "0.2.6"
+version = "0.2.7"
 dependencies = [
  "chrono",
  "getrandom 0.4.3",
@@ -1757,14 +1819,14 @@ dependencies = [
 
 [[package]]
 name = "kition-pdf-export"
-version = "0.2.6"
+version = "0.2.7"
 dependencies = [
  "flate2",
 ]
 
 [[package]]
 name = "kition-pdf-filters"
-version = "0.2.6"
+version = "0.2.7"
 dependencies = [
  "flate2",
  "proptest",
@@ -1774,7 +1836,7 @@ dependencies = [
 
 [[package]]
 name = "kition-pdf-fonts"
-version = "0.2.6"
+version = "0.2.7"
 dependencies = [
  "harfrust",
  "kition-pdf-cos",
@@ -1783,7 +1845,7 @@ dependencies = [
 
 [[package]]
 name = "kition-pdf-forms"
-version = "0.2.6"
+version = "0.2.7"
 dependencies = [
  "hayro-syntax",
  "kition-pdf-content",
@@ -1795,7 +1857,7 @@ dependencies = [
 
 [[package]]
 name = "kition-pdf-kit"
-version = "0.2.6"
+version = "0.2.7"
 dependencies = [
  "flate2",
  "image",
@@ -1819,7 +1881,7 @@ dependencies = [
 
 [[package]]
 name = "kition-pdf-measure"
-version = "0.2.6"
+version = "0.2.7"
 dependencies = [
  "kition-pdf-annot",
  "kition-pdf-content",
@@ -1831,14 +1893,14 @@ dependencies = [
 
 [[package]]
 name = "kition-pdf-model"
-version = "0.2.6"
+version = "0.2.7"
 dependencies = [
  "kition-pdf-cos",
 ]
 
 [[package]]
 name = "kition-pdf-ocr"
-version = "0.2.6"
+version = "0.2.7"
 dependencies = [
  "kition-pdf-fonts",
  "ocrs",
@@ -1848,7 +1910,7 @@ dependencies = [
 
 [[package]]
 name = "kition-pdf-optimize"
-version = "0.2.6"
+version = "0.2.7"
 dependencies = [
  "image",
  "kition-pdf-annot",
@@ -1861,7 +1923,7 @@ dependencies = [
 
 [[package]]
 name = "kition-pdf-organize"
-version = "0.2.6"
+version = "0.2.7"
 dependencies = [
  "hayro-syntax",
  "kition-pdf-content",
@@ -1871,11 +1933,11 @@ dependencies = [
 
 [[package]]
 name = "kition-pdf-platform"
-version = "0.2.6"
+version = "0.2.7"
 
 [[package]]
 name = "kition-pdf-preflight"
-version = "0.2.6"
+version = "0.2.7"
 dependencies = [
  "kition-pdf-cos",
  "kition-pdf-model",
@@ -1883,7 +1945,7 @@ dependencies = [
 
 [[package]]
 name = "kition-pdf-print"
-version = "0.2.6"
+version = "0.2.7"
 dependencies = [
  "kition-pdf-content",
  "kition-pdf-cos",
@@ -1893,7 +1955,7 @@ dependencies = [
 
 [[package]]
 name = "kition-pdf-redact"
-version = "0.2.6"
+version = "0.2.7"
 dependencies = [
  "kition-pdf-annot",
  "kition-pdf-content",
@@ -1907,7 +1969,7 @@ dependencies = [
 
 [[package]]
 name = "kition-pdf-render"
-version = "0.2.6"
+version = "0.2.7"
 dependencies = [
  "bytemuck",
  "flate2",
@@ -1927,7 +1989,7 @@ dependencies = [
 
 [[package]]
 name = "kition-pdf-sign"
-version = "0.2.6"
+version = "0.2.7"
 dependencies = [
  "aes",
  "aws-lc-rs",
@@ -1961,27 +2023,27 @@ dependencies = [
 
 [[package]]
 name = "kition-pdf-xfa"
-version = "0.2.6"
+version = "0.2.7"
 dependencies = [
  "base64",
  "image",
  "kition-pdf-cos",
  "kition-pdf-fonts",
  "png 0.18.1",
- "roxmltree",
+ "roxmltree 0.20.0",
  "sha2 0.11.0",
  "thiserror",
 ]
 
 [[package]]
 name = "kition-pdf-xfdf"
-version = "0.2.6"
+version = "0.2.7"
 dependencies = [
  "kition-pdf-annot",
  "kition-pdf-cos",
  "kition-pdf-forms",
  "kition-pdf-model",
- "roxmltree",
+ "roxmltree 0.20.0",
  "thiserror",
 ]
 
@@ -2014,6 +2076,12 @@ name = "libc"
 version = "0.2.189"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "3eaf3ede3fee6db1a4c2ee091bf8a8b4dccdc6d17f656fb07896ee72867612f2"
+
+[[package]]
+name = "libm"
+version = "0.2.16"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "b6d2cec3eae94f9f509c767b45932f1ada8350c4bdb85af2fcab4a3c14807981"
 
 [[package]]
 name = "linebender_resource_handle"
@@ -2090,6 +2158,15 @@ name = "memchr"
 version = "2.8.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "cf8baf1c55e62ffcace7a9f06f4bd9cd3f0c4beb022d3b367256b91b87513d98"
+
+[[package]]
+name = "memmap2"
+version = "0.9.12"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "6b0ca1155a9ecc25aa12e8313a119f32edf0255fea2f44839c4ac0a12b2ac157"
+dependencies = [
+ "libc",
+]
 
 [[package]]
 name = "micromap"
@@ -2850,6 +2927,15 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "6c20b6793b5c2fa6553b250154b78d6d0db37e72700ae35fad9387a46f487c97"
 
 [[package]]
+name = "roxmltree"
+version = "0.21.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "4a9cd7b33b8883867a277a43930e18c9ba8a6e0c4950fddc95e4bab50609787a"
+dependencies = [
+ "memchr",
+]
+
+[[package]]
 name = "rsa"
 version = "0.10.0-rc.18"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3311,6 +3397,15 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "0c790de23124f9ab44544d7ac05d60440adc586479ce501c1d6d7da3cd8c9cf5"
 
 [[package]]
+name = "slotmap"
+version = "1.1.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "bdd58c3c93c3d278ca835519292445cb4b0d4dc59ccfdf7ceadaab3f8aeb4038"
+dependencies = [
+ "version_check",
+]
+
+[[package]]
 name = "smallvec"
 version = "1.16.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3580,6 +3675,15 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "db97caf9d906fbde555dd62fa95ddba9eecfd14cb388e4f491a66d74cd5fb79a"
 dependencies = [
  "once_cell",
+]
+
+[[package]]
+name = "ttf-parser"
+version = "0.25.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "d2df906b07856748fa3f6e0ad0cbaa047052d4a7dd609e231c4f72cee8c36f31"
+dependencies = [
+ "core_maths",
 ]
 
 [[package]]
