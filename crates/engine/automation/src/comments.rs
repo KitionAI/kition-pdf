@@ -1063,15 +1063,25 @@ impl Automation {
             };
             // Text received while the draft was open moves the draft's mentions with it.
             let mentions = mentions.map(|given| if posted == text { given } else { moved_mentions(text, &posted, &given) });
-            let edit = Edit::SetAnnotationContents { page, index, text: posted };
-            edits.push(match mentions {
-                Some(mentions) => Edit::WithMentions { edit: Box::new(edit), mentions },
-                None => edit,
-            });
+            // The text it has already, with no mentions given, is no change (a value read and
+            // written back changes nothing, not even the comment's date).
+            let current =
+                self.doc(a)?.info.annotations.iter().find(|item| item.page == page && item.index == index).and_then(|item| item.contents.clone());
+            if mentions.is_some() || current.as_deref().unwrap_or_default() != posted {
+                let edit = Edit::SetAnnotationContents { page, index, text: posted };
+                edits.push(match mentions {
+                    Some(mentions) => Edit::WithMentions { edit: Box::new(edit), mentions },
+                    None => edit,
+                });
+            }
         } else if let Some(mentions) = mentions {
             edits.push(Edit::SetAnnotationMentions { page, index, mentions });
         }
-        let (color, opacity, width) = (a.color("color")?, a.opt_num("opacity")?, a.opt_num("width")?);
+        let (mut color, opacity, width) = (a.color("color")?, a.opt_num("opacity")?, a.opt_num("width")?);
+        // The colour it has already is no change.
+        if color.is_some() && color == self.doc(a)?.comment_props(page, index).and_then(|props| props.color) {
+            color = None;
+        }
         if color.is_some() || opacity.is_some() || width.is_some() {
             edits.push(Edit::StyleAnnotation { page, index, color, opacity, width, endings: None });
         }
@@ -1084,6 +1094,10 @@ impl Automation {
             edits.push(Edit::ResizeAnnotation { page, index, rect: rect_to_user(&info, r) });
         }
         if edits.is_empty() {
+            if ["body", "mentions", "color", "opacity", "width", "fill", "frame"].iter().any(|key| a.0.get(*key).is_some()) {
+                // Everything given is as it is: nothing to write.
+                return Ok(crate::summary(self.doc(a)?));
+            }
             return Err(ToolError::InvalidArgs("nothing to change: pass body, mentions, color, opacity, width, fill or frame".into()));
         }
         let edit = if edits.len() == 1 { edits.remove(0) } else { Edit::Batch { label: "Edit comment".into(), edits } };
