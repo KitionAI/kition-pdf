@@ -319,7 +319,7 @@ fn families() -> Vec<Held> {
         // Writes over the whole document.
         whole("file.protect", |_| step("file.protect", json!({ "openPassword": "guard-password" })), their_rotation),
         // Flattening the fields reads their values and appearances; a watermark each page's geometry.
-        held("file.flatten", |_| step("file.flatten", json!({ "fields": true })), their_value, document),
+        held("file.flatten", |_| step("file.flatten", json!({ "fields": "flatten" })), their_value, document),
         held("file.setWatermark", |_| step("file.setWatermark", json!({ "text": "DRAFT" })), their_rotation, |s| s.page(2)),
         Held {
             setup: vec![("redaction.mark", json!({ "page": 2, "frame": { "x": 60, "y": 40, "width": 200, "height": 50 } }))],
