@@ -1210,6 +1210,18 @@ fn resolves(state: ReviewState) -> bool {
 }
 
 impl Automation {
+    /// The identity an agent's comment is written with when the call names no one and the agent
+    /// has no name of its own to write ([`Self::author_of`] is empty): the principal its origin
+    /// writes as (an agent of the person, `agent:<p>`), so the comment has an author and is the
+    /// agent's own (KitCommon CM-C12). `None` for any other caller or call.
+    pub(crate) fn agent_author(&self, a: &Args) -> Option<String> {
+        let origin = self.session.origin();
+        if origin.kind != OriginKind::Agent || !self.author_of(a).is_ok_and(|name| name.is_empty()) {
+            return None;
+        }
+        Some(kition_pdf_engine::kdm_model::kition_kit::comments::author_of(&origin)).filter(|author| !author.is_empty())
+    }
+
     /// The author a comment-writing tool writes (`/T`): `name` (the author's display name) when
     /// given, else `author`. A call that names no one writes no name (the kit has none of its own,
     /// CM-C5), but an agent's writes its own (its origin's label), or on a step the editor runs for

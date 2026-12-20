@@ -57,9 +57,16 @@ async fn a_thread_keeps_its_author_through_the_mirror_part() {
 
     let first = kits(&dir);
     let view = first.create_at(Caller::User, FILE, Map::new()).await.unwrap();
-    let thread = json!({"page": 1, "kind": "note", "at": [100, 100], "body": "Check this before it ships."});
     let file = view.path.clone().unwrap();
-    first.execute(Caller::User, view.kit_id, &view.document_id, "comment.add", params(thread)).await.unwrap();
+    // The agent writes the thread, naming the page by its id as pdf_inspect lists it.
+    let inspected = match kition_kits::tools::call(&first, "pdf_inspect", &json!({ "path": file })).await {
+        Some(Ok(answer)) => answer.output,
+        other => panic!("pdf_inspect: {:?}", other.map(|answer| answer.map(|_| ()).map_err(|error| error.structured()))),
+    };
+    let page = inspected["details"]["pages"][0]["id"].clone();
+    assert!(page.as_str().is_some_and(|id| id.starts_with("page:")), "{inspected}");
+    let thread = json!({"anchor": {"page": page, "point": {"x": 100, "y": 100}}, "body": "Check this before it ships."});
+    first.execute(Caller::Agent, view.kit_id, &view.document_id, "comment.add", params(thread)).await.unwrap();
     let written = comments(&first, &view).await;
     assert_eq!(written.len(), 1, "{written:?}");
     assert!(!written[0].1.is_empty(), "the comment has an author: {written:?}");

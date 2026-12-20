@@ -56,7 +56,8 @@ async fn comments_by_id_follow_the_comment() {
     let mine = |text: &str| step("comment.edit", json!({ "id": id, "body": text }));
     case(&f, &[("page.insertBlank", json!({ "at": 1 }))], mine("a"), Want::Applies).await;
     case(&f, &[("comment.edit", json!({ "id": id, "body": "theirs" }))], mine("b"), CHANGED).await;
-    case(&f, &[("comment.delete", json!({ "id": id }))], mine("c"), Want::Refused("deleted")).await;
+    // The thread the write names (`thread:…`) and its first comment (`comment:…`), both deleted.
+    case(&f, &[("comment.delete", json!({ "id": id }))], mine("c"), Want::Refused("deleted+deleted")).await;
     f.shutdown().await;
 }
 

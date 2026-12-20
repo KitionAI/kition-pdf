@@ -410,7 +410,12 @@ fn expected() -> Vec<Expected> {
             &[("thread:2/1", &["*"]), ("page:2", G), ("comment:2/1", &["frame"])],
             &[],
         ),
-        ("comment.edit", json!({ "id": "comment:1/1", "opacity": 0.5, "width": 2 }), &[("thread:1/1", &["*"]), ("comment:1/1", &["opacity", "strokeWidth"])], &[]),
+        (
+            "comment.edit",
+            json!({ "id": "comment:1/1", "opacity": 0.5, "width": 2 }),
+            &[("thread:1/1", &["*"]), ("comment:1/1", &["opacity", "strokeWidth"])],
+            &[],
+        ),
         (
             "comment.setReviewState",
             json!({ "id": "comment:1/1", "reviewState": "accepted" }),
