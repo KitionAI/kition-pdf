@@ -203,6 +203,9 @@ impl ThreadView {
                         .filter(|(key, _)| !matches!(key.as_str(), "annotation" | "id"))
                         .map(|(key, value)| (key.clone(), value.clone())),
                 );
+                // Every comment the tools answer has an author, empty when the file names none,
+                // as the shared comment commands and the comments part read it.
+                entry.entry("author").or_insert_with(|| json!(""));
                 Value::Object(entry)
             })
             .collect();

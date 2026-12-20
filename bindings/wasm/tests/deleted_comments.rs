@@ -161,10 +161,12 @@ fn a_comment_deleted_before_saving_is_not_in_the_saved_file() {
     // In the opened file and deleted: the appended revision does not repeat it; the opened file's
     // own bytes keep it (an incremental save never rewrites them).
     let appended = &saved[original.len()..];
-    for text in ["Earlier Wolfram text", "Odile Brask", "user:odile"] {
+    for text in ["Earlier Wolfram text", "Odile Brask"] {
         assert!(holds(&original, text), "the opened file holds {text:?}");
         assert!(!holds(appended, text), "the appended revision repeats {text:?}, which was deleted");
     }
+    // A PDF holds no user id (KitCommon CM-C13): the mentioned person's is kept beside the file.
+    assert!(!holds(&saved, "user:odile"), "the saved file holds a user id");
     // What stays is saved.
     assert!(holds(&saved, "Kept thread for @Ada") && holds(&saved, "Stays as a reply"));
 
@@ -185,7 +187,20 @@ fn undoing_a_deletion_after_a_save_brings_the_comment_back_into_the_next_save() 
     doc.execute("edit.undo", json!({})).unwrap();
     assert!(bodies(&mut doc).iter().any(|b| b == "Zephyrine quokka 4417 for @Quillon Vex"), "undo brings the comment back");
     let again = doc.save(None).unwrap();
-    assert!(holds(&again, "Zephyrine quokka 4417") && holds(&again, "user:quillon"), "a comment back by undo is saved with its mentions");
+    assert!(holds(&again, "Zephyrine quokka 4417"), "a comment back by undo is saved");
+    // Its mention is the session's again (a PDF holds no user id, KitCommon CM-C13).
+    assert!(!holds(&again, "user:quillon"), "the saved file holds a user id");
+    let listed = doc.execute("comment.list", json!({})).unwrap();
+    let mentioned: Vec<&Value> = listed["threads"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .flat_map(|thread| thread["comments"].as_array().unwrap())
+        .filter(|c| c["body"] == "Zephyrine quokka 4417 for @Quillon Vex")
+        .flat_map(|c| c["mentions"].as_array().into_iter().flatten())
+        .map(|m| &m["person"])
+        .collect();
+    assert_eq!(mentioned, [&json!("user:quillon")], "a comment back by undo has its mentions: {listed}");
     let mut reopened = PdfDocument::open("Review.pdf", &again).unwrap();
     assert!(bodies(&mut reopened).iter().any(|b| b == "Zephyrine quokka 4417 for @Quillon Vex"));
 }

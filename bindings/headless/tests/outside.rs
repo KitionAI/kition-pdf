@@ -91,7 +91,9 @@ async fn the_same_member_is_refused_and_the_retry_applies() {
 async fn a_deleted_target_refuses_the_write_by_id() {
     let f = Fixture::new(3);
     let id = comment_id(&f, 2);
-    case(&f, &[("comment.delete", json!({ "id": id }))], step("comment.edit", json!({ "id": id, "body": "mine" })), Want::Refused("deleted")).await;
+    // The thread the write names (`thread:…`) and its first comment (`comment:…`), both deleted.
+    case(&f, &[("comment.delete", json!({ "id": id }))], step("comment.edit", json!({ "id": id, "body": "mine" })), Want::Refused("deleted+deleted"))
+        .await;
     f.shutdown().await;
 }
 
@@ -724,10 +726,9 @@ async fn a_rename_by_another_program_refuses_by_tool_id() {
 /// a field the kit made has an id stored in its dictionary (`KitionPDF_Id`), which
 /// another program that writes the file anew keeps (lopdf, renumbering every object): its rename
 /// is told as the same field (`field:<id>`) whose `name` changed. The agent's write names the
-/// field by the id it observed, which the field keeps: it is refused only by the facts it
-/// writes, which name the field (`changed` on `pdf`; by the old name it was `unknown`, as the
-/// name's fact could not be read across a rewrite). After inspecting again it applies to the
-/// same field.
+/// field by its name (form.fill takes names, the fields protocol): it is refused by the facts of
+/// that name, which cannot be read across the rewrite (`unknown` on `pdf`), and others' changes
+/// name the renamed field by the id it keeps. After inspecting again it applies to the same field.
 #[tokio::test(flavor = "multi_thread")]
 async fn independent_writer_rename_keeps_the_fields_id() {
     let f = Fixture::new(3);
@@ -752,7 +753,7 @@ async fn independent_writer_rename_keeps_the_fields_id() {
     std::fs::File::options().write(true).open(f.file()).unwrap().set_modified(at - std::time::Duration::from_secs(3600)).unwrap();
     assert_eq!(id_of("G2"), Some((id.clone(), true)), "lopdf kept the field's id");
     let refused = f.refused("run", json!({ "basis": basis, "steps": [step("form.fill", json!({ "values": { "F2": "mine" } }))] })).await;
-    assert_eq!(reasons(&refused), "changed", "{refused}");
+    assert_eq!(reasons(&refused), "unknown", "{refused}");
     assert!(refused["conflicts"].as_array().unwrap().iter().all(|c| c["id"] == "pdf"), "{refused}");
     let renamed = refused["others"]["changed"].as_array().unwrap().iter().find(|c| c["type"] == "Field").unwrap().clone();
     assert_eq!(renamed["id"], json!(format!("field:{id}")), "{renamed}");

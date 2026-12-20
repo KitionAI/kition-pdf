@@ -307,7 +307,7 @@ fn mine(bytes: &[u8], d: Derived) -> Value {
         HeaderTotal => step("file.setHeaderFooter", json!({"pages":[2],"footerCenter":"<<1>> of <<n>>"})),
         HeaderNumber => step("file.setHeaderFooter", json!({"pages":[2],"headerCenter":"<<1>>"})),
         Calculation => step("form.fill", json!({"values":{"F3":"15"}})),
-        Format => step("form.fill", json!({"values":{"F2":"15"}})),
+        Format => step("form.fill", json!({"values":{"F2":15}})),
         DefaultName => step("form.addField", json!({"page":2,"kind":"text","frame": { "x": 20, "y": 300, "width": 80, "height": 20 }})),
         RadioGroup => step(
             "form.addField",

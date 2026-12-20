@@ -23,6 +23,13 @@ pub const ME: &str = "agent-me";
 /// are its own, so its steps may change their text (KitCommon CM-C12: only a comment's author
 /// changes its text).
 pub const AGENT: &str = "agent:local";
+
+/// The origin the server runs an agent's steps with: the agent of the person the host serves,
+/// who writes comments as [`AGENT`]. A test that replays an agent's step on a document of its own
+/// runs it so (`PdfDocument::execute_as`), as the same caller.
+pub fn server_agent() -> kition_kit::kdm::Origin {
+    kition_kit::kdm::Origin::agent("person:local")
+}
 pub const FILE: &str = "Report.pdf";
 
 pub fn kit() -> &'static KitDefinition {

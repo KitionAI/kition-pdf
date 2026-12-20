@@ -76,6 +76,9 @@ const ADDRESS_ALLOW: &[(&str, &str, &str)] = &[
     ("comment.resolve", "name", "the author's name shown (KitCommon CM-C5): it names nothing in the document"),
     ("comment.setReviewState", "name", "the author's name shown (KitCommon CM-C5): it names nothing in the document"),
     ("comment.mark", "name", "the author's name shown (KitCommon CM-C5): it names nothing in the document"),
+    ("comment.edit", "name", "the caller's name shown (KitCommon CM-C5): it names nothing in the document"),
+    ("comment.move", "name", "the caller's name shown (KitCommon CM-C5): it names nothing in the document"),
+    ("comment.delete", "name", "the caller's name shown (KitCommon CM-C5): it names nothing in the document"),
     ("fillSign.add", "name", "the author's name shown (KitCommon CM-C5): it names nothing in the document"),
 ];
 
@@ -119,7 +122,8 @@ fn every_integer_id_parameter_is_marked() {
 /// parameters it needs beside it.
 fn two_values(doc: &PdfDocument, command: &str, name: &str, node: &Value) -> Option<(Value, Value)> {
     let comments = doc.objects();
-    let comment = |page: usize| json!(comments.pages[page].comments[0].id);
+    // A thread is named `thread:<its annotation's id>`, as comment.list gives it.
+    let comment = |page: usize| json!(kition_pdf_engine::projection::thread_tool_id(&comments.pages[page].comments[0].id));
     let with = |key: &str, a: Value, b: Value, base: Value| {
         let (mut x, mut y) = (base.clone(), base);
         x[key] = a;
@@ -397,24 +401,26 @@ fn expected() -> Vec<Expected> {
     vec![
         // comments.rs comment.edit: comment_target (the thread's id; no page is named), then each
         // set member. comment.move converts its point through the page's geometry.
-        ("comment.edit", json!({ "id": "comment:2/1", "body": "x" }), &[("comment:2/1", &["body", "kind"])], &[]),
+        // Every comment write holds the thread it names (`thread:…`): that it is there, and its
+        // `resolved` for a write that reads the review state.
+        ("comment.edit", json!({ "id": "comment:2/1", "body": "x" }), &[("thread:2/1", &["*"]), ("comment:2/1", &["body", "kind"])], &[]),
         (
             "comment.move",
             json!({ "id": "comment:2/1", "anchor": { "point": { "x": 105, "y": 105 } } }),
-            &[("page:2", G), ("comment:2/1", &["frame"])],
+            &[("thread:2/1", &["*"]), ("page:2", G), ("comment:2/1", &["frame"])],
             &[],
         ),
-        ("comment.edit", json!({ "id": "comment:1/1", "opacity": 0.5, "width": 2 }), &[("comment:1/1", &["opacity", "strokeWidth"])], &[]),
+        ("comment.edit", json!({ "id": "comment:1/1", "opacity": 0.5, "width": 2 }), &[("thread:1/1", &["*"]), ("comment:1/1", &["opacity", "strokeWidth"])], &[]),
         (
             "comment.setReviewState",
             json!({ "id": "comment:1/1", "reviewState": "accepted" }),
-            &[("comment:1/1", &["reviewState", "frame", "color"])],
+            &[("thread:1/1", &["resolved"]), ("comment:1/1", &["reviewState", "frame", "color"])],
             &[],
         ),
-        ("comment.mark", json!({ "id": "comment:3/1", "marked": true }), &[("comment:3/1", &["marked", "frame"])], &[]),
-        ("comment.lock", json!({ "id": "comment:3/1", "locked": true }), &[("comment:3/1", &["locked"])], &[]),
-        ("comment.delete", json!({ "id": "comment:3/1" }), &[("comment:3/1", &["*"])], &[]),
-        ("comment.reply", json!({ "id": "comment:2/1", "body": "r" }), &[("comment:2/1", &["frame", "color"])], &[]),
+        ("comment.mark", json!({ "id": "comment:3/1", "marked": true }), &[("thread:3/1", &["*"]), ("comment:3/1", &["marked", "frame"])], &[]),
+        ("comment.lock", json!({ "id": "comment:3/1", "locked": true }), &[("thread:3/1", &["*"]), ("comment:3/1", &["locked"])], &[]),
+        ("comment.delete", json!({ "id": "comment:3/1" }), &[("thread:3/1", &["*"]), ("comment:3/1", &["*"])], &[]),
+        ("comment.reply", json!({ "id": "comment:2/1", "body": "r" }), &[("thread:2/1", &["*"]), ("comment:2/1", &["frame", "color"])], &[]),
         // comments.rs comment.add: the page, a point converted through its geometry; `find` reads its text.
         ("comment.add", json!({ "page": 2, "kind": "note", "at": [300, 300], "body": "n" }), &[("page:2", G)], &[]),
         ("comment.add", json!({ "page": 1, "kind": "highlight", "find": "Page" }), &[("page:1", G)], &["text"]),
@@ -500,6 +506,9 @@ fn as_expected(held: &Under, objects: &kition_pdf_engine::projection::Projection
             }
             if let Some(comment) = page.comments.iter().find(|comment| kition_pdf_engine::projection::comment_tool_id(&comment.id) == id) {
                 return format!("comment:{}/{}", number + 1, comment.index);
+            }
+            if let Some(comment) = page.comments.iter().find(|comment| kition_pdf_engine::projection::thread_tool_id(&comment.id) == id) {
+                return format!("thread:{}/{}", number + 1, comment.index);
             }
             if let Some(link) = page.links.iter().find(|link| kition_pdf_engine::projection::link_tool_id(&link.id) == id) {
                 return format!("link:{}/{}", number + 1, link.index);

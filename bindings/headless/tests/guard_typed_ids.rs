@@ -335,7 +335,7 @@ fn try_colleague(file: &std::path::Path, steps: &[(&str, Value)]) -> Result<(), 
     let at = std::fs::metadata(file).unwrap().modified().unwrap();
     let mut doc = kition_pdf_kit::PdfDocument::open(FILE, &std::fs::read(file).unwrap()).unwrap();
     for (command, params) in steps {
-        doc.execute(command, params.clone()).map_err(|error| format!("{command}: {error}"))?;
+        doc.execute(command, as_editor(command, params.clone())).map_err(|error| format!("{command}: {error}"))?;
     }
     std::fs::write(file, doc.save(Some(FILE)).unwrap()).unwrap();
     std::fs::File::options().write(true).open(file).unwrap().set_modified(at - std::time::Duration::from_secs(3600)).unwrap();

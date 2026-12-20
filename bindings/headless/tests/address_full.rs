@@ -120,7 +120,9 @@ fn want(a: Address, c: Change) -> Expected {
         // F2 is plain text: choice options and the Required bit (2) are neither
         // replaced nor consumed by assigning its value.
         FieldName if n == 2 && matches!(c.kind, FieldOptions | FieldFlags) => A,
-        FieldName if n == 2 && c.kind == DeleteField => D,
+        // form.fill names the field by its name (the fields protocol): a name that names nothing
+        // any more cannot be tied to the deleted field, so the fact of that name refuses it.
+        FieldName if n == 2 && c.kind == DeleteField => C,
         // The link is named by id: an annotation added or removed before it moves it in
         // /Annots, not out of the write.
         LinkIndex if n == 2 => match c.kind {
@@ -302,21 +304,20 @@ async fn drawing_stream_edits_without_private_metadata() {
     assert!(totals.clean(), "{totals:?}");
 }
 
-/// The agent names the field by the id it observed: the colleague deleted that field, so the
-/// write is refused `deleted` on the field itself (by name it was `changed` on `pdf`, the name's
-/// fact, since a name that names nothing could not be tied to the field).
+/// The agent names the field by its name (form.fill takes names, the fields protocol): the
+/// colleague deleted that field, so the name names nothing and the write is refused by the facts
+/// of that name (`changed` on `pdf`), which cannot be tied to the deleted field.
 #[tokio::test(flavor = "multi_thread")]
 async fn waiting_for_sdk_deleted_named_field_identity() {
     let bytes = matrix::fixture();
     for writer in WRITERS {
         let f = Fixture::from_bytes(&bytes, Default::default());
         let (_, basis) = f.inspect().await;
-        let field = format!("field:{}", kition_pdf_kit::PdfDocument::open(FILE, &bytes).unwrap().objects().field("F2").unwrap().id);
         let theirs = mutate(&bytes, writer, Change { kind: Kind::DeleteField, page: 2 });
         std::fs::write(f.file(), &theirs).unwrap();
         let refused = f.refused("run", json!({"basis":basis,"steps":[mine(&bytes,Address::FieldName)]})).await;
-        assert_eq!(reasons(&refused), "deleted", "{refused}");
-        assert!(refused["conflicts"].as_array().unwrap().iter().all(|c| c["id"] == json!(field)), "{refused}");
+        assert_eq!(reasons(&refused), "changed", "{refused}");
+        assert!(refused["conflicts"].as_array().unwrap().iter().all(|c| c["id"] == "pdf"), "{refused}");
         assert_eq!(std::fs::read(f.file()).unwrap(), theirs);
         f.shutdown().await;
     }

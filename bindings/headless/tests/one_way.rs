@@ -265,7 +265,7 @@ async fn a_value_read_and_written_back_changes_nothing() {
     let before = state(&f);
     let back = [
         step("form.fill", json!({ "values": { field["name"].as_str().unwrap(): field["value"] } })),
-        step("comment.edit", json!({ "id": comment["id"], "body": comment["body"], "color": comment["color"] })),
+        step("comment.edit", json!({ "id": thread["id"], "body": comment["body"], "color": thread["color"] })),
         step("link.edit", json!({ "id": link["id"], "url": link["url"], "frame": link["frame"] })),
         step("file.properties", json!({ "set": metadata })),
         step("file.setInitialView", Value::Object(view)),

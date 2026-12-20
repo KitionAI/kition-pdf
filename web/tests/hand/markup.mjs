@@ -158,16 +158,10 @@ try {
     const at = await toScreen(NOTE.page - 1, 510, 82)
     await step('the chosen comment is framed where it is on the page', !!outline && at.x > outline.x && at.x < outline.x + outline.width && at.y > outline.y && at.y < outline.y + outline.height, JSON.stringify([outline, at]))
     await step('the Comments tab\'s Delete is on with a comment chosen', await remove.isEnabled())
-    const note = async () => (await comments()).find((item) => item.id === 'thread:fixture-note' || item.comments[0].body?.startsWith('Fixture') || item.comments[0].body === 'Edited note')
-    // Edit in place (the chosen thread's first comment).
-    await kit.getByTestId('pdf-comments-panel-thread-edit').first().click()
-    const text = kit.getByTestId('pdf-comments-panel-thread-editor-input')
-    await text.waitFor({ timeout: 5000 })
-    await page.keyboard.press(`${mod}+a`)
-    await page.keyboard.type('Edited note')
-    await kit.getByTestId('pdf-comments-panel-thread-editor-send').click()
-    await until(async () => (await note())?.comments[0].body === 'Edited note', 60)
-    await step('the panel edits the comment\'s text', (await note())?.comments[0].body === 'Edited note', JSON.stringify(await note()))
+    const note = async () => (await comments()).find((item) => item.id === 'thread:fixture-note' || item.comments[0].body?.startsWith('Fixture'))
+    // The fixture's note is another person's (its author is "Fixture author"): only its author
+    // changes its text (KitCommon CM-C12), so the panel offers no Edit on it.
+    await step('the panel offers no Edit on another person\'s comment', (await row.getByTestId('pdf-comments-panel-thread-edit').count()) === 0)
     // Reply.
     await kit.getByTestId('pdf-comments-panel-thread-reply-input').click()
     await page.keyboard.type('A reply')
@@ -177,6 +171,16 @@ try {
     // The chosen thread shows every comment, the replies after the first.
     await until(async () => (await kit.getByTestId('pdf-comments-panel-thread-comment').count()) > 1, 30)
     await step('the reply shows under it', (await kit.getByTestId('pdf-comments-panel-thread-comment').filter({ hasText: 'A reply' }).count()) === 1)
+    // Edit in place: the reply is the person's own, the one comment of the thread with an Edit.
+    await row.getByTestId('pdf-comments-panel-thread-edit').first().click()
+    const text = kit.getByTestId('pdf-comments-panel-thread-editor-input')
+    await text.waitFor({ timeout: 5000 })
+    await page.keyboard.press(`${mod}+a`)
+    await page.keyboard.type('Edited reply')
+    await kit.getByTestId('pdf-comments-panel-thread-editor-send').click()
+    const edited = async () => ((await note())?.comments.slice(1) ?? []).some((item) => item.body === 'Edited reply')
+    await until(edited, 60)
+    await step('the panel edits the comment\'s text', await edited(), JSON.stringify(await note()))
     // Status (a list a person picks from).
     await kit.getByTestId('pdf-comment-set-status').selectOption('accepted')
     await until(async () => (await note())?.reviewState === 'accepted', 60)

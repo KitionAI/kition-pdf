@@ -48,7 +48,9 @@ export async function holdItem(host: HostConnection, doc: KitEngine | null, kind
   if (!doc || !kitLeases(host).available) return async () => {}
   const scene = await sceneOf(doc)
   const command = kind === 'comment' ? 'comment.move' : 'form.fill'
-  const rows = scene.rows.filter(r => r.kind === kind && r.tool === tool)
+  // A comment is named `thread:<id>` or `comment:<id>`; the scene's rows hold the annotation's own id.
+  const named = kind === 'comment' ? tool?.replace(/^(thread|comment):/, '') ?? null : tool
+  const rows = scene.rows.filter(r => r.kind === kind && r.tool === named)
   if (!rows.length) throw new Error('The object is no longer in this document')
   return takePdfLeases(SDK, host, rows.flatMap(r => memberKeys(scene, r, kind === 'comment')), command)
 }

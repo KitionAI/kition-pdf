@@ -19,7 +19,7 @@ fn schema() -> Value {
         "angle": {
             "type": "integer",
             "unit": "deg",
-            "description": "How far to turn the view: a multiple of 90, clockwise; negative turns it counterclockwise (-90 is a quarter turn back). Defaults to 90.",
+            "description": "How far to turn the view: a multiple of 90, clockwise; a negative angle turns it back (-90 is a quarter turn back). Defaults to 90.",
             "default": 90,
         }
     })

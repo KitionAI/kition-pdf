@@ -952,6 +952,11 @@ impl Holds<'_> {
     fn comment(&mut self, params: &Value, fields: &[&str], geometry: bool) {
         let Some(id) = thread_named(params) else { return };
         let target = comment_named(params).filter(|comment| *comment != id);
+        // The thread itself (`thread:…`, the object the call names): it must still be there, and
+        // a write that reads its review state holds whether it is resolved. Its anchor and its
+        // list of comments are its annotations' (held below), not what the write reads.
+        let thread: &[&str] = if fields.contains(&"reviewState") { &["resolved"] } else { &[] };
+        self.premise(projection::thread_tool_id(id), thread, &[]);
         match target {
             Some(comment) => {
                 self.premise(projection::comment_tool_id(id), &[], &[]);

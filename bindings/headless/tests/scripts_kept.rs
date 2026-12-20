@@ -212,7 +212,7 @@ fn field_scripts_never_run_and_standard_rules_are_performed_natively() {
     run(&mut doc, "form.fill", json!({ "values": { "a": "12", "b": "30" } }));
     let fields = run(&mut doc, "form.listFields", json!({}));
     let get = |name: &str| fields["fields"].as_array().unwrap().iter().find(|f| f["name"] == name).cloned().unwrap();
-    assert_eq!(get("total")["value"], "42", "{fields}");
+    assert_eq!(get("total")["value"], json!(42.0), "a number field reads its value as a number: {fields}");
     assert_eq!(get("total")["display"], "$42.00", "{fields}");
     assert!(get("other")["value"].is_null(), "the calculate script did not run: {fields}");
     assert!(get("sink")["value"].is_null(), "nothing wrote to sink: {fields}");
@@ -224,6 +224,6 @@ fn field_scripts_never_run_and_standard_rules_are_performed_natively() {
     assert_eq!(once(&reopened), 1);
     let fields = run(&mut reopened, "form.listFields", json!({}));
     let get = |name: &str| fields["fields"].as_array().unwrap().iter().find(|f| f["name"] == name).cloned().unwrap();
-    assert_eq!((get("total")["value"].clone(), get("sink")["value"].clone()), (json!("42"), Value::Null));
+    assert_eq!((get("total")["value"].clone(), get("sink")["value"].clone()), (json!(42.0), Value::Null));
     assert_eq!(held(&reopened.save(None).unwrap()), scripts_before);
 }

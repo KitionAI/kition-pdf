@@ -681,7 +681,7 @@ pub async fn cell(bytes: &[u8], theirs: &[u8], mine: Value, want: Expected, labe
         // applied to the objects the agent named, wherever they are now.
         let agent_step = as_agent(&PdfDocument::open(FILE, bytes).unwrap(), &mine);
         let mut expected = PdfDocument::open(FILE, theirs).unwrap();
-        match expected.execute_for_agent(mine["command"].as_str().unwrap(), agent_step["params"].clone()) {
+        match expected.execute_as(mine["command"].as_str().unwrap(), agent_step["params"].clone(), &server_agent()) {
             Err(e) => {
                 totals.merge += 1;
                 println!("DIFF {label}: sequential command failed {e}");

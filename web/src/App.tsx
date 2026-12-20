@@ -1179,7 +1179,7 @@ export function App({ host, phrase }: { host: HostConnection; phrase: Phrases })
   const [card, setCard] = useState<{ kind: 'edit'; comment: PageComment } | { kind: 'new'; tool: PlaceTool; page: number; point: [number, number]; rect: Rect | null } | null>(null)
   useEffect(() => {
     if (!scene.pages.length) return
-    const exists = (id: string | null | undefined) => scene.rows.some(r => r.kind === 'comment' && r.tool === id)
+    const exists = (id: string | null | undefined) => scene.rows.some(r => r.kind === 'comment' && r.tool === annotationId(id))
     if (chosenRef.current && !exists(chosenRef.current.id)) {
       chosenRef.current = null
       setChosen(null)
@@ -1779,9 +1779,9 @@ export function App({ host, phrase }: { host: HostConnection; phrase: Phrases })
   }
   const [focusedField, setFocusedField] = useState<string | null>(null)
   const [controlRange, setControlRange] = useState<{ anchor: number; focus: number }|null>(null)
-  const edited = card?.kind === 'edit' ? scene.rows.find(r => r.kind === 'comment' && r.tool === card.comment.id) : null
+  const edited = card?.kind === 'edit' ? scene.rows.find(r => r.kind === 'comment' && r.tool === annotationId(card.comment.id)) : null
   const picked = focusedField ? scene.rows.find(row => row.kind === 'field' && row.tool === focusedField)
-    : chosen && scene.rows.find(r => r.kind === 'comment' && r.tool === chosen.id)
+    : chosen && scene.rows.find(r => r.kind === 'comment' && r.tool === annotationId(chosen.id))
   const ends = selection.selected?.ends
   const endpoint = (end: NonNullable<NonNullable<typeof ends>['anchor']>) => ({ object: scene.pages[end.page-1], field: 'glyph', offset: end.glyph })
   const textRange = edited && controlRange
@@ -2637,6 +2637,12 @@ const round2 = (value: number) => Math.round(value * 100) / 100
 
 /** The tools that open a card where they are clicked. */
 type PlaceTool = 'note' | 'textbox' | 'addText' | 'fillText'
+
+/**
+ * The annotation's own id a thread (`thread:<id>`) or a comment (`comment:<id>`) names: what the
+ * collaboration scene's rows hold as `tool`.
+ */
+const annotationId = (id: string | null | undefined) => id?.replace(/^(thread|comment):/, '') ?? null
 
 /** What the editor remembers a comment's look under: its id, else its page and place. */
 const styleKey = (item: Pick<PageComment, 'id' | 'page' | 'index'>) => item.id ?? `${item.page}/${item.index}`

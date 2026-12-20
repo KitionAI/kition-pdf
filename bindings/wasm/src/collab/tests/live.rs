@@ -154,7 +154,9 @@ fn simultaneous_additions_on_one_page_keep_both_and_report_the_touched_ids() {
     for (index, ids) in touched.iter().enumerate() {
         let wanted = format!("new {index}");
         let rows = bodies(&mut docs[0]);
-        let id = rows.iter().find(|(_, body)| *body == wanted).unwrap().0.clone();
+        // The thread's id is `thread:` and its annotation's own id, which the annotation holds.
+        let thread = rows.iter().find(|(_, body)| *body == wanted).unwrap().0.clone();
+        let id = thread.strip_prefix("thread:").unwrap_or(&thread).to_owned();
         let kdm_state = docs[0].auto.session().kdm(docs[0].id).unwrap().kdm_state();
         assert!(
             kdm_state

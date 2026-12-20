@@ -144,7 +144,7 @@ async fn annotation_slots_include_popups_and_widgets() {
                             // The same step on the colleague's file, naming by id what the agent observed.
                             let agent_step = as_agent(&kition_pdf_kit::PdfDocument::open(FILE, &initial).unwrap(), &mine);
                             let mut expected = kition_pdf_kit::PdfDocument::open(FILE, &theirs).unwrap();
-                            expected.execute_for_agent(mine["command"].as_str().unwrap(), agent_step["params"].clone()).unwrap();
+                            expected.execute_as(mine["command"].as_str().unwrap(), agent_step["params"].clone(), &server_agent()).unwrap();
                             let mut expected = kition_pdf_kit::PdfDocument::open(FILE, &expected.save(None).unwrap()).unwrap();
                             assert_eq!(reads(&mut on_disk(&f.file())), reads(&mut expected), "{label}: saved merge");
                             let slots = |bytes: Vec<u8>| {
