@@ -1078,8 +1078,9 @@ impl Automation {
             edits.push(Edit::SetAnnotationMentions { page, index, mentions });
         }
         let (mut color, opacity, width) = (a.color("color")?, a.opt_num("opacity")?, a.opt_num("width")?);
-        // The colour it has already is no change.
-        if color.is_some() && color == self.doc(a)?.comment_props(page, index).and_then(|props| props.color) {
+        // The colour it has already, as comment.list reads it, is no change.
+        if color.is_some() && a.0.get("color") == self.doc(a)?.comment_props(page, index).and_then(|props| props.color).and_then(colour_json).as_ref()
+        {
             color = None;
         }
         if color.is_some() || opacity.is_some() || width.is_some() {
