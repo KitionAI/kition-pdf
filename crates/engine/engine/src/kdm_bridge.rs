@@ -619,6 +619,9 @@ impl Session {
         file_unchanged: bool,
     ) -> Result<DocId, EditError> {
         let mut kdm = PdfSession::open_snapshot(snapshot, blobs, password).map_err(kdm_state_error)?;
+        // The comments' user ids the KDM state's view holds, which no saved file does: a file that
+        // holds the view all the same gets them back in the open document.
+        let mut kept_ids = None;
         let cos = if file.is_empty() {
             kdm.document().clone()
         } else {
@@ -627,6 +630,9 @@ impl Session {
             match kdm.holds(&file) {
                 Some(numbering) if numbering.is_empty() && kdm_model::same_bytes(&file, kdm.document().bytes()) => kdm.document().clone(),
                 Some(numbering) => {
+                    let mut ids = kition_pdf_annot::CommentIds::default();
+                    ids.harvest(kdm.document());
+                    kept_ids = Some(ids);
                     kdm.adopt_file(opened, &numbering);
                     kdm.document().clone()
                 }
@@ -646,6 +652,12 @@ impl Session {
         };
         let id = self.open_cos(name.into(), cos, password)?;
         let doc = self.doc_mut(id)?;
+        if let Some(ids) = kept_ids {
+            if let Some(editor) = doc.editor.as_mut() {
+                ids.restore_all_keys(&mut editor.cos);
+            }
+            doc.comment_ids = ids;
+        }
         doc.link.synced = doc.editor.as_ref().map(|e| e.cos.clone());
         doc.link.kdm = Some(kdm);
         Ok(id)

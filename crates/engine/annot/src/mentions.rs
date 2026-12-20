@@ -277,6 +277,18 @@ impl CommentIds {
         self.set_mentions(&id, &body, mentions);
     }
 
+    /// [`CommentIds::restore_keys`] for every comment of `doc`: a file saved without the user ids
+    /// gets back those the session knows, in the open document only.
+    pub fn restore_all_keys(&self, doc: &mut Document) {
+        let pages = crate::page_refs(doc).unwrap_or_default();
+        for (page, page_ref) in pages.into_iter().enumerate() {
+            for index in 0..crate::annots(doc, page_ref).len() {
+                // An entry that is no comment's (a null, a widget without `/NM`) holds no keys.
+                let _ = self.restore_keys(doc, page, index);
+            }
+        }
+    }
+
     /// Writes into the comment at `(page, index)` of `doc` the keys its object lacks and the session
     /// knows ([`CommentIds::author`], [`CommentIds::mentions`] for its text), before an edit of its
     /// text or mentions, which keeps them in step with the text. The keys stay in the document

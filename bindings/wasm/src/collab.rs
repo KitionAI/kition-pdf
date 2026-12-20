@@ -966,6 +966,33 @@ mod tests {
         assert_eq!(contents(&mut doc), ["first", "from the agent", "meanwhile"]);
     }
 
+    /// A file that holds the KDM state's view, saved without its comments' user ids, opens with the
+    /// KDM state and those ids: the next comment (a commenter's, whose read-only session may change
+    /// comments only) changes nothing of the comments already there.
+    #[test]
+    fn a_saved_file_opened_with_its_kdm_state_keeps_the_comments_user_ids() {
+        use kition_kit::comments::CommentMembers;
+        let mut doc = PdfDocument::open("Report.pdf", &fixture()).unwrap();
+        doc.execute(
+            "comment.add",
+            json!({ "page": 1, "kind": "note", "at": [100, 100], "body": "first @Ada", "author": "user:mia", "name": "Mia",
+                "mentions": [{ "person": "user:ada", "name": "Ada", "start": 6, "length": 4 }] }),
+        )
+        .unwrap();
+        let saved = doc.save(None).unwrap();
+        let mut other = PdfDocument::open_with_kdm_state("Report.pdf", &saved, &doc.snapshot().unwrap(), &doc.blobs().unwrap()).unwrap();
+        other.set_comment_role(kition_kit::comments::Role::Comment);
+        let before = other.version().unwrap();
+        other.execute("comment.add", json!({ "page": 1, "kind": "note", "at": [300, 300], "body": "commenter", "name": "Cy" })).unwrap();
+        let changes: Value = serde_json::from_str(&other.changes_since(&before)).unwrap();
+        let changed: Vec<&Value> =
+            changes["changes"]["changed"].as_array().unwrap().iter().filter(|o| o["type"] != "Page" && o["type"] != "Pdf").collect();
+        assert!(changed.is_empty(), "the comment already there is as it was: {changed:?}");
+        let listed = other.execute("comment.list", json!({})).unwrap();
+        let first = &listed["threads"][0]["comments"][0];
+        assert_eq!((&first["author"], &first["mentions"][0]["person"]), (&json!("user:mia"), &json!("user:ada")), "{listed}");
+    }
+
     /// A restored version undoes and redoes exactly: one Undo gives back the state before the
     /// restore and Redo the restored one (the KDM state's state hash, the kit's comments and fields,
     /// the pixels).
