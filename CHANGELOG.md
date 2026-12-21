@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- A comment's user ids are never read from a file: an object read from a PDF's bytes comes without `/KitionAuthor` and `/KitionMentions`, so `comment.list`, editing a comment, the KDM state and pages inserted from another PDF take no identity a file holds; only the session's (and its KDM state's) count. The boolean `"detached": true` overlay form is no longer read.
+
 ## 0.2.7
 
 - A PDF carries no Kition identity: no save writes `/Info /KitionDocId`, and one an older file holds is not read and is dropped when a save writes the information dictionary. `file.identity` answers none and `file.fork` writes the same bytes; a KDM state made for a file has the id its bytes name.

@@ -662,7 +662,9 @@ impl Document {
         // cycles such as `6 0 obj << /Length 6 0 R >>`. Bound the nesting on every path.
         let _guard =
             LoadGuard::enter(num).ok_or_else(|| CosError::Syntax { offset: 0, detail: format!("reference cycle while loading object {num}") })?;
-        let obj = self.load(num, 0)?;
+        let mut obj = self.load(num, 0)?;
+        // A file holds no one's user ids: what its comments hold of them is not read.
+        crate::writer::drop_private_keys(&mut obj);
         let obj = Arc::new(obj);
         self.cache.lock().map_err(|_| CosError::Poisoned)?.insert(num, obj.clone());
         Ok(obj)

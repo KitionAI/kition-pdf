@@ -11,7 +11,7 @@ use common::{edit, first, repo_pdfs};
 use kdm_model::projection::{Projection, colour, iso_date, project};
 use kition_kit::kdm::comment::threads;
 use kition_pdf_annot::{Meta, ReviewState};
-use kition_pdf_cos::Document;
+use kition_pdf_cos::{Document, ObjRef, Object, PdfString};
 use serde_json::{Value, json};
 
 /// A PDF written by hand, its cross-reference table counted: two pages (the second 600 × 400 and
@@ -27,7 +27,7 @@ fn annotated() -> Document {
         (5, "<< /Type /Outlines /First 30 0 R /Last 30 0 R /Count 1 >>"),
         (
             10,
-            "<< /Type /Annot /Subtype /Highlight /NM (hl) /T (Ada) /KitionAuthor (user:ada) /Contents (Check this) /M (D:20261120100000+01'00') \
+            "<< /Type /Annot /Subtype /Highlight /NM (hl) /T (Ada) /Contents (Check this) /M (D:20261120100000+01'00') \
              /Rect [72 700 200 720] /QuadPoints [72 720 200 720 72 700 200 700] /C [1 1 0] /CA 0.5 >>",
         ),
         (11, "<< /Type /Annot /Subtype /Text /NM (r1) /IRT 10 0 R /T (Bob) /Contents (Agreed) /M (D:20261120113000Z) /Rect [72 700 92 720] >>"),
@@ -61,7 +61,11 @@ fn annotated() -> Document {
         }
     }
     bytes.extend_from_slice(format!("trailer\n<< /Size {size} /Root 1 0 R >>\nstartxref\n{xref}\n%%EOF\n").as_bytes());
-    Document::open(Arc::new(bytes)).unwrap()
+    let mut doc = Document::open(Arc::new(bytes)).unwrap();
+    // The highlight's author's identity, as the session writes it while the document is open (a
+    // file holds none).
+    doc.update_dict(ObjRef::new(10, 0), |d| d.set(b"KitionAuthor".to_vec(), Object::String(PdfString::literal(b"user:ada".to_vec())))).unwrap();
+    doc
 }
 
 /// The threads as the `comment.*` tools answer them (without the kit's own members): every

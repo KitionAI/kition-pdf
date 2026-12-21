@@ -81,8 +81,9 @@ CM-C5) is kept beside the file, never in it (KitCommon CM-C13): the document's o
 the private key `/KitionAuthor` (`kition_pdf_annot::AUTHOR_ID_KEY`) while it is open, and so does
 its KDM state, but no save writes the key (`kition_pdf_cos::PRIVATE_COMMENT_KEYS`). The session
 keeps the ids across saves (`kition_pdf_annot::CommentIds`, `Document::comment_ids`): taken from
-the objects after every change, from an older file's keys when it opens, and from the comments
-part stored with the file (`reconcileComments`, `kition_kit::comments::reconcile_own`, by `/NM`);
+the objects after every change made while the document is open (an object read from the file
+holds neither key: `kition_pdf_cos` drops them as it reads), and from the comments part stored
+with the file (`reconcileComments`, `kition_kit::comments::reconcile_own`, by `/NM`);
 they are put back into a comment's object before its text or mentions change. `comment.list`
 answers the id as `author` (the name for a comment without one).
 The people a comment mentions (KitCommon CM-C11, the shared `kdm.CommentMentions`) are taken by
@@ -129,8 +130,9 @@ does pages, links, fields and bookmarks:
   document order (by page, then by top edge, then by place in `/Annots`); it is `resolved` when its
   last review state reply sets a state other than `none`. The anchor is `{ page, point, label }`
   (KitCommon CM-C3): the page's number as text, the top-left of the annotation's rectangle in view
-  space, and `Page <n>`. A comment's `author` is `/KitionAuthor`, else `/T`, else empty; `name` is
-  `/T`; `body` is `/Contents`; `created` is `/M` as ISO 8601 UTC (empty when the file has none).
+  space, and `Page <n>`. A comment's `author` is the identity the session wrote (`/KitionAuthor`,
+  which no file holds), else `/T`, else empty; `name` is `/T`; `body` is `/Contents`; `created` is
+  `/M` as ISO 8601 UTC (empty when the file has none).
   Both types carry `annotation`, the id of the annotation (`thread:<id>` and `comment:<id>` are
   their tool ids), which is what the `comment.*` commands take.
 

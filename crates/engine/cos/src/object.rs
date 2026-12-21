@@ -105,6 +105,11 @@ impl Dict {
         }
     }
 
+    /// The values, to change in place (the keys and their order stay).
+    pub fn values_mut(&mut self) -> impl Iterator<Item = &mut Object> {
+        self.entries.iter_mut().map(|(_, v)| v)
+    }
+
     pub fn remove(&mut self, key: &[u8]) -> Option<Object> {
         let i = self.entries.iter().position(|(k, _)| k == key)?;
         Some(self.entries.remove(i).1)

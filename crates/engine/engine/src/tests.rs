@@ -2847,3 +2847,39 @@ fn user_ids_in_a_files_comments_are_not_taken() {
     let first = doc.info.annotations.iter().find(|a| a.name.as_deref() == Some("c1")).unwrap();
     assert_eq!(first.author_id, None, "the file's /KitionAuthor is no author's id after an edit");
 }
+
+/// No user id the file's comment holds shows anywhere: on the comment list (the projection
+/// `comment.list` reads), in the session's ids, or on the annotation summaries.
+fn holds_no_file_user_id(s: &Session, id: DocId) {
+    let doc = s.get(id).unwrap();
+    let listed = format!("{:?}", doc.projection().unwrap());
+    assert!(!listed.contains("user:42") && !listed.contains("user:bo"), "the comment list names a file's user id: {listed}");
+    assert!(doc.info.annotations.iter().all(|a| a.author_id.is_none()), "{:?}", doc.info.annotations);
+    let ids = doc.comment_ids();
+    assert_eq!(ids.author("c1"), None);
+    assert!(["Hi @Bo", "Hello @Bo"].iter().all(|body| ids.mentions("c1", body).is_none_or(|m| m.is_empty())), "no one is mentioned");
+}
+
+#[test]
+fn the_comment_list_names_no_user_id_a_files_comment_holds() {
+    let mut s = Session::new().with_clock(|| 1_700_000_000);
+    let id = s.open("old.pdf", None, Arc::new(comment_with_private_keys()), None).unwrap();
+    holds_no_file_user_id(&s, id);
+}
+
+#[test]
+fn editing_a_files_comment_takes_no_user_id_it_holds() {
+    let mut s = Session::new().with_clock(|| 1_700_000_000);
+    let id = s.open("old.pdf", None, Arc::new(comment_with_private_keys()), None).unwrap();
+    s.apply(id, Edit::SetAnnotationContents { page: 0, index: 0, text: "Hello @Bo".into() }).unwrap();
+    holds_no_file_user_id(&s, id);
+}
+
+#[test]
+fn pages_imported_from_a_file_bring_no_user_id_its_comments_hold() {
+    let mut s = Session::new().with_clock(|| 1_700_000_000);
+    let id = s.open("old.pdf", None, Arc::new(comment_with_private_keys()), None).unwrap();
+    s.apply(id, Edit::InsertPagesFrom { name: "other.pdf".into(), bytes: Arc::new(comment_with_private_keys()), pages: None, at: 1 }).unwrap();
+    assert_eq!(s.get(id).unwrap().info.annotations.len(), 2);
+    holds_no_file_user_id(&s, id);
+}

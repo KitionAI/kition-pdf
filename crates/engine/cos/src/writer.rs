@@ -539,12 +539,31 @@ fn write_xref_stream(out: &mut Vec<u8>, base: u64, trailer: &mut Dict, mut rows:
 /// author's user id (`/KitionAuthor`) and the people its text mentions with their user ids
 /// (`/KitionMentions`). No user id goes into a file (KitCommon CM-C13, document-data A1): no save
 /// writes them, in an appended revision or a full rewrite; the session keeps them beside the
-/// document and the KDM state holds them. A file an older build wrote may still hold them in the
-/// objects a save leaves as they were.
+/// document and the KDM state holds them. Nor is one read from a file: an object read from the
+/// file's bytes comes without them ([`drop_private_keys`]), so only an edit made while the
+/// document is open holds them.
 pub const PRIVATE_COMMENT_KEYS: [&[u8]; 2] = [b"KitionAuthor", b"KitionMentions"];
 
 fn is_private_key(key: &[u8]) -> bool {
     PRIVATE_COMMENT_KEYS.contains(&key)
+}
+
+/// `o` as read from a file: without [`PRIVATE_COMMENT_KEYS`] in any dictionary it holds. The
+/// session is the source of a comment's user ids; a file never is.
+pub(crate) fn drop_private_keys(o: &mut Object) {
+    match o {
+        Object::Dict(d) => drop_private_keys_of(d),
+        Object::Stream(s) => drop_private_keys_of(&mut s.dict),
+        Object::Array(a) => a.iter_mut().for_each(drop_private_keys),
+        _ => {}
+    }
+}
+
+fn drop_private_keys_of(d: &mut Dict) {
+    for key in PRIVATE_COMMENT_KEYS {
+        d.remove(key);
+    }
+    d.values_mut().for_each(drop_private_keys);
 }
 
 /// `o` as a save writes it: a dictionary without [`PRIVATE_COMMENT_KEYS`].
@@ -667,16 +686,63 @@ mod tests {
         for object_streams in [false, true] {
             let options = SaveOptions { object_streams, ..SaveOptions::default() };
             for saved in [write_incremental(&doc, &options).unwrap(), write_full(&doc, &options).unwrap()] {
-                let reopened = Document::open(std::sync::Arc::new(saved)).unwrap();
+                let reopened = Document::open(std::sync::Arc::new(saved.clone())).unwrap();
                 let written: Vec<Object> = reopened.object_numbers().into_iter().map(|num| (*reopened.get(ObjRef::new(num, 0))).clone()).collect();
                 assert!(written.iter().any(|o| o.as_dict().is_some_and(|d| d.get(b"T").is_some())), "the annotation is written");
                 assert!(
                     written.iter().all(|o| o.as_dict().is_none_or(|d| PRIVATE_COMMENT_KEYS.iter().all(|key| d.get(key).is_none()))),
                     "no user id is written"
                 );
+                // Reading drops the keys too: the bytes themselves (and the object streams'
+                // decoded bytes) hold none.
+                let holds = |bytes: &[u8]| PRIVATE_COMMENT_KEYS.iter().any(|key| bytes.windows(key.len()).any(|w| w == *key));
+                assert!(!holds(&saved), "no user id is in the file's bytes");
+                assert!(
+                    written.iter().all(|o| match o {
+                        Object::Stream(s) => !holds(&s.decoded().unwrap_or_default()),
+                        _ => true,
+                    }),
+                    "no user id is in an object stream"
+                );
             }
         }
         assert!(doc.get(r).as_dict().is_some_and(|d| d.get(b"KitionAuthor").is_some()), "the open document keeps it");
+    }
+
+    /// A file's comment holding [`PRIVATE_COMMENT_KEYS`] (as no save writes them) is read without
+    /// them, at any depth; an edit made while the document is open keeps them.
+    #[test]
+    fn a_files_private_comment_keys_are_not_read() {
+        let objects = [
+            "<< /Type /Catalog /Pages 2 0 R >>",
+            "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+            "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 300] /Annots [4 0 R << /Type /Annot /Subtype /Text /NM (c2) /KitionAuthor (user:7) >>] >>",
+            "<< /Type /Annot /Subtype /Text /NM (c1) /T (Ada) /KitionAuthor (user:42) /KitionMentions [<< /Person (user:bo) >>] >>",
+        ];
+        let mut bytes = b"%PDF-1.7\n".to_vec();
+        let mut offsets = Vec::new();
+        for (i, o) in objects.iter().enumerate() {
+            offsets.push(bytes.len());
+            bytes.extend_from_slice(format!("{} 0 obj\n{o}\nendobj\n", i + 1).as_bytes());
+        }
+        let xref = bytes.len();
+        bytes.extend_from_slice(format!("xref\n0 {}\n0000000000 65535 f \n", objects.len() + 1).as_bytes());
+        for o in offsets {
+            bytes.extend_from_slice(format!("{o:010} 00000 n \n").as_bytes());
+        }
+        bytes.extend_from_slice(format!("trailer\n<< /Size {} /Root 1 0 R >>\nstartxref\n{xref}\n%%EOF\n", objects.len() + 1).as_bytes());
+        let mut doc = Document::open(std::sync::Arc::new(bytes)).unwrap();
+        let annot = doc.get(ObjRef::new(4, 0));
+        let annot = annot.as_dict().unwrap();
+        assert!(annot.get(b"T").is_some(), "the other keys are read");
+        assert!(PRIVATE_COMMENT_KEYS.iter().all(|key| annot.get(key).is_none()), "{annot:?}");
+        let page = doc.get(ObjRef::new(3, 0));
+        let mut text = Vec::new();
+        serialize(&page, &mut text);
+        assert!(!text.windows(12).any(|w| w == b"KitionAuthor"), "a comment written in the page holds none either");
+        // The session's edit holds them while the document is open.
+        doc.update_dict(ObjRef::new(4, 0), |d| d.set(b"KitionAuthor".to_vec(), Object::String(PdfString::literal(b"user:9".to_vec())))).unwrap();
+        assert!(doc.get(ObjRef::new(4, 0)).as_dict().is_some_and(|d| d.get(b"KitionAuthor").is_some()));
     }
 
     #[test]
@@ -713,7 +779,7 @@ mod tests {
         doc.set(root, Object::Dict(catalog));
         let saved = write_incremental(&doc, &options).unwrap();
         assert!(saved.starts_with(&source));
-        let reopened = Document::open(std::sync::Arc::new(saved)).unwrap();
+        let reopened = Document::open(std::sync::Arc::new(saved.clone())).unwrap();
         assert!(reopened.get(reopened.root().unwrap()).as_dict().unwrap().contains(b"SyntheticEdit"));
         assert_eq!(reopened.trailer().get(b"DocChecksum"), doc.trailer().get(b"DocChecksum"));
         // Operations such as redaction force a rewrite, even through the incremental entry point.

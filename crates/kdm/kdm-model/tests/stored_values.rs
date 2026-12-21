@@ -52,7 +52,7 @@ fn open(bytes: Vec<u8>) -> Document {
 /// combo box with choices whose widget is turned; a check box that is on; a bookmark that goes to
 /// a page with a child that goes to another; and a spare object nothing references.
 fn every_feature() -> Document {
-    open(hand_written(&[
+    let mut doc = open(hand_written(&[
         (
             1,
             "<< /Type /Catalog /Pages 2 0 R /Outlines 5 0 R /PageLabels << /Nums [0 << /S /r >>] >> \
@@ -68,7 +68,7 @@ fn every_feature() -> Document {
         (5, "<< /Type /Outlines /First 30 0 R /Last 30 0 R /Count 2 >>"),
         (
             10,
-            "<< /Type /Annot /Subtype /Highlight /NM (hl) /T (Ada) /KitionAuthor (user:ada) /Contents (Check this) /M (D:20261120100000+01'00') \
+            "<< /Type /Annot /Subtype /Highlight /NM (hl) /T (Ada) /Contents (Check this) /M (D:20261120100000+01'00') \
              /Rect [72 700 200 720] /QuadPoints [72 720 200 720 72 700 200 700] /C [1 1 0] /CA 0.5 >>",
         ),
         (11, "<< /Type /Annot /Subtype /Text /NM (r1) /IRT 10 0 R /T (Bob) /Contents (Agreed) /M (D:20261120113000Z) /Rect [72 700 92 720] >>"),
@@ -103,7 +103,11 @@ fn every_feature() -> Document {
         ),
         (43, "<< /Type /XObject /Subtype /Form /BBox [0 0 18 18] /Length 0 >>\nstream\n\nendstream"),
         (50, "<< /Spare true >>"),
-    ]))
+    ]));
+    // The highlight's author's identity, as the session writes it while the document is open (a
+    // file holds none).
+    doc.update_dict(ObjRef::new(10, 0), |d| d.set(b"KitionAuthor".to_vec(), Object::String(PdfString::literal(b"user:ada".to_vec())))).unwrap();
+    doc
 }
 
 /// A dictionary of every form of PDF object the overlay stores: null, a boolean, integers within

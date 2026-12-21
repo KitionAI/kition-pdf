@@ -175,8 +175,9 @@ it does not know), so another reader shows the document as it would without it:
 
 No user id goes into a file (KitCommon CM-C13): the two keys below hold user ids, so the kit keeps
 them in the open document and its KDM state only, and no save writes them
-(`kition_pdf_cos::PRIVATE_COMMENT_KEYS`); a file an older build wrote may hold them, and they are
-read then. The comments part stored beside the file gives them back when it opens.
+(`kition_pdf_cos::PRIVATE_COMMENT_KEYS`). Nor are they read from a file: an object read from the
+file's bytes comes without them. The comments part stored beside the file gives them back when it
+opens.
 
 - `/KitionAuthor` in a comment annotation: the identity of the person who wrote it, beside `/T`,
   their display name.
