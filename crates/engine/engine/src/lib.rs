@@ -344,18 +344,15 @@ impl Document {
     }
 
     /// Takes what the document's objects hold of its comments' user ids into
-    /// [`Document::comment_ids`], and shows the session's on the comment list where the objects
-    /// hold none (a file saved or opened again holds none).
+    /// [`Document::comment_ids`], and shows the session's on the comment list: an author's id is
+    /// the session's alone, never a key an object read from a file holds
+    /// ([`kition_pdf_annot::CommentIds::for_file`]).
     fn keep_comment_ids(&mut self) {
         if let Some(editor) = self.editor.as_ref() {
             self.comment_ids.harvest(&editor.cos);
         }
         for annotation in &mut self.info.annotations {
-            if annotation.author_id.is_none()
-                && let Some(author) = annotation.name.as_deref().and_then(|id| self.comment_ids.author(id))
-            {
-                annotation.author_id = Some(author.to_owned());
-            }
+            annotation.author_id = annotation.name.as_deref().and_then(|id| self.comment_ids.author(id)).map(str::to_owned);
         }
     }
 
@@ -2519,6 +2516,7 @@ impl Session {
         let id = self.push_document(name, path, bytes, info, cos, render_password, password, xfa)?;
         if let Some(d) = self.docs.iter_mut().find(|d| d.id == id) {
             note_warnings(&mut d.xfa_warnings, &xfa_warnings);
+            d.comment_ids = kition_pdf_annot::CommentIds::for_file();
         }
         Ok(id)
     }

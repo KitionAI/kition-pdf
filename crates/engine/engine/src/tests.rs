@@ -2803,3 +2803,47 @@ fn recovered_user_passwords_reach_the_renderer_byte_for_byte() {
     assert_eq!(crate::renderer_password(&[0x9A, b'l', 0x9A, b'k', 0xA0]), "ılık€");
     assert_eq!(crate::renderer_password(&[0xC7, b'o', b'k']), "Çok");
 }
+
+/// A one-page document with a comment holding the private keys `/KitionAuthor` and
+/// `/KitionMentions`, as builds before KitCommon CM-C13 wrote them into files.
+fn comment_with_private_keys() -> Vec<u8> {
+    let objs = [
+        "<< /Type /Catalog /Pages 2 0 R >>",
+        "<< /Type /Pages /Kids [3 0 R] /Count 1 /MediaBox [0 0 200 300] >>",
+        "<< /Type /Page /Parent 2 0 R /Annots [4 0 R] >>",
+        "<< /Type /Annot /Subtype /Text /Rect [20 250 40 270] /NM (c1) /T (Ada) /Contents (Hi @Bo) /KitionAuthor (user:42) /KitionMentions [<< /Person (user:bo) /Name (Bo) /Start 3 /Length 3 >>] >>",
+    ];
+    let mut out = b"%PDF-1.7\n".to_vec();
+    let mut offsets = Vec::new();
+    for (i, o) in objs.iter().enumerate() {
+        offsets.push(out.len());
+        out.extend_from_slice(format!("{} 0 obj\n{o}\nendobj\n", i + 1).as_bytes());
+    }
+    let xref = out.len();
+    out.extend_from_slice(format!("xref\n0 {}\n0000000000 65535 f \n", objs.len() + 1).as_bytes());
+    for o in offsets {
+        out.extend_from_slice(format!("{o:010} 00000 n \n").as_bytes());
+    }
+    out.extend_from_slice(format!("trailer\n<< /Size {} /Root 1 0 R >>\nstartxref\n{xref}\n%%EOF\n", objs.len() + 1).as_bytes());
+    out
+}
+
+#[test]
+fn user_ids_in_a_files_comments_are_not_taken() {
+    let mut s = Session::new().with_clock(|| 1_700_000_000);
+    let id = s.open("old.pdf", None, Arc::new(comment_with_private_keys()), None).unwrap();
+    let doc = s.get(id).unwrap();
+    assert_eq!(doc.info.annotations.len(), 1);
+    assert_eq!(doc.info.annotations[0].author_id, None, "the file's /KitionAuthor is no author's id");
+    // The session takes what its open document's objects hold (here: on another comment's restore).
+    s.restore_comment_ids(id, "other", "", None, None).unwrap();
+    let ids = s.get(id).unwrap().comment_ids();
+    assert_eq!(ids.author("c1"), None);
+    assert_eq!(ids.mentions("c1", "Hi @Bo"), None);
+    // The comment list read again from the objects after a comment edit names no id either.
+    s.apply(id, Edit::ReplyToAnnotation { page: 0, index: 0, text: "Thanks".into(), author: "Cy".into() }).unwrap();
+    let doc = s.get(id).unwrap();
+    assert_eq!(doc.info.annotations.len(), 2);
+    let first = doc.info.annotations.iter().find(|a| a.name.as_deref() == Some("c1")).unwrap();
+    assert_eq!(first.author_id, None, "the file's /KitionAuthor is no author's id after an edit");
+}

@@ -189,12 +189,14 @@ pub fn set_mentions(doc: &mut Document, page: usize, index: usize, mentions: &[C
 /// (`/KitionAuthor`) and the people its text mentions (`/KitionMentions`), by the comment's id (its
 /// `/NM`, as `comment.list` names it). A save writes neither key (`kition_pdf_cos::PRIVATE_COMMENT_KEYS`),
 /// and a document opened again from its file has neither: the session's ids are what the editor
-/// shows then, filled from what the document held while it was open ([`CommentIds::harvest`]), from
-/// an older file's keys, and from the comments part stored with it (`reconcileComments`).
+/// shows then, filled from what the document held while it was open ([`CommentIds::harvest`]),
+/// from a KDM state's view, and from the comments part stored with it (`reconcileComments`). The
+/// keys a file holds are no one's ids: [`CommentIds::for_file`] never reads them.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct CommentIds {
     by_id: std::collections::BTreeMap<String, HeldIds>,
-    /// Every comment of the document was read once (an older file's keys).
+    /// Every comment of the document was read once (a KDM state's view), or the document is a
+    /// file's, whose comments hold no keys to read.
     seeded: bool,
 }
 
@@ -207,6 +209,12 @@ struct HeldIds {
 }
 
 impl CommentIds {
+    /// The ids of a document opened from a file: [`CommentIds::harvest`] takes only what changes
+    /// while it is open, never the keys the file's comments hold.
+    pub fn for_file() -> Self {
+        Self { seeded: true, ..Self::default() }
+    }
+
     /// The user id of comment `id`'s author, when the session knows it.
     pub fn author(&self, id: &str) -> Option<&str> {
         self.by_id.get(id).and_then(|held| held.author.as_deref())
@@ -233,9 +241,9 @@ impl CommentIds {
         }
     }
 
-    /// Takes what `doc` holds in its comments' private keys: every comment's the first time (an
-    /// older file's keys, a KDM state's), then those of the objects changed since it was opened or
-    /// saved. What a comment's object does not hold (a save rewrote it without the keys, or the
+    /// Takes what `doc` holds in its comments' private keys: every comment's the first time (a
+    /// KDM state's view; not for a file's document, [`CommentIds::for_file`]), then those of the
+    /// objects changed since it was opened or saved. What a comment's object does not hold (a save rewrote it without the keys, or the
     /// document was opened again from its file) stays: only an edit of its mentions or text says
     /// it has none ([`CommentIds::take_mentions`]).
     pub fn harvest(&mut self, doc: &Document) {

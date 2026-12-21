@@ -622,6 +622,8 @@ impl Session {
         // The comments' user ids the KDM state's view holds, which no saved file does: a file that
         // holds the view all the same gets them back in the open document.
         let mut kept_ids = None;
+        // The file wins: its comments hold no ids to take.
+        let mut file_wins = false;
         let cos = if file.is_empty() {
             kdm.document().clone()
         } else {
@@ -646,6 +648,7 @@ impl Session {
                 },
                 None => {
                     kdm.record(&Origin::system("import"), &opened).map_err(kdm_state_error)?;
+                    file_wins = true;
                     opened
                 }
             }
@@ -657,6 +660,8 @@ impl Session {
                 ids.restore_all_keys(&mut editor.cos);
             }
             doc.comment_ids = ids;
+        } else if file_wins {
+            doc.comment_ids = kition_pdf_annot::CommentIds::for_file();
         }
         doc.link.synced = doc.editor.as_ref().map(|e| e.cos.clone());
         doc.link.kdm = Some(kdm);

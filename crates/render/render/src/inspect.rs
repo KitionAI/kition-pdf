@@ -265,7 +265,8 @@ pub struct Annotation {
     pub kind: String,
     /// `/T`: the author's display name.
     pub author: Option<String>,
-    /// `/KitionAuthor`: the author's identity, when Kition wrote the comment for a known person.
+    /// The author's identity, which no file holds: the engine fills it from the ids its session
+    /// keeps beside the file (none from inspecting a file).
     pub author_id: Option<String>,
     pub contents: Option<String>,
     pub modified: Option<String>,
@@ -970,7 +971,7 @@ impl<'a> Inspector<'a> {
                     subtype,
                     kind,
                     author: self.text(d, b"T"),
-                    author_id: self.text(d, b"KitionAuthor"),
+                    author_id: None,
                     contents: self.text(d, b"Contents"),
                     modified: self.text(d, b"M").map(|m| pretty_date(&m)),
                     name: self.text(d, b"NM"),

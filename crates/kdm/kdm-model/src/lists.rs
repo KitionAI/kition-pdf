@@ -20,9 +20,8 @@
 //!
 //! A deletion also leaves an object unlisted, so each write marks the added objects its document
 //! leaves out of a list (`"detached": ["annots" | "kids" | "fields", …]` in their overlay
-//! entries, [`detached`]; an older `"detached": true` means `annots`): the repair appends only
-//! unmarked ones, and takes a marked one out of a list that holds it again (written by a peer
-//! that had not seen the deletion). A list therefore holds what its last writer listed, plus
+//! entries, [`detached`]): the repair appends only unmarked ones, and takes a marked one out of
+//! a list that holds it again (written by a peer that had not seen the deletion). A list therefore holds what its last writer listed, plus
 //! every object added since that nobody removed. Undoing a removal restores the unmarked entry,
 //! which brings the object back.
 //!
@@ -66,10 +65,9 @@ impl Holder {
 }
 
 /// An object's list marks as an overlay entry stores them: `"detached"` is a list of
-/// [`Holder::mark`]s, or `true` (written before there were others) for `annots`.
+/// [`Holder::mark`]s; any other value marks nothing.
 pub(crate) fn marks_of(value: &serde_json::Value) -> Vec<String> {
     match value.get("detached") {
-        Some(serde_json::Value::Bool(true)) => vec!["annots".into()],
         Some(serde_json::Value::Array(items)) => items.iter().filter_map(|m| m.as_str().map(str::to_owned)).collect(),
         _ => Vec::new(),
     }
@@ -286,5 +284,16 @@ pub(crate) fn repair(doc: &mut Document, added: &[(u32, String, Vec<String>)]) {
         {
             recount(doc, node, count as i64 - removed as i64);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::json;
+
+    #[test]
+    fn marks_are_read_only_from_a_list() {
+        assert_eq!(super::marks_of(&json!({ "detached": ["annots", "kids"] })), ["annots", "kids"]);
+        assert!(super::marks_of(&json!({ "detached": true })).is_empty(), "`true` is no list of marks");
     }
 }
