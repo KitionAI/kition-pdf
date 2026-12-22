@@ -129,6 +129,19 @@ fn menu_of(tool: &str) -> Option<&'static str> {
     MENUS.iter().find(|(prefix, _)| *prefix == namespace).map(|(_, menu)| *menu)
 }
 
+/// `doc` is not a published parameter: refuses it like any unknown key rather than replace it, so
+/// a caller that meant another document is told instead of editing this one.
+fn refuse_doc(command: &str, params: Option<&Map<String, Value>>, schema: &Value) -> Result<(), String> {
+    if !params.is_some_and(|params| params.contains_key("doc")) {
+        return Ok(());
+    }
+    let known: Vec<&str> = schema.as_object().map(|names| names.keys().map(String::as_str).collect()).unwrap_or_default();
+    Err(format!(
+        "{command}: unknown argument \"doc\": a command runs on the document it is called on, not one a parameter names; leave `doc` out (expected: {})",
+        known.join(", ")
+    ))
+}
+
 /// A command id for a tool: the frame's own `edit.undo` and `edit.redo`, the tool name otherwise.
 fn command_id(tool: &str) -> &str {
     match tool {
@@ -836,9 +849,11 @@ impl KitDocument for PdfDocument {
             return self.set_layout(&params);
         }
         if command == preview::RENDER {
+            refuse_doc(command, params.as_object(), &preview::command().schema.unwrap_or_default())?;
             return self.render_preview(&params);
         }
         if command == export::EXPORT {
+            refuse_doc(command, params.as_object(), &export::command().schema.unwrap_or_default())?;
             return self.export_file(&params);
         }
         let name = tool_name(command);
@@ -864,16 +879,7 @@ impl KitDocument for PdfDocument {
                 }
             }
         }
-        // `doc` is not a published parameter: refuse it like any unknown key rather than replace it,
-        // so a caller that meant another document is told instead of editing this one.
-        if args.contains_key("doc") {
-            let schema = parameter_schema(tool.name, &tool.input_schema);
-            let known: Vec<&str> = schema.as_object().map(|names| names.keys().map(String::as_str).collect()).unwrap_or_default();
-            return Err(format!(
-                "{command}: unknown argument \"doc\": a command runs on the document it is called on, not one a parameter names; leave `doc` out (expected: {})",
-                known.join(", ")
-            ));
-        }
+        refuse_doc(command, Some(&args), &parameter_schema(tool.name, &tool.input_schema))?;
         // Tools of the whole session (action.list, ocr.status) take no `doc` and refuse one.
         if tool.input_schema.get("properties").and_then(|properties| properties.get("doc")).is_some() {
             args.insert("doc".into(), json!(self.id.0));

@@ -41,9 +41,16 @@ fn closed() -> Vec<(String, String)> {
         .collect()
 }
 
-/// The commands an agent is offered: the engine's, less those kept for the person.
+/// The commands an agent is offered: the engine's, less those kept for the person and those
+/// kition-sdk closes to agents' steps in every kit, which its tools run (`file.render` behind
+/// `pdf_inspect`'s preview, `file.export` behind `pdf_export`).
 fn offered() -> BTreeSet<String> {
-    let kept: BTreeSet<String> = closed().into_iter().map(|(key, _)| key).filter(|key| !key.contains('#')).collect();
+    let kept: BTreeSet<String> = closed()
+        .into_iter()
+        .map(|(key, _)| key)
+        .chain(kition_kit::schema::AGENT_CLOSED.iter().map(|key| (*key).to_owned()))
+        .filter(|key| !key.contains('#'))
+        .collect();
     let doc = PdfDocument::create(FILE, 612, 792).unwrap();
     doc.commands().into_iter().map(|command| command.id).filter(|id| !kept.contains(id)).collect()
 }
