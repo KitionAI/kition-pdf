@@ -8,6 +8,7 @@
 - A file put back to an earlier revision while a session holds a later one is read again instead of refused.
 - A document brought back to its saved state by an undo or redo is its file again, so a change another program makes to the file is taken in instead of refused. An undo that does not lead back to what the file holds leaves the document unsaved, and Revert after an undo past a save gives the saved file.
 - The pages no longer jump by half the options bar when it comes just as a page is drawn (a note pressed, a comment chosen in the panel), which could make a double-click on a note miss it.
+- Full screen is no longer shown for a moment with the find bar over the page when it was open.
 - A comment's user ids are never read from a file: an object read from a PDF's bytes comes without `/KitionAuthor` and `/KitionMentions`, so `comment.list`, editing a comment, the KDM state and pages inserted from another PDF take no identity a file holds; only the session's (and its KDM state's) count. The boolean `"detached": true` overlay form is no longer read.
 
 ## 0.2.7

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useId, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent as ReactMouseEvent, type RefObject } from 'react'
+import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent as ReactMouseEvent, type RefObject } from 'react'
 import { CommentComposer, Scrollbar, ZoomControl, type CommentComposerProps, type CommentFilter, type CommentMention, type CommentThreadData } from '@kition/tessera/ui'
 import {
   Button,
@@ -1077,13 +1077,12 @@ export function App({ host, phrase }: { host: HostConnection; phrase: Phrases })
     }
     browserFullScreen()
   }
-  // Full screen begun or ended, once the pages have their new size. The frame's find bar is put
-  // away while full screen and comes back after it.
+  // The frame's find bar is put away while full screen and comes back after it: with full screen
+  // itself, before the browser draws, so full screen is never drawn with the bar.
   const findBefore = useRef(false)
-  useEffect(() => {
+  useLayoutEffect(() => {
     const on = fullScreen != null
     if (fullShown.current === on) return
-    fullShown.current = on
     const find = frameFind.current
     if (on) {
       findBefore.current = !!find?.open
@@ -1092,6 +1091,12 @@ export function App({ host, phrase }: { host: HostConnection; phrase: Phrases })
       findBefore.current = false
       find?.show()
     }
+  }, [fullScreen])
+  // Full screen begun or ended, once the pages have their new size.
+  useEffect(() => {
+    const on = fullScreen != null
+    if (fullShown.current === on) return
+    fullShown.current = on
     focusChanged(on)
     // focusChanged is this render's (it reads the pages and the layout now).
   }, [fullScreen])

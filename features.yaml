@@ -236,8 +236,8 @@ features:
     dimension: [function]
     priority: P1
     status: has
-    paths: [web/src/App.tsx, web/src/ribbon/HomeTab.tsx, web/tests/modes.mjs, web/tests/focus.mjs]
-    cases: [pdf.editor.display-modes/mode-smoke, regressions/issue-focus-tool-find-bar]
+    paths: [web/src/App.tsx, web/src/ribbon/HomeTab.tsx, web/tests/modes.mjs, web/tests/focus.mjs, web/tests/full-screen-find-bar.mjs]
+    cases: [pdf.editor.display-modes/mode-smoke, regressions/issue-focus-tool-find-bar, regressions/issue-full-screen-find-bar]
     since: "2026-11-17"
   - id: pdf.collab.live
     title: Ordered editing of pages, annotations and form fields with personal undo and collaborator colours

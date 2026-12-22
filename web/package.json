@@ -18,7 +18,7 @@
     "test:flow": "node tests/flow.mjs chromium && node tests/flow.mjs webkit",
     "test:modes": "node tests/modes.mjs chromium && node tests/modes.mjs webkit",
     "test:common": "node tests/common.mjs chromium && node tests/common.mjs webkit",
-    "test:focus": "node tests/focus.mjs chromium && node tests/focus.mjs webkit",
+    "test:focus": "node tests/focus.mjs chromium && node tests/focus.mjs webkit && node tests/full-screen-find-bar.mjs chromium && node tests/full-screen-find-bar.mjs webkit",
     "test:drafts": "node tests/drafts.mjs chromium && node tests/drafts.mjs webkit",
     "test:comments": "node tests/comments.mjs chromium && node tests/comments.mjs webkit",
     "test:comments-by-hand": "node tests/comments-by-hand.mjs chromium && node tests/comments-by-hand.mjs webkit",

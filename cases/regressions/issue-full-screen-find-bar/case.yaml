@@ -1,0 +1,28 @@
+format: 1
+id: regressions/issue-full-screen-find-bar
+feature: pdf.editor.display-modes
+intent: >-
+  With the find bar open, Cmd+L drew the full-screen pages with the bar still over them for a frame
+  or two (longer on a slow machine) before it went, and leaving full screen drew the window without
+  it. The bar goes with the change that makes the editor full screen and comes back with the one
+  that ends it: web/tests/full-screen-find-bar.mjs records every state of the page in between.
+layer: gate
+dimension: function
+source:
+  kind: probe
+  from: web/tests/full-screen-find-bar.mjs
+  license: owned
+input: []
+steps:
+  - exec:
+      cmd: [pnpm, --dir, web, exec, node, tests/full-screen-find-bar.mjs, chromium]
+  - exec:
+      cmd: [pnpm, --dir, web, exec, node, tests/full-screen-find-bar.mjs, webkit]
+expected:
+  - actual: out:exec
+    compare: exit
+    value: 0
+requires: [chromium, webkit]
+tags: [browser]
+timeout_s: 300
+since: "2026-12-22"
