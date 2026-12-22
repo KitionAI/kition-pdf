@@ -1,0 +1,29 @@
+format: 1
+id: regressions/issue-hand-options-bar-render
+feature: pdf.editor.annotation-tools
+intent: >-
+  When a render landed just as the options bar came (a note pressed, a comment chosen in the
+  Comments panel), after the page was laid out with the bar and before the canvas had heard of its
+  new size, the pages were put back in place and then moved again by the canvas: they stayed half
+  the bar too high, and a double-click where the note had been missed it. The pages stay where they
+  are on screen. web/tests/hand/options-bar-render.mjs has the canvas report at that moment.
+layer: gate
+dimension: function
+source:
+  kind: synthetic
+  from: web/tests/hand/fixture.mjs (handPdf)
+  license: owned
+input: []
+steps:
+  - exec:
+      cmd: [pnpm, --dir, web, exec, node, tests/hand/options-bar-render.mjs, chromium]
+  - exec:
+      cmd: [pnpm, --dir, web, exec, node, tests/hand/options-bar-render.mjs, webkit]
+expected:
+  - actual: out:exec
+    compare: exit
+    value: 0
+requires: [chromium, webkit]
+tags: [browser]
+timeout_s: 600
+since: "2026-12-22"

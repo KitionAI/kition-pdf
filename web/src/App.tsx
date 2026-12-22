@@ -607,44 +607,72 @@ export function App({ host, phrase }: { host: HostConnection; phrase: Phrases })
       setCurrent((previous) => (inRow.includes(previous) ? previous : best))
       // The view the person is at, kept for the next time the document opens.
       viewKeeper.current.moved()
-      // A bar above the pages made the view shorter or taller: the canvas kept its middle (or refitted
-      // a fitted area), which moved the pages by half the bar. They stay where they were instead: the
-      // fields bar keeps the place at the view's top; the options bar, which comes and goes with a
-      // click on the pages, keeps every point of the pages where it was on screen, at the same zoom
-      // (a fit kept takes the new view size as its own, so it is not fitted again for the bar).
-      // The options bar measures from the view just before the new size, so a jump made as it came
-      // (choosing a comment in the Comments panel goes to its page) is kept; a view that moved further
-      // than the bar's size could move it (a jump the canvas told of only now) is left as it is.
-      const previous = lastView.current
-      lastView.current = view
+      // A bar above the pages has come or gone: `keepPlaceForBar` puts the pages back once the
+      // canvas has taken its new size. A render that lands before that tells of the new height with
+      // the pages not moved yet: pages put back now would be moved again by the canvas.
       const anchor = barAnchor.current
-      if (anchor && view.height !== anchor.height) {
-        barAnchor.current = null
-        if (performance.now() - anchor.at < 1500) {
-          const base = anchor.onScreen && previous && previous.height === anchor.height ? previous : anchor
-          const y = anchor.onScreen ? base.y + (anchor.height - view.height) / base.zoom : base.y
-          const reach = 2 * Math.abs(anchor.height - view.height) + 8
-          const zoom = Math.min(view.zoom, base.zoom)
-          const movedElsewhere = anchor.onScreen && (Math.abs(view.x - base.x) * zoom > reach || Math.abs(view.y - base.y) * zoom > reach)
-          if (movedElsewhere) {
-            keepFitRef.current(view)
-            return
-          }
-          if (anchor.onScreen) {
-            const kept = fitKept.current
-            if (kept && kept.zoom != null) Object.assign(kept, { zoom: base.zoom, width: view.width, height: view.height })
-            if (view.zoom !== base.zoom) canvas.current?.zoomTo(base.zoom)
-          }
-          if (view.x !== base.x || view.y !== y || (anchor.onScreen && view.zoom !== base.zoom)) {
-            canvas.current?.panTo(base.x, y)
-            return
-          }
-        }
-      }
+      if (anchor && performance.now() - anchor.at >= 1500) barAnchor.current = null
+      else if (anchor && view.height !== anchor.height) return
+      lastView.current = view
       keepFitRef.current(view)
     },
     [pages, rows],
   )
+
+  // A bar above the pages made the view shorter or taller: the canvas kept its middle (or refitted
+  // a fitted area), which moved the pages by half the bar. They stay where they were instead: the
+  // fields bar keeps the place at the view's top; the options bar, which comes and goes with a
+  // click on the pages, keeps every point of the pages where it was on screen, at the same zoom
+  // (a fit kept takes the new view size as its own, so it is not fitted again for the bar).
+  // The options bar measures from the view just before the new size, so a jump made as it came
+  // (choosing a comment in the Comments panel goes to its page) is kept; a view that moved further
+  // than the bar's size could move it (a jump the canvas told of only now) is left as it is.
+  const keepPlaceForBar = () => {
+    const anchor = barAnchor.current
+    const view = canvas.current?.view()
+    if (!anchor || !view || view.height === anchor.height) return
+    barAnchor.current = null
+    const previous = lastView.current
+    lastView.current = view
+    const base = anchor.onScreen && previous && previous.height === anchor.height ? previous : anchor
+    const y = anchor.onScreen ? base.y + (anchor.height - view.height) / base.zoom : base.y
+    const reach = 2 * Math.abs(anchor.height - view.height) + 8
+    const zoom = Math.min(view.zoom, base.zoom)
+    const movedElsewhere = anchor.onScreen && (Math.abs(view.x - base.x) * zoom > reach || Math.abs(view.y - base.y) * zoom > reach)
+    if (!movedElsewhere) {
+      if (anchor.onScreen) {
+        const kept = fitKept.current
+        if (kept && kept.zoom != null) Object.assign(kept, { zoom: base.zoom, width: view.width, height: view.height })
+        if (view.zoom !== base.zoom) canvas.current?.zoomTo(base.zoom)
+      }
+      if (view.x !== base.x || view.y !== y || (anchor.onScreen && view.zoom !== base.zoom)) {
+        canvas.current?.panTo(base.x, y)
+        return
+      }
+    }
+    keepFitRef.current(view)
+  }
+  const keepPlaceRef = useRef(keepPlaceForBar)
+  keepPlaceRef.current = keepPlaceForBar
+  // Heard after the canvas hears of its size, in the same frame (observers are told in the order
+  // they were made, and the canvas makes its own first, again for each document), so nothing is
+  // drawn in between.
+  const sizeWatch = useRef<{ doc: unknown; element: Element; observer: ResizeObserver } | null>(null)
+  useEffect(() => {
+    const element = region.current?.querySelector('[data-testid="kit-canvas"]') ?? null
+    const watch = sizeWatch.current
+    if (watch?.element === element && watch?.doc === doc) return
+    watch?.observer.disconnect()
+    sizeWatch.current = null
+    if (!element) return
+    const observer = new ResizeObserver(() => keepPlaceRef.current())
+    observer.observe(element)
+    sizeWatch.current = { doc, element, observer }
+  })
+  useEffect(() => () => {
+    sizeWatch.current?.observer.disconnect()
+    sizeWatch.current = null
+  }, [])
 
   /** Goes to a page at the current zoom, its top a little below the view's top. */
   const goTo = useCallback(
