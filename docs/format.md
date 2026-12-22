@@ -225,11 +225,11 @@ read-only (kept as read); tool id `comment:` + `id`.
 | `marked` | boolean |  | "checked" |
 | `modified` | string |  | optional, "modification date, ISO 8601 UTC" |
 | `name` | string |  | optional, "author's name" |
-| `opacity` | number |  | optional, "opacity (a fraction)", ≥ 0, ≤ 1 |
+| `opacity` | number | fraction | optional, "opacity (a fraction)", ≥ 0, ≤ 1 |
 | `replyTo` | string |  | optional, "the annotation it replies to, by id (`comment:…`)" |
 | `reviewState` | string |  | optional, "review state, a lower camel case word: accepted, rejected, cancelled, completed or none" |
 | `state` | string |  | optional, "the state a status reply sets, a lower camel case word: accepted, rejected, cancelled, completed, none, marked or unmarked" |
-| `strokeWidth` | number |  | optional, "border width in points", ≥ 0 |
+| `strokeWidth` | number | points | optional, "border width in points", ≥ 0 |
 
 ### `Bookmark`
 
@@ -320,7 +320,7 @@ read-only (kept as read); tool id `link:` + `id`.
 | `highlight` | enum | one of `none`, `invert`, `outline`, `inset` | "how it shows when clicked" |
 | `id` | string |  | read-only |
 | `other` | string |  | optional, "another action" |
-| `strokeWidth` | number |  | optional, "border width in points", ≥ 0 |
+| `strokeWidth` | number | points | optional, "border width in points", ≥ 0 |
 | `toPage` | string |  | optional, "the page it goes to" |
 | `url` | string |  | optional, "web address (a link has one of url, toPage and other)" |
 
@@ -336,7 +336,7 @@ read-only (kept as read); tool id `page:` + `id`.
 | `id` | string |  | read-only |
 | `label` | string |  | optional, "page label" |
 | `links` | list | `Link` | "links" |
-| `rotation` | integer |  | "rotation in degrees, clockwise", ≥ 0, ≤ 270 |
+| `rotation` | integer | degrees | "rotation in degrees, clockwise", ≥ 0, ≤ 270 |
 | `width` | number |  | "displayed width in points (after rotation and the page's user unit)", ≥ 0 |
 
 `Page.boxes` members:

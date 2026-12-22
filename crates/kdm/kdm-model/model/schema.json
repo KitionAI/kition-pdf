@@ -35,7 +35,7 @@
         "label": { "kind": "string", "optional": true, "label": "page label" },
         "width": { "kind": "number", "label": "displayed width in points (after rotation and the page's user unit)", "minimum": 0 },
         "height": { "kind": "number", "label": "displayed height in points (after rotation and the page's user unit)", "minimum": 0 },
-        "rotation": { "kind": "integer", "label": "rotation in degrees, clockwise", "minimum": 0, "maximum": 270, "multipleOf": 90 },
+        "rotation": { "kind": "integer", "unit": "deg", "label": "rotation in degrees, clockwise", "minimum": 0, "maximum": 270, "multipleOf": 90 },
         "boxes": {
           "kind": "json",
           "label": "page boxes (media, crop, bleed, trim, art), each a frame: points from the top-left corner of the page, y down",
@@ -63,7 +63,7 @@
         "other": { "kind": "string", "optional": true, "label": "another action", "sample": false },
         "border": { "kind": "boolean", "label": "draws its border rectangle" },
         "color": { "kind": "json", "type": "kdm.Color", "optional": true, "label": "border colour: {rgb: \"#RRGGBB\"}, {gray: g} or {cmyk: [c, m, y, k]} (fractions 0 to 1)" },
-        "strokeWidth": { "kind": "number", "optional": true, "label": "border width in points", "minimum": 0 },
+        "strokeWidth": { "kind": "number", "unit": "pt", "optional": true, "label": "border width in points", "minimum": 0 },
         "highlight": { "kind": "enum", "values": ["none", "invert", "outline", "inset"], "label": "how it shows when clicked", "sample": false }
       }
     },
@@ -93,8 +93,8 @@
         "frame": { "kind": "json", "type": "office.Frame", "label": "position and size on its page: {x, y, width, height}, points from the top-left corner of the page, y down", "optional": true },
         "color": { "kind": "json", "type": "kdm.Color", "optional": true, "label": "colour: {rgb: \"#RRGGBB\"}, {gray: g} or {cmyk: [c, m, y, k]} (fractions 0 to 1)" },
         "fill": { "kind": "json", "type": "kdm.Color", "optional": true, "label": "fill colour: {rgb: \"#RRGGBB\"}, {gray: g} or {cmyk: [c, m, y, k]} (fractions 0 to 1)" },
-        "opacity": { "kind": "number", "optional": true, "label": "opacity (a fraction)", "minimum": 0, "maximum": 1 },
-        "strokeWidth": { "kind": "number", "optional": true, "label": "border width in points", "minimum": 0 },
+        "opacity": { "kind": "number", "unit": "ratio", "optional": true, "label": "opacity (a fraction)", "minimum": 0, "maximum": 1 },
+        "strokeWidth": { "kind": "number", "unit": "pt", "optional": true, "label": "border width in points", "minimum": 0 },
         "locked": { "kind": "boolean", "label": "locked" },
         "replyTo": { "kind": "string", "optional": true, "label": "the annotation it replies to, by id (`comment:…`)", "sample": false },
         "state": { "kind": "string", "optional": true, "label": "the state a status reply sets, a lower camel case word: accepted, rejected, cancelled, completed, none, marked or unmarked", "sample": false },
