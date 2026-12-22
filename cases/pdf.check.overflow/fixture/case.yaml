@@ -1,0 +1,15 @@
+format: 1
+id: pdf.check.overflow/fixture
+feature: pdf.check.overflow
+intent: >-
+  overflow.pdf holds text cut off in a form field and in a text box and a note outside its page:
+  the check reports each on its object, the preview draws each target, and a field whose text
+  fits is not reported.
+layer: gate
+source: { kind: synthetic, from: "conformance/overflow.pdf", license: owned }
+input: []
+steps:
+  - cargo-test: { package: kition-pdf-kit, test: checks }
+expected:
+  - { actual: "out:exit", compare: exit }
+since: "2026-12-22"

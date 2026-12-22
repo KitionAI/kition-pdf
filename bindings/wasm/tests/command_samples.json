@@ -1,4 +1,9 @@
 {
+ "file.export": {
+  "params": {
+   "format": "txt"
+  }
+ },
  "page.render": {
   "params": {
    "page": 1,

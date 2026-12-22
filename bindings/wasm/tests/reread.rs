@@ -127,3 +127,41 @@ fn a_file_written_anew_is_not_reconciled() {
     live.execute("edit.undo", json!({})).unwrap();
     assert_eq!(notes(&mut live, 1), Vec::<String>::new());
 }
+
+/// An earlier revision of the file put back (a backup, a checkout) is an outside change like any
+/// other: what came after it goes in one import, the histories stay, and the file saved again
+/// afterwards is reread too, its objects under the numbers they had.
+#[test]
+fn an_earlier_revision_put_back_is_reconciled() {
+    let original = fixture();
+    let mut live = PdfDocument::open(NAME, &original).unwrap();
+    note(&mut live, 1, "mine");
+    let saved = live.save(None).unwrap();
+    live.mark_saved();
+    assert!(saved.starts_with(&original) && saved.len() > original.len());
+
+    assert_eq!(live.reconcile_reread(&PdfDocument::open(NAME, &original).unwrap()), Ok(true));
+    assert!(!live.dirty(), "the reread session holds what the file holds");
+    assert_eq!(notes(&mut live, 1), Vec::<String>::new(), "the file has no comment now");
+    assert_eq!(live.save(None).unwrap(), original, "the session holds the file as it was put back");
+
+    // The later file again.
+    assert_eq!(live.reconcile_reread(&PdfDocument::open(NAME, &saved).unwrap()), Ok(true));
+    assert_eq!(notes(&mut live, 1), ["mine"]);
+    note(&mut live, 2, "after");
+    let next = live.save(None).unwrap();
+    assert!(next.starts_with(&saved), "the next save appends to the file as reread");
+    live.mark_saved();
+    let mut read = PdfDocument::open(NAME, &next).unwrap();
+    assert_eq!((notes(&mut read, 1), notes(&mut read, 2)), (vec!["mine".to_owned()], vec!["after".to_owned()]));
+
+    // An edit made on the earlier revision takes no number the histories still name.
+    assert_eq!(live.reconcile_reread(&PdfDocument::open(NAME, &original).unwrap()), Ok(true));
+    note(&mut live, 2, "on the earlier one");
+    let onto = live.save(None).unwrap();
+    assert!(onto.starts_with(&original));
+    let mut read = PdfDocument::open(NAME, &onto).unwrap();
+    assert_eq!((notes(&mut read, 1), notes(&mut read, 2)), (Vec::<String>::new(), vec!["on the earlier one".to_owned()]));
+    live.execute("edit.undo", json!({})).unwrap();
+    assert_eq!(notes(&mut live, 2), Vec::<String>::new(), "undo takes back the session's own edit");
+}

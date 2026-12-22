@@ -18,6 +18,7 @@ mod collab;
 mod describe;
 #[cfg(feature = "cache-diagnostics")]
 mod diagnostics;
+mod export;
 mod files;
 pub mod hosting;
 mod layout;
@@ -25,6 +26,7 @@ pub mod lent;
 mod page_cache;
 mod part;
 pub mod premises;
+mod preview;
 mod rendering;
 mod tile_cache;
 mod view;
@@ -75,6 +77,8 @@ const LEFT_OUT: &[&str] = &[
     "command_list",
     "command_run",
     "command_batch",
+    // The kit's own `file.render` draws the document or a target ([`preview`]).
+    "file.render",
 ];
 
 /// The automation tools a document in the page uses, built once.
@@ -114,12 +118,11 @@ fn navigation_name(navigation: kition_pdf_engine::Navigation) -> &'static str {
     }
 }
 
-/// The menu of a tool ([`MENUS`]). `file.render` is in no menu: it draws the preview an agent
-/// looks at; nor is `edit.batch`.
+/// The menu of a tool ([`MENUS`]); `edit.batch` is in none.
 fn menu_of(tool: &str) -> Option<&'static str> {
     // `edit.batch` is how the editor (and an agent) makes several edits one step, not a command
     // a person runs from a menu.
-    if tool == "file.render" || tool == "edit.batch" {
+    if tool == "edit.batch" {
         return None;
     }
     let namespace = tool.split(['.', '_']).next()?;
@@ -379,6 +382,8 @@ pub struct PdfDocument {
     /// ([`InspectedText`]): read again only when the file changes, and then only the pages whose
     /// stamps changed.
     inspected_text: RefCell<Option<InspectedText>>,
+    /// The pictures `file.export` made of several pages ([`export`]), until the host takes them.
+    outputs: kition_kit::outputs::Outputs,
 }
 
 /// The page text `inspect` last answered ([`PdfDocument::inspect_text`]).
@@ -475,6 +480,7 @@ impl PdfDocument {
             paints: Default::default(),
             last_step: RefCell::new(None),
             inspected_text: RefCell::new(None),
+            outputs: Default::default(),
             view_turns: 0,
             layout: Default::default(),
         })
@@ -829,6 +835,12 @@ impl KitDocument for PdfDocument {
         if command == layout::SET_LAYOUT {
             return self.set_layout(&params);
         }
+        if command == preview::RENDER {
+            return self.render_preview(&params);
+        }
+        if command == export::EXPORT {
+            return self.export_file(&params);
+        }
         let name = tool_name(command);
         let tool = self.tools().find(|tool| tool.name == name).ok_or_else(|| format!("unknown command `{command}`"))?;
         let mut args = match params {
@@ -938,6 +950,11 @@ impl KitDocument for PdfDocument {
             })
             .map(|tool| command_id(tool.name).to_owned())
             .collect()
+    }
+
+    /// A picture `file.export` made of one of several pages ([`export`]).
+    fn take_output(&mut self, id: &str, max: Option<usize>) -> Result<Vec<u8>, String> {
+        self.outputs.take(id, max)
     }
 
     /// The working file with its edits appended (an incremental save, as Kition PDF saves).
@@ -1058,6 +1075,8 @@ impl PdfDocument {
             .collect();
         commands.push(view::command());
         commands.push(layout::command());
+        commands.push(preview::command());
+        commands.push(export::command());
         kition_kit::files::declare(&mut commands, files::FILES);
         describe::describe(&mut commands);
         for command in &mut commands {
@@ -1172,6 +1191,10 @@ impl PdfDocument {
     /// command made. Kition's tools keep the editor's own commands from agents (`kit.json`'s
     /// `agent.editorOnly`).
     pub fn execute_for_agent(&mut self, command: &str, params: Value) -> Result<Value, String> {
+        // These name their pages one way for everyone: by id, and by a range of numbers.
+        if matches!(command, preview::RENDER | export::EXPORT) {
+            return self.execute(command, params);
+        }
         let objects = self.objects();
         // Several deleted at once: one step of each, as one undo step.
         if let Some(batch) = agent::deletions(command, &params, &objects) {

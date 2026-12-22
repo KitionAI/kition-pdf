@@ -80,7 +80,7 @@ fn declared(params: bool) -> Vec<(String, String)> {
         .unwrap_or_default()
 }
 
-/// The first command `instead` names (`file.render {page, maxSize}`: `file.render`), which a
+/// The first command `instead` names (`text.extract {pages, area}`: `text.extract`), which a
 /// search for the withheld command finds.
 fn kept_command(instead: &str) -> Option<&str> {
     instead.split([' ', ',', ';']).find(|word| {
@@ -112,11 +112,11 @@ fn refuse_withheld_params(command: &str, params: &Value) -> Result<(), String> {
     }
 }
 
-/// Commands an agent runs that are not the kit's own offer but shared with Kition's tools. The
-/// kit has none: the commands Kition closes to agents by default (kition-sdk
-/// `kition_kit::schema::AGENT_CLOSED`) are either worded in `agent.editorOnly` (`file.inspect`)
-/// or opened there with `false` and offered (`file.render`, an agent's picture of one page).
-pub(crate) const SHARED: &[&str] = &[];
+/// Commands an agent does not call itself but through Kition's tools, which kition-sdk closes to
+/// its steps in every kit (`kition_kit::schema::AGENT_CLOSED`): `pdf_inspect` draws its previews
+/// with `file.render` (`agent.render`), and `pdf_export` writes what `file.export` makes
+/// (`agent.export`).
+pub(crate) const SHARED: &[&str] = &["file.render", "file.export"];
 
 /// The commands an agent runs (agent-interface standard, section 4: the kit's own check is an
 /// allow-list). Every engine command is here, in [`SHARED`], or in `agent.editorOnly`, exactly
@@ -159,7 +159,6 @@ pub(crate) const OFFERED: &[&str] = &[
     "file.protect",
     "file.removeHidden",
     "file.removeMarks",
-    "file.render",
     "file.setBackground",
     "file.setHeaderFooter",
     "file.setInitialView",

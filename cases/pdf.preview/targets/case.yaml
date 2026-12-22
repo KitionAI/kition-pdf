@@ -1,0 +1,16 @@
+format: 1
+id: pdf.preview/targets
+feature: pdf.preview
+intent: >-
+  file.render draws the whole document, a page alone, and the place of a comment, a link, a form
+  field and an item of page content, each its own picture around the object; scale 2 doubles the
+  pixels and maxSize bounds them; the editor's turned view does not change it; an object off its
+  page says so; an id that names nothing is refused.
+layer: gate
+source: { kind: synthetic, from: "bindings/wasm/tests/preview_export.rs", license: owned }
+input: []
+steps:
+  - cargo-test: { package: kition-pdf-kit, test: preview_export }
+expected:
+  - { actual: "out:exit", compare: exit }
+since: "2026-12-22"

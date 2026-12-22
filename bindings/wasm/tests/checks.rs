@@ -64,3 +64,34 @@ fn the_broken_link_fix_deletes_the_dead_link() {
     doc.execute_as(&fix.command, fix.params.clone().unwrap_or_default(), &agent).unwrap();
     assert!(!doc.check().iter().any(|d| d.code == "pdf.broken-link"), "{:?}", doc.check());
 }
+
+/// `overflow.pdf` holds each kind of overflow a page can (KHP A40): text cut off in a form field and
+/// in a text box, and a note outside its page. Each names its object, which the preview draws.
+#[test]
+fn the_overflow_fixture_reports_text_and_page() {
+    let bytes = std::fs::read(repo().join("conformance/overflow.pdf")).unwrap();
+    let mut doc = PdfDocument::open("overflow.pdf", &bytes).unwrap();
+    let found = doc.check();
+    let of = |code: &str| found.iter().filter(|d| d.code == code).collect::<Vec<_>>();
+    assert_eq!(of("pdf.text-overflow").len(), 2, "{found:?}");
+    assert_eq!(of("pdf.annotation-off-page").len(), 1, "{found:?}");
+    for d in found.iter().filter(|d| d.code == "pdf.text-overflow" || d.code == "pdf.annotation-off-page") {
+        let drawn = doc.execute("file.render", serde_json::json!({ "target": d.target })).unwrap_or_else(|error| panic!("{}: {error}", d.code));
+        assert!(drawn["png"].as_str().is_some_and(|png| !png.is_empty()));
+    }
+}
+
+/// A field that sizes its text to its box shows a short value whole; a value too long for the
+/// smallest size is cut off, and reported.
+#[test]
+fn a_fields_text_is_reported_only_when_it_is_cut_off() {
+    let mut doc = PdfDocument::create("Fits.pdf", 612, 792).unwrap();
+    let field = serde_json::json!({ "page": 1, "kind": "text", "frame": { "x": 72, "y": 72, "width": 120, "height": 20 }, "name": "City" });
+    doc.execute("form.addField", field).unwrap();
+    let mut fill = |value: &str| {
+        doc.execute("form.fill", serde_json::json!({ "values": { "City": value } })).unwrap();
+        doc.check().iter().filter(|d| d.code == "pdf.text-overflow").count()
+    };
+    assert_eq!(fill("Utrecht"), 0);
+    assert_eq!(fill(&"The quarterly figures cover every region. ".repeat(8)), 1);
+}

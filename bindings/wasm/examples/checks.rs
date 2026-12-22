@@ -1,6 +1,7 @@
 //! Writes the conformance fixtures (KHP `spec/conformance.md`): `basic.pdf`, which `pdf_check` finds
 //! clean, one `check-<code>.pdf` per code of `agent/checks.json`, on which the check reports that
-//! code, and `expected/` (the expected previews of `basic.pdf`).
+//! code, `overflow.pdf`, with every kind of overflow the check reports, and `expected/` (the expected
+//! previews of `basic.pdf`).
 //! `cargo run -p kition-pdf-kit --example checks -- conformance`. The files are written object by
 //! object (the same bytes on every run); the restricted one goes through the kit's own
 //! `file.protect` tool.
@@ -53,7 +54,25 @@ fn fixtures() -> Vec<(&'static str, Vec<u8>)> {
     let text_field = |name: &str, extra: &str, y: u32| {
         format!("<< /Type /Annot /Subtype /Widget /FT /Tx /T ({name}) /Rect [72 {y} 300 {}] /P 3 0 R /F 4 {extra} >>", y + 20)
     };
+    let long = "The quarterly figures cover every region, every product line and both sales channels.";
+    // A text box one line high with text of several.
+    let text_box =
+        format!("<< /Type /Annot /Subtype /FreeText /Rect [72 500 272 520] /P 3 0 R /F 4 /DA (0 g /Helv 12 Tf) /BS << /W 1 >> /Contents ({long}) >>");
+    let form = "/AcroForm << /Fields [6 0 R] /DA (/Helv 12 Tf 0 g) >>";
     vec![
+        ("check-text-overflow.pdf", document(form, "/Annots [6 0 R]", &[text_field("summary", &format!("/V ({long})"), 600)])),
+        (
+            "overflow.pdf",
+            document(
+                form,
+                "/Annots [6 0 R 7 0 R 8 0 R]",
+                &[
+                    text_field("summary", &format!("/V ({long})"), 600),
+                    text_box,
+                    "<< /Type /Annot /Subtype /Text /Rect [700 900 720 920] /Contents (A note) >>".into(),
+                ],
+            ),
+        ),
         (
             "basic.pdf",
             // Shapes only: no font, so nothing (not even a standard-14 note) to report.
@@ -158,6 +177,19 @@ fn restricted(dir: &Path) -> Result<(), String> {
     Ok(())
 }
 
+/// `check-content-off-page.pdf`: `basic.pdf` with a line of text the kit's own `page.addText` put too
+/// far right, so that it runs off the page.
+fn content_off_page(dir: &Path) -> Result<(), String> {
+    use kition_kit::KitDocument;
+    let bytes = std::fs::read(dir.join("basic.pdf")).map_err(|error| error.to_string())?;
+    let mut doc = kition_pdf_kit::PdfDocument::open("basic.pdf", &bytes)?;
+    doc.execute("page.addText", json!({ "page": 1, "at": [520, 60], "text": "Sales rose in every region" }))?;
+    let made = doc.save(None)?;
+    std::fs::write(dir.join("check-content-off-page.pdf"), made).map_err(|error| error.to_string())?;
+    println!("wrote check-content-off-page.pdf");
+    Ok(())
+}
+
 /// `expected/basic.png` and `expected/basic-scale-2.png`: the engine's own render of `basic.pdf`, at 1
 /// and 2 pixels per point, which `<prefix>_inspect { preview }` must match.
 fn expected_previews(dir: &Path, bytes: &[u8]) -> Result<(), String> {
@@ -190,5 +222,6 @@ fn main() -> Result<(), String> {
             expected_previews(dir, &bytes)?;
         }
     }
+    content_off_page(dir)?;
     restricted(&std::fs::canonicalize(dir).map_err(|error| error.to_string())?)
 }

@@ -2,7 +2,8 @@
 //! A21): a file that does not parse, a page tree that counts pages it does not hold, pages
 //! whose content is missing or damaged, fonts the file does not embed, links to pages or named
 //! destinations the file lacks, annotations outside their page, form fields that are required but
-//! empty, hold a choice their list does not offer, or exceed their length, tagged figures without
+//! empty, hold a choice their list does not offer, or exceed their length, text that does not fit
+//! the form field or text box that shows it, added text and images outside their page, tagged figures without
 //! alternative text, permissions an encrypted file withholds, actions and streams that name
 //! another file, which the kit never opens, runs or reads, and scripts the document holds, which
 //! the kit keeps and never runs (one finding per document). A target names its object by the id
@@ -13,6 +14,7 @@
 //!
 //! Codes: `pdf.unreadable`, `pdf.page-count-mismatch`, `pdf.missing-content`,
 //! `pdf.damaged-content`, `pdf.font-not-embedded`, `pdf.broken-link`, `pdf.annotation-off-page`,
+//! `pdf.content-off-page`, `pdf.text-overflow`,
 //! `pdf.required-field-empty`, `pdf.invalid-choice`, `pdf.text-too-long`, `pdf.missing-alt-text`,
 //! `pdf.restricted`, `pdf.external-reference`, `pdf.scripts-not-run`, and `pdf.truncated` when a
 //! code is found more often than [`PER_CODE`] times.
@@ -83,7 +85,8 @@ pub fn check_document(doc: &Document, form: &[FormField], objects: &Projection) 
     for (index, page) in pages.iter().enumerate() {
         annotations(doc, index, page, &refs, &named, &mut found);
     }
-    fields(form, &mut found);
+    added(doc, &mut found);
+    fields(doc, form, &mut found);
     figures(doc, &mut found);
     restrictions(doc, &mut found);
     external_references(doc, &mut found);
@@ -381,15 +384,48 @@ fn annotations(doc: &Document, index: usize, page: &kition_pdf_model::Page, page
                         Severity::Warning,
                         format!("A {kind} annotation on page {} lies outside the page: nobody sees it.", index + 1),
                     )
-                    .on(target),
+                    .on(target.clone()),
                 );
             }
+        }
+        if let Some(past) = kition_pdf_engine::text_box_overflow(&annot) {
+            found.push(
+                Diagnostic::new(
+                    "pdf.text-overflow",
+                    Severity::Warning,
+                    format!("A text box on page {} is too low for its text by {past:.1} points: its last lines do not show.", index + 1),
+                )
+                .on(target),
+            );
         }
     }
 }
 
-/// Form fields that are required but empty, hold a choice the list does not offer, or are too long.
-fn fields(form: &[FormField], found: &mut Found) {
+/// Text and images added to the pages (`page.addText`) that lie outside their page. What the pages
+/// drew before is not judged: printers' marks and cropped artwork lie outside a page on purpose.
+fn added(doc: &Document, found: &mut Found) {
+    let mut places: BTreeMap<usize, usize> = BTreeMap::new();
+    for item in kition_pdf_engine::list_added(doc) {
+        let place = places.entry(item.page).or_default();
+        *place += 1;
+        let Some(view) = found.objects.pages.get(item.page) else { continue };
+        let (width, height) = (f64::from(view.geometry.width), f64::from(view.geometry.height));
+        let Some(past) = kition_pdf_engine::off_page(&item.content, width, height) else { continue };
+        let target = found.on(Some(item.page), Some(format!("content:{}/{place}", view.id)));
+        let page = item.page + 1;
+        let message = match item.content {
+            kition_pdf_engine::AddedContent::Text(_) => {
+                format!("Text added to page {page} runs past the edge of the page by {past:.1} points: that part does not show.")
+            }
+            kition_pdf_engine::AddedContent::Image(_) => format!("An image added to page {page} lies outside the page: nobody sees it."),
+        };
+        found.push(Diagnostic::new("pdf.content-off-page", Severity::Warning, message).on(target));
+    }
+}
+
+/// Form fields that are required but empty, hold a choice the list does not offer, are too long, or
+/// hold text their box does not show in full.
+fn fields(doc: &Document, form: &[FormField], found: &mut Found) {
     for field in form {
         let page = field.widgets.iter().find_map(|w| w.page);
         let objects = found.objects;
@@ -429,6 +465,18 @@ fn fields(form: &[FormField], found: &mut Found) {
                     "pdf.text-too-long",
                     Severity::Warning,
                     format!("The field \"{}\" holds {} characters; it allows {max}.", field.name, value.chars().count()),
+                )
+                .on(target()),
+            );
+        }
+        // Each place the field is shown has a box of its own: the one that cuts most.
+        let past = field.widgets.iter().filter_map(|widget| kition_pdf_engine::field_text_overflow(doc, field, widget)).fold(0.0, f64::max);
+        if past > 0.0 {
+            found.push(
+                Diagnostic::new(
+                    "pdf.text-overflow",
+                    Severity::Warning,
+                    format!("The value of the field \"{}\" does not fit its box: {past:.1} points of it do not show.", field.name),
                 )
                 .on(target()),
             );

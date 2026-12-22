@@ -1057,26 +1057,6 @@
    "type": "object"
   }
  },
- "file.render": {
-  "output": {
-   "additionalProperties": true,
-   "properties": {
-    "image": {
-     "additionalProperties": true,
-     "properties": {
-      "height": {
-       "type": "number"
-      },
-      "width": {
-       "type": "number"
-      }
-     },
-     "type": "object"
-    }
-   },
-   "type": "object"
-  }
- },
  "signature.list": {
   "output": {
    "additionalProperties": true,

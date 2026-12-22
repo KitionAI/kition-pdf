@@ -33,7 +33,22 @@
     "code": "pdf.annotation-off-page",
     "severity": "warning",
     "summary": "An annotation lies outside its page's media box, where no viewer shows it.",
-    "fixture": "check-annotation-off-page.pdf"
+    "fixture": "check-annotation-off-page.pdf",
+    "overflow": "off-page"
+  },
+  {
+    "code": "pdf.content-off-page",
+    "severity": "warning",
+    "summary": "Text added to a page runs past the page's edge, or an added image lies outside it, where no viewer shows it.",
+    "fixture": "check-content-off-page.pdf",
+    "overflow": "off-page"
+  },
+  {
+    "code": "pdf.text-overflow",
+    "severity": "warning",
+    "summary": "A form field's value or a text box's text does not fit its box, so part of it does not show.",
+    "fixture": "check-text-overflow.pdf",
+    "overflow": "text"
   },
   {
     "code": "pdf.required-field-empty",

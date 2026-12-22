@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- An agent exports the document: `pdf_export` (`file.export`) writes the pages as PNG or JPEG pictures (`pages`, `dpi`, `quality`), their text (`txt`), a Word document (`docx`) or a web page (`html`).
+- `pdf_inspect`'s preview takes a `target` (a page, a comment, a link, a form field or an item of page content, by its `id`, or a diagnostic's target), draws up to 2 pixels per point and up to 4096 pixels a side, and without a target draws the whole document. `file.render` is the command behind it and is no longer a step's (`page` and `doc` are gone).
+- `pdf_check` reports text cut off by its form field or text box (`pdf.text-overflow`) and added content outside its page (`pdf.content-off-page`).
+- A file put back to an earlier revision while a session holds a later one is read again instead of refused.
 - A comment's user ids are never read from a file: an object read from a PDF's bytes comes without `/KitionAuthor` and `/KitionMentions`, so `comment.list`, editing a comment, the KDM state and pages inserted from another PDF take no identity a file holds; only the session's (and its KDM state's) count. The boolean `"detached": true` overlay form is no longer read.
 
 ## 0.2.7

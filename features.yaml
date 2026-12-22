@@ -62,6 +62,7 @@ features:
       - regressions/issue-premise-nested-rename
       - regressions/issue-pdf-pin-reread
       - regressions/issue-pdf-reread-outside-save
+      - regressions/issue-pdf-reread-earlier-revision
       - regressions/issue-premise-image-pixels
       - regressions/issue-premise-figure-number
       - regressions/issue-premise-created-page
@@ -507,12 +508,48 @@ features:
     gap: "The editor does not call it yet: it waits for the host's interface that picks files and saves bytes, then images, inserting and extracting pages, combining, attachments, stamps, certificates and exports get their buttons. Folders are named files under a prefix; a command that lists a folder on the disk finds only lent files named there."
     cases: [pdf.files.lent/engine, pdf.files.lent/web-engine]
     since: "2026-11-28"
+  - id: pdf.agent.ready
+    title: "The phases of KHP's Agent-ready tier on the conformance fixtures: schemas, act, verify, preview and files"
+    dimension: [ai]
+    priority: P1
+    status: partial
+    gap: "KHP A56: a session with undo history refuses to read a file another program wrote anew (regressions/issue-pdf-reread-outside-save), where A56 has the next read say changedOutside. The kit therefore claims the level basic."
+    paths: [kit.json, agent/checks.json, conformance/**, bindings/headless/tests/agent_ready.rs]
+    cases: [pdf.agent.ready/shared-check]
+    since: "2026-12-22"
+  - id: pdf.preview
+    title: "A preview draws the whole document, one page, or the place an object lies on, at up to two pixels per point"
+    dimension: [ai, fidelity]
+    priority: P1
+    status: has
+    commands: [file.render]
+    paths: [bindings/wasm/src/preview.rs, bindings/wasm/src/rendering.rs, bindings/wasm/tests/preview_export.rs]
+    cases: [pdf.preview/targets]
+    since: "2026-12-22"
+  - id: pdf.export
+    title: "Export the pages as PNG or JPEG pictures, their text, a Word document or a web page"
+    dimension: [function, ai]
+    priority: P1
+    status: partial
+    gap: "An agent exports (pdf_export). The editor's File menu has no Export yet."
+    commands: [file.export]
+    paths: [bindings/wasm/src/export.rs, crates/engine/engine/src/compare.rs, crates/engine/engine/src/export.rs, bindings/wasm/tests/preview_export.rs]
+    cases: [pdf.export/formats]
+    since: "2026-12-22"
+  - id: pdf.check.overflow
+    title: "The check reports text cut off by its form field or text box, and added content outside its page"
+    dimension: [ai, function]
+    priority: P1
+    status: has
+    paths: [bindings/wasm/src/check.rs, crates/engine/forms/src/appearance.rs, crates/engine/annot/src/lib.rs, crates/engine/edit/src/added.rs, agent/checks.json, bindings/wasm/tests/checks.rs]
+    cases: [pdf.check.overflow/fixture]
+    since: "2026-12-22"
   - id: pdf.view
     title: "Render pages and previews; list and move page objects"
     dimension: [function, fidelity]
     priority: P1
     status: partial
-    commands: [page.render, file.render, object.list, object.move]
+    commands: [page.render, object.list, object.move]
     target: "Adobe Acrobat"
     gap: "The engine has these commands; no case yet shows the area working end to end in the editor and surviving save and reopen."
     since: "2026-11-17"

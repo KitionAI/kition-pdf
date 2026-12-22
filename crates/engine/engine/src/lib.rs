@@ -45,11 +45,12 @@ pub use kition_pdf_cos::Algorithm;
 pub use kition_pdf_create::{CONVERTIBLE, ImageResolution, SourceKind, decode_text, source_kind};
 pub use kition_pdf_edit::{
     Added, AddedImage, AddedText, Align as TextAlign, Background, Content as AddedContent, Family as FontFamily, HeaderFooter, MarkKind, Watermark,
+    list_added, off_page,
 };
 pub use kition_pdf_forms::{
     BorderStyle, CheckStyle, Field as FormField, FieldAction, FieldFont, FieldKind as FormFieldKind, FieldProps, FieldValue, Look as FieldLook,
     LookPatch as FieldLookPatch, NewField, SCRIPT_REFUSED, TabOrder, Trigger as FieldTrigger, Widget as FormWidget, af as form_scripts,
-    flags as field_flags,
+    appearance::text_overflow as field_text_overflow, flags as field_flags,
 };
 
 pub use kition_pdf_a11y as a11y;
@@ -108,7 +109,7 @@ pub use kition_pdf_annot::links::{Highlight as LinkHighlight, LinkAction, LinkIt
 pub use kition_pdf_annot::{
     AttachIcon, CommentMention, DeviceColor, FillMark, LineEnding, Markup, NOTE_SIZE, NewAnnotation, NoteIcon, OverlayFont, OverlayLook,
     Props as CommentProps, ReviewState, Rgb, Shape, StampGroup, StampKind, Style, callout_knee, callout_knee_inside, mention_problem, moved_mentions,
-    rect_quad,
+    rect_quad, text_box_overflow,
 };
 pub use kition_pdf_edit::appearance_placement;
 pub use kition_pdf_forms::detect;

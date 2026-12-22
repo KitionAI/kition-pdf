@@ -671,8 +671,9 @@ impl Session {
     /// Reads the document's file again after another program changed it, keeping this session:
     /// its undo histories, its KDM state's identities and blobs (kition-sdk
     /// `KitDocument::reconcile_reread`). `file` must extend the file the clean document holds
-    /// (the other program appended an incremental update, which keeps every object number): the
-    /// objects and trailer entries that update changed are written onto the KDM state as one
+    /// (the other program appended an incremental update, which keeps every object number), or be
+    /// an earlier revision of it put back (a backup, a checkout: the held file extends it): the
+    /// objects and trailer entries that differ are written onto the KDM state as one
     /// `import` transaction, outside both undo histories, and the file becomes the document, so
     /// the next save appends to it. A later undo steps the KDM state back and keeps the update.
     ///
@@ -696,7 +697,13 @@ impl Session {
         if kdm_model::same_bytes(current.bytes(), &file) {
             return Ok(true);
         }
-        if file.len() <= current.bytes().len() || !file.starts_with(current.bytes()) {
+        let extended = file.starts_with(current.bytes());
+        // An earlier revision of the held file, put back: its objects keep their numbers too. The
+        // KDM state's base must be in it, since its identities name the base's objects.
+        let earlier = !extended
+            && current.bytes().starts_with(&file)
+            && doc.link.kdm.as_ref().is_none_or(|kdm| file.starts_with(kdm.model().pristine().bytes()));
+        if !extended && !earlier {
             return Ok(false);
         }
         let held = match doc.link.kdm.as_ref() {
@@ -710,11 +717,19 @@ impl Session {
         if !held {
             return Ok(false);
         }
-        let opened =
+        let mut opened =
             kition_pdf_cos::Document::open_with_password(file, editor.keys.reopen.as_deref()).map_err(|e| EditError::Reopen(e.to_string()))?;
-        if opened.security().is_some() || !opened.revisions().starts_with(current.revisions()) {
+        let continues = if extended {
+            opened.revisions().starts_with(current.revisions())
+        } else {
+            // The bytes of a revision that ends inside another are no file of their own.
+            current.revisions().starts_with(opened.revisions())
+        };
+        if opened.security().is_some() || !continues {
             return Ok(false);
         }
+        // The histories still name the objects the earlier revision lacks: their numbers stay theirs.
+        opened.raise_next_num(current.next_num());
         let Some(after) = file_difference(current, &opened) else { return Ok(false) };
         let staged = crate::Editor::new(opened.clone(), editor.keys.clone());
         let view = crate::PreparedView::new(doc, &staged, &doc.xfa_warnings)?;

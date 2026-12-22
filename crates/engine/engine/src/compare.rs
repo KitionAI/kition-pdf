@@ -194,7 +194,16 @@ impl crate::Document {
 
     /// The document as a Word, HTML or RTF file.
     pub fn export_office(&self, format: OfficeFormat) -> Vec<u8> {
-        let pages = self.export_pages();
+        self.office_file(format, self.export_pages())
+    }
+
+    /// The pages `pages` (0-based, in that order) as a Word, HTML or RTF file.
+    pub fn export_office_of(&self, format: OfficeFormat, pages: &[usize]) -> Vec<u8> {
+        let all = self.export_pages();
+        self.office_file(format, pages.iter().filter_map(|page| all.get(*page).cloned()).collect())
+    }
+
+    fn office_file(&self, format: OfficeFormat, pages: Vec<kition_pdf_export::Page>) -> Vec<u8> {
         let title = self.info.title.clone().unwrap_or_else(|| self.name.trim_end_matches(".pdf").to_string());
         match format {
             OfficeFormat::Docx => kition_pdf_export::docx(&pages, &title),

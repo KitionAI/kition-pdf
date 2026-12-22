@@ -390,6 +390,44 @@ pub fn text_rect(t: &AddedText) -> [f64; 4] {
     [r[0], r[3] - h, r[2], r[3]]
 }
 
+/// Where a text item's words are, in display space: its lines at the item's alignment, whatever
+/// the width of its box.
+fn text_extent(t: &AddedText) -> [f64; 4] {
+    let [left, bottom, right, top] = text_rect(t);
+    let faces = outlined(t).then(|| Faces::of(t));
+    let widest = lines(t)
+        .iter()
+        .map(|line| faces.map_or_else(|| t.family.width(line, t.size, t.bold), |faces| outlined_width(t, faces, line)))
+        .fold(0.0, f64::max);
+    let spare = right - left - widest;
+    let start = match t.align {
+        Align::Left | Align::Justify => left,
+        Align::Center => left + spare / 2.0,
+        Align::Right => left + spare,
+    };
+    [start, bottom, start + widest, top]
+}
+
+/// How far an item runs past the edges of its page (`width` × `height` in display space), in
+/// points, where nobody sees it: a text item with words outside the page, or an image wholly
+/// outside it (one that crosses an edge may be a bleed). `None` when it is on the page.
+pub fn off_page(content: &Content, width: f64, height: f64) -> Option<f64> {
+    let [left, bottom, right, top] = match content {
+        Content::Text(t) if t.text.trim().is_empty() => return None,
+        Content::Text(t) => text_extent(t),
+        Content::Image(i) => {
+            let [left, bottom, right, top] = norm(i.rect);
+            if right > 0.0 && left < width && top > 0.0 && bottom < height {
+                return None;
+            }
+            [left, bottom, right, top]
+        }
+    };
+    let past = (-left).max(-bottom).max(right - width).max(top - height);
+    // Less than a point is rounding.
+    (past > 1.0).then_some(past)
+}
+
 fn font_name(base: &str) -> String {
     format!("PCF{}", base.replace('-', ""))
 }

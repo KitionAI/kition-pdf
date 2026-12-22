@@ -261,12 +261,26 @@ impl PdfDocument {
         if !scale.is_finite() || !(0.01..=400.0).contains(&scale) {
             return Err("PDF zoom exceeds renderer limits. Retry at a zoom between 0.01 and 400.".into());
         }
-        let mut out = filled_frame(width, height, self.pasteboard)?;
+        let pages: Vec<(usize, crate::PageArea)> = self.areas().into_iter().enumerate().collect();
+        self.compose_pages(&pages, self.pasteboard, (x, y), scale, (width, height))
+    }
+
+    /// [`Self::compose`] of the pages `placed` (each page's index and where it lies) on `backdrop`.
+    pub(super) fn compose_pages(
+        &self,
+        placed: &[(usize, crate::PageArea)],
+        backdrop: [u8; 4],
+        (x, y): (f64, f64),
+        scale: f64,
+        (width, height): (u32, u32),
+    ) -> Result<Vec<u8>, String> {
+        let mut out = filled_frame(width, height, backdrop)?;
         let mut work = Work::default();
         let stamps = self.stamps();
         let mut tiles = self.paints.tiles.borrow_mut();
         tiles.follow_fonts();
-        for (index, area) in self.areas().iter().enumerate() {
+        for (index, area) in placed {
+            let index = *index;
             let px0 = ((area.x - x) * scale).floor().max(0.0);
             let py0 = ((area.y - y) * scale).floor().max(0.0);
             let px1 = ((area.x + area.w - x) * scale).ceil().min(f64::from(width));

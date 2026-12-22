@@ -437,6 +437,68 @@ pub fn field_appearance(doc: &mut Document, f: &Field, w: &Widget, values: &[Str
     Stream::flate(d, &content)
 }
 
+/// How far the text a field shows runs past the box its appearance draws it in, in points: the
+/// part of a line past the box's side, or of the lines past its bottom, which
+/// [`field_appearance`] clips. `None` when the text fits, when nothing shows it (a hidden widget),
+/// and for a field that shows no typed text or scrolls (a list box). It is measured as
+/// [`field_appearance`] lays the text out; a font size of 0 shrinks the text to fit, down to 4
+/// points.
+pub fn text_overflow(doc: &Document, f: &Field, w: &Widget) -> Option<f64> {
+    if w.hidden || !matches!(f.kind, FieldKind::Text | FieldKind::Combo) {
+        return None;
+    }
+    let value = f.value.first()?;
+    let shown = match f.kind {
+        FieldKind::Combo => f.options.iter().find(|(export, _)| export == value).map_or(value, |(_, display)| display).clone(),
+        _ => value.clone(),
+    };
+    let shown = if f.actions.format == crate::af::Format::None { shown } else { crate::af::format_value(&f.actions.format, &shown) };
+    let text = if f.has(flags::PASSWORD) { "*".repeat(shown.chars().count()) } else { shown };
+    if text.trim().is_empty() {
+        return None;
+    }
+    let object = doc.get(w.obj);
+    let wd = object.as_dict()?;
+    let place = placement(mk_rotation(doc, wd), (w.rect[2] - w.rect[0]).max(1.0), (w.rect[3] - w.rect[1]).max(1.0));
+    let (width, height) = (place.layout_w, place.layout_h);
+    let da = DaText::of(doc, f, wd);
+    let outlined = if da.enc == FontText::WinAnsi { Outlined::plan(&[text.as_str()], &da.font_name) } else { Outlined::default() };
+    let width_of = |text: &str, size: f64| outlined.width(text, size, |t, s| da.enc.width(t, s));
+    let (_, border) = frame(doc, wd, width, height);
+    let pad = 2.0 + border;
+    let inner = (width - 2.0 * pad).max(1.0);
+    let past = if f.kind == FieldKind::Text && f.has(flags::MULTILINE) {
+        let lines = |size: f64| wrap_with(&text, size, inner, width_of).len() as f64;
+        let mut size = da.size;
+        if size == 0.0 {
+            size = 12.0;
+            while size > 4.0 && lines(size) * size * 1.15 > height - 2.0 * pad {
+                size -= 0.5;
+            }
+        }
+        // The last line's descent against the box's bottom.
+        pad + size * 0.85 + (lines(size) - 1.0) * size * 1.15 + 0.207 * size - (height - border)
+    } else {
+        // A comb gives each character a cell, and what is over its length is `max_len`'s.
+        if f.has(flags::COMB) && !f.has(flags::PASSWORD) && f.max_len.is_some_and(|max| max > 0) {
+            return None;
+        }
+        let mut size = da.size;
+        if size == 0.0 {
+            size = ((height - 2.0 * pad) / 1.15).clamp(4.0, 12.0);
+            let whole = width_of(&text, size);
+            if whole > inner {
+                size = (size * inner / whole).max(4.0);
+            }
+        }
+        // Centred text is clipped on both sides, other text on the side it runs to.
+        let centred = wd.get(b"Q").and_then(|o| doc.resolve(o).as_int()).unwrap_or(f.quadding) == 1;
+        width_of(&text, size) - if centred { width - 2.0 * border } else { width - border - pad }
+    };
+    // Less than a point is rounding, and nothing a person misses.
+    (past > 1.0).then_some(past)
+}
+
 /// On/Off appearances for a check box or radio button that has none (a check mark or a dot,
 /// drawn as paths, so no symbol font is needed).
 /// The streams are added to `doc` as indirect objects (streams can't be direct objects).

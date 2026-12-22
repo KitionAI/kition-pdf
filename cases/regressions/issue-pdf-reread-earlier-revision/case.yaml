@@ -1,0 +1,16 @@
+format: 1
+id: regressions/issue-pdf-reread-earlier-revision
+feature: pdf.agent.premises
+intent: >-
+  When the file is put back to an earlier revision the session itself wrote or read (its bytes are
+  the start of those the session holds), the clean session reads it into itself: the document is
+  what the file holds, and new objects take no number an object of the later revision had. Before,
+  every read answered "this kit cannot reconcile retained session history after a file reread".
+layer: gate
+source: { kind: synthetic, from: "bindings/wasm/tests/reread.rs", license: owned }
+input: []
+steps:
+  - cargo-test: { package: kition-pdf-kit, test: reread, filter: an_earlier_revision_put_back_is_reconciled }
+expected:
+  - { actual: "out:exit", compare: exit }
+since: "2026-12-22"

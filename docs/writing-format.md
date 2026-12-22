@@ -550,9 +550,6 @@ Defaults the engine states in its schemas (other defaults are named in the param
 - `edit.batch` (writes): Run several commands on one document as one undo step, all or nothing: steps (1-1000), each a command id (as the document's command list names it, e.g. comment.add) and its params (doc is the batch's). A step that fails takes back the steps before it, and the batch changes nothing and leaves no undo step. label names the undo step (default: the first step's name). Undo, redo, batches and commands that open, close or save documents cannot be steps.
   - `label` string, The undo step's name.
   - `steps` object[], required, (maxItems 1000, minItems 1)
-- `file.render` (reads): Render a PNG bounded by maxSize (default 1024), without changing or saving the document. Page defaults to 1; doc may be omitted when exactly one document is open.
-  - `maxSize` integer, The longest side of the picture in pixels (default 1024). (maximum 4096, minimum 1)
-  - `page` string, The page: a page's id ("page:…"), as pdf_inspect lists the pages.
 
 ## Examples
 

@@ -1525,6 +1525,33 @@ fn fitted_box(doc: &Document, r: ObjRef, text: &str) -> Option<[f64; 4]> {
     Some([x0, top - lines * size * 1.2 - 2.0 * pad - 2.0, x0 + w, top])
 }
 
+/// How far a text box's text runs past the bottom of the box, in points: the lines its appearance
+/// clips. `None` when the text fits or the annotation is no text box. It is measured as the
+/// appearance is drawn (`appearance::build_in`): wrapped to the box's width at its font size.
+pub fn text_box_overflow(d: &Dict) -> Option<f64> {
+    if d.name(b"Subtype") != Some(b"FreeText") {
+        return None;
+    }
+    let text = d.get(b"Contents").and_then(|o| o.as_string()).map(PdfString::to_text)?;
+    if text.trim().is_empty() {
+        return None;
+    }
+    let nums = |key: &[u8]| -> Option<Vec<f64>> { d.get(key)?.as_array()?.iter().map(|o| o.as_f64()).collect() };
+    let rect = nums(b"Rect").filter(|v| v.len() == 4 && v.iter().all(|x| x.is_finite()))?;
+    let (mut w, mut h) = ((rect[2] - rect[0]).abs(), (rect[3] - rect[1]).abs());
+    // The text box of a callout, or of a box with a drawn margin, is `/Rect` inside `/RD`.
+    if let Some(rd) = nums(b"RD").filter(|v| v.len() == 4 && v.iter().all(|x| *x >= 0.0)) {
+        w -= rd[0] + rd[2];
+        h -= rd[1] + rd[3];
+    }
+    let (_, size) = appearance::parse_da(d);
+    let pad = 2.0 + if d.contains(b"BS") || d.contains(b"Border") { appearance::border_width(d) } else { 0.0 };
+    let lines = kition_pdf_fonts::wrap_with(&text, size, (w - 2.0 * pad).max(1.0), appearance::text_box_width).len().max(1) as f64;
+    // The last line's descent against the box's bottom; less than a point is rounding.
+    let past = pad + size * 0.9 + (lines - 1.0) * size * 1.2 + size * 0.207 - h;
+    (past > 1.0).then_some(past)
+}
+
 /// Reply to a comment; returns the reply's index in the page's `/Annots`.
 ///
 /// A reply is a text annotation with `/IRT` pointing at its parent (§12.5.6.2). It gets the

@@ -15,11 +15,11 @@ parameters, `pdf_query {"path": …, "describe": "Field"}` a type's members.
 ### The loop
 
 1. `pdf_inspect {"path": …}`: each page's `id` and size, and the first pages' text.
-2. Read what you change: `form.listFields`, `comment.list`, `link.list`, `bookmark.list`, `object.list {page}`.
+2. Read first: `form.listFields`, `comment.list`, `link.list`, `bookmark.list`, `object.list {page}`.
 3. `pdf_run` with the last `revision` as `basis`; steps name their pages in their parameters.
    `"as": "x"` names a step's answer, and a later step writes `"$x"` for its `id`.
-4. Look: `pdf_inspect {"path": …, "preview": true}`.
-5. `pdf_check`, then fix: `target.objectId` is the object, a `fix` is a step to run as it is.
+4. Look: `pdf_inspect {"path": …, "preview": true, "target": {"id": …}}`, a page or an object.
+5. `pdf_check`, then fix: `target.objectId` is the object, a `fix` is a step to run.
 
 ### One example
 
@@ -46,8 +46,8 @@ A step that makes something answers its `id`: `thread:…`, `page:…`, `bookmar
 | a note's place is `anchor: {page, point}` | a note takes `anchor`; other kinds take `page` and their geometry |
 | has no parameter `index` (it takes `id`) | `link.list`, then the link's `id` |
 | `form.fill` answers `unmatched` or `rejected` | keys of `values` are the fields' `name`s from `form.listFields`; each value is of the field's `valueKind` |
-| … is no id this command takes | ids of page content are places: read the page's list again |
-| no command `X`; did you mean `Y`? | use `Y` |
+| … is no id this command takes | page content's ids are places: read the list again |
+| no command `X`; did you mean `Y`? | `Y` |
 | this kit keeps no current page | leave `target` out; steps name pages |
 | `color`: expected an object | `{"rgb": "#1F6F54"}`, `{"gray": 0.5}` or `{"cmyk": [0, 0.5, 1, 0]}`, never `"#hex"` |
 | `margins`: expected an object | `{"left": 36, "top": 36, "right": 36, "bottom": 36}` |
@@ -56,8 +56,8 @@ A step that makes something answers its `id`: `thread:…`, `page:…`, `bookmar
 
 ### What the checks ask
 
-- Links reach a page or destination the file has; comments stay on their page.
-- Required fields are filled, a choice is in its list, text fits its field; figures have alt text.
+- Links reach a page or destination the file has; comments and added text stay on the page.
+- Required fields are filled, choices are in their list, text fits its box; figures have alt text.
 - Fonts are embedded; the file's permissions hold.
 <!-- /agent-start -->
 
@@ -67,18 +67,30 @@ The kit's prefix is `pdf`. Its tools are:
 
 | Tool | Does |
 |---|---|
-| `pdf_inspect` | The file as JSON (each page's id, label, size and rotation, the number of form fields, whether it is editable, the first pages' text), with a preview |
+| `pdf_inspect` | The file as JSON (each page's id, label, size and rotation, the number of form fields, whether it is editable, the first pages' text), with a preview of the document, or of a page or object |
 | `pdf_query` | Reads objects of the file's object model by id, or by following fields from the root |
 | `pdf_commands` | Finds commands by keywords, each with its parameter schema |
 | `pdf_run` | Runs a list of command steps |
 | `pdf_check` | What is wrong with the file, as diagnostics |
 | `pdf_create` | Makes a new `.pdf` file |
+| `pdf_export` | Writes the document to a new file in another format |
 | `pdf_draft_ready`, `pdf_draft_reopen` | Asks the person to review your draft, or takes it back to edit |
 
 Every tool takes `path`, the file's path in the workspace. With `draft: true` your edits go to your
 draft of the file and leave the file as it is; only the person merges or discards a draft. The kit
-has no `pdf_export`. The kit reaches no file but the one it edits: a command that needs another
-file (an image to place, a PDF to insert, a file to attach) is not offered.
+reaches no file but the one it edits: a command that needs another file (an image to place, a PDF to
+insert, a file to attach) is not offered.
+
+`pdf_inspect` with `preview: true` draws the whole document, its pages one under another. With
+`target` it draws one page, or the place on its page where a comment, a link, a form field or an
+item of page content lies: `{"id": "page:…"}`, `{"id": "field:…"}`, or a diagnostic's `target` as
+`pdf_check` gives it. `scale` is up to 2 pixels per point, `maxSize` the most pixels on the longer
+side.
+
+`pdf_export {"path": …, "to": "report.png"}` writes a new file and changes nothing in the PDF: `png`
+or `jpg` (one page a file, the first unless `options.pages` says `"1-3,5"`; `options.dpi`, 150 by
+default), `txt` (the words in reading order), `docx` (the paragraphs and pictures as a Word document)
+or `html` (the same as a web page).
 
 In `pdf_inspect`, a page's optional `media` lists embedded MP4, MOV and M4A Screen renditions by
 `name`, `mime`, `durationMs` (null if unknown), `video` (width and height) and `audio` (channels and

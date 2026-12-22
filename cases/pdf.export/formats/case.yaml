@@ -1,0 +1,15 @@
+format: 1
+id: pdf.export/formats
+feature: pdf.export
+intent: >-
+  file.export makes every format kit.json declares and changes nothing: a picture at the
+  resolution asked, one file a page for a range, the words, a Word document and a web page of the
+  pages named; a page the document lacks and a parameter of another format are refused.
+layer: gate
+source: { kind: synthetic, from: "bindings/wasm/tests/preview_export.rs", license: owned }
+input: []
+steps:
+  - cargo-test: { package: kition-pdf-kit, test: preview_export }
+expected:
+  - { actual: "out:exit", compare: exit }
+since: "2026-12-22"

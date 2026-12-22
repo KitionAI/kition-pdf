@@ -76,6 +76,7 @@ impl PdfDocument {
                 paints: Default::default(),
                 last_step: RefCell::new(None),
                 inspected_text: RefCell::new(None),
+                outputs: Default::default(),
                 view_turns: 0,
                 layout: Default::default(),
             }),
@@ -444,6 +445,7 @@ impl kition_kit::session::model::KdmStatePort for PdfDocument {
             paints: Default::default(),
             last_step: RefCell::new(None),
             inspected_text: RefCell::new(None),
+            outputs: Default::default(),
             view_turns: 0,
             layout: Default::default(),
         })

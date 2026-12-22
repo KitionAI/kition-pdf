@@ -796,6 +796,17 @@ usage = "khp check and agent/checks.json fixtures (bindings/wasm/tests/checks.rs
 sha256 = "0b23da9647cebb91db49702dde9c676d938168ccbc86f39f591e57411a448f5b"
 
 [[asset]]
+path = "conformance/check-content-off-page.pdf"
+title = "KHP conformance fixture check-content-off-page.pdf"
+author = "Kition authors"
+source = "Contributor-original: written by bindings/wasm/examples/checks.rs (hand-written PDF objects; check-restricted.pdf through the kit's file.protect tool; previews rendered by the kit's engine)"
+licence = "Apache-2.0"
+licence_file = "LICENSE"
+kind = "document"
+usage = "khp check and agent/checks.json fixtures (bindings/wasm/tests/checks.rs)"
+sha256 = "798c6b72ec7a357254acd44ec3ae7c59d407dcfd4528fd16ad9cea24af859988"
+
+[[asset]]
 path = "conformance/check-damaged-content.pdf"
 title = "KHP conformance fixture check-damaged-content.pdf"
 author = "Kition authors"
@@ -906,6 +917,17 @@ usage = "khp check and agent/checks.json fixtures (bindings/wasm/tests/checks.rs
 sha256 = "3902497e2fb2c88be6962139b7f2e2810c2f624bd6dd69a821625db309e7946e"
 
 [[asset]]
+path = "conformance/check-text-overflow.pdf"
+title = "KHP conformance fixture check-text-overflow.pdf"
+author = "Kition authors"
+source = "Contributor-original: written by bindings/wasm/examples/checks.rs (hand-written PDF objects; check-restricted.pdf through the kit's file.protect tool; previews rendered by the kit's engine)"
+licence = "Apache-2.0"
+licence_file = "LICENSE"
+kind = "document"
+usage = "khp check and agent/checks.json fixtures (bindings/wasm/tests/checks.rs)"
+sha256 = "48438423b7deccc01b5c79fcf68b97451d40e3143755dbd4ee05cd87e77a24f7"
+
+[[asset]]
 path = "conformance/check-text-too-long.pdf"
 title = "KHP conformance fixture check-text-too-long.pdf"
 author = "Kition authors"
@@ -926,6 +948,17 @@ licence_file = "LICENSE"
 kind = "document"
 usage = "khp check and agent/checks.json fixtures (bindings/wasm/tests/checks.rs)"
 sha256 = "2d19a6d1901ec3662ccc495433c06c2e0636adc27e109836432bde3eb2d12385"
+
+[[asset]]
+path = "conformance/overflow.pdf"
+title = "KHP conformance fixture overflow.pdf"
+author = "Kition authors"
+source = "Contributor-original: written by bindings/wasm/examples/checks.rs (hand-written PDF objects; check-restricted.pdf through the kit's file.protect tool; previews rendered by the kit's engine)"
+licence = "Apache-2.0"
+licence_file = "LICENSE"
+kind = "document"
+usage = "khp check and agent/checks.json fixtures (bindings/wasm/tests/checks.rs)"
+sha256 = "6bc622499125739ede75fc5cb59e99ce606bbba824c41c1ef1976eda29e41787"
 
 [[asset]]
 path = "conformance/expected/basic.png"
