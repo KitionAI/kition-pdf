@@ -5,9 +5,9 @@
 
 PDF opens, edits and checks `.pdf` files. The one rule: name every page and object by the `id` a
 read answered for it, and write each value as it is read back. A page is `"page:…"` (`pdf_inspect`
-lists them in order); a comment thread `"thread:…"` and a comment `"comment:…"` (`comment.list`); a link `"link:…"` (`link.list`);
-a field `"field:…"` (`form.listFields`); a bookmark `"bookmark:…"` (`bookmark.list`); page
-content `"paragraph:…"`, `"image:…"`, `"content:…"` (`object.list`). A number is a page's place
+lists them in order); a comment thread `"thread:…"` and a comment `"comment:…"` (`comment.list`);
+a link `"link:…"` (`link.list`); a field `"field:…"` (`form.listFields`); a bookmark
+`"bookmark:…"` (`bookmark.list`); page content `"paragraph:…"` and the like (`object.list`). A number is a page's place
 only where a page goes (`page.move`'s `to`, `page.insertBlank`'s `at`, from 1). Unsure of a
 value? Ask: `pdf_commands {"path": …, "query": "comment.add"}` lists a command's
 parameters, `pdf_query {"path": …, "describe": "Field"}` a type's members.
@@ -15,10 +15,6 @@ parameters, `pdf_query {"path": …, "describe": "Field"}` a type's members.
 ### The loop
 
 1. `pdf_inspect {"path": …}`: each page's `id` and size, and the first pages' text.
-   A page's optional `media` lists embedded MP4, MOV and M4A Screen renditions by `name`, `mime`,
-   `durationMs` (null if unknown), `video` (width and height) and `audio` (channels and sampleRate in Hz).
-   An absent track is null. Inspection reads unfiltered embedded data only, up to 32 screens and
-   16 MiB per document. It does not play a clip, run an action or open an external file.
 2. Read what you change: `form.listFields`, `comment.list`, `link.list`, `bookmark.list`, `object.list {page}`.
 3. `pdf_run` with the last `revision` as `basis`; steps name their pages in their parameters.
    `"as": "x"` names a step's answer, and a later step writes `"$x"` for its `id`.
@@ -40,8 +36,7 @@ pdf_run {"path": "application.pdf", "basis": "<revision>", "steps": [
 ]}
 ```
 
-A step that makes something answers its `id`: the comment thread's `thread:…`, the new page's
-`page:…`, `bookmark:Application`.
+A step that makes something answers its `id`: `thread:…`, `page:…`, `bookmark:Application`.
 
 ### When something is wrong
 
@@ -52,7 +47,7 @@ A step that makes something answers its `id`: the comment thread's `thread:…`,
 | has no parameter `index` (it takes `id`) | `link.list`, then the link's `id` |
 | `form.fill` answers `unmatched` or `rejected` | keys of `values` are the fields' `name`s from `form.listFields`; each value is of the field's `valueKind` |
 | … is no id this command takes | ids of page content are places: read the page's list again |
-| no command `X`; did you mean `Y`? | use `Y` (the editor's own commands are not offered) |
+| no command `X`; did you mean `Y`? | use `Y` |
 | this kit keeps no current page | leave `target` out; steps name pages |
 | `color`: expected an object | `{"rgb": "#1F6F54"}`, `{"gray": 0.5}` or `{"cmyk": [0, 0.5, 1, 0]}`, never `"#hex"` |
 | `margins`: expected an object | `{"left": 36, "top": 36, "right": 36, "bottom": 36}` |
@@ -63,7 +58,7 @@ A step that makes something answers its `id`: the comment thread's `thread:…`,
 
 - Links reach a page or destination the file has; comments stay on their page.
 - Required fields are filled, a choice is in its list, text fits its field; figures have alt text.
-- Fonts are embedded (the standard 14 are reported as info); the file's permissions hold.
+- Fonts are embedded; the file's permissions hold.
 <!-- /agent-start -->
 
 ## Tools
@@ -84,6 +79,11 @@ Every tool takes `path`, the file's path in the workspace. With `draft: true` yo
 draft of the file and leave the file as it is; only the person merges or discards a draft. The kit
 has no `pdf_export`. The kit reaches no file but the one it edits: a command that needs another
 file (an image to place, a PDF to insert, a file to attach) is not offered.
+
+In `pdf_inspect`, a page's optional `media` lists embedded MP4, MOV and M4A Screen renditions by
+`name`, `mime`, `durationMs` (null if unknown), `video` (width and height) and `audio` (channels and
+sampleRate in Hz). An absent track is null. Inspection reads unfiltered embedded data only, up to 32
+screens and 16 MiB per document. It does not play a clip, run an action or open an external file.
 
 ## Ids and places
 

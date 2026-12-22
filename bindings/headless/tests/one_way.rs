@@ -1,6 +1,7 @@
 //! One way per thing (agent-interface standard, section 4), through the kits' MCP server's tools on
 //! the `kition-pdf` executable, as an agent calls them:
 //!
+//! - the guide's start section stays within 3,500 characters;
 //! - the start section's example of the guide runs as written (the file's own page and field ids
 //!   and the `basis` filled in from the answers), and each step that makes something answers its id;
 //! - written forms: each shared value type (a colour's three forms, a frame, four sides, a note's
@@ -71,12 +72,22 @@ fn page_id(f: &Fixture, n: usize) -> String {
     format!("page:{}", on_disk(&f.file()).objects().pages[n - 1].id)
 }
 
-// ---- The guide's start example ----
+// ---- The guide's start section ----
+
+/// The guide's start section, trimmed.
+fn start() -> &'static str {
+    GUIDE.split("<!-- agent-start -->").nth(1).unwrap().split("<!-- /agent-start -->").next().unwrap().trim()
+}
+
+#[test]
+fn the_start_section_stays_within_its_budget() {
+    let length = start().chars().count();
+    assert!(length <= 3_500, "the start section is {length} characters");
+}
 
 /// The start section's first `json` block: the tool and its input.
 fn start_example() -> (String, Value) {
-    let start = GUIDE.split("<!-- agent-start -->").nth(1).unwrap().split("<!-- /agent-start -->").next().unwrap();
-    let block = start.split("```json").nth(1).unwrap().split("```").next().unwrap().trim();
+    let block = start().split("```json").nth(1).unwrap().split("```").next().unwrap().trim();
     let (tool, input) = block.split_once(' ').unwrap();
     (tool.to_owned(), serde_json::from_str(input).unwrap_or_else(|error| panic!("the example's input is JSON ({error}): {input}")))
 }
