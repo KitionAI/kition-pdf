@@ -129,6 +129,7 @@ impl Session {
         }
         doc.link.saved(&editor.cos, extends, password.as_deref());
         editor.saved = Some(editor.state);
+        editor.file = Some(editor.cos.clone());
         doc.editor = Some(editor);
         doc.password = render_password;
         doc.config = config;

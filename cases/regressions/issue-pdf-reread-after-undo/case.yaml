@@ -1,0 +1,23 @@
+format: 1
+id: regressions/issue-pdf-reread-after-undo
+feature: pdf.agent.premises
+intent: >-
+  A session that an undo or redo brought back to the state last saved called itself saved but still
+  held changes in memory, so it refused every reread of its file after; and an undo beside the
+  other history's could count as that state while the document no longer held what the file does.
+  Back at the saved state the document is the saved file and rereads it, and its histories go on;
+  a document that is not the file's stays unsaved. Revert after an undo past a save goes back to
+  the saved file.
+layer: gate
+source:
+  kind: probe
+  from: KitionPDF regression suite
+  license: owned
+input: []
+steps:
+  - cargo-test: { package: "kition-pdf-kit", test: "reread", filter: "saved_state" }
+  - cargo-test: { package: "kition-pdf-engine", filter: "revert_after_an_undo_past_the_save" }
+expected:
+  - actual: out:exit
+    compare: exit
+since: "2026-12-22"

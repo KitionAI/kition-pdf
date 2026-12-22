@@ -247,12 +247,16 @@ struct Editor {
     /// The state the file holds (as opened, last saved or reverted); `None` when no state of this
     /// history is the file's (a new document, a recovered one, a collaborator's change taken in).
     saved: Option<u64>,
+    /// The file as opened, last saved or read again, without edits: what the document is at
+    /// `saved`, and what Revert goes back to. `None` for a document opened with edits no file holds.
+    file: Option<kition_pdf_cos::Document>,
 }
 
 impl Editor {
     fn new(cos: kition_pdf_cos::Document, keys: Keys) -> Self {
         let state = fresh_state();
-        Self { cos, undo: Vec::new(), redo: Vec::new(), keys, edited: None, state, saved: Some(state) }
+        let file = (!cos.is_modified()).then(|| cos.clone());
+        Self { cos, undo: Vec::new(), redo: Vec::new(), keys, edited: None, state, saved: Some(state), file }
     }
 
     /// Whether `cos` is not the state the file holds.
@@ -2800,8 +2804,11 @@ impl Session {
         let popped = if undo { editor.undo.pop() } else { editor.redo.pop() };
         let (label, snapshot, keys, scope, _, edited, state) = popped.ok_or_else(none)?;
         let current = editor.cos.clone();
+        // The step's place in this history is the saved state's: the document is the file again
+        // when it holds what the file holds.
+        let file = if editor.saved == Some(state) { editor.file.clone() } else { None };
         let steps = if undo { doc.link.undo_steps.pop() } else { doc.link.redo_steps.pop() }.unwrap_or(0);
-        let (cos, scope, steps) = match doc.link.step(steps, undo, history, &current) {
+        let (mut cos, scope, steps) = match doc.link.step(steps, undo, history, &current) {
             // The KDM state steps back only this person's entries, the ones the edit wrote, so the
             // edit's scope still bounds what changed: collaborators' edits since were refreshed
             // in full when they arrived (`import_changes`).
@@ -2818,6 +2825,22 @@ impl Session {
                 (snapshot, scope, 0)
             }
         };
+        // The KDM state's view is its base with the edits up to here: the same document as the file,
+        // which has them in its bytes, but one with changes in memory that no save would write. So
+        // the file itself is taken. A view that is not the file's (the other history has stepped
+        // since) is a state of its own, last edited when the document was.
+        let (mut edited, mut state) = (edited, state);
+        if let Some(file) = file
+            && (cos.is_modified() || !kdm_model::same_bytes(cos.bytes(), file.bytes()))
+        {
+            match doc.link.back_at(&file) {
+                Some(held) => cos = held,
+                None => {
+                    state = fresh_state();
+                    edited = doc.editor.as_ref().and_then(|editor| editor.edited);
+                }
+            }
+        }
         let editor = doc.editor.as_mut().ok_or_else(none)?;
         let previous = std::mem::replace(&mut editor.cos, cos);
         let previous_keys = std::mem::replace(&mut editor.keys, keys);
@@ -3026,6 +3049,7 @@ impl Session {
             let password = editor.keys.reopen.clone().or_else(|| editor.keys.render.clone());
             doc.link.saved(&editor.cos, extends, password.as_deref());
             editor.saved = Some(editor.state);
+            editor.file = Some(editor.cos.clone());
         }
         if let Some(p) = path {
             doc.name = std::path::Path::new(&p).file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| p.clone());
@@ -3099,6 +3123,7 @@ impl Session {
         let doc = self.doc_mut(id)?;
         if let Some(editor) = doc.editor.as_mut() {
             editor.saved = None;
+            editor.file = None;
             doc.dirty = true;
         }
         Ok(())
@@ -3109,7 +3134,8 @@ impl Session {
     pub fn revert(&mut self, id: DocId) -> Result<(), EditError> {
         let doc = self.doc_mut(id)?;
         let editor = doc.editor.as_mut().ok_or_else(|| EditError::ReadOnly(doc.read_only_reason.clone().unwrap_or_default()))?;
-        let base = editor.cos.bytes().clone();
+        // What the document stands on after an undo past a save is an older base than the file.
+        let base = editor.file.as_ref().unwrap_or(&editor.cos).bytes().clone();
         // The saved file opens with the passwords of the state that was saved: try the current
         // ones, then each earlier state's.
         let mut candidates = vec![editor.keys.clone()];
@@ -3126,6 +3152,7 @@ impl Session {
         editor.redo.clear();
         editor.state = fresh_state();
         editor.saved = Some(editor.state);
+        editor.file = Some(editor.cos.clone());
         // The KDM state follows (a `system` change: the history is gone).
         let password = editor.keys.reopen.clone().or_else(|| editor.keys.render.clone());
         doc.link.record(&Origin::system("revert"), &editor.cos, password.as_deref());

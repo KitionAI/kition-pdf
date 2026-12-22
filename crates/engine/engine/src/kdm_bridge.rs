@@ -259,6 +259,18 @@ impl Link {
         Some((view, moved))
     }
 
+    /// The KDM state stepped back to what `file`, the file last saved, holds: `file` becomes the
+    /// view, as at the save, and is answered. `None`, changing nothing, when the view is not what
+    /// the file holds.
+    pub(crate) fn back_at(&mut self, file: &kition_pdf_cos::Document) -> Option<kition_pdf_cos::Document> {
+        let kdm = self.kdm.as_mut()?;
+        let numbering = kdm.holds(file.bytes())?;
+        kdm.adopt_file(file.clone(), &numbering);
+        let held = kdm.document().clone();
+        self.synced = Some(held.clone());
+        Some(held)
+    }
+
     /// A save of the document to `saved` (the editor's document now): one appended to the base
     /// (`extends`) becomes the view without writing anything; another is a `system` rebase.
     pub(crate) fn saved(&mut self, saved: &kition_pdf_cos::Document, extends: bool, password: Option<&str>) {
@@ -739,6 +751,7 @@ impl Session {
         }
         doc.link.synced = Some(opened.clone());
         if let Some(editor) = doc.editor.as_mut() {
+            editor.file = Some(opened.clone());
             editor.cos = opened;
             editor.edited = None;
             editor.state = crate::fresh_state();

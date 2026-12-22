@@ -63,6 +63,7 @@ features:
       - regressions/issue-pdf-pin-reread
       - regressions/issue-pdf-reread-outside-save
       - regressions/issue-pdf-reread-earlier-revision
+      - regressions/issue-pdf-reread-after-undo
       - regressions/issue-premise-image-pixels
       - regressions/issue-premise-figure-number
       - regressions/issue-premise-created-page

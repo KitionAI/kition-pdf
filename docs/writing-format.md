@@ -35,13 +35,15 @@ Themes, layouts and every other parameter that takes one of a fixed list of valu
 | `changes` | `none`, `pages`, `fillSign`, `commentFillSign`, `anyExceptExtract` | `file.protect` |
 | `checkStyle` | `check`, `circle`, `cross`, `diamond`, `square`, `star` | `form.setProps` |
 | `codeSet` | `foia`, `privacyAct` | `redaction.mark` |
+| `comments` | `keep`, `flatten` | `file.flatten` |
 | `compatibility` | `aes-256`, `aes-128`, `rc4-128`, `rc4-40` | `file.protect` |
+| `fields` | `keep`, `flatten` | `file.flatten` |
 | `fontFamily` | `helvetica`, `times`, `courier` | `text.edit` |
 | `highlight` | `none`, `invert`, `outline`, `inset` | `link.add`, `link.edit` |
 | `kind` | `note`, `highlight`, `underline`, `strikethrough`, `squiggly`, `replace`, `rectangle`, `ellipse`, `line`, `arrow`, `ink`, `textBox`, `stamp`, `polygon`, `cloud`, `polyline`, `callout`, `caret` | `comment.add` |
 | `kind` | `headerFooter`, `watermark`, `background` | `file.removeMarks` |
 | `kind` | `text`, `check`, `cross`, `dot`, `line`, `date`, `signature`, `initials` | `fillSign.add` |
-| `kind` | `text`, `date`, `checkbox`, `radio`, `comboBox`, `listBox`, `button`, `image`, `signature` | `form.addField` |
+| `kind` | `text`, `checkbox`, `radio`, `comboBox`, `listBox`, `button`, `signature` | `form.addField` |
 | `kind` | `distance`, `perimeter`, `area` | `measure.getInfo` |
 | `language` | `en` | `ocr.recognize` |
 | `layout` | `default`, `single`, `continuous`, `twoUp`, `twoUpContinuous`, `twoUpCover`, `twoUpContinuousCover` | `file.setInitialView` |
@@ -71,7 +73,7 @@ Defaults the engine states in its schemas (other defaults are named in the param
 
 ## Commands
 
-91 commands, by menu.
+90 commands, by menu.
 
 ### Document
 
@@ -295,7 +297,7 @@ Defaults the engine states in its schemas (other defaults are named in the param
   - `export` string, Radio button export value (default Choice1).
   - `frame` object, required, The field's widget. {x, y, width, height} in points from the top-left of the displayed page (y down).
   - `group` string, Radio group to join.
-  - `kind` string, required, one of `text` | `date` | `checkbox` | `radio` | `comboBox` | `listBox` | `button` | `image` | `signature`
+  - `kind` string, required, one of `text` | `checkbox` | `radio` | `comboBox` | `listBox` | `button` | `signature`
   - `multiSelect` boolean
   - `multiline` boolean
   - `name` string
@@ -304,7 +306,7 @@ Defaults the engine states in its schemas (other defaults are named in the param
 - `form.setProps` (writes): Change properties of the fields whose ids `ids` lists (1–1000) in one atomic, undoable edit; an invalid or locked field leaves every field unchanged. Only the given properties change. name (rename), frame (position and size) and rotation (0, 90, 180 or 270, clockwise) change one field. label, readOnly, required, multiline, maxLength (0 = no limit), options, fontSize (0 = auto), format, validate, calculate (each an object as described, or null to remove it), align, default, flags, checkStyle, locked, appearance.
   - `align` string, one of `left` | `center` | `right`
   - `appearance` object, Appearance tab: border, fill, textColor ({"rgb": "#RRGGBB"}, or null for none), width (0–12 points; 1 thin, 2 medium, 3 thick), style (solid, dashed, beveled, inset, underline), font (helvetica, times, courier).
-  - `calculate` object or null, Calculate tab: {"operation": "sum"|"product"|"average"|"minimum"|"maximum", "fields": ["a", "b"]}, {"notation": "Price * Qty"} (simplified field notation), or null to remove it.
+  - `calculate` object or object or null, Calculate tab: {"operation": "sum"|"product"|"average"|"minimum"|"maximum", "fields": ["a", "b"]}, {"notation": "Price * Qty"} (simplified field notation), or null to remove it. fields are the names form.listFields reads.
   - `checkStyle` string, one of `check` | `circle` | `cross` | `diamond` | `square` | `star`, Check boxes and radio buttons: the mark shown when on.
   - `comb` boolean, A field flag, as form.listFields reads it in `flags`.
   - `commitImmediately` boolean, A field flag, as form.listFields reads it in `flags`.
@@ -315,6 +317,7 @@ Defaults the engine states in its schemas (other defaults are named in the param
   - `format` object or null, Format tab: {"kind": "number", "decimals": 2, "currency": "$", "separator": 0-4, "negative": 0-3}, {"kind": "percent"}, {"kind": "date"|"time", "pattern": "mm/dd/yyyy"}, {"kind": "zip"|"zip4"|"phone"|"ssn"}, {"kind": "mask", "mask": "AA-9999"}, or null to remove it.
   - `frame` object, Move/resize the field's widget. {x, y, width, height} in points from the top-left of the displayed page (y down).
   - `ids` string[], required, The fields to change, by id ("field:…"), 1 to 1000; name, frame and rotation change one field.
+  - `label` string, What a person knows the field by (its alternate name, which viewers also show as its tooltip).
   - `locked` boolean, Lock the field's properties (only unlocking is accepted while locked).
   - `maxLength` integer, (minimum 0)
   - `multiSelect` boolean, A field flag, as form.listFields reads it in `flags`.
@@ -330,8 +333,7 @@ Defaults the engine states in its schemas (other defaults are named in the param
   - `scroll` boolean, A field flag, as form.listFields reads it in `flags`.
   - `sort` boolean, A field flag, as form.listFields reads it in `flags`.
   - `spellCheck` boolean, A field flag, as form.listFields reads it in `flags`.
-  - `label` string, What a person knows the field by (its alternate name, which viewers also show as its tooltip).
-  - `validate` object or null, Validate tab: {"min": 0, "max": 100} (either may be left out), or null to remove it.
+  - `validate` object or null, Validate tab: {"min": 0, "max": 100} (either may be left out or null), or null to remove it.
 - `form.setTabOrder` (writes): Set the tab order of pages (default all): row (top to bottom, left to right), column, structure, or annotations (unspecified). Or order tabs manually: `field` with `move` earlier|later moves that field one place on its page. Returns the resulting order of fields. Undoable.
   - `id` string, The form field's id ("field:…"), as form.listFields gives it.
   - `move` string, one of `earlier` | `later`
@@ -443,11 +445,11 @@ Defaults the engine states in its schemas (other defaults are named in the param
 
 ### Comment
 
-- `comment.list` (reads): Every comment thread (an annotation other than links, form widgets, pop-ups and replies) in document order: its id ("comment:…"; the comment commands take it), anchor {page (the page's id), point, label, and quote: the text a highlight, underline, strikeout or squiggly line marks, read from the page, at most 200 characters}, resolved, comments (the thread's first comment, then its replies, each with id, author, name, body and created, ISO 8601 UTC; author and created left out when the file has none), kind (the word comment.add takes; redaction for a redaction mark), frame ({x, y, width, height}), areas (one rectangle per marked line), color and fill (colour objects in the colour space the file writes them in), reviewState, marked and locked. page (a page's id) lists one page's threads only.
+- `comment.list` (reads): Every comment thread (an annotation other than links, form widgets, pop-ups and replies) in document order: its id ("thread:…"; the comment commands take it as `id`), anchor {page (the page's id), point, label, and quote: the text a highlight, underline, strikeout or squiggly line marks, read from the page, at most 200 characters}, resolved, comments (the thread's first comment, then its replies, each with id, author, name, body, created, ISO 8601 UTC, and mentions, the people the body mentions [{person, name, start, length}] in UTF-16 units of the body; author, created and mentions left out when the comment has none), kind (the word comment.add takes; redaction for a redaction mark), frame ({x, y, width, height}), areas (one rectangle per marked line), color and fill (colour objects in the colour space the file writes them in), reviewState, marked and locked. page (a page's id) lists one page's threads only.
   - `author` string, Only threads with a comment by this author.
   - `page` string, The page: a page's id ("page:…"), as pdf_inspect lists the pages.
   - `resolved` boolean, Only resolved threads (true) or only open ones (false). Default: both.
-- `comment.add` (writes): Start a comment thread; answers its id. kind (default note) picks the markup. A note: anchor {page (the page's id), point {x, y}} and body, as comment.list reads it back. Every other kind: page (the page's id) and its geometry, in points from the top-left of the displayed page, y down. stamp: at [x, y] (its centre) and stamp (approved, completed, confidential, draft, final, forComment, forPublicRelease, informationOnly, notApproved, notForPublicRelease, preliminaryResults, void, accepted, initialHere, rejected, signHere, witness), dynamic for a By … at … line. highlight, underline, strikethrough, squiggly, replace: find (text on the page; every match) or quads; replace also body, the new text. rectangle, ellipse, textBox: frame. line, arrow: from, to, optional endings [start, end]. ink: strokes [[[x, y], …], …]. polygon, cloud, polyline: points [[x, y], …]. callout: frame (its text box), to, optional knee. caret: at, the insertion point. Style: color, fill, opacity, strokeWidth, fontSize, icon (a note's: comment, note, help, insert, key, newParagraph, paragraph). Undoable.
+- `comment.add` (writes): Start a comment thread; answers its id. kind (default note) picks the markup. A note: anchor {page (the page's id), point {x, y}} and body, as comment.list reads it back. Every other kind: page (the page's id) and its geometry, in points from the top-left of the displayed page, y down. stamp: at [x, y] (its centre) and stamp (approved, completed, confidential, draft, final, forComment, forPublicRelease, informationOnly, notApproved, notForPublicRelease, preliminaryResults, void, accepted, initialHere, rejected, signHere, witness), dynamic for a By … at … line. highlight, underline, strikethrough, squiggly, replace: find (text on the page; every match) or quads; replace also body, the new text. rectangle, ellipse, textBox: frame. line, arrow: from, to, optional endings [start, end]. ink: strokes [[[x, y], …], …]. polygon, cloud, polyline: points [[x, y], …]. callout: frame (its text box), to, optional knee. caret: at, the insertion point. Style: color, fill, opacity, strokeWidth, fontSize, icon (a note's: comment, note, help, insert, key, newParagraph, paragraph). mentions: the people body mentions, [{person, name, start, length}], each where body says "@" + their name (UTF-16 units). Undoable.
   - `anchor` object, Where the thread is: page (the page's id, "page:…") and point {x, y} (points from the top-left of the displayed page), as comment.list reads it back.
   - `at` number[], [x, y] in points from the top-left of the displayed page. (maxItems 2, minItems 2)
   - `body` string, The comment's text (what a text box shows).
@@ -462,6 +464,7 @@ Defaults the engine states in its schemas (other defaults are named in the param
   - `icon` string, note: comment, note, help, insert, key, newParagraph, paragraph; attachment: pushPin, paperclip, graph, tag.
   - `kind` string, default `"note"`, one of `note` | `highlight` | `underline` | `strikethrough` | `squiggly` | `replace` | `rectangle` | `ellipse` | `line` | `arrow` | `ink` | `textBox` | `stamp` | `polygon` | `cloud` | `polyline` | `callout` | `caret`
   - `knee` number[], [x, y] in points from the top-left of the displayed page. (maxItems 2, minItems 2)
+  - `mentions` object[], The people the text mentions, each where the body says "@" + their name; refused otherwise. Not for replace.
   - `name` string, The author's display name, written as the comment's author (instead of author when both are given). Without name or author the comment has no author.
   - `opacity` number, (maximum 1, minimum 0)
   - `page` string, The page: a page's id ("page:…"), as pdf_inspect lists the pages.
@@ -471,43 +474,49 @@ Defaults the engine states in its schemas (other defaults are named in the param
   - `strokeWidth` number, Line width. (minimum 0)
   - `strokes` array[]
   - `to` number[], [x, y] in points from the top-left of the displayed page. (maxItems 2, minItems 2)
-- `comment.reply` (writes): Add a reply to a thread; answers the reply's id. Undoable.
+- `comment.reply` (writes): Add a reply to a thread (`comment`: to one of its comments, else to its first); answers the reply's id. `mentions` are the people the body mentions. Undoable.
   - `body` string, required, (minLength 1)
-  - `id` string, required, The thread's id ("comment:…"), as comment.list gives it.
+  - `comment` string, One comment of the thread, by its id in comment.list's comments ("comment:…").
+  - `id` string, required, The thread's id ("thread:…"), as comment.list gives it.
+  - `mentions` object[], The people the reply mentions, each where the body says "@" + their name; refused otherwise.
   - `name` string, The author's display name, written as the comment's author (instead of author when both are given). Without name or author the comment has no author.
 - `comment.resolve` (writes): Resolve a thread (resolved true, the default) or reopen it (false). Resolving records the review state completed, unless the thread already has a resolving state (accepted, rejected, cancelled, completed); reopening records none. Undoable.
   - `author` string
-  - `id` string, required, The thread's id ("comment:…"), as comment.list gives it.
+  - `id` string, required, The thread's id ("thread:…"), as comment.list gives it.
   - `name` string, The author's display name, written as the comment's author (instead of author when both are given). Without name or author the comment has no author.
   - `resolved` boolean, default `true`
 - `comment.setReviewState` (writes): Set a thread's review state (none, accepted, rejected, cancelled, completed), recorded as a state reply. accepted, rejected, cancelled and completed resolve the thread. Undoable.
   - `author` string
-  - `id` string, required, The thread's id ("comment:…"), as comment.list gives it.
+  - `id` string, required, The thread's id ("thread:…"), as comment.list gives it.
   - `name` string, The author's display name, written as the comment's author (instead of author when both are given). Without name or author the comment has no author.
   - `reviewState` string, required, one of `accepted` | `rejected` | `cancelled`
 - `comment.mark` (writes): Mark or unmark a thread with a checkmark (Mark with checkmark), recorded as a private reply. Undoable.
   - `author` string
-  - `id` string, required, The thread's id ("comment:…"), as comment.list gives it.
+  - `id` string, required, The thread's id ("thread:…"), as comment.list gives it.
   - `marked` boolean, Default true.
   - `name` string, The author's display name, written as the comment's author (instead of author when both are given). Without name or author the comment has no author.
 - `comment.lock` (writes): Lock or unlock a thread's annotation (Properties ▸ Locked). Locked comments can't be moved, resized, restyled or deleted; their text stays editable. Undoable.
-  - `id` string, required, The thread's id ("comment:…"), as comment.list gives it.
+  - `id` string, required, The thread's id ("thread:…"), as comment.list gives it.
   - `locked` boolean, Default true.
-- `comment.edit` (writes): Change a comment's text (`body`; `comment` names a reply of the thread, else the thread's first comment), or the thread's colour, opacity, line width, fill (rectangle/oval/polygon; null removes it) or frame (rectangle/oval/text box/stamp). Stamps keep their original appearance when resized. comment.move moves a thread. One undo step.
+- `comment.edit` (writes): Change a comment's text (`body`; `comment` names a reply of the thread, else the thread's first comment) or the people it mentions (`mentions`), or the thread's colour, opacity, line width, fill (rectangle/oval/polygon; null removes it) or frame (rectangle/oval/text box/stamp). Stamps keep their original appearance when resized. comment.move moves a thread. One undo step.
   - `baseBody` string, Original text of an open draft. Preserve edits received since it opened when posting body.
   - `body` string
   - `color` object or object or object, {"rgb": "#RRGGBB"}, {"gray": g} or {"cmyk": [c, m, y, k]} (fractions from 0 to 1), as comment.list, link.list and the object model read a colour; it is written in the colour space it is given.
-  - `comment` string, One reply of the thread, by its id in comment.list's comments ("comment:…").
+  - `comment` string, One comment of the thread, by its id in comment.list's comments ("comment:…").
   - `fill` object or null, Interior colour of a rectangle, oval or polygon: {"rgb": "#RRGGBB"}, {"gray": g} or {"cmyk": [c, m, y, k]}, or null for none.
   - `frame` object, Move/resize the comment. {x, y, width, height} in points from the top-left of the displayed page (y down).
-  - `id` string, required, The thread's id ("comment:…"), as comment.list gives it.
+  - `id` string, required, The thread's id ("thread:…"), as comment.list gives it.
+  - `mentions` object[], The people the text mentions, replacing the comment's ([] removes them), where body (else the comment's text) says "@" + their name. Without it an edit of the text keeps each mention it leaves alone, moved with the text.
+  - `name` string, Who changes the comment: their display name, which a comment without an identity is matched by.
   - `opacity` number, (maximum 1, minimum 0)
   - `strokeWidth` number, (minimum 0)
 - `comment.move` (writes): Move a thread's annotation so the top-left of its rectangle is at anchor.point {x, y} (points from the top-left of the displayed page). A thread stays on its page: anchor.page, when given, is its page. Undoable.
   - `anchor` object, required, Where the thread is: page (the page's id, "page:…") and point {x, y} (points from the top-left of the displayed page), as comment.list reads it back.
-  - `id` string, required, The thread's id ("comment:…"), as comment.list gives it.
+  - `id` string, required, The thread's id ("thread:…"), as comment.list gives it.
+  - `name` string, Who changes the comment: their display name, which a comment without an identity is matched by.
 - `comment.delete` (writes): Delete comment threads with their pop-ups and replies, or single replies, named by the ids comment.list gives (a redaction mark is a thread of kind redaction), as one undo step.
-  - `ids` string[], required, The threads, or replies, to delete, by the ids comment.list gives ("comment:…").
+  - `ids` string[], required, The threads ("thread:…"), or comments ("comment:…"; a thread's first deletes the thread), to delete, by the ids comment.list gives.
+  - `name` string, Who changes the comment: their display name, which a comment without an identity is matched by.
 
 ### Protect
 

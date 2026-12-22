@@ -231,7 +231,8 @@ impl PdfSession {
         let mut ids = self.model.ids().clone();
         let added: Vec<(String, u32)> = ids.added().map(|(key, num)| (key.to_owned(), num)).collect();
         ids.clear_added();
-        let mut next = doc.next_num();
+        let first_free = doc.next_num();
+        let mut next = first_free;
         for (key, num) in added {
             let num = match numbering.get(&num) {
                 Some(found) => *found,
@@ -244,8 +245,9 @@ impl PdfSession {
             };
             ids.bind(&key, num);
         }
-        let mut doc = doc;
-        doc.raise_next_num(ids.next_free(next));
+        // The file's next objects, this session's or another program's, may take the numbers of
+        // the objects the view does not have, as after any read of the view.
+        ids.retire_from(first_free);
         self.model.adopt(doc, ids, None);
     }
 

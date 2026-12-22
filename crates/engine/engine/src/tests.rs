@@ -296,6 +296,21 @@ fn undo_back_to_the_saved_state_is_saved_again() {
     assert!(s.get(id).unwrap().dirty);
 }
 
+/// Revert goes back to the file last saved also after an undo past that save, when the document
+/// stands on the older base (it went back to that one and called itself saved).
+#[test]
+fn revert_after_an_undo_past_the_save_gives_the_saved_file() {
+    let (mut s, id) = session_with(3);
+    s.apply(id, Edit::DeletePages { pages: vec![0] }).unwrap();
+    let saved = s.save_bytes(id).unwrap();
+    s.mark_saved(id, saved.clone(), None).unwrap();
+    s.undo(id).unwrap();
+    assert!(s.get(id).unwrap().dirty);
+    s.revert(id).unwrap();
+    assert!(!s.get(id).unwrap().dirty);
+    assert_eq!(s.save_bytes(id).unwrap(), saved);
+}
+
 #[test]
 fn undo_still_works_after_save() {
     let (mut s, id) = session_with(2);

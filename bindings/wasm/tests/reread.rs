@@ -165,3 +165,83 @@ fn an_earlier_revision_put_back_is_reconciled() {
     live.execute("edit.undo", json!({})).unwrap();
     assert_eq!(notes(&mut live, 2), Vec::<String>::new(), "undo takes back the session's own edit");
 }
+
+/// Back at the state last saved by an undo, the session is clean, holds the file it saved and rereads
+/// it like any clean session: it once held the undone edit's objects as changes no save would write,
+/// called itself saved, and refused every reread after.
+#[test]
+fn a_session_stepped_back_to_the_saved_state_rereads_its_file() {
+    let mut live = PdfDocument::open(NAME, &fixture()).unwrap();
+    note(&mut live, 1, "mine");
+    let saved = live.save(None).unwrap();
+    live.mark_saved();
+    note(&mut live, 1, "taken back");
+    assert!(live.dirty());
+    live.execute("edit.undo", json!({})).unwrap();
+    assert!(!live.dirty(), "the document is the file again");
+    assert_eq!(live.save(None).unwrap(), saved, "and saves as it");
+
+    let (_, fresh) = reread(&saved, |other| note(other, 2, "theirs"));
+    assert_eq!(live.reconcile_reread(&fresh), Ok(true));
+    assert!(!live.dirty());
+    assert_eq!((notes(&mut live, 1), notes(&mut live, 2)), (vec!["mine".to_owned()], vec!["theirs".to_owned()]));
+
+    // The histories go on from there: the redo brings its edit back beside the other program's.
+    live.execute("edit.redo", json!({})).unwrap();
+    assert!(live.dirty());
+    assert_eq!(notes(&mut live, 1), ["mine", "taken back"]);
+    assert_eq!(notes(&mut live, 2), ["theirs"]);
+    let next = live.save(None).unwrap();
+    let mut read = PdfDocument::open(NAME, &next).unwrap();
+    assert_eq!((notes(&mut read, 1), notes(&mut read, 2)), (vec!["mine".to_owned(), "taken back".to_owned()], vec!["theirs".to_owned()]));
+    live.execute("edit.undo", json!({})).unwrap();
+    live.execute("edit.undo", json!({})).unwrap();
+    assert_eq!((notes(&mut live, 1), notes(&mut live, 2)), (Vec::<String>::new(), vec!["theirs".to_owned()]));
+}
+
+/// The same after a redo to the saved state, and after an undo that was itself saved.
+#[test]
+fn a_session_redone_to_the_saved_state_or_saved_after_an_undo_rereads_its_file() {
+    let mut live = PdfDocument::open(NAME, &fixture()).unwrap();
+    note(&mut live, 1, "mine");
+    let saved = live.save(None).unwrap();
+    live.mark_saved();
+    live.execute("edit.undo", json!({})).unwrap();
+    assert!(live.dirty(), "the file still holds the comment");
+    live.execute("edit.redo", json!({})).unwrap();
+    assert!(!live.dirty());
+    assert_eq!(live.save(None).unwrap(), saved);
+    let (_, fresh) = reread(&saved, |other| note(other, 2, "theirs"));
+    assert_eq!(live.reconcile_reread(&fresh), Ok(true));
+    assert_eq!(notes(&mut live, 2), ["theirs"]);
+
+    live.execute("edit.undo", json!({})).unwrap();
+    let without = live.save(None).unwrap();
+    live.mark_saved();
+    assert!(!live.dirty());
+    let (_, fresh) = reread(&without, |other| note(other, 2, "again"));
+    assert_eq!(live.reconcile_reread(&fresh), Ok(true));
+    assert_eq!((notes(&mut live, 1), notes(&mut live, 2)), (Vec::<String>::new(), vec!["theirs".to_owned(), "again".to_owned()]));
+}
+
+/// A step that comes back to the saved state's place in one history while the other history has
+/// changed the document since is not the saved state: the file holds the agent's comment and the
+/// document does not.
+#[test]
+fn a_step_past_the_other_historys_undo_is_not_the_saved_state() {
+    let mut live = PdfDocument::open(NAME, &fixture()).unwrap();
+    let agent = Origin::agent("agent:test");
+    let page = live.agent_inspect().unwrap()["pages"][1]["id"].clone();
+    live.execute_as("comment.add", json!({ "anchor": { "page": page, "point": { "x": 10, "y": 10 } }, "body": "agent" }), &agent).unwrap();
+    live.save(None).unwrap();
+    live.mark_saved();
+    note(&mut live, 1, "mine");
+    live.execute_as("edit.undo", json!({}), &agent).unwrap();
+    assert_eq!((notes(&mut live, 1), notes(&mut live, 2)), (vec!["mine".to_owned()], Vec::<String>::new()));
+    live.execute("edit.undo", json!({})).unwrap();
+    assert_eq!((notes(&mut live, 1), notes(&mut live, 2)), (Vec::<String>::new(), Vec::<String>::new()));
+    assert!(live.dirty(), "the file still holds the agent's comment");
+    let saved = live.save(None).unwrap();
+    let mut read = PdfDocument::open(NAME, &saved).unwrap();
+    assert_eq!(notes(&mut read, 2), Vec::<String>::new(), "a save writes that it is gone");
+}
