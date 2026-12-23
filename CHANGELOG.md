@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.2.8
+
 - `pdf.scripts-not-run` is no longer reported for a form whose only scripts are the standard formats, checks and calculations Kition PDF performs itself.
 - Recognize text is in no menu where it cannot run: the packages do not hold the models it needs.
 - `form.addField` names an agent only the field kinds it may give; a date is a text field with a date format.
