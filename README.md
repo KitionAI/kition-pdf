@@ -180,11 +180,11 @@ PDF, where any reader that shows comments sees them. The agent's guide is
 
 ## Maturity
 
-Version 0.2.7 · KHP 202612, conformance level `basic`.
+Version 0.2.7 · KHP 202612, conformance level `agent-ready`.
 
 | Works today | Partly there | Not yet |
 | --- | --- | --- |
-| Pages: insert, duplicate, rotate, move, crop and label<br />Comments: notes, highlights, replies and status<br />Filling text fields, check boxes and drop-down lists<br />Bookmarks, links, and text you add to a page<br />Applying redactions; finding text; agent tools with drafts | Editing text the kit did not write<br />Building forms, with standard formats and calculations (no scripts are run)<br />Watermarks, headers and footers<br />Measuring, comparing two files, PDF/A<br />Recognising text in scans (unaccented Latin only) | Printing on Windows and in the browser<br />Encrypted files that open in every reader<br />Exporting to other formats<br />Tagging tools for accessibility |
+| Pages: insert, duplicate, rotate, move, crop and label<br />Comments: notes, highlights, replies and status<br />Filling text fields, check boxes and drop-down lists<br />Bookmarks, links, and text you add to a page<br />Exporting pages as pictures or text<br />Applying redactions; finding text; agent tools with drafts | Editing text the kit did not write<br />Building forms, with standard formats and calculations (no scripts are run)<br />Watermarks, headers and footers<br />Measuring, comparing two files, PDF/A<br />Word and web page exports (paragraphs and pictures, not the layout)<br />Recognising text in scans (unaccented Latin only) | Printing on Windows and in the browser<br />Encrypted files that open in every reader<br />Tagging tools for accessibility |
 
 Known gaps: [docs/gaps.md](docs/gaps.md). What's next: [docs/roadmap.md](docs/roadmap.md).
 

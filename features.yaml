@@ -513,8 +513,7 @@ features:
     title: "The phases of KHP's Agent-ready tier on the conformance fixtures: schemas, act, verify, preview and files"
     dimension: [ai]
     priority: P1
-    status: partial
-    gap: "KHP A56: a session with undo history refuses to read a file another program wrote anew (regressions/issue-pdf-reread-outside-save), where A56 has the next read say changedOutside. The kit therefore claims the level basic."
+    status: has
     paths: [kit.json, agent/checks.json, conformance/**, bindings/headless/tests/agent_ready.rs]
     cases: [pdf.agent.ready/shared-check]
     since: "2026-12-22"
@@ -531,11 +530,10 @@ features:
     title: "Export the pages as PNG or JPEG pictures, their text, a Word document or a web page"
     dimension: [function, ai]
     priority: P1
-    status: partial
-    gap: "An agent exports (pdf_export). The editor's File menu has no Export yet."
+    status: has
     commands: [file.export]
-    paths: [bindings/wasm/src/export.rs, crates/engine/engine/src/compare.rs, crates/engine/engine/src/export.rs, bindings/wasm/tests/preview_export.rs]
-    cases: [pdf.export/formats]
+    paths: [bindings/wasm/src/export.rs, crates/engine/engine/src/compare.rs, crates/engine/engine/src/export.rs, bindings/wasm/tests/preview_export.rs, web/src/exportFiles.ts, web/src/exportPages.ts, web/tests/export.mjs]
+    cases: [pdf.export/formats, pdf.export/editor]
     since: "2026-12-22"
   - id: pdf.check.overflow
     title: "The check reports text cut off by its form field or text box, and added content outside its page"

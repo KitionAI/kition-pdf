@@ -6,8 +6,9 @@ intent: >-
   clean, the session reads it again into itself (KitDocument::reconcile_reread): the other
   program's appended edit is imported outside both undo histories, so the agent's edit.undo and
   edit.redo take back only its own writes and keep the other edit, also across two outside saves
-  in a row. A file written anew (not appended to) cannot carry the history and is refused
-  (file-conflict), never silently dropped. Before, kition-headless refused every reread of a
+  in a row. A file written anew (not appended to) cannot carry the history: the session goes on with
+  that file and nothing to undo, the next read says it changed outside the agent's calls and the
+  next write without a basis is refused once (KHP A56). Before, kition-headless refused every reread of a
   session with history ("this kit cannot reconcile retained session history").
 layer: gate
 source: { kind: synthetic, from: "bindings/headless/tests/reread.rs", license: owned }

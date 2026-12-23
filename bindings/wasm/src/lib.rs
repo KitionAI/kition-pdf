@@ -480,8 +480,12 @@ fn mix(epoch: u64, value: u64) -> u64 {
 
 impl PdfDocument {
     fn open_bytes(name: &str, bytes: Vec<u8>) -> Result<Self, String> {
+        Self::open_file(name, Arc::new(bytes), None)
+    }
+
+    fn open_file(name: &str, bytes: Arc<Vec<u8>>, password: Option<&str>) -> Result<Self, String> {
         let mut auto = Automation::new();
-        let id = auto.session_mut().open(name.to_owned(), None, Arc::new(bytes), None).map_err(|error| error.to_string())?;
+        let id = auto.session_mut().open(name.to_owned(), None, bytes, password).map_err(|error| error.to_string())?;
         Ok(Self {
             auto,
             id,
@@ -736,13 +740,23 @@ impl KitDocument for PdfDocument {
 
     /// Reads the file again without dropping this clean session's undo histories: the update
     /// another program appended is written onto the KDM state as one import, outside both
-    /// histories, and identities and blobs stay (`Session::reconcile_file`). `false`, changing
-    /// nothing, for a document never edited (the host reads the file afresh), a file written
-    /// anew or protected, or a history the KDM state does not hold.
+    /// histories, and identities and blobs stay (`Session::reconcile_file`).
+    ///
+    /// A file the histories cannot be stepped against (written anew, so its objects have other
+    /// numbers, or protected) ends them: the document is that file read afresh, with nothing to
+    /// undo. The host tells the agent that the file changed outside its calls (KHP A56).
+    ///
+    /// `false`, changing nothing, for a document never edited (the host reads the file afresh) and
+    /// for one with unsaved edits.
     fn reconcile_reread(&mut self, fresh: &Self) -> Result<bool, String> {
-        let file = fresh.doc().ok_or("the reread document is not open")?.bytes.clone();
-        if !self.auto.session_mut().reconcile_file(self.id, file).map_err(|error| error.to_string())? {
-            return Ok(false);
+        let read = fresh.doc().ok_or("the reread document is not open")?;
+        if !self.auto.session_mut().reconcile_file(self.id, read.bytes.clone()).map_err(|error| error.to_string())? {
+            if self.dirty() || (self.revision() == 0 && !self.can_undo() && !self.can_redo()) {
+                return Ok(false);
+            }
+            let afresh = Self::open_file(&read.name, read.bytes.clone(), read.password.as_deref())?;
+            *self = Self { pasteboard: self.pasteboard, view_turns: self.view_turns, layout: self.layout, ..afresh };
+            return Ok(true);
         }
         self.saved.borrow_mut().take();
         self.saved_revision.set(None);

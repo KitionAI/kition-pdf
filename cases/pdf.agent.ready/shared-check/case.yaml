@@ -6,8 +6,7 @@ intent: >-
   conformance/: every command has a schema, the edit survives a save and a reopen, failed calls
   leave the file as it was, the check is clean on basic.pdf and reports each fixture's code, the
   preview is a real picture of the target asked at the scale asked, and new files and exports
-  are written. The one thing it reports is the claim: kit.json says basic, since a session with undo
-  history refuses a file another program wrote anew (KHP A56).
+  are written. kit.json claims the tier.
 layer: gate
 source: { kind: synthetic, from: "KHP spec/conformance.md, tier Agent-ready", license: Apache-2.0 }
 input: []

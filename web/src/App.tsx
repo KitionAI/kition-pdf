@@ -20,6 +20,7 @@ import {
   useKitEditorState,
   useKitSession,
   type CommentAnchor,
+  type ExportOptions,
   type CommentsController,
   type FrameTab,
   type HostConnection,
@@ -47,6 +48,8 @@ import { SidePanel, type Panel } from './SidePanel'
 import { PagesTab } from './ribbon/PagesTab'
 import type { PageActions } from './Thumbnails'
 import type { BookmarkDraft } from './Bookmarks'
+import { pageExport } from './exportFiles'
+import { PICTURE_FORMATS, exportsSeveralFiles } from './exportPages'
 import { currentAfterDelete, moveParams, orderAfterDrop, pageTargets, placeAfterMove } from './organize'
 import { STATUSES, commentItem, commentItems, commentRef, quoteOf, sameComment, shownDate, statusOf, type CommentItem, type Thread } from './comments'
 import { ParamsDialog, paramLabel, type Asking } from './ParamsDialog'
@@ -2227,7 +2230,28 @@ export function App({ host, phrase }: { host: HostConnection; phrase: Phrases })
       return item ? <CommentMenuRows comment={item} actions={menuActions} onClose={() => undefined} /> : null
     },
   }
-  // The File menu (KitCommon CM-S1): Print… where the host prints, then Properties….
+  // File › Export… (KitCommon CM-F): the frame's dialog over `file.export`, with this kit's scopes.
+  // A picture starts with the current page; several pictures are a file each.
+  const pageCount = Math.max(1, pages.length)
+  const exportStem = () => host.init.document.name.replace(/\.[^.]+$/, '') || 'Document'
+  const documentFormats = ['txt', 'docx', 'html']
+  const exportOptions: ExportOptions = {
+    defaultScope: 'all',
+    scopes: [
+      { id: 'all', label: t('exportAllPages'), formats: documentFormats },
+      { id: 'current', label: t('exportCurrentPage', { page: current + 1 }), params: () => ({ pages: String(current + 1) }) },
+      { id: 'allPictures', label: t('exportAllPages'), formats: PICTURE_FORMATS, params: () => ({ pages: `1-${pageCount}` }) },
+      { id: 'range', label: t('exportPageRange'), range: true },
+    ],
+    // A PDF page is measured in points: 1× is 72 pixels an inch.
+    ppi: 72,
+    fields: { scale: { default: 2 } },
+    formatLabels: { jpg: 'JPEG', txt: t('exportText'), docx: t('exportWord'), html: t('exportWebPage') },
+    baseName: (_, scope) => (scope === 'current' && pageCount > 1 ? `${exportStem()} ${current + 1}` : exportStem()),
+    multipleFiles: (value, scope) => exportsSeveralFiles(value.format, scope, value.pages, pageCount),
+    run: pageExport(exportStem, () => pageCount),
+  }
+  // The File menu (KitCommon CM-S1): Export…, Print… where the host prints, then Properties….
   const tabs: FrameTab[] = [fileTab(editor), ...TABS.map((item) => ({
     id: item.id,
     label: phrase(item.label),
@@ -2267,6 +2291,7 @@ export function App({ host, phrase }: { host: HostConnection; phrase: Phrases })
         onFit={fitPage}
         onFitWidth={() => zoomTo('width')}
         keyboardHome={pagesRegion}
+        exportOptions={exportOptions}
         commentOptions={commentOptions}
         findOptions={findOptions}
         frameKeys={frameKeys}

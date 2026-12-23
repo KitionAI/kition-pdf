@@ -1,7 +1,7 @@
 //! A clean session reads its file again, changed by another program, without losing its undo
 //! histories (kition-sdk `KitDocument::reconcile_reread`): the update the other program appended
 //! is written onto the KDM state as one import, and a later undo takes back only the session's own
-//! edit. A file written anew is not reconciled and leaves the session as it was.
+//! edit. A file written anew ends the histories: the session goes on with it, read afresh.
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
 
 use std::sync::Arc;
@@ -106,26 +106,56 @@ fn an_unchanged_reread_keeps_everything() {
     assert_eq!(notes(&mut live, 1), Vec::<String>::new());
 }
 
-/// A program that writes the file anew numbers its objects again: no update to apply onto the
-/// session, so the hook declines and the session is left exactly as it was (the host then
-/// refuses the reread rather than drop the history).
+/// `bytes` as a program that writes the file anew saves it: its objects have other numbers.
+fn written_anew(bytes: &[u8]) -> Vec<u8> {
+    let doc = kition_pdf_cos::Document::open(Arc::new(bytes.to_vec())).unwrap();
+    let rewritten = kition_pdf_cos::write_full(&doc, &kition_pdf_cos::SaveOptions::default()).unwrap();
+    assert!(!rewritten.starts_with(bytes));
+    rewritten
+}
+
+/// A program that writes the file anew numbers its objects again: there is no update to apply onto
+/// the session, so its histories end and it goes on with the file read afresh. An undo then brings
+/// nothing of the old file back.
 #[test]
-fn a_file_written_anew_is_not_reconciled() {
+fn a_file_written_anew_ends_the_histories_and_is_the_document() {
     let mut live = PdfDocument::open(NAME, &fixture()).unwrap();
     note(&mut live, 1, "mine");
     let saved = live.save(None).unwrap();
     live.mark_saved();
-    let version = live.version().unwrap();
-    let doc = kition_pdf_cos::Document::open(Arc::new(saved.clone())).unwrap();
-    let rewritten = kition_pdf_cos::write_full(&doc, &kition_pdf_cos::SaveOptions::default()).unwrap();
-    let fresh = PdfDocument::open(NAME, &rewritten).unwrap();
+    let mut other = PdfDocument::open(NAME, &saved).unwrap();
+    note(&mut other, 2, "theirs");
+    let rewritten = written_anew(&other.save(None).unwrap());
 
-    assert_eq!(live.reconcile_reread(&fresh), Ok(false));
-    assert_eq!(live.version().unwrap(), version);
-    assert_eq!(live.save(None).unwrap(), saved, "the session still holds its own file");
+    assert_eq!(live.reconcile_reread(&PdfDocument::open(NAME, &rewritten).unwrap()), Ok(true));
     assert!(!live.dirty());
+    assert!(!live.can_undo() && !live.can_redo(), "the steps on the old file are gone");
+    assert_eq!((notes(&mut live, 1), notes(&mut live, 2)), (vec!["mine".to_owned()], vec!["theirs".to_owned()]));
+    assert_eq!(live.save(None).unwrap(), rewritten, "the session holds the file as the other program wrote it");
+
+    note(&mut live, 2, "after");
+    let next = live.save(None).unwrap();
+    assert!(next.starts_with(&rewritten), "the next save appends to the new file");
     live.execute("edit.undo", json!({})).unwrap();
-    assert_eq!(notes(&mut live, 1), Vec::<String>::new());
+    assert_eq!(notes(&mut live, 2), ["theirs"], "undo takes back only what was done since");
+    assert!(!live.can_undo());
+}
+
+/// Unsaved edits are never dropped for a file another program wrote anew: the hook declines and
+/// the session stays as it was.
+#[test]
+fn a_file_written_anew_leaves_a_session_with_unsaved_edits_alone() {
+    let mut live = PdfDocument::open(NAME, &fixture()).unwrap();
+    note(&mut live, 1, "mine");
+    let saved = live.save(None).unwrap();
+    live.mark_saved();
+    note(&mut live, 2, "unsaved");
+    let version = live.version().unwrap();
+
+    assert_eq!(live.reconcile_reread(&PdfDocument::open(NAME, &written_anew(&saved)).unwrap()), Ok(false));
+    assert!(live.dirty());
+    assert_eq!(live.version().unwrap(), version);
+    assert_eq!(notes(&mut live, 2), ["unsaved"]);
 }
 
 /// An earlier revision of the file put back (a backup, a checkout) is an outside change like any

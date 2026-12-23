@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- File › Export… (Cmd+Shift+E) writes the pages as PNG or JPEG pictures, one file a page, the whole document's text, a Word document or a web page.
+- `kit.json` claims conformance level `agent-ready`: when another program writes the file anew while an agent's session has undo history, `pdf_inspect` answers the new file and says it changed (`changedOutside`), and the undo steps of the old file end. Every call was refused until then.
 - An agent exports the document: `pdf_export` (`file.export`) writes the pages as PNG or JPEG pictures (`pages`, `dpi`, `quality`), their text (`txt`), a Word document (`docx`) or a web page (`html`).
 - `pdf_inspect`'s preview takes a `target` (a page, a comment, a link, a form field or an item of page content, by its `id`, or a diagnostic's target), draws up to 2 pixels per point and up to 4096 pixels a side, and without a target draws the whole document. `file.render` is the command behind it and is no longer a step's (`page` and `doc` are gone).
 - `pdf_check` reports text cut off by its form field or text box (`pdf.text-overflow`) and added content outside its page (`pdf.content-off-page`).

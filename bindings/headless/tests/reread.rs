@@ -77,10 +77,11 @@ async fn rereads_in_a_row_keep_every_step() {
 }
 
 /// Another program that writes the file anew (not appending to it) leaves nothing the session's
-/// history can be stepped against: with history, the reread is refused (`file-conflict`) and
-/// the file stays as the other program wrote it; nothing is dropped silently.
+/// history can be stepped against: the next read answers the file as it is now and says it changed
+/// outside the agent's calls (`changedOutside`, KHP A56), the old undo steps are gone, and nothing
+/// is written over the other program's file until the agent writes.
 #[tokio::test(flavor = "multi_thread")]
-async fn a_rewrite_by_another_program_with_history_is_refused() {
+async fn a_rewrite_by_another_program_with_history_is_read_and_told() {
     let f = Fixture::new(2);
     f.ok("run", json!({ "steps": [step_on(&f, 1, "mine")] })).await;
     let at = std::fs::metadata(f.file()).unwrap().modified().unwrap();
@@ -91,8 +92,42 @@ async fn a_rewrite_by_another_program_with_history_is_refused() {
     std::fs::write(f.file(), &bytes).unwrap();
     std::fs::File::options().write(true).open(f.file()).unwrap().set_modified(at - std::time::Duration::from_secs(3600)).unwrap();
 
-    let refused = f.refused("inspect", json!({})).await;
-    assert!(refused.to_string().contains("cannot reconcile"), "{refused}");
+    let seen = f.ok("inspect", json!({})).await;
+    assert!(seen["changedOutside"].is_object(), "{seen}");
+    let (_, basis) = f.inspect().await;
+    let undone = f.call("run", json!({ "basis": basis, "steps": [{ "command": "edit.undo", "params": {} }] })).await;
+    assert_eq!(comment_on(&f, 1), ["mine"], "no step of the old file is taken back: {undone:?}");
     assert_eq!(std::fs::read(f.file()).unwrap(), bytes, "nothing was written");
+
+    // The agent goes on with the new file, and its own step on it is undone as any other.
+    let (_, basis) = f.inspect().await;
+    let ran = f.ok("run", json!({ "basis": basis, "steps": [step_on(&f, 2, "after")] })).await;
+    assert_eq!(comment_on(&f, 2), ["after"]);
+    f.ok("run", json!({ "basis": revision(&ran), "steps": [{ "command": "edit.undo", "params": {} }] })).await;
+    assert_eq!((comment_on(&f, 1), comment_on(&f, 2)), (vec!["mine".to_owned()], vec!["note 2".to_owned()]));
+    f.shutdown().await;
+}
+
+/// A write that names no `basis` is refused once after another program's rewrite, telling the
+/// agent the file changed (KHP A56); the same write then runs.
+#[tokio::test(flavor = "multi_thread")]
+async fn the_first_write_after_a_rewrite_is_refused_once() {
+    let f = Fixture::new(2);
+    f.ok("run", json!({ "steps": [step_on(&f, 1, "mine")] })).await;
+    let at = std::fs::metadata(f.file()).unwrap().modified().unwrap();
+    let mut doc = lopdf::Document::load_mem(&std::fs::read(f.file()).unwrap()).unwrap();
+    doc.renumber_objects_with(100);
+    let mut bytes = Vec::new();
+    doc.save_to(&mut bytes).unwrap();
+    std::fs::write(f.file(), &bytes).unwrap();
+    std::fs::File::options().write(true).open(f.file()).unwrap().set_modified(at - std::time::Duration::from_secs(3600)).unwrap();
+
+    f.inspect().await;
+    let write = json!({ "steps": [step_on(&f, 2, "mine too")] });
+    let refused = f.refused("run", write.clone()).await;
+    assert!(refused["changedOutside"].is_object() || refused.to_string().contains("changed"), "{refused}");
+    assert_eq!(std::fs::read(f.file()).unwrap(), bytes, "nothing was written");
+    f.ok("run", write).await;
+    assert_eq!((comment_on(&f, 1), comment_on(&f, 2)), (vec!["mine".to_owned()], vec!["mine too".to_owned()]));
     f.shutdown().await;
 }
