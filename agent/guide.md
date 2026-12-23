@@ -397,4 +397,6 @@ suggestion: run it only when it is what the person asked for. Every code the kit
   unless the person asks to remove the link or action.
 - `pdf.scripts-not-run` (info, once per document): the file holds scripts (JavaScript actions,
   document-level scripts or an XFA form's scripts). The kit never runs them and keeps them as
-  they are. Nothing to fix; a value a script would compute or check is not filled in by the kit.
+  they are. Nothing to fix; a value a script would compute or check is not filled in by the kit:
+  `form.listFields` names a field's such scripts in `unsupportedScripts`. A field's standard
+  format, range check or calculation (a sum of fields) is no such script: the kit performs it.

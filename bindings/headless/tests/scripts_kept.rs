@@ -227,3 +227,71 @@ fn field_scripts_never_run_and_standard_rules_are_performed_natively() {
     assert_eq!((get("total")["value"].clone(), get("sink")["value"].clone()), (json!(42.0), Value::Null));
     assert_eq!(held(&reopened.save(None).unwrap()), scripts_before);
 }
+
+/// A form whose only scripts are the standard rules the kit performs itself is not reported as
+/// holding scripts that do not run, whether its actions are written in the field or as objects of
+/// their own; one more script, or a rule with another action after it, is.
+#[test]
+fn a_form_with_standard_rules_alone_holds_no_script_that_is_not_run() {
+    const SUM: &str = "AFSimple_Calculate(\"SUM\", new Array (\"a\", \"b\"));";
+    let made = {
+        let mut doc = PdfDocument::create(FILE, 240, 300).unwrap();
+        for (name, y) in [("a", 20), ("b", 60), ("total", 100)] {
+            run(
+                &mut doc,
+                "form.addField",
+                json!({ "page": 1, "kind": "text", "frame": { "x": 20, "y": y, "width": 120, "height": 22 }, "name": name }),
+            );
+        }
+        doc.save(None).unwrap()
+    };
+    let form = |own_objects: bool, change: &dyn Fn(&mut Dictionary)| {
+        let mut pdf = lopdf::Document::load_mem(&made).unwrap();
+        let total = pdf
+            .objects
+            .iter()
+            .find(|(_, o)| o.as_dict().is_ok_and(|d| d.get(b"T").ok().and_then(|t| t.as_str().ok()) == Some(&b"total"[..])))
+            .map(|(id, _)| *id)
+            .unwrap();
+        let mut aa = Dictionary::new();
+        aa.set("C", script(SUM));
+        aa.set("F", script("AFNumber_Format(2, 0, 0, 0, \"$\", true);"));
+        aa.set("K", script("AFNumber_Keystroke(2, 0, 0, 0, \"$\", true);"));
+        aa.set("V", script("AFRange_Validate(true, 0, true, 100);"));
+        change(&mut aa);
+        let aa = if own_objects {
+            let mut apart = Dictionary::new();
+            for (key, action) in aa.iter() {
+                apart.set(key.clone(), Object::Reference(pdf.add_object(action.clone())));
+            }
+            Object::Reference(pdf.add_object(Object::Dictionary(apart)))
+        } else {
+            Object::Dictionary(aa)
+        };
+        pdf.get_dictionary_mut(total).unwrap().set("AA", aa);
+        let mut bytes = Vec::new();
+        pdf.save_to(&mut bytes).unwrap();
+        PdfDocument::open(FILE, &bytes).unwrap()
+    };
+    let reported = |doc: &PdfDocument| doc.check().iter().filter(|d| d.code == "pdf.scripts-not-run").count();
+    for own_objects in [false, true] {
+        let mut doc = form(own_objects, &|_| {});
+        assert_eq!(reported(&doc), 0, "{:?}", doc.check());
+        run(&mut doc, "form.fill", json!({ "values": { "a": "12", "b": "30" } }));
+        let fields = run(&mut doc, "form.listFields", json!({}));
+        let total = fields["fields"].as_array().unwrap().iter().find(|f| f["name"] == "total").cloned().unwrap();
+        assert_eq!(total["display"], "$42.00", "the kit performs the rules: {fields}");
+        let other = form(own_objects, &|aa| aa.set("V", script("event.rc = event.value > 3;")));
+        assert_eq!(reported(&other), 1, "a check of its own");
+        let lone = form(own_objects, &|aa| {
+            aa.remove(b"F");
+        });
+        assert_eq!(reported(&lone), 1, "a keystroke check without the format it goes with is not performed");
+        let followed = form(own_objects, &|aa| {
+            let mut sum = script(SUM);
+            sum.as_dict_mut().unwrap().set("Next", script("app.alert(1);"));
+            aa.set("C", sum);
+        });
+        assert_eq!(reported(&followed), 1, "an action after the sum");
+    }
+}

@@ -551,7 +551,9 @@ fn external_references(doc: &Document, found: &mut Found) {
 /// One informational finding when the document holds scripts of any kind: a JavaScript action
 /// (the open action, a link's, a button's, a field's format, keystroke, validate or calculate
 /// script, a page's), the document-level scripts (`/Names /JavaScript`), or an XFA form's
-/// scripts. Kition runs none of them and keeps them in the file as they are.
+/// scripts. Kition runs none of them and keeps them in the file as they are. A field's standard
+/// format, check or calculation is no such script: Kition performs what it says itself
+/// ([`kition_pdf_forms::performed_events`]).
 fn scripts(doc: &Document, found: &mut Found) {
     if holds_scripts(doc) {
         found.push(Diagnostic::new(
@@ -566,15 +568,19 @@ fn scripts(doc: &Document, found: &mut Found) {
 const MAX_XFA_BYTES: usize = 1 << 26;
 
 fn holds_scripts(doc: &Document) -> bool {
-    if doc.scan_objects().any(|(_, object)| script_in(&object, 0)) {
+    let form =
+        doc.root().and_then(|root| doc.get(root).as_dict().and_then(|catalog| catalog.get(b"AcroForm").cloned())).and_then(|form| doc.dict(&form));
+    let mut performed = Performed::default();
+    if form.is_some() {
+        for (_, object) in doc.scan_objects() {
+            performed.gather(doc, &object, 0);
+        }
+    }
+    if doc.scan_objects().any(|(at, object)| !performed.actions.contains(&at) && performed.other_script_in(doc, &object, Some(at), 0)) {
         return true;
     }
     // An XFA form's scripts are `<script>` elements of its template packet.
-    let xfa = doc
-        .root()
-        .and_then(|root| doc.get(root).as_dict().and_then(|catalog| catalog.get(b"AcroForm").cloned()))
-        .and_then(|form| doc.dict(&form))
-        .and_then(|form| form.get(b"XFA").cloned());
+    let xfa = form.and_then(|form| form.get(b"XFA").cloned());
     let Some(xfa) = xfa else { return false };
     let packets: Vec<Object> = match &*doc.resolve(&xfa) {
         Object::Array(items) => items.clone(),
@@ -586,22 +592,82 @@ fn holds_scripts(doc: &Document) -> bool {
     })
 }
 
-/// A JavaScript action, or the document-level scripts' name tree, in `object` or the dictionaries
-/// and arrays written inside it.
-fn script_in(object: &Object, depth: usize) -> bool {
-    if depth > MAX_DEPTH {
-        return false;
-    }
-    match object {
-        Object::Dict(dict) => {
-            dict.name(b"S") == Some(b"JavaScript".as_slice())
-                || dict.get(b"JS").is_some()
-                || dict.get(b"JavaScript").is_some()
-                || dict.iter().any(|(_, value)| script_in(value, depth + 1))
+/// The objects of a form's fields that hold only what Kition performs itself.
+#[derive(Default)]
+struct Performed {
+    /// Additional-actions dictionaries of fields that are objects of their own.
+    field_actions: HashSet<ObjRef>,
+    /// Actions that are objects of their own and whose script Kition performs.
+    actions: HashSet<ObjRef>,
+}
+
+impl Performed {
+    /// Notes the fields in `object` (a field or its widget, itself or written inside it).
+    fn gather(&mut self, doc: &Document, object: &Object, depth: usize) {
+        if depth > MAX_DEPTH {
+            return;
         }
-        Object::Array(items) => items.iter().any(|item| script_in(item, depth + 1)),
-        _ => false,
+        match object {
+            Object::Dict(dict) => {
+                if let Some(actions) = field_actions(dict)
+                    && let Some(aa) = doc.dict(actions)
+                {
+                    self.field_actions.extend(actions.as_ref());
+                    for event in kition_pdf_forms::performed_events(doc, &aa) {
+                        self.actions.extend(aa.get(event).and_then(Object::as_ref));
+                    }
+                }
+                for (_, value) in dict.iter() {
+                    self.gather(doc, value, depth + 1);
+                }
+            }
+            Object::Array(items) => {
+                for item in items {
+                    self.gather(doc, item, depth + 1);
+                }
+            }
+            _ => {}
+        }
     }
+
+    /// A JavaScript action, or the document-level scripts' name tree, in `object` (the object
+    /// `at`, or one written inside it), other than a field's that Kition performs.
+    fn other_script_in(&self, doc: &Document, object: &Object, at: Option<ObjRef>, depth: usize) -> bool {
+        if depth > MAX_DEPTH {
+            return false;
+        }
+        match object {
+            Object::Dict(dict) => {
+                if at.is_some_and(|at| self.field_actions.contains(&at)) {
+                    return self.other_event_in(doc, dict, depth);
+                }
+                let own = field_actions(dict).and_then(Object::as_dict);
+                dict.name(b"S") == Some(b"JavaScript".as_slice())
+                    || dict.get(b"JS").is_some()
+                    || dict.get(b"JavaScript").is_some()
+                    || own.is_some_and(|aa| self.other_event_in(doc, aa, depth + 1))
+                    || dict
+                        .iter()
+                        .filter(|(key, _)| own.is_none() || key.as_slice() != b"AA")
+                        .any(|(_, value)| self.other_script_in(doc, value, None, depth + 1))
+            }
+            Object::Array(items) => items.iter().any(|item| self.other_script_in(doc, item, None, depth + 1)),
+            _ => false,
+        }
+    }
+
+    /// A script of a field's additional actions `aa` that Kition does not perform.
+    fn other_event_in(&self, doc: &Document, aa: &Dict, depth: usize) -> bool {
+        let performed = kition_pdf_forms::performed_events(doc, aa);
+        aa.iter().filter(|(key, _)| !performed.contains(&key.as_slice())).any(|(_, value)| self.other_script_in(doc, value, None, depth + 1))
+    }
+}
+
+/// The additional actions of a form's field or of its widget (`dict`): a page's and the
+/// document's own are none.
+fn field_actions(dict: &Dict) -> Option<&Object> {
+    let field = dict.get(b"FT").is_some() || dict.get(b"T").is_some() || dict.name(b"Subtype") == Some(b"Widget".as_slice());
+    if field { dict.get(b"AA") } else { None }
 }
 
 /// What an action that names another file does.

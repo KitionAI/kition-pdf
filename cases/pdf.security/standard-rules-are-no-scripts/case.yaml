@@ -1,0 +1,14 @@
+format: 1
+id: pdf.security/standard-rules-are-no-scripts
+feature: pdf.security
+intent: >-
+  A form whose only scripts are the standard rules Kition PDF performs itself (a number format, its keystroke check, a range check, a sum of fields) is not reported as holding scripts that do not run, whether the actions are written in the field or as objects of their own. A script of its own in the same field, a keystroke check without the format it goes with, and an action after a standard rule are reported.
+layer: gate
+source: { kind: synthetic, from: bindings/headless/tests/scripts_kept.rs, license: owned }
+input: []
+steps:
+  - cargo-test: { package: kition-pdf, test: scripts_kept, filter: a_form_with_standard_rules_alone_holds_no_script_that_is_not_run }
+expected:
+  - actual: out:exit
+    compare: exit
+since: "2026-12-23"

@@ -1457,7 +1457,7 @@ const DESCRIPTIONS: &[(&str, &str)] = &[
     ("form.reset", "Reset fields to their default values: every field, or those whose names `fields` lists. Undoable."),
     (
         "form.addField",
-        "Add a form field on page (a page's id) at frame {x, y, width, height} (points from the top-left of the displayed page); answers the new field's id. kind: text, date, checkbox, radio, comboBox, listBox, button, image (a picture placeholder), signature. name defaults to the next free name (Text1, Check Box1, …). Radio buttons join the radio group named by group (a new group otherwise) with the export value export. Undoable.",
+        "Add a form field on page (a page's id) at frame {x, y, width, height} (points from the top-left of the displayed page); answers the new field's id. kind: text, checkbox, radio, comboBox, listBox, button, signature; a date is a text field with a date format (form.setProps' `format`). name defaults to the next free name (Text1, Check Box1, …). Radio buttons join the radio group named by group (a new group otherwise) with the export value export. Undoable.",
     ),
     ("form.deleteField", "Delete the form field with this id and all its widgets. Undoable."),
     (

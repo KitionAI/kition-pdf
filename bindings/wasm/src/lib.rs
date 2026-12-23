@@ -118,7 +118,8 @@ fn navigation_name(navigation: kition_pdf_engine::Navigation) -> &'static str {
     }
 }
 
-/// The menu of a tool ([`MENUS`]); `edit.batch` is in none.
+/// The menu of a tool ([`MENUS`]); `edit.batch` is in none, nor is text recognition where its
+/// models are not (a web build never has them), so nobody is offered what always fails.
 fn menu_of(tool: &str) -> Option<&'static str> {
     // `edit.batch` is how the editor (and an agent) makes several edits one step, not a command
     // a person runs from a menu.
@@ -126,6 +127,9 @@ fn menu_of(tool: &str) -> Option<&'static str> {
         return None;
     }
     let namespace = tool.split(['.', '_']).next()?;
+    if namespace == "ocr" && !kition_pdf_engine::ocr::available() {
+        return None;
+    }
     MENUS.iter().find(|(prefix, _)| *prefix == namespace).map(|(_, menu)| *menu)
 }
 

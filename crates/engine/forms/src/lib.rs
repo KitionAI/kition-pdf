@@ -408,6 +408,26 @@ fn script(doc: &Document, action: &Object) -> Option<String> {
     }
 }
 
+/// The events of a field's additional actions `aa` whose script Kition performs itself: its
+/// format (`F`), keystroke (`K`), validation (`V`) and calculation (`C`), each only when the whole
+/// script is one of the standard calls (`af`) and no other action follows it (`/Next`). An empty
+/// script does nothing and counts as performed.
+pub fn performed_events(doc: &Document, aa: &Dict) -> Vec<&'static [u8]> {
+    let js = |event: &[u8]| aa.get(event).and_then(|action| script(doc, action));
+    let format = js(b"F");
+    let is_performed = |event: &[u8], js: &str| {
+        js.trim().is_empty()
+            || match event {
+                b"F" => af::parse_format(js).is_some(),
+                b"K" => af::keystroke_is_performed(js, format.as_deref()),
+                b"V" => af::parse_validate(js).is_some(),
+                _ => af::parse_calculate(js).is_some(),
+            }
+    };
+    let alone = |event: &[u8]| aa.get(event).and_then(|action| doc.dict(action)).is_some_and(|action| action.get(b"Next").is_none());
+    [&b"F"[..], b"K", b"V", b"C"].into_iter().filter(|event| alone(event) && js(event).is_some_and(|js| is_performed(event, &js))).collect()
+}
+
 /// A field's format/keystroke, validate and calculate scripts (field dictionary, or its only
 /// widget's when the field has none).
 fn actions_of(doc: &Document, d: &Dict, widgets: &[ObjRef]) -> af::Actions {

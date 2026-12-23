@@ -369,6 +369,25 @@ pub fn parse_format(js: &str) -> Option<Format> {
     None
 }
 
+/// The keystroke calls that go with a format: they check what is typed against it, as the format
+/// itself is performed here.
+const KEYSTROKES: [&str; 7] = [
+    "AFNumber_Keystroke",
+    "AFPercent_Keystroke",
+    "AFDate_KeystrokeEx",
+    "AFDate_Keystroke",
+    "AFTime_KeystrokeEx",
+    "AFTime_Keystroke",
+    "AFSpecial_Keystroke",
+];
+
+/// Whether the keystroke script `js` is performed beside the format script `format`: a mask, or
+/// the standard check of a format performed here.
+pub fn keystroke_is_performed(js: &str, format: Option<&str>) -> bool {
+    matches!(parse_format(js), Some(Format::Mask(_)))
+        || (format.is_some_and(|format| parse_format(format).is_some()) && KEYSTROKES.iter().any(|name| call(js, name).is_some()))
+}
+
 pub fn parse_validate(js: &str) -> Option<Validate> {
     let args = call(js, "AFRange_Validate")?;
     let flag = |i: usize| args.get(i).is_some_and(Arg::truthy);

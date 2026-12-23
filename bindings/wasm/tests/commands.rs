@@ -64,6 +64,28 @@ fn every_command_is_described_and_every_read_command_declares_its_output() {
     }
 }
 
+/// Text recognition needs models the packages do not hold: without them no menu offers it, and
+/// with them (a source build that fetched them) it is under Tools.
+#[test]
+fn text_recognition_is_in_a_menu_only_where_it_works() {
+    let mut doc = basic();
+    let available = doc.execute("ocr.status", serde_json::json!({})).unwrap()["available"].as_bool().unwrap();
+    let recognition: Vec<_> = doc.commands().into_iter().filter(|command| command.id.starts_with("ocr.")).collect();
+    assert_eq!(recognition.len(), 2, "ocr.recognize and ocr.status");
+    assert!(recognition.iter().all(|command| command.menu.is_some() == available), "{recognition:?}");
+}
+
+/// The kinds of field `form.addField` names to an agent are those it takes.
+#[test]
+fn the_field_kinds_an_agent_reads_are_the_ones_it_may_give() {
+    let commands = basic().agent_commands();
+    let add = commands.iter().find(|command| command.id == "form.addField").unwrap();
+    let kinds = add.schema.as_ref().unwrap()["kind"]["enum"].as_array().unwrap().clone();
+    let (_, text) = add.description.split_once("kind: ").unwrap();
+    let (named, _) = text.split_once(';').unwrap();
+    assert_eq!(named.split(", ").map(|kind| serde_json::json!(kind)).collect::<Vec<_>>(), kinds, "{}", add.description);
+}
+
 /// `KITION_DUMP_COMMANDS=<file>`: writes the command list and what each read command answers on
 /// `basic.pdf` with no parameters, for writing descriptions and output schemas.
 #[test]

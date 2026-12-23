@@ -291,7 +291,7 @@ Defaults the engine states in its schemas (other defaults are named in the param
   - `values` object, required, Field name → value, of the field's valueKind.
 - `form.reset` (writes): Reset fields to their default values: every field, or those whose names `fields` lists. Undoable.
   - `fields` string[]
-- `form.addField` (writes): Add a form field on page (a page's id) at frame {x, y, width, height} (points from the top-left of the displayed page); answers the new field's id. kind: text, date, checkbox, radio, comboBox, listBox, button, image (a picture placeholder), signature. name defaults to the next free name (Text1, Check Box1, …). Radio buttons join the radio group named by group (a new group otherwise) with the export value export. Undoable.
+- `form.addField` (writes): Add a form field on page (a page's id) at frame {x, y, width, height} (points from the top-left of the displayed page); answers the new field's id. kind: text, checkbox, radio, comboBox, listBox, button, signature; a date is a text field with a date format (form.setProps' `format`). name defaults to the next free name (Text1, Check Box1, …). Radio buttons join the radio group named by group (a new group otherwise) with the export value export. Undoable.
   - `caption` string, Button label.
   - `editable` boolean, Combo box accepts typed text.
   - `export` string, Radio button export value (default Choice1).
@@ -547,7 +547,7 @@ Defaults the engine states in its schemas (other defaults are named in the param
   - `language` string, one of `en`, Document language (default en).
   - `pages` string[], The pages to recognise (default: all). (minItems 1): page ids ("page:…"), as pdf_inspect lists the pages.
   - `skipTextPages` boolean, Leave pages that already contain text alone (default true).
-- `ocr.status` (reads): Whether text recognition is available (its models are installed: release packages include them; a source build fetches them with `cargo xtask models`; KITION_PDF_MODELS overrides), where it looks for them, and the languages it reads. No parameters.
+- `ocr.status` (reads): Whether text recognition is available (its models are installed: the packages do not include them; a source build fetches them with `cargo xtask models`; KITION_PDF_MODELS overrides), where it looks for them, and the languages it reads. No parameters.
 
 ### Edit
 
