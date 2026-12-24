@@ -679,7 +679,7 @@ pub fn tools() -> Vec<ToolDef> {
         t(
             "page.addText",
             "Add text to a page",
-            "Add text as page content (not a comment). Place it with at [x, y] (top-left, points from the top-left of the displayed page) and width (wrap width, default 200), or frame. Newlines start new lines; long lines wrap. Style: fontFamily helvetica/times/courier or a document font's family (kition-fonts, or one the host added, such as Lora), fontSize, bold, italic, color ({\"rgb\": \"#RRGGBB\"}), align left/center/right. Characters the standard fonts lack (Chinese, Japanese) are drawn from a document font that has them; the standard families are drawn from Arimo, Tinos and Cousine when the host added them, so the page embeds every font it uses. It stays editable with content.set. Undoable.",
+            "Add text as page content (not a comment). Place it with at [x, y] (top-left, points from the top-left of the displayed page) and width (wrap width, default 200), or frame. Newlines start new lines; long lines wrap. Style: fontFamily helvetica/times/courier a document font's family (kition-fonts, or one the host added, such as Lora) or a font installed on this computer, fontSize, bold, italic, color ({\"rgb\": \"#RRGGBB\"}), align left/center/right. Characters the standard fonts lack (Chinese, Japanese) are drawn from a document font that has them; the standard families are drawn from Arimo, Tinos and Cousine when the host added them, so the page embeds every font it uses. It stays editable with content.set. Undoable.",
         )
         .cmd("edit.text")
         .with(schema(
@@ -688,7 +688,7 @@ pub fn tools() -> Vec<ToolDef> {
                 "at": { "type": "array", "items": { "type": "number" }, "unit": "pt", "minItems": 2, "maxItems": 2 },
                 "width": { "type": "number", "unit": "pt", "exclusiveMinimum": 0 },
                 "frame": rect_param("The text box."),
-                "fontFamily": { "type": "string", "description": "helvetica, times, courier, or a document font's family name." }, "fontSize": { "type": "number", "unit": "pt", "minimum": 1, "maximum": 500 },
+                "fontFamily": { "type": "string", "description": "helvetica, times, courier, a document font's family name, or a font installed on this computer by any of its names." }, "fontSize": { "type": "number", "unit": "pt", "minimum": 1, "maximum": 500 },
                 "bold": { "type": "boolean" }, "italic": { "type": "boolean" }, "color": rgb_color(),
                 "align": { "type": "string", "enum": ["left", "center", "right", "justify"] },
             }),
@@ -709,7 +709,7 @@ pub fn tools() -> Vec<ToolDef> {
                 json!({
                     "doc": doc(), "page": { "type": "integer", "minimum": 1 }, "index": { "type": "integer", "minimum": 1 },
                     "frame": rect_param("Move/resize the item."), "text": { "type": "string" },
-                    "fontFamily": { "type": "string", "description": "helvetica, times, courier, or a document font's family name." }, "fontSize": { "type": "number", "unit": "pt", "minimum": 1, "maximum": 500 },
+                    "fontFamily": { "type": "string", "description": "helvetica, times, courier, a document font's family name, or a font installed on this computer by any of its names." }, "fontSize": { "type": "number", "unit": "pt", "minimum": 1, "maximum": 500 },
                     "bold": { "type": "boolean" }, "italic": { "type": "boolean" }, "color": rgb_color(),
                     "align": { "type": "string", "enum": ["left", "center", "right", "justify"] },
                     "rotation": { "type": "integer", "unit": "deg", "enum": [0, 90, 180, 270], "description": "How far the image is turned, clockwise, as content.list reads it." }, "flipH": { "type": "boolean", "description": "Whether the image is mirrored left to right, as content.list reads it." }, "flipV": { "type": "boolean", "description": "Whether the image is mirrored top to bottom, as content.list reads it." },

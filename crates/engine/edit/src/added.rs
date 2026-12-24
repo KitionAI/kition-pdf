@@ -884,7 +884,7 @@ fn draw_outlined(doc: &mut Document, t: &AddedText, standard: &str, taken: &Dict
     for (i, f) in faces.iter().enumerate() {
         for c in &f.chars {
             let glyph = f.face.glyph(*c).map_err(|e| match e {
-                GlyphError::TooComplex => EditError::Invalid(format!("the glyph of \"{c}\" in {} is too complex", f.face.face.family)),
+                GlyphError::TooComplex => EditError::Invalid(format!("the glyph of \"{c}\" in {} is too complex", f.face.family)),
                 _ => crate::undrawable(*c),
             })?;
             glyphs.insert((i, *c), glyph);

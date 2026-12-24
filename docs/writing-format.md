@@ -169,7 +169,7 @@ Defaults the engine states in its schemas (other defaults are named in the param
   - `crop` object, Images: the share of the picture trimmed from each side {left, top, right, bottom}, from 0 to under 0.5, as the picture is upright.
   - `flipH` boolean, Whether the image is mirrored left to right, as content.list reads it.
   - `flipV` boolean, Whether the image is mirrored top to bottom, as content.list reads it.
-  - `fontFamily` string, helvetica, times, courier, or a document font's family name.
+  - `fontFamily` string, helvetica, times, courier, a document font's family name, or a font installed on this computer by any of its names.
   - `fontSize` number, (maximum 500, minimum 1)
   - `frame` object, Move/resize the item. {x, y, width, height} in points from the top-left of the displayed page (y down).
   - `id` string, required, The added item's id ("content:…"), as content.list gives it.
@@ -239,12 +239,12 @@ Defaults the engine states in its schemas (other defaults are named in the param
   - `start` integer, Number of the first page in the range (default 1). (minimum 1)
   - `style` string, one of `decimal` | `upperRoman` | `lowerRoman` | `upperAlpha` | `lowerAlpha` | `none`, Numbering style (default decimal; none = prefix only).
   - `to` string, required, The last page labelled: a page's id ("page:…"), as pdf_inspect lists the pages.
-- `page.addText` (writes): Add text as page content (not a comment) on page (a page's id): at [x, y] (top-left, points from the top-left of the displayed page) with width (wrap width, default 200), or frame. Newlines start new lines; long lines wrap. Style: fontFamily helvetica/times/courier or a document font's family, fontSize, bold, italic, color, align left/center/right. Answers the new item's id, which content.set takes. Undoable.
+- `page.addText` (writes): Add text as page content (not a comment) on page (a page's id): at [x, y] (top-left, points from the top-left of the displayed page) with width (wrap width, default 200), or frame. Newlines start new lines; long lines wrap. Style: fontFamily helvetica/times/courier, a document font's family or a font installed on this computer, fontSize, bold, italic, color, align left/center/right. Answers the new item's id, which content.set takes. Undoable.
   - `align` string, one of `left` | `center` | `right` | `justify`
   - `at` number[], (maxItems 2, minItems 2)
   - `bold` boolean
   - `color` object, {"rgb": "#RRGGBB"}.
-  - `fontFamily` string, helvetica, times, courier, or a document font's family name.
+  - `fontFamily` string, helvetica, times, courier, a document font's family name, or a font installed on this computer by any of its names.
   - `fontSize` number, (maximum 500, minimum 1)
   - `frame` object, The text box. {x, y, width, height} in points from the top-left of the displayed page (y down).
   - `italic` boolean

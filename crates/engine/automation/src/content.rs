@@ -20,6 +20,11 @@ fn to_view(r: [f64; 4], ph: f64) -> [f64; 4] {
     [r[0], ph - r[3], r[2], ph - r[1]]
 }
 
+/// Whether the host lent a font of the family `name`.
+fn lent(name: &str) -> bool {
+    kition_pdf_fonts::lent_fonts().find(name, 400, false).is_some()
+}
+
 /// Apply the style arguments to `t`.
 fn style(a: &Args, t: &mut AddedText) -> Result<()> {
     if let Some(s) = a.opt_num("fontSize")? {
@@ -37,16 +42,27 @@ fn style(a: &Args, t: &mut AddedText) -> Result<()> {
                 t.family = family;
                 t.face = None;
             }
-            // A document face (kition-fonts, or one the host added) by its family name.
+            // A document face (kition-fonts, or one the host added) by its family name, or one the
+            // host lent by any of its names: the name given is kept, which the host knows it by.
+            None if lent(f) => t.face = Some(f.trim().to_owned()),
             None => match kition_pdf_fonts::document_font(f, false, false) {
-                Some(face) => t.face = Some(face.face.family.to_owned()),
+                Some(face) => t.face = Some(face.family.to_owned()),
                 None => {
                     let mut known: Vec<&str> = kition_pdf_fonts::document_fonts().iter().map(|face| face.family).collect();
                     known.dedup();
-                    return Err(bad(format!(
-                        "fontFamily: unknown font family {f:?}; use one of helvetica, times, courier{}",
-                        known.iter().map(|k| format!(", {k}")).collect::<String>()
-                    )));
+                    let known: String = known.iter().map(|k| format!(", {k}")).collect();
+                    let fonts = kition_pdf_fonts::lent_fonts();
+                    return Err(bad(if fonts.can_lend(f) {
+                        format!(
+                            "fontFamily: the font {f:?} is installed but could not be read; call again, or use one of helvetica, times, courier{known}"
+                        )
+                    } else if fonts.lendable().is_empty() {
+                        format!("fontFamily: unknown font family {f:?}; use one of helvetica, times, courier{known}")
+                    } else {
+                        format!(
+                            "fontFamily: unknown font family {f:?}; use one of helvetica, times, courier{known}, or a font installed on this computer"
+                        )
+                    }));
                 }
             },
         }

@@ -11,7 +11,11 @@ workspace = true
 
 [dependencies]
 kition-pdf-cos = { workspace = true }
+kition-fontbook = { workspace = true }
 # Glyph outlines of the bundled script font (typed signatures).
 skrifa = "0.44"
 # Arabic shaping for text written into PDFs, on the same read-fonts as skrifa.
 harfrust = "0.12"
+
+[dev-dependencies]
+kition-fontbook = { workspace = true, features = ["testing"] }

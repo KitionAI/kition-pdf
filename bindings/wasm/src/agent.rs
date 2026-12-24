@@ -1475,7 +1475,7 @@ const DESCRIPTIONS: &[(&str, &str)] = &[
     ("content.delete", "Delete the added item with this id (from content.list). Undoable."),
     (
         "page.addText",
-        "Add text as page content (not a comment) on page (a page's id): at [x, y] (top-left, points from the top-left of the displayed page) with width (wrap width, default 200), or frame. Newlines start new lines; long lines wrap. Style: fontFamily helvetica/times/courier or a document font's family, fontSize, bold, italic, color, align left/center/right. Answers the new item's id, which content.set takes. Undoable.",
+        "Add text as page content (not a comment) on page (a page's id): at [x, y] (top-left, points from the top-left of the displayed page) with width (wrap width, default 200), or frame. Newlines start new lines; long lines wrap. Style: fontFamily helvetica/times/courier, a document font's family or a font installed on this computer, fontSize, bold, italic, color, align left/center/right. Answers the new item's id, which content.set takes. Undoable.",
     ),
     (
         "object.list",

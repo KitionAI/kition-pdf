@@ -16,6 +16,8 @@ publish = false
 kition-headless = { git = "https://github.com/KitionAI/kition-sdk", rev = "54616e1fa5b48f352e8de40fcd55efb93f49b19e" }
 kition-kit-server = { git = "https://github.com/KitionAI/kition-sdk", rev = "54616e1fa5b48f352e8de40fcd55efb93f49b19e" }
 kition-kit = { git = "https://github.com/KitionAI/kition-sdk", rev = "54616e1fa5b48f352e8de40fcd55efb93f49b19e" }
+# The fonts the host lends (engine contract E9b).
+kition-fontbook = { git = "https://github.com/KitionAI/kition-sdk", rev = "54616e1fa5b48f352e8de40fcd55efb93f49b19e" }
 kition-media-isobmff = { git = "https://github.com/KitionAI/kition-sdk", rev = "54616e1fa5b48f352e8de40fcd55efb93f49b19e" }
 # A host of kit processes (`HeadlessKit`), for the `file.identity` tests.
 kition-kit-host = { git = "https://github.com/KitionAI/kition-sdk", rev = "54616e1fa5b48f352e8de40fcd55efb93f49b19e" }

@@ -14,6 +14,9 @@ kition-pdf-kit = { path = "../wasm" }
 kition-headless = { workspace = true }
 
 [dev-dependencies]
+# lent_fonts.rs: the fonts its host has installed.
+kition-fontbook = { workspace = true, features = ["testing"] }
+tempfile = "3"
 # kdm_state.rs, viewer.rs, workspace_only.rs, document_text.rs: the KDM state and the server's types.
 kdm-model = { workspace = true }
 kition-kit-server = { workspace = true }

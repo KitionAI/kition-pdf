@@ -62,7 +62,7 @@ pub fn type3_font<'a>(doc: &mut Document, face: &DocumentFace, chars: &[char], g
     }
     cmap.push_str("endcmap\nCMapName currentdict /CMap defineresource pop\nend\nend\n");
     let cmap = doc.add(Object::Stream(Stream::flate(Dict::new(), cmap.as_bytes())));
-    let family = face.face.family;
+    let family = face.family;
     let mut descriptor = Dict::new();
     descriptor.set(b"Type".to_vec(), Object::name("FontDescriptor"));
     descriptor.set(b"FontName".to_vec(), Object::name(&face.font_name()));

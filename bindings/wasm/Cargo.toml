@@ -18,6 +18,7 @@ cache-diagnostics = []
 
 [dependencies]
 kition-kit = { workspace = true, features = ["session"] }
+kition-fontbook = { workspace = true }
 kdm-model = { workspace = true }
 kition-pdf-cos = { workspace = true }
 kition-pdf-engine = { workspace = true }
@@ -33,6 +34,7 @@ serde = { workspace = true }
 serde_json = { workspace = true }
 
 [dev-dependencies]
+kition-fontbook = { workspace = true, features = ["testing"] }
 # An independent decoder for the tests that search saved bytes, compressed streams included
 # (tests/deleted_comments.rs).
 flate2 = { workspace = true }

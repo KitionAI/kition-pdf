@@ -16,7 +16,7 @@ pub mod pdf;
 mod script;
 mod type3;
 pub use arabic::{ShapedCluster, arabic_glyph, arabic_has, shape_arabic};
-pub use document::{DocumentFace, add_document_font, breaks_around, document_font, document_fonts, face_for, is_japanese, metric_face};
+pub use document::{DocumentFace, add_document_font, breaks_around, document_font, document_fonts, face_for, is_japanese, lent_fonts, metric_face};
 pub use kition_fonts::{
     KITION_FONTS, KITION_FONTS_DIR_SET, KitionFont, SHIPPORI_MINCHO, TestFace, check_test_faces, document_arabic_font, document_japanese_font,
     document_japanese_font_for_style, document_japanese_fonts_for_style, ui_arabic_fonts, ui_chinese_fonts, ui_cjk_fonts, ui_japanese_fonts,

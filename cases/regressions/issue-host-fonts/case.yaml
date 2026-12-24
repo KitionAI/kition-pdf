@@ -1,0 +1,24 @@
+format: 1
+id: regressions/issue-host-fonts
+feature: pdf.content
+intent: >-
+  PDF refused every font but its own in page.addText: it never asked its host for one (engine contract
+  E9b). A font installed where the host runs is now lent before the command runs, found by its Chinese
+  name and out of a collection, and the page carries the glyphs it shows and their text. A style the
+  family has no face of is made from the one it has, a lent font draws only text that names it, and a
+  font the host has but could not lend is said to be so.
+layer: unit
+source:
+  kind: synthetic
+  from: kition-sdk issue 16
+  license: owned
+input: []
+steps:
+  - cargo-test: { package: "kition-pdf", test: "lent_fonts" }
+  - cargo-test: { package: "kition-pdf-kit", test: "lent_fonts" }
+  - cargo-test: { package: "kition-pdf-fonts", filter: "document::tests::" }
+expected:
+  - actual: exit
+    compare: exit
+    value: 0
+since: "2026-12-24"

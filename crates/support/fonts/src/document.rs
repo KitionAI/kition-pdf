@@ -1,10 +1,13 @@
 //! The faces text written into PDFs can be drawn from: the kition-fonts faces built in
-//! ([`crate::KITION_FONTS`]) and the faces a host adds at run time ([`add_document_font`], Kition
-//! platform E9), as a web build has none built in. Text drawn from a face is written as Type 3
-//! glyphs from its outlines, so the page carries every shape it shows.
+//! ([`crate::KITION_FONTS`]), the faces a host adds at run time ([`add_document_font`], Kition
+//! platform E9), as a web build has none built in, and the faces it lends out of the fonts
+//! installed where it runs ([`lent_fonts`], E9b), which draw only text that names their family.
+//! Text drawn from a face is written as Type 3 glyphs from its outlines, so the page carries every
+//! shape it shows and no font file, whatever the font's licence says of embedding.
 
 use std::sync::RwLock;
 
+use kition_fontbook::Fontbook;
 use skrifa::instance::{Location, LocationRef, Size};
 use skrifa::string::StringId;
 use skrifa::{FontRef, MetadataProvider};
@@ -16,29 +19,73 @@ use crate::{GlyphError, GlyphOutline, KITION_FONTS, KitionFont};
 /// adds a handful once, before documents open).
 static ADDED: RwLock<Vec<&'static KitionFont>> = RwLock::new(Vec::new());
 
-/// A face to draw with, and the weight to set a variable face at (`None`: its default).
+static LENT: Fontbook = Fontbook::new();
+
+/// The fonts the host lends (engine contract E9b): the faces it lent, and the families it can lend.
+pub fn lent_fonts() -> &'static Fontbook {
+    &LENT
+}
+
+/// How far a face without a bold one of its family is drawn twice, for bold: in em.
+const EMBOLDEN: f64 = 0.03;
+/// How far a face without an italic one of its family leans, for italic: right per unit up.
+const SLANT: f64 = 0.2;
+
+/// A face to draw with, and how: the weight to set a variable face at (`None`: its default), and
+/// the bold and the italic a lent family has no face of.
 #[derive(Clone, Copy)]
 pub struct DocumentFace {
-    pub face: &'static KitionFont,
+    pub family: &'static str,
+    style: &'static str,
+    bytes: &'static [u8],
+    /// The face's index in `bytes`: 0 unless it is a collection.
+    index: u32,
     pub weight: Option<f32>,
+    embolden: bool,
+    slant: bool,
 }
 
 impl std::fmt::Debug for DocumentFace {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("DocumentFace").field("family", &self.face.family).field("style", &self.face.style).field("weight", &self.weight).finish()
+        f.debug_struct("DocumentFace").field("family", &self.family).field("style", &self.style).field("weight", &self.weight).finish()
     }
 }
 
 impl PartialEq for DocumentFace {
     fn eq(&self, other: &Self) -> bool {
-        std::ptr::eq(self.face, other.face) && self.weight.map(f32::to_bits) == other.weight.map(f32::to_bits)
+        std::ptr::eq(self.bytes, other.bytes)
+            && (self.index, self.embolden, self.slant) == (other.index, other.embolden, other.slant)
+            && self.weight.map(f32::to_bits) == other.weight.map(f32::to_bits)
     }
 }
 
 impl DocumentFace {
+    /// A face built in or added, as it is but for its weight.
+    fn shipped(face: &'static KitionFont, weight: Option<f32>) -> Self {
+        Self { family: face.family, style: face.style, bytes: face.bytes, index: 0, weight, embolden: false, slant: false }
+    }
+
+    /// The lent face for the family `name` (in any of its names) in that style.
+    fn lent(name: &str, bold: bool, italic: bool) -> Option<Self> {
+        let found = LENT.find(name, if bold { 700 } else { 400 }, italic)?;
+        Some(Self {
+            family: found.face.family(),
+            style: found.face.style(),
+            bytes: found.face.data(),
+            index: found.face.index(),
+            weight: found.weight.map(f32::from),
+            embolden: found.embolden,
+            slant: found.slant,
+        })
+    }
+
+    fn font(&self) -> Option<FontRef<'static>> {
+        FontRef::from_index(self.bytes, self.index).ok()
+    }
+
     /// Whether the face has a glyph for `c`.
     pub fn covers(&self, c: char) -> bool {
-        FontRef::new(self.face.bytes).is_ok_and(|font| font.charmap().map(c).is_some())
+        self.font().is_some_and(|font| font.charmap().map(c).is_some())
     }
 
     fn location(&self, font: &FontRef<'_>) -> Location {
@@ -50,7 +97,7 @@ impl DocumentFace {
 
     /// The advance of `c` in em, if the face has it.
     pub fn advance(&self, c: char) -> Option<f64> {
-        let font = FontRef::new(self.face.bytes).ok()?;
+        let font = self.font()?;
         let gid = font.charmap().map(c)?;
         let location = self.location(&font);
         let upem = f64::from(font.metrics(Size::unscaled(), LocationRef::from(&location)).units_per_em.max(1));
@@ -58,22 +105,42 @@ impl DocumentFace {
         Some(f64::from(advance) / upem).filter(|w| w.is_finite() && *w >= 0.0)
     }
 
-    /// The outline of `c` in em (y up), with its advance.
+    /// The outline of `c` in em (y up), with its advance: leaning for an italic and drawn twice
+    /// for a bold its family has no face of.
     pub fn glyph(&self, c: char) -> Result<GlyphOutline, GlyphError> {
-        let font = FontRef::new(self.face.bytes).map_err(|_| GlyphError::Missing)?;
+        let font = self.font().ok_or(GlyphError::Missing)?;
         let gid = font.charmap().map(c).ok_or(GlyphError::Missing)?;
         let width = self.advance(c).ok_or(GlyphError::Missing)?;
         let location = self.location(&font);
-        bounded_outline_at(&font, gid, width, LocationRef::from(&location))
+        let mut outline = bounded_outline_at(&font, gid, width, LocationRef::from(&location))?;
+        if outline.contours.is_empty() {
+            return Ok(outline);
+        }
+        if self.slant {
+            for point in outline.contours.iter_mut().flatten() {
+                point[0] += point[1] * SLANT;
+            }
+        }
+        if self.embolden {
+            // The glyph and itself a little to the right, filled as one shape.
+            let shifted: Vec<Vec<[f64; 2]>> =
+                outline.contours.iter().map(|contour| contour.iter().map(|p| [p[0] + EMBOLDEN, p[1]]).collect()).collect();
+            outline.contours.extend(shifted);
+        }
+        if self.slant || self.embolden {
+            let x = || outline.contours.iter().flatten().map(|p| p[0]);
+            (outline.bbox[0], outline.bbox[2]) = (x().fold(f64::INFINITY, f64::min), x().fold(f64::NEG_INFINITY, f64::max));
+        }
+        Ok(outline)
     }
 
     /// A PostScript-style name for the face: its family and style without spaces.
     pub fn font_name(&self) -> String {
         let style = match self.weight {
             Some(weight) if weight >= 600.0 => "Bold",
-            _ => self.face.style,
+            _ => self.style,
         };
-        format!("{}-{}", self.face.family, style).replace(' ', "")
+        format!("{}-{}", self.family, style).replace(' ', "")
     }
 }
 
@@ -136,10 +203,15 @@ fn is_variable(face: &KitionFont) -> bool {
     FontRef::new(face.bytes).is_ok_and(|font| font.axes().iter().any(|axis| axis.tag() == skrifa::Tag::new(b"wght")))
 }
 
-/// The document face of `family` (case ignored) for the style: the face of that style, else a
-/// variable face set at weight 700 for bold, else the family's regular face. `None` when no
-/// document face has the family.
+/// The document face of `family` (case ignored) for the style: one the host lent under any of the
+/// family's names, else the face of that style, else a variable face set at weight 700 for bold,
+/// else the family's regular face. `None` when no document face has the family.
 pub fn document_font(family: &str, bold: bool, italic: bool) -> Option<DocumentFace> {
+    DocumentFace::lent(family, bold, italic).or_else(|| shipped_font(family, bold, italic))
+}
+
+/// [`document_font`] among the faces built in and added.
+fn shipped_font(family: &str, bold: bool, italic: bool) -> Option<DocumentFace> {
     let faces: Vec<&'static KitionFont> = document_fonts().into_iter().filter(|f| f.family.eq_ignore_ascii_case(family)).collect();
     let styled = |name: &str| faces.iter().copied().find(|f| f.style.eq_ignore_ascii_case(name));
     let wanted = match (bold, italic) {
@@ -149,11 +221,11 @@ pub fn document_font(family: &str, bold: bool, italic: bool) -> Option<DocumentF
         (false, false) => "Regular",
     };
     if let Some(face) = styled(wanted) {
-        return Some(DocumentFace { face, weight: None });
+        return Some(DocumentFace::shipped(face, None));
     }
     let base = if italic { styled("Italic").or_else(|| styled("Regular")) } else { styled("Regular") }.or_else(|| faces.first().copied())?;
     let weight = (bold && is_variable(base)).then_some(700.0);
-    Some(DocumentFace { face: base, weight })
+    Some(DocumentFace::shipped(base, weight))
 }
 
 /// The face that stands in for a standard-14 family (`Helvetica`, `Times` or `Courier`) when the
@@ -165,7 +237,7 @@ pub fn metric_face(standard: &str, bold: bool, italic: bool) -> Option<DocumentF
         "Courier" => "Cousine",
         _ => return None,
     };
-    document_font(family, bold, italic)
+    shipped_font(family, bold, italic)
 }
 
 /// East Asian wide characters (the CJK faces' own).
@@ -188,9 +260,10 @@ pub fn is_japanese(text: &str) -> bool {
 /// a Chinese, Japanese or Korean face first, then any face, in [`document_fonts`] order. A
 /// built-in Japanese face draws only Japanese text: other text takes its Han characters from the
 /// faces the host adds (its Chinese font), so Chinese is never drawn in Japanese glyph forms.
+/// Never a lent face: what a page shows must not depend on what another document asked for.
 pub fn face_for(c: char, japanese: bool) -> Option<DocumentFace> {
     let added = ADDED.read().unwrap_or_else(std::sync::PoisonError::into_inner).clone();
-    candidates(KITION_FONTS, &added, wide(c), japanese).into_iter().map(|face| DocumentFace { face, weight: None }).find(|face| face.covers(c))
+    candidates(KITION_FONTS, &added, wide(c), japanese).into_iter().map(|face| DocumentFace::shipped(face, None)).find(|face| face.covers(c))
 }
 
 /// The faces [`face_for`] tries, in order: the built-in faces (without the Japanese ones unless the
@@ -208,6 +281,8 @@ pub fn breaks_around(c: char) -> bool {
 
 #[cfg(test)]
 mod tests {
+    use kition_fontbook::testing::{TestFont, collection};
+
     use super::*;
 
     #[test]
@@ -243,6 +318,53 @@ mod tests {
         for text in ["Café 中", "見本商会　御中", "中文・ー", "Привет", ""] {
             assert!(!is_japanese(text), "{text:?}");
         }
+    }
+
+    fn lend(fonts: &[TestFont]) -> usize {
+        LENT.lend(vec![(collection(fonts), Vec::new())])
+    }
+
+    /// Text in a font the host lent is drawn from it, by either of its names and out of a
+    /// collection (`regressions/issue-host-fonts`).
+    #[test]
+    fn a_lent_font_is_a_document_face_by_any_of_its_names() {
+        let fonts = [TestFont::new("Other Hei").advance(500), TestFont::new("Lent Song").named("测试宋体").chars("中").advance(900)];
+        assert_eq!(lend(&fonts), 2);
+        for name in ["Lent Song", "lent song", "测试宋体"] {
+            let face = document_font(name, false, false).unwrap();
+            assert_eq!((face.family, face.index, face.font_name().as_str()), ("Lent Song", 1, "LentSong-Regular"), "{name}");
+            assert!(face.covers('中') && !face.covers('文'));
+            assert_eq!(face.advance('中'), Some(0.9), "measured in the face at that index of the collection");
+            let bbox = face.glyph('中').unwrap().bbox;
+            assert!(bbox.iter().zip([0.05, 0.0, 0.85, 0.7]).all(|(at, expected)| (at - expected).abs() < 1e-9), "{bbox:?}");
+        }
+        assert!(document_font("Not Lent", false, false).is_none());
+    }
+
+    #[test]
+    fn a_style_a_lent_family_has_no_face_of_is_made_from_the_one_it_has() {
+        assert_eq!(lend(&[TestFont::new("Plain Song").chars("中")]), 1);
+        let outline = |bold, italic| document_font("Plain Song", bold, italic).unwrap().glyph('中').unwrap();
+        let plain = outline(false, false);
+        let bold = outline(true, false);
+        assert_eq!((bold.width, bold.contours.len()), (plain.width, plain.contours.len() * 2));
+        assert!((bold.bbox[2] - plain.bbox[2] - EMBOLDEN).abs() < 1e-9, "{:?}", bold.bbox);
+        let italic = outline(false, true);
+        assert!((italic.bbox[2] - plain.bbox[2] - 0.7 * SLANT).abs() < 1e-9 && italic.bbox[0] == plain.bbox[0], "{:?}", italic.bbox);
+        assert_ne!(document_font("Plain Song", true, false), document_font("Plain Song", false, false), "each style is a font of its own");
+
+        assert_eq!(lend(&[TestFont::new("Full Song"), TestFont::new("Full Song").style("Bold", 700, false).advance(700)]), 2);
+        let bold = document_font("Full Song", true, false).unwrap();
+        assert_eq!((bold.advance('A'), bold.glyph('A').unwrap().contours.len()), (Some(0.7), 1), "the family's own bold face");
+    }
+
+    /// What a page shows must not depend on what another document asked its host for.
+    #[test]
+    fn a_lent_font_never_draws_text_that_does_not_name_it() {
+        assert_eq!(lend(&[TestFont::new("Rare Song").chars("\u{2A6B2}")]), 1);
+        assert!(document_font("Rare Song", false, false).unwrap().covers('\u{2A6B2}'));
+        assert!(face_for('\u{2A6B2}', false).is_none());
+        assert!(!document_fonts().iter().any(|face| face.family == "Rare Song"));
     }
 
     #[test]

@@ -23,6 +23,7 @@ mod files;
 pub mod hosting;
 mod layout;
 pub mod lent;
+mod lent_fonts;
 mod page_cache;
 mod part;
 pub mod premises;
@@ -468,8 +469,12 @@ impl Paints {
     }
 }
 
-/// Bumped each time a font is added ([`add_font`]): it can change how pages draw.
+/// Bumped each time a font is added ([`add_font`]) or lent: it can change how pages draw.
 static FONT_GENERATION: AtomicUsize = AtomicUsize::new(0);
+
+fn fonts_changed() {
+    FONT_GENERATION.fetch_add(1, Ordering::Relaxed);
+}
 
 fn font_generation() -> usize {
     FONT_GENERATION.load(Ordering::Relaxed)
@@ -726,6 +731,22 @@ impl KitDocument for PdfDocument {
     }
 
     /// The root's `~state` ([`premises`]).
+    fn font_families(&self) -> Vec<kition_kit::fonts::FontUse> {
+        lent_fonts::font_families(self)
+    }
+
+    fn command_fonts(&self, command: &str, params: &Value) -> Vec<kition_kit::fonts::FontUse> {
+        lent_fonts::command_fonts(self, command, params)
+    }
+
+    fn add_fonts(files: Vec<kition_kit::fonts::FontFile>) -> usize {
+        lent_fonts::add_fonts(files)
+    }
+
+    fn set_font_families(families: &[kition_kit::fonts::FontFamilyEntry]) {
+        lent_fonts::set_font_families(families);
+    }
+
     fn derived(&self, ids: &[Value], names: &[String]) -> Result<Vec<kition_kit::DerivedValues>, String> {
         self.derived_facts(ids, names)
     }
@@ -1312,7 +1333,7 @@ pub fn add_font(bytes: &[u8]) -> usize {
     let faces = kition_pdf_fonts::add_document_font(bytes.to_vec());
     let served = collections.max(faces);
     if served > 0 {
-        FONT_GENERATION.fetch_add(1, Ordering::Relaxed);
+        fonts_changed();
     }
     served
 }
