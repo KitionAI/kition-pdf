@@ -33,8 +33,9 @@ out="${KITION_PDF_ENGINE_OUT:-$web/public/engine}"
 wasm-pack build bindings/wasm --target web --release --no-typescript --out-dir "$out" ${KITION_PDF_ENGINE_FEATURES:+-- --features "$KITION_PDF_ENGINE_FEATURES"}
 rm -f "$out/.gitignore" "$out/package.json"
 [ -z "${KITION_PDF_ENGINE_OUT:-}" ] || exit 0
-# PDFs often name Chinese fonts they do not embed; the editor gives the engine this face for them
-# (from the kition-fonts checkout next to the repository, or KITION_FONTS_DIR) before it opens.
+# PDFs often name Chinese fonts they do not embed, and a person writes Chinese into them: this face
+# is a file of the package for that (from the kition-fonts checkout next to the repository, or
+# KITION_FONTS_DIR). The engine asks for it once a PDF needs it (crates/support/fonts/src/package.rs).
 # Not Noto CJK, which docs/development.md (Nothing from Adobe products) rules out.
 fonts="${KITION_FONTS_DIR:-$repo/../kition-fonts}/fonts/droid-sans-fallback"
 rm -rf "$web/public/fonts"

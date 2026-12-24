@@ -738,7 +738,7 @@ source = "https://github.com/KitionAI/kition-fonts (a checkout next to this repo
 licence = "Apache-2.0"
 attribution = "https://github.com/KitionAI/kition-fonts/blob/main/ATTRIBUTION.md"
 kind = "font"
-usage = "Kition's web editor (web/scripts/build-engine.sh copies it into the web build and hands it to addFont): the face for Chinese CID fonts a PDF names but does not embed (Adobe-GB1, Adobe-CNS1), and Japanese ones when no kition-fonts face is compiled in. Not Adobe's and not derived from Source Han (docs/development.md, Nothing from Adobe products)"
+usage = "Kition's web editor (web/scripts/build-engine.sh copies it into the web build, and the engine asks for it once a PDF needs it): the face for Chinese text written into a page and for Chinese CID fonts a PDF names but does not embed (Adobe-GB1, Adobe-CNS1), and Japanese ones when no kition-fonts face is compiled in. Not Adobe's and not derived from Source Han (docs/development.md, Nothing from Adobe products)"
 
 [[asset]]
 path = "web/public/sample/Sample.pdf"

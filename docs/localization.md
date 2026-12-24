@@ -28,7 +28,7 @@ string tables.
 ## Fonts
 
 The editor draws its interface with the host page's fonts. Text inside a PDF is drawn by the
-engine with the document's fonts, the faces the host adds (`addFont`), or the Japanese and Arabic
+engine with the document's fonts, the Chinese face of the kit's package (in a page), or the Japanese and Arabic
 faces built in when `KITION_FONTS_DIR` names a kition-fonts checkout that has them at build time
 (`crates/support/fonts/build.rs`).
 

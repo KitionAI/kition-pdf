@@ -24,6 +24,7 @@ pub mod hosting;
 mod layout;
 pub mod lent;
 mod lent_fonts;
+mod package_fonts;
 mod page_cache;
 mod part;
 pub mod premises;
@@ -402,6 +403,8 @@ pub struct PdfDocument {
     inspected_text: RefCell<Option<InspectedText>>,
     /// The pictures `file.export` made of several pages ([`export`]), until the host takes them.
     outputs: kition_kit::outputs::Outputs,
+    /// What the document needs of the kit's own fonts, in a page ([`package_fonts`]).
+    package_fonts: package_fonts::State,
 }
 
 /// The page text `inspect` last answered ([`PdfDocument::inspect_text`]).
@@ -467,6 +470,12 @@ impl Paints {
         self.epochs.set(epoch);
         epoch
     }
+
+    /// No stamp from now on matches one from before: every page is drawn again.
+    fn forget_stamps(&mut self) {
+        *self.stamps.get_mut() = None;
+        *self.source.get_mut() = None;
+    }
 }
 
 /// Bumped each time a font is added ([`add_font`]) or lent: it can change how pages draw.
@@ -507,6 +516,7 @@ impl PdfDocument {
             last_step: RefCell::new(None),
             inspected_text: RefCell::new(None),
             outputs: Default::default(),
+            package_fonts: Default::default(),
             view_turns: 0,
             layout: Default::default(),
         })
@@ -521,6 +531,11 @@ impl PdfDocument {
 
     fn doc(&self) -> Option<&Document> {
         self.auto.session().get(self.id)
+    }
+
+    /// Counts the changes of the file, not that its pages were drawn again.
+    fn edits(&self) -> u64 {
+        self.doc().map_or(0, Document::edit_generation)
     }
 
     /// Where each page lies on the canvas, as the view shows it: in the view's page layout
@@ -736,7 +751,9 @@ impl KitDocument for PdfDocument {
     }
 
     fn command_fonts(&self, command: &str, params: &Value) -> Vec<kition_kit::fonts::FontUse> {
-        lent_fonts::command_fonts(self, command, params)
+        let mut fonts = lent_fonts::command_fonts(self, command, params);
+        fonts.extend(package_fonts::of_command(self, command, params));
+        fonts
     }
 
     fn add_fonts(files: Vec<kition_kit::fonts::FontFile>) -> usize {
@@ -745,6 +762,26 @@ impl KitDocument for PdfDocument {
 
     fn set_font_families(families: &[kition_kit::fonts::FontFamilyEntry]) {
         lent_fonts::set_font_families(families);
+    }
+
+    fn package_fonts(&self) -> Vec<String> {
+        self.fonts_needed()
+    }
+
+    fn package_fonts_to_open(_name: &str, bytes: &[u8]) -> Vec<String> {
+        package_fonts::to_open(bytes)
+    }
+
+    fn add_package_font(file: &str, bytes: Vec<u8>) -> usize {
+        let added = kition_pdf_fonts::package::add(file, bytes);
+        if added > 0 {
+            fonts_changed();
+        }
+        added
+    }
+
+    fn fonts_came(&mut self) {
+        self.draw_with_it();
     }
 
     fn derived(&self, ids: &[Value], names: &[String]) -> Result<Vec<kition_kit::DerivedValues>, String> {
@@ -776,7 +813,7 @@ impl KitDocument for PdfDocument {
     fn reconcile_reread(&mut self, fresh: &Self) -> Result<bool, String> {
         let read = fresh.doc().ok_or("the reread document is not open")?;
         if !self.auto.session_mut().reconcile_file(self.id, read.bytes.clone()).map_err(|error| error.to_string())? {
-            if self.dirty() || (self.revision() == 0 && !self.can_undo() && !self.can_redo()) {
+            if self.dirty() || (self.edits() == 0 && !self.can_undo() && !self.can_redo()) {
                 return Ok(false);
             }
             let afresh = Self::open_file(&read.name, read.bytes.clone(), read.password.as_deref())?;
@@ -853,7 +890,7 @@ impl KitDocument for PdfDocument {
     }
 
     fn revision(&self) -> u64 {
-        self.doc().map_or(0, Document::edit_generation)
+        self.edits() + self.package_fonts.redrawn
     }
 
     fn dirty(&self) -> bool {
@@ -1016,7 +1053,7 @@ impl KitDocument for PdfDocument {
     fn save(&self, _name: Option<&str>) -> Result<Vec<u8>, String> {
         let bytes = self.auto.session().save_bytes(self.id).map_err(|error| error.to_string())?;
         *self.saved.borrow_mut() = Some(bytes.clone());
-        self.saved_revision.set(Some(self.revision()));
+        self.saved_revision.set(Some(self.edits()));
         Ok(bytes.to_vec())
     }
 
@@ -1028,7 +1065,7 @@ impl KitDocument for PdfDocument {
         // A host write can finish after another local edit, undo, or remote import.
         // Reopening that older preparation would discard the newer working state.
         // Without a matching preparation, no bytes are known to have reached storage.
-        if prepared_revision != Some(self.revision()) {
+        if prepared_revision != Some(self.edits()) {
             self.saved.borrow_mut().take();
             self.saved_revision.set(None);
             // The older bytes may be in storage now: no undo gets back to what the file holds.
@@ -1322,12 +1359,11 @@ impl PdfDocument {
     }
 }
 
-/// PDF's own additions to the exported class, for its embedded editor.
-/// Adds a font file (standard E9: a web build has no system fonts, so its editor gives it its
-/// faces before any document opens): a document face that added text is drawn from
-/// (`page.addText`), and the face for CID fonts a PDF names but does not embed, for the CJK
+/// Adds a font file to this process, for every document: a document face that added text is drawn
+/// from (`page.addText`), and the face for CID fonts a PDF names but does not embed, for the CJK
 /// scripts it covers (common in Chinese PDFs). Returns how many faces or CID collections it
-/// serves: 0 for bytes that are no font, or a face added before.
+/// serves: 0 for bytes that are no font, or a face added before. A page's engine gets its font from
+/// the kit's package instead ([`package_fonts`]).
 pub fn add_font(bytes: &[u8]) -> usize {
     let collections = kition_pdf_render::add_cjk_font(bytes.to_vec());
     let faces = kition_pdf_fonts::add_document_font(bytes.to_vec());
@@ -1338,6 +1374,7 @@ pub fn add_font(bytes: &[u8]) -> usize {
     served
 }
 
+/// PDF's own additions to the exported class, for its embedded editor.
 #[cfg(target_arch = "wasm32")]
 pub mod web {
     use kition_kit::wasm_bindgen::prelude::*;
@@ -1352,12 +1389,6 @@ pub mod web {
     /// An origin in the KDM's commit form, the JSON array `[kind, principal, label]`.
     fn origin_of(origin: &str) -> Result<kition_pdf_engine::Origin, JsError> {
         kition_pdf_engine::Origin::decode(origin).ok_or_else(|| error(format!("origin is not [kind, principal, label]: {origin}")))
-    }
-
-    /// Adds a font file for CID fonts a PDF does not embed; returns the collections it serves.
-    #[wasm_bindgen(js_name = addFont, wasm_bindgen = kition_kit::wasm_bindgen)]
-    pub fn add_font(bytes: &[u8]) -> u32 {
-        crate::add_font(bytes) as u32
     }
 
     #[wasm_bindgen(js_class = "PdfDocument", wasm_bindgen = kition_kit::wasm_bindgen)]

@@ -1,0 +1,24 @@
+format: 1
+id: regressions/issue-package-fonts
+feature: pdf.content
+intent: >-
+  The editor read the kit's Chinese font before every PDF opened, and its engine kept it twice. In a
+  page the font is now a file of the package that the engine asks for (engine contract E9c): when a PDF
+  names a Chinese or Japanese font it does not embed, on a page, in a form or in an annotation, and
+  before a command writes Chinese, since the text goes into the file while the command runs. A page
+  drawn without it is drawn again once it came, as it is with the font there from the start, and the
+  document stays unchanged. A PDF without Chinese asks for nothing.
+layer: gate
+dimension: function
+source:
+  kind: issue
+  from: kition-sdk issue 16
+  license: owned
+input: []
+steps:
+  - cargo-test: { package: kition-pdf-kit, test: package_fonts }
+expected:
+  - actual: exit
+    compare: exit
+    value: 0
+since: "2026-12-24"

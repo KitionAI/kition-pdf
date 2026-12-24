@@ -459,6 +459,26 @@ impl Document {
         self.editor.as_ref().and_then(|e| stamps::page_stamps(&e.cos))
     }
 
+    /// Whether the document names a composite font of a Chinese or Japanese character collection
+    /// (Adobe-GB1, Adobe-CNS1, Adobe-Japan1) and does not embed it, for a page, a form or an
+    /// annotation: another face draws its text. Reads every object of the file.
+    pub fn names_cjk_font_not_embedded(&self) -> bool {
+        let Some(cos) = self.editor.as_ref().map(|e| &e.cos) else { return false };
+        cos.scan_objects().any(|(_, object)| {
+            let Some(cid) = object.as_dict().filter(|font| matches!(font.name(b"Subtype"), Some(b"CIDFontType0" | b"CIDFontType2"))) else {
+                return false;
+            };
+            let value = |dict: &kition_pdf_cos::Dict, key: &[u8]| dict.get(key).map(|value| cos.resolve(value));
+            let ordering = value(cid, b"CIDSystemInfo").and_then(|system| value(system.as_dict()?, b"Ordering"));
+            if !ordering.is_some_and(|name| name.as_string().is_some_and(|name| matches!(name.bytes.as_slice(), b"GB1" | b"CNS1" | b"Japan1"))) {
+                return false;
+            }
+            let descriptor = value(cid, b"FontDescriptor");
+            let embeds = |of: &kition_pdf_cos::Dict| of.contains(b"FontFile") || of.contains(b"FontFile2") || of.contains(b"FontFile3");
+            !descriptor.is_some_and(|descriptor| descriptor.as_dict().is_some_and(embeds))
+        })
+    }
+
     /// A counter that changes with every edit (for caches of derived data).
     pub fn edit_generation(&self) -> u64 {
         self.generation
@@ -2632,6 +2652,14 @@ impl Session {
 
     fn doc_mut(&mut self, id: DocId) -> Result<&mut Document, EditError> {
         self.docs.iter_mut().find(|d| d.id == id).ok_or(EditError::NoDocument)
+    }
+
+    /// Draws what is displayed again, with fonts that came since: the file does not change, and
+    /// neither does whether it has unsaved edits.
+    pub fn draw_again(&mut self, id: DocId) {
+        let Ok(doc) = self.doc_mut(id) else { return };
+        doc.display = display_bytes(doc.editor.as_ref(), &doc.bytes);
+        doc.renderer = RenderPool::new(doc.display.clone(), render_threads(), doc.config.clone());
     }
 
     /// Apply an edit. On success the previous state is undoable and the view data is refreshed.

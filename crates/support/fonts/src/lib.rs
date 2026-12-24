@@ -12,6 +12,7 @@ mod document;
 mod encodings;
 mod kition_fonts;
 mod outlined;
+pub mod package;
 pub mod pdf;
 mod script;
 mod type3;

@@ -1,7 +1,8 @@
 //! The faces text written into PDFs can be drawn from: the kition-fonts faces built in
-//! ([`crate::KITION_FONTS`]), the faces a host adds at run time ([`add_document_font`], Kition
-//! platform E9), as a web build has none built in, and the faces it lends out of the fonts
-//! installed where it runs ([`lent_fonts`], E9b), which draw only text that names their family.
+//! ([`crate::KITION_FONTS`]), in a page the one of the kit's package ([`crate::package`], Kition
+//! platform E9c), the faces added at run time ([`add_document_font`]), and the faces the host lends
+//! out of the fonts installed where it runs ([`lent_fonts`], E9b), which draw only text that names
+//! their family.
 //! Text drawn from a face is written as Type 3 glyphs from its outlines, so the page carries every
 //! shape it shows and no font file, whatever the font's licence says of embedding.
 
@@ -13,11 +14,15 @@ use skrifa::string::StringId;
 use skrifa::{FontRef, MetadataProvider};
 
 use crate::script::bounded_outline_at;
-use crate::{GlyphError, GlyphOutline, KITION_FONTS, KitionFont};
+use crate::{GlyphError, GlyphOutline, KITION_FONTS, KitionFont, package, win_ansi_encodable};
 
-/// The faces added at run time, in the order added. Each lives as long as the process (a host
-/// adds a handful once, before documents open).
+/// The faces added at run time, in the order added. Each lives as long as the process.
 static ADDED: RwLock<Vec<&'static KitionFont>> = RwLock::new(Vec::new());
+
+/// The package's face, which may be still to come, then those added at run time.
+fn at_run_time() -> Vec<&'static KitionFont> {
+    package::face().into_iter().chain(ADDED.read().unwrap_or_else(std::sync::PoisonError::into_inner).iter().copied()).collect()
+}
 
 static LENT: Fontbook = Fontbook::new();
 
@@ -144,11 +149,9 @@ impl DocumentFace {
     }
 }
 
-/// Every document face: the built-in kition-fonts faces, then the added ones.
+/// Every document face: the built-in kition-fonts faces, then the package's and the added ones.
 pub fn document_fonts() -> Vec<&'static KitionFont> {
-    let mut faces: Vec<&'static KitionFont> = KITION_FONTS.iter().collect();
-    faces.extend(ADDED.read().unwrap_or_else(std::sync::PoisonError::into_inner).iter().copied());
-    faces
+    KITION_FONTS.iter().chain(at_run_time()).collect()
 }
 
 fn names(font: &FontRef<'_>) -> (String, String) {
@@ -210,7 +213,8 @@ pub fn document_font(family: &str, bold: bool, italic: bool) -> Option<DocumentF
     DocumentFace::lent(family, bold, italic).or_else(|| shipped_font(family, bold, italic))
 }
 
-/// [`document_font`] among the faces built in and added.
+/// [`document_font`] among the faces built in and added. The package's face is asked for while its
+/// file is still to come, and is `None` until then.
 fn shipped_font(family: &str, bold: bool, italic: bool) -> Option<DocumentFace> {
     let faces: Vec<&'static KitionFont> = document_fonts().into_iter().filter(|f| f.family.eq_ignore_ascii_case(family)).collect();
     let styled = |name: &str| faces.iter().copied().find(|f| f.style.eq_ignore_ascii_case(name));
@@ -220,10 +224,16 @@ fn shipped_font(family: &str, bold: bool, italic: bool) -> Option<DocumentFace> 
         (false, true) => "Italic",
         (false, false) => "Regular",
     };
-    if let Some(face) = styled(wanted) {
-        return Some(DocumentFace::shipped(face, None));
+    let exact = styled(wanted);
+    let regular = || if italic { styled("Italic").or_else(|| styled("Regular")) } else { styled("Regular") };
+    let base = exact.or_else(regular).or_else(|| faces.first().copied())?;
+    if package::is_to_come(base) {
+        package::want();
+        return None;
     }
-    let base = if italic { styled("Italic").or_else(|| styled("Regular")) } else { styled("Regular") }.or_else(|| faces.first().copied())?;
+    if exact.is_some() {
+        return Some(DocumentFace::shipped(base, None));
+    }
     let weight = (bold && is_variable(base)).then_some(700.0);
     Some(DocumentFace::shipped(base, weight))
 }
@@ -261,9 +271,25 @@ pub fn is_japanese(text: &str) -> bool {
 /// built-in Japanese face draws only Japanese text: other text takes its Han characters from the
 /// faces the host adds (its Chinese font), so Chinese is never drawn in Japanese glyph forms.
 /// Never a lent face: what a page shows must not depend on what another document asked for.
+/// The package's face draws only what the standard fonts cannot. When it is the first that has `c`
+/// and its file is still to come, it is asked for and there is no face until then.
 pub fn face_for(c: char, japanese: bool) -> Option<DocumentFace> {
-    let added = ADDED.read().unwrap_or_else(std::sync::PoisonError::into_inner).clone();
-    candidates(KITION_FONTS, &added, wide(c), japanese).into_iter().map(|face| DocumentFace::shipped(face, None)).find(|face| face.covers(c))
+    let of_package = package::face();
+    for face in candidates(KITION_FONTS, &at_run_time(), wide(c), japanese) {
+        if of_package.is_some_and(|known| std::ptr::eq(known, face)) && win_ansi_encodable(c) {
+            continue;
+        }
+        if !package::is_to_come(face) {
+            let face = DocumentFace::shipped(face, None);
+            if face.covers(c) {
+                return Some(face);
+            }
+        } else if package::will_cover(c) {
+            package::want();
+            return None;
+        }
+    }
+    None
 }
 
 /// The faces [`face_for`] tries, in order: the built-in faces (without the Japanese ones unless the
