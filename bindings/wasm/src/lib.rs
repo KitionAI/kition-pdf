@@ -822,6 +822,15 @@ impl KitDocument for PdfDocument {
         (areas.iter().map(|area| area.y + area.h).fold(MARGIN, f64::max) + MARGIN).round() as u32
     }
 
+    /// What is in the PDF: its pages.
+    fn summary(&self) -> String {
+        match self.doc().map_or(0, |doc| doc.info.pages.len()) {
+            0 => "empty".to_owned(),
+            1 => "1 page".to_owned(),
+            pages => format!("{pages} pages"),
+        }
+    }
+
     fn revision(&self) -> u64 {
         self.doc().map_or(0, Document::edit_generation)
     }
@@ -1248,7 +1257,34 @@ impl PdfDocument {
             let changed = if named.is_empty() { vec!["pdf".to_owned()] } else { named };
             map.insert("changed".into(), json!(changed));
         }
-        Ok(out)
+        if matches!(command, "bookmark.list" | "bookmark.addFromStructure") { self.fit_bookmarks(out, tool_params.get("offset")) } else { Ok(out) }
+    }
+
+    /// `answer`, a page of bookmarks (`bookmarks`, `next`) from `offset` as an agent reads it, with
+    /// no more of them than it is given of one answer ([`kition_kit::paging`]): a longer page is cut
+    /// on its way, and its `next` would pass over the bookmarks cut off.
+    fn fit_bookmarks(&mut self, mut answer: Value, offset: Option<&Value>) -> Result<Value, String> {
+        fn rows(list: Option<&Value>) -> usize {
+            list.and_then(Value::as_array).into_iter().flatten().map(|bookmark| 1 + rows(bookmark.get("children"))).sum()
+        }
+        loop {
+            let (size, rows) = (answer.to_string().len(), rows(answer.get("bookmarks")));
+            if size <= kition_kit::paging::STEP_RESULT_LIMIT || rows < 2 {
+                return Ok(answer);
+            }
+            // As many as fit if they are all as long as these: a few reads find the page.
+            let limit = (rows * kition_kit::paging::STEP_RESULT_LIMIT / size).clamp(1, rows - 1);
+            let params = json!({ "offset": offset.cloned().unwrap_or(json!(0)), "limit": limit });
+            let page = self.execute("bookmark.list", params.clone())?;
+            let mut page = agent::answer("bookmark.list", page, &params, None, &self.objects(), false);
+            let Some(out) = answer.as_object_mut() else { return Ok(answer) };
+            for member in ["bookmarks", "next"] {
+                match page.get_mut(member).map(Value::take) {
+                    Some(value) => out.insert(member.into(), value),
+                    None => out.remove(member),
+                };
+            }
+        }
     }
 
     /// The canvas around the pages in `#rrggbb` (the editor's canvas color).
@@ -1384,13 +1420,16 @@ pub mod web {
             self.0.can_redo()
         }
 
-        /// `origin` is the KDM's commit form, the JSON array `[kind, principal, label]`.
+        /// `origin` is the KDM's commit form, the JSON array `[kind, principal, label]`; `published`
+        /// says the parameters are in the form the kit's tools list (a host's step from the tools).
         #[wasm_bindgen(js_name = executeAs)]
-        pub fn execute_as(&mut self, command: &str, params: &str, origin: &str) -> Result<String, JsError> {
+        pub fn execute_as(&mut self, command: &str, params: &str, origin: &str, published: Option<bool>) -> Result<String, JsError> {
             let params = kition_kit::parse_params(params).map_err(error)?;
             let origin =
                 kition_pdf_engine::Origin::decode(origin).ok_or_else(|| error(format!("origin is not [kind, principal, label]: {origin}")))?;
-            self.0.execute_as(command, params, &origin).map(|value| value.to_string()).map_err(error)
+            kition_kit::dispatch::in_page(origin.kind, published.unwrap_or(false), || self.0.execute_as(command, params, &origin))
+                .map(|value| value.to_string())
+                .map_err(error)
         }
 
         /// Every blob the KDM state references or can still bring back, for a peer's `addBlobs`.

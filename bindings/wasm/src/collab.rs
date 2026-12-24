@@ -161,9 +161,11 @@ impl PdfDocument {
         let previous = self.auto.session_mut().set_origin(Some(origin.clone()));
         // The agent's forms (ids) for an agent's call, in the page too (kition-sdk 8dfc553: an
         // agent's steps through the person's editor, and on its draft, arrive with an agent
-        // origin), and for every call of a process that serves agents only; a person or the host
-        // in the page writes the editor's forms its catalogue lists.
-        let agent = crate::agent::agents_only() || origin.kind == kition_kit::kdm::OriginKind::Agent;
+        // origin), for a host's step through the tools, and for every call of a process that serves
+        // agents only; a person, and the host's own call in the page, writes the editor's forms its
+        // catalogue lists.
+        let offered = crate::agent::refuse_unoffered(command).is_ok();
+        let agent = crate::agent::agents_only() || offered && kition_kit::dispatch::takes_listed_form(origin.kind);
         let result = if agent { self.execute_for_agent(command, params) } else { self.execute(command, params) };
         self.auto.session_mut().set_origin(previous);
         result

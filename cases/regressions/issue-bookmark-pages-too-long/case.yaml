@@ -1,0 +1,17 @@
+format: 1
+id: regressions/issue-bookmark-pages-too-long
+feature: pdf.agent.observe
+intent: >-
+  A page of `bookmark.list` holds no more bookmarks than an agent is given of one answer, so following
+  `next` reads each bookmark once, those under another too. A page of 100 was twice as long as an answer:
+  it was cut on the way to the agent while its `next` went on from the 100th.
+layer: gate
+dimension: ai
+source: { kind: issue, from: "an app that reads and writes files with the agent tools", license: owned }
+input: []
+steps:
+  - cargo-test: { package: kition-pdf-kit, test: bookmark_pages, filter: following_next_reads_every_bookmark_once }
+expected:
+  - { actual: out:cargo-test, compare: exit, value: 0 }
+since: "2026-12-24"
+timeout_s: 900

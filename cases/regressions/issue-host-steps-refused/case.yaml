@@ -1,0 +1,17 @@
+format: 1
+id: regressions/issue-host-steps-refused
+feature: pdf.agent.act
+intent: >-
+  A host's steps through the tools (`origin: "system"`) are in the form `pdf_commands` lists, as an agent's
+  are: the guide's example runs for both and answers the same typed ids (`page:…`), on a closed file and on
+  an open one. Before, only an agent's call was read in that form in the editor; a closed PDF took them.
+layer: gate
+dimension: ai
+source: { kind: issue, from: "an app that writes into open and closed files through the gateway", license: owned }
+input: []
+steps:
+  - cargo-test: { package: kition-pdf-kit, test: host_steps, filter: a_hosts_ }
+expected:
+  - { actual: out:cargo-test, compare: exit, value: 0 }
+since: "2026-12-24"
+timeout_s: 900

@@ -10,7 +10,7 @@ features:
     priority: P0
     status: has
     requirements: [AX13]
-    cases: [pdf.agent.observe/budget-page, pdf.agent.observe/one-comment-id, regressions/issue-pdf-model-reply-cost]
+    cases: [pdf.agent.observe/budget-page, pdf.agent.observe/one-comment-id, regressions/issue-pdf-model-reply-cost, regressions/issue-bookmark-pages-too-long, regressions/issue-summary-is-a-size]
     since: "2026-11-17"
   - id: pdf.agent.read-text
     title: "An agent reads what the pages say from inspect (text: each page's words in reading order from page 1, bounded, with truncated and nextPage), a viewer's agent too, which may run no editing command"
@@ -89,7 +89,7 @@ features:
     priority: P0
     status: has
     requirements: [AX13]
-    cases: [pdf.agent.act/blank-page]
+    cases: [pdf.agent.act/blank-page, regressions/issue-host-steps-refused]
     since: "2026-11-17"
   - id: pdf.agent.recover
     title: An agent fixes what the check reports
