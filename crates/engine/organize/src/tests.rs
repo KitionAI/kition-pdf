@@ -1357,6 +1357,9 @@ fn has_page_labels(doc: &Document) -> bool {
 }
 
 /// Checks the labels of `doc` as it is and as another reader of the saved file has them.
+/// A change of a document's pages.
+type Edit = fn(&mut Document);
+
 fn assert_labels(doc: &Document, wanted: &[&str], what: &str) {
     assert_eq!(crate::page_labels(doc).unwrap(), wanted, "{what}");
     assert_eq!(crate::page_labels(&full_roundtrip(doc)).unwrap(), wanted, "{what}, reopened");
@@ -1364,7 +1367,6 @@ fn assert_labels(doc: &Document, wanted: &[&str], what: &str) {
 
 #[test]
 fn a_page_keeps_its_label_when_pages_are_rearranged() {
-    type Edit = fn(&mut Document);
     let cases: [(&str, Edit, &[&str]); 12] = [
         ("delete in the front matter", |d| crate::delete_pages(d, &[1]).unwrap(), &["i", "iii", "1", "2"]),
         ("delete the front matter's first", |d| crate::delete_pages(d, &[0]).unwrap(), &["ii", "iii", "1", "2"]),
@@ -1376,8 +1378,8 @@ fn a_page_keeps_its_label_when_pages_are_rearranged() {
         ("duplicate one", |d| crate::duplicate_pages(d, &[1]).unwrap(), &["i", "ii", "ii", "iii", "1", "2"]),
         ("duplicate two", |d| crate::duplicate_pages(d, &[4, 0]).unwrap(), &["i", "ii", "iii", "1", "2", "i", "2"]),
         // A page without a label shows where it is, as it does in a document without labels.
-        ("a blank page", |d| drop(crate::insert_blank_page(d, 1, 300.0, 400.0).unwrap()), &["i", "2", "ii", "iii", "1", "2"]),
-        ("a blank page at the end", |d| drop(crate::insert_blank_page(d, 5, 300.0, 400.0).unwrap()), &["i", "ii", "iii", "1", "2", "6"]),
+        ("a blank page", |d| _ = crate::insert_blank_page(d, 1, 300.0, 400.0).unwrap(), &["i", "2", "ii", "iii", "1", "2"]),
+        ("a blank page at the end", |d| _ = crate::insert_blank_page(d, 5, 300.0, 400.0).unwrap(), &["i", "ii", "iii", "1", "2", "6"]),
         ("replace", |d| crate::replace_pages(d, &[1], &doc_b(), &[0]).unwrap(), &["i", "ii", "iii", "1", "2"]),
     ];
     for (what, edit, wanted) in cases {
@@ -1422,11 +1424,11 @@ fn a_document_counted_from_one_goes_on_counting() {
             assert_eq!(has_page_labels(&d), given);
             d
         };
-        let edits: [(fn(&mut Document), usize); 6] = [
+        let edits: [(Edit, usize); 6] = [
             (|d| crate::delete_pages(d, &[1]).unwrap(), 4),
             (|d| crate::move_pages(d, &[3], 0).unwrap(), 5),
             (|d| crate::duplicate_pages(d, &[1]).unwrap(), 6),
-            (|d| drop(crate::insert_blank_page(d, 1, 300.0, 400.0).unwrap()), 6),
+            (|d| _ = crate::insert_blank_page(d, 1, 300.0, 400.0).unwrap(), 6),
             (|d| drop(crate::import_pages(d, &doc_b(), &[1], 2).unwrap()), 6),
             (|d| crate::replace_pages(d, &[1], &doc_b(), &[0]).unwrap(), 5),
         ];
