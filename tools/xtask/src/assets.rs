@@ -57,13 +57,14 @@ pub struct Manifest {
     pub build_input: Vec<BuildInput>,
 }
 
-/// Material compiled in only when the builder opts in (e.g. `KITION_FONTS_DIR`): not in this
-/// repository, not downloaded by it. Its own repository attributes each file.
+/// Files from outside this repository that a build puts beside the program and the editor (the fonts of
+/// kition-fonts): not in this repository, not compiled in, not downloaded by it. Its own repository
+/// attributes each file.
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct BuildInput {
     pub name: String,
-    /// The environment variable that turns it on.
+    /// The environment variable that names another checkout of it.
     pub option: String,
     pub title: String,
     pub author: String,
@@ -400,7 +401,7 @@ pub fn render_markdown(m: &Manifest) -> String {
         let _ = writeln!(s, "| `{}` | {} | {} | {} | {} | {} |", f.file, esc(&f.title), esc(&f.author), f.licence, esc(&f.source), esc(&f.usage));
     }
     s.push_str(&format!(
-        "\n## Optional build inputs ({})\n\nNot in this repository and never downloaded by it: compiled in only when the build sets the option (official releases do). Each input attributes its own files.\n\n| Input | Option | Title | Author | Licence | Source | Attribution | Used for |\n|---|---|---|---|---|---|---|---|\n",
+        "\n## Files the kit brings ({})\n\nNot in this repository, never downloaded by it and compiled into nothing: a build takes them from a checkout next to this repository, or the one the option names. Each input attributes its own files.\n\n| Input | Option | Title | Author | Licence | Source | Attribution | Used for |\n|---|---|---|---|---|---|---|---|\n",
         m.build_input.len()
     ));
     for b in &m.build_input {

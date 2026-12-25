@@ -9,6 +9,11 @@ license.workspace = true
 [lints]
 workspace = true
 
+[features]
+# The faces of the kition-fonts checkout `KITION_FONTS_DIR` names (`KITION_FONTS`), for the tests of the
+# crates that write text into PDFs.
+testing = []
+
 [dependencies]
 kition-pdf-cos = { workspace = true }
 kition-fontbook = { workspace = true }

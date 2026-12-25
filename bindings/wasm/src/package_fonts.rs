@@ -1,33 +1,33 @@
-//! The file of the kit's own `resources/fonts/` folder a PDF needs (engine contract E9c), in a page: Droid
-//! Sans Fallback, for a Chinese or Japanese font the file names and does not embed, and for such text
-//! a command writes. A page names the first kind when the file opens. Text is written into the file
-//! as outlines while its command runs, so a command says beforehand that it needs the font.
-//! `kition_pdf_fonts::package` holds the face; none of this asks for anything in a process that has
-//! no package (`kition-pdf`).
+//! The files of the kit's own a PDF needs (engine contract E9c), in a page and in the headless
+//! program: for a Chinese or Japanese font the file names and does not embed, and for Chinese,
+//! Japanese or Arabic text a command writes. A document names the first kind when the file opens. Text
+//! is written into the file as outlines while its command runs, so a command says beforehand which
+//! fonts it needs. `kition_pdf_fonts::package` holds the faces; none of this asks for anything in a
+//! process that has the fonts it is given.
 
-use std::cell::Cell;
+use std::cell::RefCell;
 use std::sync::Arc;
 
 use kition_kit::fonts::FontUse;
-use kition_pdf_engine::{AddedContent, Document};
+use kition_pdf_engine::{AddedContent, BlockStyle, CjkFontNotEmbedded, Document, Edit, FontFamily};
 use kition_pdf_fonts::package;
 use serde_json::Value;
 
 use crate::{PdfDocument, tool_name};
 
-/// What a document knows of the package's font.
+/// What a document knows of the kit's fonts.
 pub(crate) struct State {
-    /// Whether the file needs it as it is, and the edit generation that was looked through.
-    looked: Cell<Option<(u64, bool)>>,
-    /// Whether the pages are drawn with it.
-    drawn_with: bool,
-    /// How often the pages were drawn again because it came ([`PdfDocument::draw_with_it`]).
+    /// The fonts the file names and does not embed, and the edit generation that was looked through.
+    looked: RefCell<Option<(u64, Vec<CjkFontNotEmbedded>)>>,
+    /// How many of the kit's fonts were there when the pages were drawn.
+    drawn_with: usize,
+    /// How often the pages were drawn again because one came ([`PdfDocument::draw_with_them`]).
     pub(crate) redrawn: u64,
 }
 
 impl Default for State {
     fn default() -> Self {
-        Self { looked: Cell::new(None), drawn_with: package::came(), redrawn: 0 }
+        Self { looked: RefCell::new(None), drawn_with: package::came(), redrawn: 0 }
     }
 }
 
@@ -79,6 +79,45 @@ fn draws_pages(command: &str) -> bool {
     matches!(command, "page.render" | "file.render" | "file.export" | "file.print" | "comment.previewImage")
 }
 
+/// Asks for the faces that draw `fonts`.
+fn want_stand_ins(fonts: &[CjkFontNotEmbedded]) {
+    for font in fonts {
+        kition_pdf_render::want_stand_ins(&font.name, font.japanese, font.serif);
+    }
+}
+
+/// Asks for what `text.edit` draws its text with: it depends on the page's own font, so the edit is
+/// tried on a copy.
+fn try_text_edit(document: &PdfDocument, doc: &Document, params: &Value) {
+    // The editor names the text by its places, an agent by its id.
+    let by_id = || crate::agent::params("text.edit", params.clone(), &document.objects()).unwrap_or_default();
+    let params = &if params.get("page").is_some_and(Value::is_u64) { params.clone() } else { by_id() };
+    let flag = |name: &str| params.get(name).and_then(Value::as_bool);
+    let index = |name: &str| params.get(name).and_then(Value::as_u64).and_then(|at| usize::try_from(at).ok()?.checked_sub(1));
+    let text = params.get("text").and_then(Value::as_str).map(str::to_owned);
+    let Some(page) = index("page") else { return };
+    let edit = match (index("paragraph"), index("line"), text) {
+        (Some(block), _, text) => {
+            let family = match params.get("fontFamily").and_then(Value::as_str) {
+                Some("helvetica") => Some(FontFamily::Helvetica),
+                Some("times") => Some(FontFamily::Times),
+                Some("courier") => Some(FontFamily::Courier),
+                _ => None,
+            };
+            let style = BlockStyle {
+                family: family.map(|family| (family, flag("bold").unwrap_or(false), flag("italic").unwrap_or(false))),
+                bold: flag("bold"),
+                ..BlockStyle::default()
+            };
+            let Some(text) = text.or_else(|| doc.text_blocks(page).get(block).map(|known| known.text.clone())) else { return };
+            Edit::EditTextBlock { page, block, text, style }
+        }
+        (None, Some(line), Some(text)) => Edit::EditTextLine { page, line, text },
+        _ => return,
+    };
+    doc.try_text_edit(&edit);
+}
+
 fn look_through(document: &PdfDocument, command: &str, params: &Value) {
     if command == "edit.batch" {
         for step in params.get("steps").and_then(Value::as_array).into_iter().flatten() {
@@ -90,9 +129,11 @@ fn look_through(document: &PdfDocument, command: &str, params: &Value) {
     }
     let Some(doc) = document.doc() else { return };
     if draws_pages(command) {
-        if doc.names_cjk_font_not_embedded() {
-            package::cjk_stand_in();
-        }
+        want_stand_ins(&doc.cjk_fonts_not_embedded());
+        return;
+    }
+    if command == "text.edit" {
+        try_text_edit(document, doc, params);
         return;
     }
     let name = tool_name(command);
@@ -110,7 +151,7 @@ fn look_through(document: &PdfDocument, command: &str, params: &Value) {
     package::want_for(&found);
 }
 
-/// The family of the package's font, if `command` needs it while it runs and it has not come.
+/// The families of the kit's fonts `command` needs while it runs and that have not come.
 pub(crate) fn of_command(document: &PdfDocument, command: &str, params: &Value) -> Vec<FontUse> {
     if !package::awaits() {
         return Vec::new();
@@ -134,7 +175,7 @@ fn has_xfa(file: &kition_pdf_cos::Document) -> bool {
 }
 
 impl PdfDocument {
-    /// The file the document needs and that has not come: for a font its pages name and do not
+    /// The files the document needs and that have not come: for a font its pages name and do not
     /// embed, and for text drawn since that nothing else could draw.
     pub(crate) fn fonts_needed(&self) -> Vec<String> {
         if package::awaits()
@@ -143,25 +184,23 @@ impl PdfDocument {
             // The page's own fonts say whether the whole file is worth looking through.
             let composite = || doc.info.fonts.iter().any(|font| font.kind == "Type0" && !font.embedded);
             let generation = doc.edit_generation();
-            let needs = match self.package_fonts.looked.get() {
-                Some((looked, needs)) if looked == generation => needs,
-                _ => composite() && doc.names_cjk_font_not_embedded(),
-            };
-            self.package_fonts.looked.set(Some((generation, needs)));
-            if needs {
-                package::cjk_stand_in();
+            let mut looked = self.package_fonts.looked.borrow_mut();
+            if looked.as_ref().is_none_or(|(at, _)| *at != generation) {
+                *looked = Some((generation, if composite() { doc.cjk_fonts_not_embedded() } else { Vec::new() }));
             }
+            want_stand_ins(looked.as_ref().map(|(_, fonts)| fonts.as_slice()).unwrap_or_default());
         }
         package::wanted()
     }
 
-    /// Draws every page again once the font came: a page drawn without it lacks its text. A font the
-    /// host lent changes no page, since text in it is written when it is there.
-    pub(crate) fn draw_with_it(&mut self) {
-        if self.package_fonts.drawn_with || !package::came() {
+    /// Draws every page again once a font came: a page drawn without it lacks its text or shows it in
+    /// another face. A font the host lent changes no page, since text in it is written when it is there.
+    pub(crate) fn draw_with_them(&mut self) {
+        let came = package::came();
+        if self.package_fonts.drawn_with == came {
             return;
         }
-        self.package_fonts.drawn_with = true;
+        self.package_fonts.drawn_with = came;
         self.auto.session_mut().draw_again(self.id);
         *self.renderer.get_mut() = None;
         self.paints.forget_stamps();

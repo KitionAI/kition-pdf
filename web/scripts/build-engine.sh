@@ -33,16 +33,8 @@ out="${KITION_PDF_ENGINE_OUT:-$web/public/engine}"
 wasm-pack build bindings/wasm --target web --release --no-typescript --out-dir "$out" ${KITION_PDF_ENGINE_FEATURES:+-- --features "$KITION_PDF_ENGINE_FEATURES"}
 rm -f "$out/.gitignore" "$out/package.json"
 [ -z "${KITION_PDF_ENGINE_OUT:-}" ] || exit 0
-# PDFs often name Chinese fonts they do not embed, and a person writes Chinese into them: this face
-# is a file of the package for that (from the kition-fonts checkout next to the repository, or
-# KITION_FONTS_DIR). The engine asks for it once a PDF needs it (crates/support/fonts/src/package.rs).
-# Not Noto CJK, which docs/development.md (Nothing from Adobe products) rules out.
-fonts="${KITION_FONTS_DIR:-$repo/../kition-fonts}/fonts/droid-sans-fallback"
-rm -rf "$web/public/resources/fonts"
-if [ -f "$fonts/DroidSansFallbackFull.ttf" ]; then
-  mkdir -p "$web/public/resources/fonts"
-  cp "$fonts/DroidSansFallbackFull.ttf" "$web/public/resources/fonts/"
-  cp "$fonts/NOTICE" "$web/public/resources/fonts/DroidSansFallback-NOTICE.txt"
-else
-  echo "warning: no kition-fonts checkout at $fonts; Chinese text in fonts a PDF does not embed will not show" >&2
-fi
+# The files the kit brings that are not in the engine (kit.json `resources`), and their lock, where a
+# page reads them that no host keeps them for: Droid Sans Fallback for Chinese, BIZ UDPGothic, BIZ
+# UDMincho and Shippori Mincho for Japanese and Noto Sans Arabic, each once a PDF needs it. Not Noto CJK,
+# which docs/development.md (Nothing from Adobe products) rules out.
+node "${KITION_SDK_DIR:-$repo/../kition-sdk}/tools/resources.mjs" folder --kit "$repo" --out "$web/public"

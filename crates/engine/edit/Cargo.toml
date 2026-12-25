@@ -20,6 +20,8 @@ thiserror = { workspace = true }
 unicode-bidi = "0.3"
 
 [dev-dependencies]
+# The kition-fonts faces the tests draw with (`KITION_FONTS_DIR`).
+kition-pdf-fonts = { workspace = true, features = ["testing"] }
 hayro-syntax = { workspace = true }
 # The fidelity scorecard (`tests/fidelity.rs`): fills a form field, writes its report.
 kition-pdf-forms = { workspace = true }

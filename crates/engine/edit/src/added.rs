@@ -375,8 +375,11 @@ fn arabic_width(t: &AddedText, s: &str, rtl: bool) -> f64 {
 
 fn arabic_error(e: GlyphError, text: &str) -> EditError {
     EditError::Invalid(match e {
-        GlyphError::NoFont => "Arabic text needs Kition PDF's Arabic font, which this build doesn't include \
-                               (to build it in, set KITION_FONTS_DIR to a kition-fonts checkout that has an Arab face)"
+        GlyphError::NoFont if kition_pdf_fonts::package::in_use() => {
+            "Arabic text needs Kition PDF's Arabic font, whose file could not be read".into()
+        }
+        GlyphError::NoFont => "Arabic text needs Kition PDF's Arabic font, which is not here \
+                               (a test takes it from the kition-fonts checkout KITION_FONTS_DIR names)"
             .into(),
         GlyphError::Missing => format!("the Arabic font can't show \"{text}\""),
         GlyphError::TooComplex => format!("the Arabic font's glyphs for \"{text}\" are too complex"),
@@ -732,7 +735,7 @@ enum Ink {
 }
 
 /// What a text item is drawn from: its [`own_face`], and whether its text is Japanese, which lets
-/// the built-in Japanese faces draw it ([`kition_pdf_fonts::face_for`]).
+/// the Japanese faces draw it ([`kition_pdf_fonts::face_for`]).
 #[derive(Clone, Copy)]
 struct Faces {
     own: Option<DocumentFace>,

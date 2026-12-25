@@ -324,6 +324,16 @@ pub struct Document {
     comment_ids: kition_pdf_annot::CommentIds,
 }
 
+/// A composite font a document names and does not embed ([`Document::cjk_fonts_not_embedded`]).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct CjkFontNotEmbedded {
+    /// Its `/BaseFont`.
+    pub name: String,
+    /// Of the Japanese character collection; else of a Chinese one.
+    pub japanese: bool,
+    pub serif: bool,
+}
+
 impl Document {
     /// How the document opens (Document Properties ▸ Initial View).
     /// Accessibility ▸ Check for accessibility: the full check (`None` if the document can't be
@@ -459,24 +469,53 @@ impl Document {
         self.editor.as_ref().and_then(|e| stamps::page_stamps(&e.cos))
     }
 
-    /// Whether the document names a composite font of a Chinese or Japanese character collection
-    /// (Adobe-GB1, Adobe-CNS1, Adobe-Japan1) and does not embed it, for a page, a form or an
-    /// annotation: another face draws its text. Reads every object of the file.
-    pub fn names_cjk_font_not_embedded(&self) -> bool {
-        let Some(cos) = self.editor.as_ref().map(|e| &e.cos) else { return false };
-        cos.scan_objects().any(|(_, object)| {
+    /// The composite fonts of a Chinese or Japanese character collection (Adobe-GB1, Adobe-CNS1,
+    /// Adobe-Japan1) that the document names and does not embed, for a page, a form or an annotation:
+    /// another face draws their text. Reads every object of the file.
+    pub fn cjk_fonts_not_embedded(&self) -> Vec<CjkFontNotEmbedded> {
+        let Some(cos) = self.editor.as_ref().map(|e| &e.cos) else { return Vec::new() };
+        let mut found = Vec::new();
+        for (_, object) in cos.scan_objects() {
             let Some(cid) = object.as_dict().filter(|font| matches!(font.name(b"Subtype"), Some(b"CIDFontType0" | b"CIDFontType2"))) else {
-                return false;
+                continue;
             };
             let value = |dict: &kition_pdf_cos::Dict, key: &[u8]| dict.get(key).map(|value| cos.resolve(value));
             let ordering = value(cid, b"CIDSystemInfo").and_then(|system| value(system.as_dict()?, b"Ordering"));
-            if !ordering.is_some_and(|name| name.as_string().is_some_and(|name| matches!(name.bytes.as_slice(), b"GB1" | b"CNS1" | b"Japan1"))) {
-                return false;
-            }
+            let japanese = match ordering.as_ref().and_then(|name| name.as_string()).map(|name| name.bytes.as_slice()) {
+                Some(b"GB1" | b"CNS1") => false,
+                Some(b"Japan1") => true,
+                _ => continue,
+            };
             let descriptor = value(cid, b"FontDescriptor");
+            let descriptor = descriptor.as_ref().and_then(|descriptor| descriptor.as_dict());
             let embeds = |of: &kition_pdf_cos::Dict| of.contains(b"FontFile") || of.contains(b"FontFile2") || of.contains(b"FontFile3");
-            !descriptor.is_some_and(|descriptor| descriptor.as_dict().is_some_and(embeds))
-        })
+            if descriptor.is_some_and(embeds) {
+                continue;
+            }
+            // Bit 2 of the descriptor's flags (ISO 32000-2, table 121).
+            let serif =
+                descriptor.and_then(|descriptor| value(descriptor, b"Flags")).and_then(|flags| flags.as_int()).is_some_and(|flags| flags & 2 != 0);
+            let font = CjkFontNotEmbedded { name: String::from_utf8_lossy(cid.name(b"BaseFont").unwrap_or_default()).into_owned(), japanese, serif };
+            if !found.contains(&font) {
+                found.push(font);
+            }
+        }
+        found
+    }
+
+    /// Rewrites text of a page on a copy of the document, as [`Edit::EditTextLine`] and
+    /// [`Edit::EditTextBlock`] do: what it draws the text with is asked for, and the document stays as
+    /// it is.
+    pub fn try_text_edit(&self, edit: &Edit) {
+        let Some(mut copy) = self.editor.as_ref().map(|e| e.cos.clone()) else { return };
+        // A refusal is the command's own to report.
+        let _ = match edit {
+            Edit::EditTextLine { page, line, text } => kition_pdf_edit::replace_line(&mut copy, *page, *line, text).map(|_| ()),
+            Edit::EditTextBlock { page, block, text, style } => {
+                kition_pdf_edit::rewrite_block(&mut copy, *page, *block, Some(text), style).map(|_| ())
+            }
+            _ => Ok(()),
+        };
     }
 
     /// A counter that changes with every edit (for caches of derived data).

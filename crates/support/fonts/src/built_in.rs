@@ -1,12 +1,12 @@
-//! Which faces of a kition-fonts checkout a build embeds. Shared by `build.rs`, which applies it,
-//! and this crate's tests, which pin it (`regressions/issue-pdf-fonts-build-input`).
+//! Which faces of a kition-fonts checkout the tests draw with beside the ones they add, as the kit does
+//! with its own (`regressions/issue-pdf-fonts-build-input`).
 
-/// Whether a face for these manifest scripts (ISO 15924) is built in: it is for Japanese, Arabic or
-/// Telugu, and not for Chinese. A checkout's Chinese, Latin and emoji faces are run-time fonts a
-/// host adds (`add_document_font`, kition-sdk engine contract E9). Built in, a Latin face would
-/// draw standard-font text as Type 3 outlines (Arimo stands in for Helvetica) and a Chinese face
-/// would draw Chinese before any font is added. A face that also covers Chinese (Droid Sans
-/// Fallback: `Hans,Hant,Jpan`) draws Han characters in their Chinese forms, so it is no Japanese face.
+/// Whether a face for these manifest scripts (ISO 15924) is among them: it is for Japanese, Arabic or
+/// Telugu, and not for Chinese. A Chinese, Latin or emoji face is one a test adds
+/// (`add_document_font`): a Latin face that is always there would draw standard-font text as Type 3
+/// outlines (Arimo stands in for Helvetica) and a Chinese face would draw Chinese before any font is
+/// added. A face that also covers Chinese (Droid Sans Fallback: `Hans,Hant,Jpan`) draws Han characters
+/// in their Chinese forms, so it is no Japanese face.
 pub fn built_in(scripts: &[&str]) -> bool {
     scripts.iter().any(|s| matches!(*s, "Jpan" | "Arab" | "Telu")) && !scripts.iter().any(|s| matches!(*s, "Hans" | "Hant"))
 }

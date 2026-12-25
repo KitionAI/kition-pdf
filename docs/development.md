@@ -51,10 +51,11 @@ Three rules must never be broken and override everything else:
 ## Build and test
 
 Clone [kition-fonts](https://github.com/KitionAI/kition-fonts) next to this repository first
-(`git clone https://github.com/KitionAI/kition-fonts ../kition-fonts`): some tests add its fonts
-the way a host does, and `pnpm engine` copies a font from it. Keep `KITION_FONTS_DIR` unset. Set
-at build time, it builds in the Japanese and Arabic faces of the checkout it names, and a test that
-needs a face the checkout lacks fails and names it
+(`git clone https://github.com/KitionAI/kition-fonts ../kition-fonts`): the kit draws Chinese, Japanese
+and Arabic with files of it (`kit.json` `resources`, `resources.lock.json`). A build of the headless
+program puts them beside the executable, `pnpm engine` beside the engine, and some tests add its fonts
+the way a host does. `KITION_FONTS_DIR` names another checkout. With it set, the tests of the Japanese and
+Arabic faces run too, and a test that needs a face the checkout lacks fails and names it
 ([crates/support/fonts/README.md](../crates/support/fonts/README.md)).
 
 ```sh
@@ -180,7 +181,7 @@ the kit includes, ships, embeds, generates for publication, or shows in its docu
     Japanese document text. Its kana are FONTDASU's own, but its kanji come from Genryu Mincho, a
     derivative of Source Han Serif. It comes only from kition-fonts
     ([Fonts live in kition-fonts](#fonts-live-in-kition-fonts)), whose `ATTRIBUTION.md` states that
-    lineage; the build's barred families (`crates/support/fonts/build.rs`) still bar Source Han
+    lineage; the barred families (`crates/support/fonts/src/kition_fonts.rs`) still bar Source Han
     itself. No other Source Han derivative is allowed; adding one needs a maintainer's approval.
 - No Adobe icon or graphic is recreated, traced, redrawn or closely imitated. The kit's visual
   design is its own, and its icons come from `@kition/tessera`.
@@ -235,12 +236,12 @@ document that uses proprietary fonts or images is never screenshotted.
   [KitionAI/kition-fonts](https://github.com/KitionAI/kition-fonts), not here. No font file is
   committed to this repository; adding a font means adding it to kition-fonts. (The Latin UI fonts
   in `assets/fonts/`, Inter, JetBrains Mono and Dancing Script, are the exception.)
-- kition-fonts is an optional build input, never a Cargo dependency: `KITION_FONTS_DIR=<checkout>
-  cargo build` makes `crates/support/fonts/build.rs` embed its fonts as
-  `kition_pdf_fonts::KITION_FONTS`. Without it Kition PDF builds, tests and runs, but has no
-  Japanese face (Japanese UI text shows replacement boxes, and writing Japanese into a PDF returns a
-  clear error); code using `KITION_FONTS` works when it is empty. `docs/attribution.toml` lists it
-  as a `[[build_input]]`.
+- The kit's fonts are compiled into nothing and are in none of its packages. `kit.json` `resources`
+  names their groups and `resources.lock.json` lists the files with their SHA-256, license and npm
+  package; the host brings one once a document needs it. After changing a group, write the lock again:
+  `node ../kition-sdk/tools/resources.mjs lock --kit .`. Without a file that could not be had, text
+  written in its script is refused with the document unchanged. `docs/attribution.toml` lists them
+  as `[[build_input]]`.
 
 ### Adding or changing an asset
 

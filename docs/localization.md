@@ -28,9 +28,8 @@ string tables.
 ## Fonts
 
 The editor draws its interface with the host page's fonts. Text inside a PDF is drawn by the
-engine with the document's fonts, the Chinese face of the kit's package (in a page), or the Japanese and Arabic
-faces a native build has built in when `KITION_FONTS_DIR` names a kition-fonts checkout that has them
-(`crates/support/fonts/build.rs`).
+engine with the document's fonts, or with the Chinese, Japanese and Arabic faces the kit brings
+(`kit.json` `resources`, `crates/support/fonts/src/package.rs`), each read once a document needs it.
 
 ## Adding a language
 

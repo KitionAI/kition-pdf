@@ -1,6 +1,15 @@
 use super::*;
 use kition_kit::testing::check_contract;
 
+/// Held while a test adds a font (which drops the pages drawn so far, in every document of the process)
+/// and, shared, while one counts the pages drawn.
+static FONTS: std::sync::RwLock<()> = std::sync::RwLock::new(());
+
+/// No test adds a font until it is dropped.
+pub(crate) fn no_font_is_added() -> std::sync::RwLockReadGuard<'static, ()> {
+    FONTS.read().unwrap_or_else(std::sync::PoisonError::into_inner)
+}
+
 /// A two-page PDF.
 fn fixture() -> Vec<u8> {
     let mut doc = PdfDocument::create("Report.pdf", 612, 792).unwrap();
@@ -208,6 +217,7 @@ fn paints_the_backdrop_around_the_pages() {
 
 #[test]
 fn takes_a_font_for_chinese_text_a_pdf_does_not_embed() {
+    let _alone = FONTS.write().unwrap_or_else(std::sync::PoisonError::into_inner);
     assert_eq!(add_font(b"not a font"), 0);
     // A public font, so a missing checkout fails the test instead of skipping it.
     let font = std::env::var_os("KITION_FONTS_DIR")

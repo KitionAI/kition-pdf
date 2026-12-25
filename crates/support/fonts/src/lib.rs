@@ -6,7 +6,7 @@
 #![deny(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::unimplemented, clippy::todo, clippy::unreachable)]
 
 mod arabic;
-#[cfg(test)]
+#[cfg(any(test, feature = "testing"))]
 mod built_in;
 mod document;
 mod encodings;
@@ -18,13 +18,17 @@ mod script;
 mod type3;
 pub use arabic::{ShapedCluster, arabic_glyph, arabic_has, shape_arabic};
 pub use document::{DocumentFace, add_document_font, breaks_around, document_font, document_fonts, face_for, is_japanese, lent_fonts, metric_face};
+pub(crate) use kition_fonts::kition_faces;
 pub use kition_fonts::{
-    KITION_FONTS, KITION_FONTS_DIR_SET, KitionFont, SHIPPORI_MINCHO, TestFace, check_test_faces, document_arabic_font, document_japanese_font,
-    document_japanese_font_for_style, document_japanese_fonts_for_style, ui_arabic_fonts, ui_chinese_fonts, ui_cjk_fonts, ui_japanese_fonts,
-    ui_telugu_fonts,
+    KITION_FONTS, KITION_FONTS_DIR_SET, KitionFont, SHIPPORI_MINCHO, TestFace, check_test_faces, document_arabic_font, document_cjk_fonts,
+    document_japanese_font, document_japanese_font_for_style, document_japanese_fonts_for_style, ui_arabic_fonts, ui_chinese_fonts, ui_cjk_fonts,
+    ui_japanese_fonts, ui_telugu_fonts,
 };
 pub use outlined::{HostFont, Outlined};
-pub use script::{GlyphError, GlyphOutline, MAX_SIGNATURE_CHARS, ScriptOutline, japanese_glyph, japanese_glyph_from, script_outline};
+pub use package::fonts_from_package;
+pub use script::{
+    GlyphError, GlyphOutline, MAX_SIGNATURE_CHARS, ScriptOutline, japanese_face_has, japanese_glyph, japanese_glyph_from, script_outline,
+};
 pub use type3::{TYPE3_GLYPHS, type3_font};
 
 /// Approximate advance of `s` in Helvetica (or Arial) at `size` points.

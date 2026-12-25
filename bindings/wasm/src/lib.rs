@@ -44,6 +44,7 @@ use kition_pdf_render::{PageRenderer, RenderConfig, RenderRequest, RenderedPage,
 use serde_json::{Map, Value, json};
 
 pub use agent::{EDITOR_ONLY, serve_agents_only};
+pub use kition_pdf_fonts::fonts_from_package;
 use page_cache::{PageCache, PageImage};
 use tile_cache::TileCache;
 
@@ -403,7 +404,7 @@ pub struct PdfDocument {
     inspected_text: RefCell<Option<InspectedText>>,
     /// The pictures `file.export` made of several pages ([`export`]), until the host takes them.
     outputs: kition_kit::outputs::Outputs,
-    /// What the document needs of the kit's own fonts, in a page ([`package_fonts`]).
+    /// What the document needs of the kit's own fonts ([`package_fonts`]).
     package_fonts: package_fonts::State,
 }
 
@@ -783,7 +784,7 @@ impl KitDocument for PdfDocument {
     }
 
     fn resources_came(&mut self) {
-        self.draw_with_it();
+        self.draw_with_them();
     }
 
     fn derived(&self, ids: &[Value], names: &[String]) -> Result<Vec<kition_kit::DerivedValues>, String> {
@@ -1364,8 +1365,8 @@ impl PdfDocument {
 /// Adds a font file to this process, for every document: a document face that added text is drawn
 /// from (`page.addText`), and the face for CID fonts a PDF names but does not embed, for the CJK
 /// scripts it covers (common in Chinese PDFs). Returns how many faces or CID collections it
-/// serves: 0 for bytes that are no font, or a face added before. A page's engine gets its font from
-/// the kit's package instead ([`package_fonts`]).
+/// serves: 0 for bytes that are no font, or a face added before. A page and the headless program draw
+/// with the kit's own files instead ([`package_fonts`]).
 pub fn add_font(bytes: &[u8]) -> usize {
     let collections = kition_pdf_render::add_cjk_font(bytes.to_vec());
     let faces = kition_pdf_fonts::add_document_font(bytes.to_vec());

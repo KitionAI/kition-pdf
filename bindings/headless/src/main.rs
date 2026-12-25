@@ -13,7 +13,11 @@ const SANDBOXED: &[&str] = &[];
 const VOLATILE: &[&str] = kition_pdf_kit::EDITOR_STATE;
 
 fn main() -> std::process::ExitCode {
-    let kit = match KitInfo::from_manifest(include_str!("../../../kit.json"), SANDBOXED, VOLATILE) {
+    // Its fonts are files the kit brings, asked of the host once a document needs one.
+    kition_pdf_kit::fonts_from_package();
+    let kit = KitInfo::from_manifest(include_str!("../../../kit.json"), SANDBOXED, VOLATILE)
+        .and_then(|kit| kit.with_resources(include_str!("../../../resources.lock.json")));
+    let kit = match kit {
         Ok(kit) => kit,
         Err(error) => {
             eprintln!("kit: {error}");

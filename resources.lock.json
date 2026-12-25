@@ -1,0 +1,102 @@
+{
+  "format": 1,
+  "files": [
+    {
+      "path": "fonts/droid-sans-fallback/DroidSansFallbackFull.ttf",
+      "sha256": "acb6440a713d880a13a21b468ba7cd43f5a2b2934972e51be791c880730777b8",
+      "size": 4033420,
+      "install": "kit",
+      "from": "@kition/resource-fonts-droid-sans-fallback@1.0.0",
+      "license": {
+        "id": "Apache-2.0",
+        "text": "fonts/droid-sans-fallback/NOTICE.txt"
+      }
+    },
+    {
+      "path": "fonts/droid-sans-fallback/LICENSE.txt",
+      "sha256": "0d542e0c8804e39aa7f37eb00da5a762149dc682d7829451287e11b938e94594",
+      "size": 10174,
+      "install": "kit",
+      "from": "@kition/resource-fonts-droid-sans-fallback@1.0.0"
+    },
+    {
+      "path": "fonts/droid-sans-fallback/NOTICE.txt",
+      "sha256": "38751245389e1e23f73e6f5384b5cbe7fa972cc4410c5adc9c04b082a0b9561a",
+      "size": 10695,
+      "install": "kit",
+      "from": "@kition/resource-fonts-droid-sans-fallback@1.0.0"
+    },
+    {
+      "path": "fonts/biz-udpgothic/BIZUDPGothic-Regular.ttf",
+      "sha256": "258d7156c165f2ff774b6efee637c22c3b950de0d8a10e501137061bc8085d01",
+      "size": 4669688,
+      "install": "use",
+      "from": "@kition/resource-fonts-biz-udpgothic@1.0.0",
+      "license": {
+        "id": "OFL-1.1",
+        "text": "fonts/biz-udpgothic/OFL.txt"
+      }
+    },
+    {
+      "path": "fonts/biz-udpgothic/OFL.txt",
+      "sha256": "e753d7155d53c747d037a445e584c8ecfca6dd79846db610417e282a736b28bc",
+      "size": 4408,
+      "install": "use",
+      "from": "@kition/resource-fonts-biz-udpgothic@1.0.0"
+    },
+    {
+      "path": "fonts/biz-udmincho/BIZUDMincho-Regular.ttf",
+      "sha256": "468ee6d9b149ca144809e03841bf18740ecf014e055a00da6ecaf1aaf4165af2",
+      "size": 6153932,
+      "install": "use",
+      "from": "@kition/resource-fonts-biz-udmincho@1.0.0",
+      "license": {
+        "id": "OFL-1.1",
+        "text": "fonts/biz-udmincho/OFL.txt"
+      }
+    },
+    {
+      "path": "fonts/biz-udmincho/OFL.txt",
+      "sha256": "ef0ed524b3bd012f37015e986809eed6f67905456ebfc1ebd7fcc2765282ee01",
+      "size": 4408,
+      "install": "use",
+      "from": "@kition/resource-fonts-biz-udmincho@1.0.0"
+    },
+    {
+      "path": "fonts/shippori-mincho/ShipporiMincho-Regular.ttf",
+      "sha256": "769b5269f0f9bc6534b352c0e6bd856a566e03ff788f107191c2d835863570b2",
+      "size": 8677284,
+      "install": "use",
+      "from": "@kition/resource-fonts-shippori-mincho@1.0.0",
+      "license": {
+        "id": "OFL-1.1",
+        "text": "fonts/shippori-mincho/OFL.txt"
+      }
+    },
+    {
+      "path": "fonts/shippori-mincho/OFL.txt",
+      "sha256": "41fba056279be5f45ff9a99e44b7b53897b42732f5806d8e666e0ab49ac6bd38",
+      "size": 4399,
+      "install": "use",
+      "from": "@kition/resource-fonts-shippori-mincho@1.0.0"
+    },
+    {
+      "path": "fonts/noto-sans-arabic/NotoSansArabic-Variable.ttf",
+      "sha256": "63111b5b2e074dd48cc67692e0a2726d86ee94c1c37fe8598257b7b4e87e869e",
+      "size": 844676,
+      "install": "use",
+      "from": "@kition/resource-fonts-noto-sans-arabic@1.0.0",
+      "license": {
+        "id": "OFL-1.1",
+        "text": "fonts/noto-sans-arabic/OFL.txt"
+      }
+    },
+    {
+      "path": "fonts/noto-sans-arabic/OFL.txt",
+      "sha256": "07fc70bfeb985cc1a87a8587d0a0c80bab11c86c9dc3fd95b6f0cb332f983e96",
+      "size": 4382,
+      "install": "use",
+      "from": "@kition/resource-fonts-noto-sans-arabic@1.0.0"
+    }
+  ]
+}

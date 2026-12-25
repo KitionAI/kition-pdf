@@ -16,7 +16,7 @@ use std::rc::Rc;
 use kition_pdf_content::{Matrix, Op, Pieces, parse, serialize_ops};
 use kition_pdf_cos::{Dict, Document, Object, PdfString, Stream};
 use kition_pdf_fonts::pdf::Metrics;
-use kition_pdf_fonts::{GlyphError, KitionFont, japanese_glyph_from};
+use kition_pdf_fonts::{GlyphError, KitionFont, japanese_face_has, japanese_glyph_from};
 
 use crate::EditError;
 
@@ -755,7 +755,7 @@ fn pdf_num(v: f64) -> String {
 
 fn type3_path(face: &KitionFont, ch: char) -> Result<(Vec<u8>, f64), EditError> {
     let glyph = japanese_glyph_from(face, ch).map_err(|e| match e {
-        GlyphError::NoFont => no_japanese_font(),
+        GlyphError::NoFont => no_fallback_font(),
         GlyphError::Missing => EditError::Invalid(format!("no fallback font has a glyph for U+{:04X}", ch as u32)),
         GlyphError::TooComplex => EditError::Invalid(format!("Japanese fallback glyph U+{:04X} is too complex", ch as u32)),
     })?;
@@ -807,13 +807,15 @@ fn unicode_hex(ch: char) -> String {
     encoded.iter().map(|u| format!("{u:04X}")).collect()
 }
 
-/// This build has no Japanese face to draw replacement text with.
-fn no_japanese_font() -> EditError {
-    EditError::Invalid(
-        "this text needs Kition PDF's Japanese fallback font, which this build doesn't include \
-         (to build it in, set KITION_FONTS_DIR to a kition-fonts checkout that has a Japanese face)"
-            .into(),
-    )
+/// There is no face to draw replacement text with.
+fn no_fallback_font() -> EditError {
+    EditError::Invalid(if kition_pdf_fonts::package::in_use() {
+        "this text needs a fallback font of Kition PDF, whose file could not be read".into()
+    } else {
+        "this text needs Kition PDF's Japanese fallback font, which is not here \
+         (a test takes it from the kition-fonts checkout KITION_FONTS_DIR names)"
+            .into()
+    })
 }
 
 /// The first of `faces` (best match first) that has a glyph for every one of `chars`, else the first.
@@ -822,7 +824,7 @@ fn fallback_face<'a>(faces: &[&'a KitionFont], chars: &[char], has_glyph: impl F
 }
 
 fn type3_font(doc: &mut Document, fonts_res: &mut Dict, text: &str, family: crate::added::Family, bold: bool) -> Result<Type3Fallback, EditError> {
-    let faces = kition_pdf_fonts::document_japanese_fonts_for_style(family == crate::added::Family::Times, bold);
+    let faces = kition_pdf_fonts::document_cjk_fonts(text, family == crate::added::Family::Times, bold);
     let mut chars = Vec::new();
     for ch in text.chars() {
         if !chars.contains(&ch) {
@@ -837,7 +839,7 @@ fn type3_font(doc: &mut Document, fonts_res: &mut Dict, text: &str, family: crat
     }
     // The faces differ in coverage (e.g. of Cyrillic), so use the best face that has every
     // character. When none has them all, the best face reports the character it lacks.
-    let face = fallback_face(&faces, &chars, |face, ch| japanese_glyph_from(face, ch).is_ok()).ok_or_else(no_japanese_font)?;
+    let face = fallback_face(&faces, &chars, japanese_face_has).ok_or_else(no_fallback_font)?;
     let family = face.family;
     let mut codes = Vec::with_capacity(chars.len());
     let mut charprocs = Dict::new();

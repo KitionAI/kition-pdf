@@ -32,6 +32,7 @@ fn view(doc: &PdfDocument) -> Vec<u8> {
 
 #[test]
 fn a_zoomed_view_drawn_again_takes_every_tile_from_the_cache() {
+    let _fonts = crate::tests::no_font_is_added();
     let doc = document();
     let first = view(&doc);
     let drawn = rasterizations(&doc);
@@ -52,6 +53,7 @@ fn a_zoomed_view_drawn_again_takes_every_tile_from_the_cache() {
 
 #[test]
 fn an_edit_of_one_page_redraws_that_page_only_and_undo_brings_its_old_tiles_back() {
+    let _fonts = crate::tests::no_font_is_added();
     let mut doc = document();
     let before = view(&doc);
     let stamps_before = stamps(&doc);
@@ -79,6 +81,7 @@ fn an_edit_of_one_page_redraws_that_page_only_and_undo_brings_its_old_tiles_back
 
 #[test]
 fn moving_and_turning_pages_keep_the_stamps_of_what_did_not_change() {
+    let _fonts = crate::tests::no_font_is_added();
     let mut doc = document();
     let before = stamps(&doc);
     doc.execute("page.move", json!({ "pages": [3], "to": 1 })).unwrap();
@@ -143,6 +146,7 @@ fn a_page_drawn_whole_and_cut_into_tiles_matches_the_renderer_drawing_that_area(
 
 #[test]
 fn the_highest_zoom_draws_the_tiles_in_view_not_a_whole_page() {
+    let _fonts = crate::tests::no_font_is_added();
     // 6400 %, the top of the zoom ladder: a 200-point page is 12 800 pixels wide there,
     // past what one renderer call draws whole, so only the tiles the view reaches are drawn.
     let doc = document();

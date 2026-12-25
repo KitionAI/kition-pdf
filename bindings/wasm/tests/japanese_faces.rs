@@ -1,5 +1,5 @@
-//! Regression `regressions/issue-japanese-faces-for-japanese-text`: the Japanese faces a build has
-//! built in (kition-fonts, `KITION_FONTS_DIR`) draw only Japanese text. Han characters of other
+//! Regression `regressions/issue-japanese-faces-for-japanese-text`: the kit's Japanese
+//! faces (here those of kition-fonts, `KITION_FONTS_DIR`) draw only Japanese text. Han characters of other
 //! text, such as "Café 中", are refused until the host adds a font for them, and then come from
 //! that font, so Chinese is never drawn in Japanese glyph forms. Before, a build with a Japanese
 //! face drew any Han character with it. A test binary of its own: added fonts are the process's.

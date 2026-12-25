@@ -13,7 +13,11 @@ workspace = true
 kition-pdf-kit = { path = "../wasm" }
 kition-headless = { workspace = true }
 
+[build-dependencies]
+kition-resources = { workspace = true }
+
 [dev-dependencies]
+kition-resources = { workspace = true }
 # lent_fonts.rs: the fonts its host has installed.
 kition-fontbook = { workspace = true, features = ["testing"] }
 tempfile = "3"

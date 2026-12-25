@@ -16,6 +16,17 @@
     "crate": "kition-pdf-kit",
     "editorState": []
   },
+  "resources": {
+    "kit": [
+      "fonts/droid-sans-fallback"
+    ],
+    "use": [
+      "fonts/biz-udpgothic",
+      "fonts/biz-udmincho",
+      "fonts/shippori-mincho",
+      "fonts/noto-sans-arabic"
+    ]
+  },
   "formats": [
     {
       "id": "pdf",

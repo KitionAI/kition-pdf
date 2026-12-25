@@ -1,13 +1,17 @@
-//! Fonts from the optional kition-fonts build input (<https://github.com/KitionAI/kition-fonts>).
+//! The Japanese, Arabic and Telugu faces of kition-fonts (<https://github.com/KitionAI/kition-fonts>)
+//! that text written into PDFs is drawn from.
 //!
-//! `build.rs` embeds the Japanese, Arabic and Telugu faces of a kition-fonts checkout when Kition
-//! PDF is built with `KITION_FONTS_DIR=<checkout>`; otherwise [`KITION_FONTS`] is empty and
-//! everything here returns nothing. Callers must work either way. From the public kition-fonts a
-//! build embeds BIZ UDPGothic, BIZ UDMincho, Shippori Mincho and Noto Sans Arabic (its Chinese,
-//! Latin and emoji faces are run-time fonts a host adds); [`check_test_faces`] makes the tests
-//! that need a face a checkout lacks say so.
+//! In a page and in the headless program they are files of the kit, which its host brings once a text
+//! needs one ([`crate::package`]); nothing here is compiled in. This crate's tests, and those of the
+//! crates that turn on its feature `testing`, read them from the checkout `KITION_FONTS_DIR` names
+//! ([`KITION_FONTS`]). Without the variable there are none and everything here returns nothing;
+//! [`check_test_faces`] makes the tests that need a face a checkout lacks say so.
 
-/// A font from the optional kition-fonts build input (empty unless built with `KITION_FONTS_DIR`).
+use std::sync::LazyLock;
+
+use crate::package;
+
+/// A face text is drawn from.
 pub struct KitionFont {
     pub family: &'static str,
     pub style: &'static str,
@@ -16,7 +20,71 @@ pub struct KitionFont {
     pub bytes: &'static [u8],
 }
 
-include!(concat!(env!("OUT_DIR"), "/kition_fonts.rs"));
+/// The faces the tests draw with: those of the kition-fonts checkout `KITION_FONTS_DIR` names that
+/// are for Japanese, Arabic or Telugu. Empty without the variable, and in the kit itself.
+pub static KITION_FONTS: LazyLock<Vec<KitionFont>> = LazyLock::new(checkout::faces);
+/// Whether the tests were given a kition-fonts checkout.
+pub static KITION_FONTS_DIR_SET: LazyLock<bool> = LazyLock::new(|| checkout::dir().is_some());
+
+/// The faces of the checkout, for the tests.
+#[cfg(any(test, feature = "testing"))]
+mod checkout {
+    use std::path::{Path, PathBuf};
+
+    use super::KitionFont;
+
+    pub(super) fn dir() -> Option<PathBuf> {
+        std::env::var_os("KITION_FONTS_DIR").map(PathBuf::from)
+    }
+
+    pub(super) fn faces() -> Vec<KitionFont> {
+        dir().map(|dir| read(&dir).unwrap_or_default()).unwrap_or_default()
+    }
+
+    /// Family-name prefixes of the faces docs/development.md (Nothing from Adobe products) forbids:
+    /// Adobe's Source families and Noto CJK, which is Source Han under another name. The test below
+    /// has the same list.
+    const BARRED_FAMILIES: [&str; 5] = ["Source Han", "Source Serif", "Source Sans", "Noto Sans CJK", "Noto Serif CJK"];
+
+    /// The faces of `fonts/manifest.txt`; `None` when a file cannot be read.
+    fn read(dir: &Path) -> Option<Vec<KitionFont>> {
+        let manifest = std::fs::read_to_string(dir.join("fonts/manifest.txt")).ok()?;
+        let mut faces = Vec::new();
+        for line in manifest.lines().map(str::trim).filter(|line| !line.is_empty() && !line.starts_with('#')) {
+            let fields: Vec<&str> = line.split(" | ").map(str::trim).collect();
+            let [family, style, file, scripts, ..] = fields.as_slice() else { return None };
+            let scripts: Vec<&'static str> = scripts.split(',').map(|script| &*String::leak(script.trim().to_owned())).collect();
+            if BARRED_FAMILIES.iter().any(|barred| family.starts_with(barred)) || !crate::built_in::built_in(&scripts) {
+                continue;
+            }
+            faces.push(KitionFont {
+                family: String::leak((*family).to_owned()),
+                style: String::leak((*style).to_owned()),
+                scripts: Vec::leak(scripts),
+                bytes: Vec::leak(std::fs::read(dir.join(file)).ok()?),
+            });
+        }
+        Some(faces)
+    }
+}
+
+/// The kit itself reads no checkout.
+#[cfg(not(any(test, feature = "testing")))]
+mod checkout {
+    pub(super) fn dir() -> Option<std::path::PathBuf> {
+        None
+    }
+
+    pub(super) fn faces() -> Vec<super::KitionFont> {
+        Vec::new()
+    }
+}
+
+/// The kit's Japanese, Arabic and Telugu faces: in a page and in the headless program each perhaps
+/// still to come, else the tests' own.
+pub(crate) fn kition_faces() -> Vec<&'static KitionFont> {
+    if package::in_use() { package::faces() } else { KITION_FONTS.iter().collect() }
+}
 
 impl KitionFont {
     /// Whether the font is meant for `script` (ISO 15924, e.g. `"Jpan"`).
@@ -33,27 +101,27 @@ impl KitionFont {
 /// The `Jpan` kition-fonts faces in the order the interface prefers them: BIZ UDPGothic (a UI
 /// face) first, then the rest in manifest order. Empty without kition-fonts.
 pub fn ui_japanese_fonts() -> Vec<&'static KitionFont> {
-    let mut fonts: Vec<&KitionFont> = KITION_FONTS.iter().filter(|f| f.covers("Jpan")).collect();
+    let mut fonts: Vec<&KitionFont> = kition_faces().into_iter().filter(|f| f.covers("Jpan")).collect();
     // Stable: manifest order within each group.
     fonts.sort_by_key(|f| f.family != "BIZ UDPGothic");
     fonts
 }
 
 /// The `Hans` kition-fonts faces for Simplified Chinese interface text, in manifest order.
-/// Empty when built without kition-fonts (Chinese text then shows the font system's
-/// replacement glyph, the same degraded mode as Japanese without kition-fonts).
+/// Empty without one (Chinese text then shows the font system's replacement glyph, the same degraded
+/// mode as Japanese without kition-fonts).
 pub fn ui_chinese_fonts() -> Vec<&'static KitionFont> {
-    KITION_FONTS.iter().filter(|f| f.covers("Hans")).collect()
+    kition_faces().into_iter().filter(|f| f.covers("Hans")).collect()
 }
 
 /// The `Arab` kition-fonts faces for Arabic-script interface text (file names, document titles),
-/// in manifest order. Empty when built without kition-fonts or when it has no Arabic face.
+/// in manifest order. Empty without kition-fonts or when it has no Arabic face.
 pub fn ui_arabic_fonts() -> Vec<&'static KitionFont> {
-    arabic(KITION_FONTS.iter())
+    arabic(kition_faces())
 }
 
-/// The face for Arabic text written into PDFs: the first `Arab` face. `None` when built without
-/// kition-fonts or when its revision has no Arabic face.
+/// The face for Arabic text written into PDFs: the first `Arab` face, perhaps still to come. `None`
+/// without kition-fonts or when its revision has no Arabic face.
 pub fn document_arabic_font() -> Option<&'static KitionFont> {
     ui_arabic_fonts().into_iter().next()
 }
@@ -63,10 +131,9 @@ fn arabic<'a>(faces: impl IntoIterator<Item = &'a KitionFont>) -> Vec<&'a Kition
 }
 
 /// The `Telu` kition-fonts faces for Telugu interface text (the Telugu catalog, file names,
-/// document titles), in manifest order. Empty when built without kition-fonts or when it has no
-/// Telugu face.
+/// document titles), in manifest order. Empty without kition-fonts or when it has no Telugu face.
 pub fn ui_telugu_fonts() -> Vec<&'static KitionFont> {
-    KITION_FONTS.iter().filter(|f| f.covers("Telu")).collect()
+    kition_faces().into_iter().filter(|f| f.covers("Telu")).collect()
 }
 
 /// Interface CJK faces in fallback order for the UI language: Simplified Chinese first when
@@ -78,7 +145,7 @@ pub fn ui_telugu_fonts() -> Vec<&'static KitionFont> {
 /// metrics then sink it below the line. Preferring the UI language's face keeps one line in
 /// one face with one baseline.
 pub fn ui_cjk_fonts(prefer_hans: bool) -> Vec<&'static KitionFont> {
-    order_cjk(KITION_FONTS.iter(), prefer_hans)
+    order_cjk(kition_faces(), prefer_hans)
 }
 
 fn order_cjk<'a>(faces: impl IntoIterator<Item = &'a KitionFont>, prefer_hans: bool) -> Vec<&'a KitionFont> {
@@ -94,7 +161,7 @@ fn order_cjk<'a>(faces: impl IntoIterator<Item = &'a KitionFont>, prefer_hans: b
 /// The face for Japanese text written into PDFs (serif document text): Shippori Mincho, then
 /// BIZ UDMincho, then any other regular `Jpan` face. `None` without kition-fonts.
 pub fn document_japanese_font() -> Option<&'static KitionFont> {
-    document_face(KITION_FONTS, true, false)
+    document_japanese_font_for_style(true, false)
 }
 
 /// A real Japanese document face matching serif/sans and weight where available.
@@ -102,7 +169,7 @@ pub fn document_japanese_font() -> Option<&'static KitionFont> {
 /// serif text keeps the document Mincho preference. No synthetic weight or slant is applied.
 /// `None` without kition-fonts.
 pub fn document_japanese_font_for_style(serif: bool, bold: bool) -> Option<&'static KitionFont> {
-    document_face(KITION_FONTS, serif, bold)
+    document_face(kition_faces(), serif, bold)
 }
 
 /// Every `Jpan` face that can stand in for the document text, the best match for the style first
@@ -110,15 +177,25 @@ pub fn document_japanese_font_for_style(serif: bool, bold: bool) -> Option<&'sta
 /// every glyph (their coverage of e.g. Cyrillic differs), so a caller can move on to the next one.
 /// Empty without kition-fonts.
 pub fn document_japanese_fonts_for_style(serif: bool, bold: bool) -> Vec<&'static KitionFont> {
-    document_faces(KITION_FONTS, serif, bold)
+    document_faces(kition_faces(), serif, bold)
 }
 
-fn document_face(faces: &[KitionFont], serif: bool, bold: bool) -> Option<&KitionFont> {
+/// The faces that can draw `text` written over a page's own, the best first: the Japanese ones
+/// ([`document_japanese_fonts_for_style`]) and the Chinese face with those the host added, which come
+/// first unless the text is Japanese ([`crate::is_japanese`]), as for text added to a page.
+pub fn document_cjk_fonts(text: &str, serif: bool, bold: bool) -> Vec<&'static KitionFont> {
+    let japanese = document_japanese_fonts_for_style(serif, bold);
+    let others = crate::document::at_run_time().into_iter().filter(|f| ["Hans", "Hant", "Jpan", "Kore"].iter().any(|script| f.covers(script)));
+    if crate::is_japanese(text) { japanese.into_iter().chain(others).collect() } else { others.chain(japanese).collect() }
+}
+
+fn document_face<'a>(faces: impl IntoIterator<Item = &'a KitionFont>, serif: bool, bold: bool) -> Option<&'a KitionFont> {
     document_faces(faces, serif, bold).into_iter().next()
 }
 
-fn document_faces(faces: &[KitionFont], serif: bool, bold: bool) -> Vec<&KitionFont> {
-    let jpan = || faces.iter().filter(|f| f.covers("Jpan"));
+fn document_faces<'a>(faces: impl IntoIterator<Item = &'a KitionFont>, serif: bool, bold: bool) -> Vec<&'a KitionFont> {
+    let faces: Vec<&KitionFont> = faces.into_iter().filter(|f| f.covers("Jpan")).collect();
+    let jpan = || faces.iter().copied();
     let mut preferred = Vec::new();
     if !serif {
         let style = if bold { "Bold" } else { "Regular" };
@@ -137,38 +214,12 @@ fn document_faces(faces: &[KitionFont], serif: bool, bold: bool) -> Vec<&KitionF
     out
 }
 
-const fn str_eq(a: &str, b: &str) -> bool {
-    let (a, b) = (a.as_bytes(), b.as_bytes());
-    if a.len() != b.len() {
-        return false;
-    }
-    let mut i = 0;
-    while i < a.len() {
-        if a[i] != b[i] {
-            return false;
-        }
-        i += 1;
-    }
-    true
-}
+/// Shippori Mincho Regular from kition-fonts, the preferred face for Japanese document text, for the
+/// tests. `None` without kition-fonts.
+pub static SHIPPORI_MINCHO: LazyLock<Option<&'static [u8]>> =
+    LazyLock::new(|| KITION_FONTS.iter().find(|f| f.family == "Shippori Mincho" && f.style == "Regular").map(|f| f.bytes));
 
-const fn find(family: &str, style: &str) -> Option<&'static [u8]> {
-    let mut i = 0;
-    while i < KITION_FONTS.len() {
-        let f = &KITION_FONTS[i];
-        if str_eq(f.family, family) && str_eq(f.style, style) {
-            return Some(f.bytes);
-        }
-        i += 1;
-    }
-    None
-}
-
-/// Shippori Mincho Regular from kition-fonts, the preferred face for Japanese document text.
-/// `None` when Kition PDF was built without kition-fonts.
-pub static SHIPPORI_MINCHO: Option<&[u8]> = find("Shippori Mincho", "Regular");
-
-/// What a test of the built-in faces needs from the kition-fonts build input.
+/// What a test of the kit's faces needs from the kition-fonts checkout.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum TestFace {
     /// The face of this family and style.
@@ -177,7 +228,7 @@ pub enum TestFace {
     Script(&'static str),
 }
 
-/// The faces the tests of the built-in faces are written for, so a failure can say where to get
+/// The faces the tests of them are written for, so a failure can say where to get
 /// one: (family, style, script, licence, upstream).
 const TEST_FACE_SOURCES: [(&str, &str, &str, &str, &str); 4] = [
     ("Shippori Mincho", "Regular", "Jpan", "OFL-1.1", "https://github.com/fontdasu/ShipporiMincho"),
@@ -186,13 +237,12 @@ const TEST_FACE_SOURCES: [(&str, &str, &str, &str, &str); 4] = [
     ("Noto Sans Arabic", "Regular", "Arab", "OFL-1.1", "https://github.com/notofonts/arabic"),
 ];
 
-/// For a test that needs built-in faces: `Ok` when this build has every face in `needs`, or when
-/// it was built without `KITION_FONTS_DIR` (it has no built-in face by design, and the test
-/// checks that build instead). `Err` when it was built with `KITION_FONTS_DIR` and lacks some: the
-/// message names each and where to get it, and the test fails with it. Fonts are public, so a
-/// missing one is a failure, never a skip.
+/// For a test that needs some of the faces: `Ok` when the checkout has every face in `needs`, or when
+/// `KITION_FONTS_DIR` is not set (there is no face then, and the test checks that instead). `Err` when
+/// it is set and the checkout lacks some: the message names each and where to get it, and the test
+/// fails with it. Fonts are public, so a missing one is a failure, never a skip.
 pub fn check_test_faces(needs: &[TestFace]) -> Result<(), String> {
-    check_faces(KITION_FONTS, KITION_FONTS_DIR_SET, needs)
+    check_faces(&KITION_FONTS, *KITION_FONTS_DIR_SET, needs)
 }
 
 fn check_faces(faces: &[KitionFont], dir_set: bool, needs: &[TestFace]) -> Result<(), String> {
@@ -227,9 +277,9 @@ fn check_faces(faces: &[KitionFont], dir_set: bool, needs: &[TestFace]) -> Resul
     }
     let (it, face) = if missing.len() == 1 { ("it", "the face") } else { ("them", "each face") };
     Err(format!(
-        "this test needs {}: this build was given a kition-fonts checkout (KITION_FONTS_DIR) that lacks {it}. Add {face} \
-         to that checkout (the file, its licence and a fonts/manifest.txt line), or build without KITION_FONTS_DIR to test \
-         the build that has no built-in faces",
+        "this test needs {}: the kition-fonts checkout it was given (KITION_FONTS_DIR) lacks {it}. Add {face} \
+         to that checkout (the file, its licence and a fonts/manifest.txt line), or unset KITION_FONTS_DIR to test \
+         without these faces",
         missing.join("; ")
     ))
 }
@@ -328,22 +378,22 @@ mod tests {
     }
 
     /// Whatever the kition-fonts checkout holds, only its Japanese, Arabic and Telugu faces are
-    /// built in (`regressions/issue-pdf-fonts-build-input`).
+    /// read (`regressions/issue-pdf-fonts-build-input`).
     #[test]
     fn built_in_faces_are_japanese_arabic_or_telugu_and_never_chinese() {
-        for face in KITION_FONTS {
+        for face in KITION_FONTS.iter() {
             assert!(crate::built_in::built_in(face.scripts), "{} ({:?}) is built in", face.name(), face.scripts);
         }
     }
 
-    /// Family-name prefixes `build.rs` never embeds (its own `BARRED_FAMILIES`): Adobe's type
+    /// Family-name prefixes the checkout's reader leaves out (its own `BARRED_FAMILIES`): Adobe's type
     /// designs, which includes Noto CJK (Source Han under another name).
     const BARRED_FAMILIES: [&str; 5] = ["Source Han", "Source Serif", "Source Sans", "Noto Sans CJK", "Noto Serif CJK"];
 
     /// Whatever the kition-fonts checkout holds, no Adobe type design is embedded (docs/development.md, Nothing from Adobe products).
     #[test]
     fn barred_families_are_never_embedded() {
-        for face in KITION_FONTS {
+        for face in KITION_FONTS.iter() {
             assert!(!BARRED_FAMILIES.iter().any(|barred| face.family.starts_with(barred)), "{} is embedded", face.name());
         }
         assert!(BARRED_FAMILIES.iter().any(|barred| "Noto Sans CJK SC".starts_with(barred)));

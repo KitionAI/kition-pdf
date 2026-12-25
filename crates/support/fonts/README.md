@@ -18,31 +18,34 @@ Today it holds what generated appearances need without a font program:
   glyphs) and writes the Type 3 fonts; form-field and text-box (FreeText comment) appearances
   share it.
 
-It also holds the built-in faces from the optional [kition-fonts](https://github.com/KitionAI/kition-fonts)
-build input. When the build sets `KITION_FONTS_DIR=<checkout>`, `build.rs` embeds the checkout's
-Japanese, Arabic and Telugu faces (manifest scripts `Jpan`, `Arab` or `Telu`, and not `Hans` or
-`Hant`) as `KITION_FONTS`, and fails if it can't read the checkout while `KITION_FONTS_REQUIRED=1`.
-It leaves the checkout's Chinese, Latin and emoji faces to the host, which adds them at run time
-(`add_document_font`, kition-sdk engine contract E9), as Kition's web editor does: built in, Arimo
-would draw every Helvetica text item as Type 3 outlines, and a Chinese face would draw Chinese
-before any font is added, so the build would write different PDFs from one without the checkout.
-A face that covers Chinese (Droid Sans Fallback) draws Han characters in their Chinese forms, so it
-is not used as a Japanese face either. The other way round, a built-in Japanese face draws only
-Japanese text: `face_for(c, japanese)`, the face page text falls back to, offers it only for text
-that `is_japanese` (has kana), so "Café 中" takes 中 from a font the host added, or is refused.
+The faces that draw Chinese, Japanese and Arabic come from
+[kition-fonts](https://github.com/KitionAI/kition-fonts) and are compiled into nothing. In a page and in
+the headless program (`fonts_from_package`) they are files of the kit, which its host brings once a text
+or a page's own font needs one (`src/package.rs`, kition-sdk engine contract E9c; `kit.json`
+`resources`): Droid Sans Fallback for Chinese, BIZ UDPGothic, BIZ UDMincho and Shippori Mincho for
+Japanese, Noto Sans Arabic for Arabic. The engine knows which characters each has before its file is
+there (`kition_fontbook::kition_fonts`).
 
-The public kition-fonts holds BIZ UDPGothic, BIZ UDMincho and Shippori Mincho (Japanese) and Noto
-Sans Arabic, all OFL-1.1, so a build with it embeds those four. Shippori Mincho's kanji come from
+This crate's tests, and those of the crates that turn on its feature `testing`, draw with the faces of
+the checkout `KITION_FONTS_DIR` names: its Japanese, Arabic and Telugu ones (manifest scripts `Jpan`,
+`Arab` or `Telu`, and not `Hans` or `Hant`), as `KITION_FONTS`. Its Chinese, Latin and emoji faces are
+those a test adds (`add_document_font`): with Arimo always there, every Helvetica text item would be
+drawn as Type 3 outlines. A face that covers Chinese (Droid Sans Fallback) draws Han characters in their
+Chinese forms, so it is not used as a Japanese face either. The other way round, a Japanese face draws
+only Japanese text: `face_for(c, japanese)`, the face page text falls back to, offers it only for text
+that `is_japanese` (has kana), so "Café 中" takes 中 from the Chinese face, or is refused without one.
+
+The three Japanese faces and Noto Sans Arabic are OFL-1.1. Shippori Mincho's kanji come from
 Genryu Mincho, a derivative of Source Han Serif: it is the one exception to [Nothing from Adobe products](../../../docs/development.md#nothing-from-adobe-products).
-`KITION_FONTS_DIR_SET` records whether the variable was set; `check_test_faces` uses it so that the
-tests of the built-in faces skip in a build without the variable and, in a build with it, fail and
-name each face they need that the checkout lacks.
+`KITION_FONTS_DIR_SET` records whether the variable is set; `check_test_faces` uses it so that the
+tests of these faces skip without the variable and, with it, fail and name each face they need that the
+checkout lacks.
 
 Without the variable `KITION_FONTS` is empty and everything below copes:
 
 - `ui_japanese_fonts`: the `Jpan` faces for the interface, BIZ UDPGothic first.
-- `ui_chinese_fonts`: the `Hans` faces for the interface, in manifest order. Empty, since
-  `build.rs` builds in no Chinese face.
+- `ui_chinese_fonts`: the `Hans` faces for the interface, in manifest order. Empty, since the
+  Chinese face is not among them.
 - `ui_cjk_fonts(prefer_hans)`: both in fallback order for the UI language (Chinese group first
   in Chinese mode, so one line never mixes faces with different vertical metrics).
 - `ui_arabic_fonts`: the `Arab` faces for Arabic-script interface text (file names, document
@@ -64,7 +67,9 @@ Without the variable `KITION_FONTS` is empty and everything below copes:
 - `document_japanese_fonts_for_style`: every `Jpan` face in that order of preference, so the
   editor can use the first one that has all of the replacement's glyphs (the faces differ in
   coverage, e.g. of Cyrillic).
-- `SHIPPORI_MINCHO`: Shippori Mincho's bytes, or `None`.
+- `document_cjk_fonts(text, …)`: those faces and the Chinese one with those the host added, for text
+  written over a page's own: the Japanese ones first for Japanese text, else the Chinese one.
+- `SHIPPORI_MINCHO`: Shippori Mincho's bytes for the tests, or `None`.
 
 Generated Japanese Type 3 fonts record the fallback face's family and style in an indirect
 `FontDescriptor`. `pdf::Metrics::base_font` uses its `FontName` when the Type 3 dictionary has
@@ -72,9 +77,7 @@ no `BaseFont`, so text inspection and edit-tool results identify the fallback af
 The descriptor does not change glyph programs or replace the Type 3 `FontBBox` metrics when
 `Ascent`/`Descent` are omitted (PDF Reference 1.7, tables 5.9 and 5.19).
 
-wasm32 builds embed none of them. The web editor has Droid Sans Fallback from kition-fonts as a file of
-its package (`src/package.rs`), read when it is needed: it draws Chinese text added to a page and
-Chinese CID fonts a PDF does not embed. Font files are never
-committed here ([Fonts live in kition-fonts](../../../docs/development.md#fonts-live-in-kition-fonts)).
+The kit's faces also draw the Chinese and Japanese CID fonts a PDF names and does not embed. Font files
+are never committed here ([Fonts live in kition-fonts](../../../docs/development.md#fonts-live-in-kition-fonts)).
 
 The full font subsystem (parsing, shaping, subsetting and embedding) is not here yet.

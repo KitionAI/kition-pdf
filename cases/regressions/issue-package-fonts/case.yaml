@@ -3,11 +3,12 @@ id: regressions/issue-package-fonts
 feature: pdf.content
 intent: >-
   The editor read the kit's Chinese font before every PDF opened, and its engine kept it twice. In a
-  page the font is now a file of the package that the engine asks for (engine contract E9c): when a PDF
-  names a Chinese or Japanese font it does not embed, on a page, in a form or in an annotation, and
-  before a command writes Chinese, since the text goes into the file while the command runs. A page
-  drawn without it is drawn again once it came, as it is with the font there from the start, and the
-  document stays unchanged. A PDF without Chinese asks for nothing.
+  page and in the headless program the Chinese, Japanese and Arabic fonts are now files the engine asks
+  its host for (engine contract E9c): when a PDF names a Chinese or Japanese font it does not embed, on
+  a page, in a form or in an annotation, and before a command writes such text, since the text goes into
+  the file while the command runs. A page drawn without one is drawn again once it came, as it is with
+  the font there from the start, and the document stays unchanged. A PDF without such text asks for
+  nothing, and neither the engine nor the program holds the fonts.
 layer: gate
 dimension: function
 source:

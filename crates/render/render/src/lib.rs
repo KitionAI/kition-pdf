@@ -21,7 +21,7 @@ pub use inspect::{
 pub use pixels::Pixels;
 pub use raster::{
     MAX_PIXELS, MAX_SIDE, PageRenderer, RenderConfig, RenderPool, RenderRequest, RenderStats, RenderWarning, RenderedPage, RequestKind, Retiring,
-    Tile, add_cjk_font, device_pixels, effective_scale,
+    Tile, add_cjk_font, device_pixels, effective_scale, want_stand_ins,
 };
 pub use text::{PageText, TextGlyph};
 

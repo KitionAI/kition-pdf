@@ -4,6 +4,8 @@ use skrifa::instance::{LocationRef, Size};
 use skrifa::outline::{DrawSettings, OutlinePen};
 use skrifa::{FontRef, GlyphId, MetadataProvider};
 
+use crate::package;
+
 static FONT: &[u8] = include_bytes!("../../../../assets/fonts/DancingScript.ttf");
 
 /// Bound signature work while allowing long personal names.
@@ -41,7 +43,8 @@ pub struct GlyphOutline {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum GlyphError {
-    /// This build has no Japanese face: it was built without kition-fonts (`KITION_FONTS_DIR`).
+    /// The face is not here: its file is still to come or could not be read, or the process has no
+    /// face of the kind.
     NoFont,
     Missing,
     TooComplex,
@@ -126,15 +129,20 @@ impl OutlinePen for Flatten {
 
 /// Return one glyph of the Japanese document face ([`crate::document_japanese_font`], Shippori
 /// Mincho from kition-fonts), bounded so hostile replacement text cannot allocate unbounded
-/// outline data. [`GlyphError::NoFont`] when the build has no Japanese face.
+/// outline data. [`GlyphError::NoFont`] without a Japanese face.
 pub fn japanese_glyph(ch: char) -> Result<GlyphOutline, GlyphError> {
     let Some(face) = crate::document_japanese_font() else { return Err(GlyphError::NoFont) };
     japanese_glyph_from(face, ch)
 }
 
 /// The bounded outline and advance from the explicitly selected kition-fonts face.
-/// Uses the same complexity and missing-glyph checks as [`japanese_glyph`].
+/// Uses the same complexity and missing-glyph checks as [`japanese_glyph`]. A face still to come is
+/// asked for: [`GlyphError::NoFont`] until then.
 pub fn japanese_glyph_from(face: &crate::KitionFont, ch: char) -> Result<GlyphOutline, GlyphError> {
+    if package::is_to_come(face) && !package::will_cover(face, ch) {
+        return Err(GlyphError::Missing);
+    }
+    let face = package::ready(face).ok_or(GlyphError::NoFont)?;
     let Ok(font) = FontRef::new(face.bytes) else { return Err(GlyphError::Missing) };
     let loc = LocationRef::default();
     let metrics = font.metrics(Size::unscaled(), loc);
@@ -146,6 +154,11 @@ pub fn japanese_glyph_from(face: &crate::KitionFont, ch: char) -> Result<GlyphOu
         return Err(GlyphError::Missing);
     }
     bounded_outline(&font, gid, width)
+}
+
+/// Whether `face` draws `ch`, also while it is still to come.
+pub fn japanese_face_has(face: &crate::KitionFont, ch: char) -> bool {
+    if package::is_to_come(face) { package::will_cover(face, ch) } else { japanese_glyph_from(face, ch).is_ok() }
 }
 
 /// Glyph `gid` of `font` in em units with advance `width`, bounded like [`japanese_glyph`].

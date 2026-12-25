@@ -70,25 +70,30 @@ impl RenderConfig {
             ocg_overrides: self.layers.clone(),
             hide_comments: self.hide_comments,
             font_resolver: Arc::new(move |query| {
-                japanese_fallback(query).or_else(|| package_cjk_fallback(query)).or_else(|| added_cjk_fallback(query)).or_else(|| standard(query))
+                japanese_fallback(query).or_else(|| chinese_fallback(query)).or_else(|| added_cjk_fallback(query)).or_else(|| standard(query))
             }),
             ..InterpreterSettings::default()
         }
     }
 }
 
-/// A Japanese face from kition-fonts for a CID font of the Adobe-Japan1 collection that the PDF
-/// doesn't embed (`HeiseiMin-W3`, `KozGoPro-Medium`, …). hayro's own substitutes for fonts that
-/// aren't embedded are the Latin standard 14, so such text drew nothing. `None` for every other
-/// font, and when Kition PDF was built without kition-fonts. Only Japanese: the build input's
-/// Chinese faces are never built in (`kition-pdf-fonts`' `build.rs`); in a page one is a file of the
-/// package ([`package_cjk_fallback`]).
+/// The kit's Japanese face for a CID font of the Adobe-Japan1 collection that the PDF doesn't embed
+/// (`HeiseiMin-W3`, `KozGoPro-Medium`, …). hayro's own substitutes for fonts that aren't embedded are
+/// the Latin standard 14, so such text drew nothing. `None` for every other font, and until the face
+/// is there: the kit's Chinese face stands in for it then ([`chinese_fallback`]).
 fn japanese_fallback(query: &FontQuery) -> Option<(FontData, u32)> {
     let FontQuery::Fallback(f) = query else { return None };
     if f.character_collection.as_ref()?.family != CidFamily::AdobeJapan1 {
         return None;
     }
-    let face = match japanese_face(f.post_script_name.as_deref().unwrap_or_default(), f.is_serif, f.is_bold || f.font_weight >= 600) {
+    let face = japanese_stand_in(f.post_script_name.as_deref().unwrap_or_default(), f.is_serif, f.is_bold || f.font_weight >= 600)?;
+    Some((Arc::new(face.bytes), 0))
+}
+
+/// The face for the Japanese font named `name` that a PDF does not embed. One still to come is asked
+/// for (Kition platform E9c), and there is none until it came: the page is drawn again then.
+fn japanese_stand_in(name: &str, serif: bool, bold: bool) -> Option<&'static kition_pdf_fonts::KitionFont> {
+    let face = match japanese_face(name, serif, bold) {
         // BIZ UDMincho before the document face (Shippori Mincho): it covers half-width katakana
         // (U+FF61–U+FF9F), which Shippori Mincho lacks, and a character the substitute lacks is
         // drawn as .notdef.
@@ -102,13 +107,22 @@ fn japanese_fallback(query: &FontQuery) -> Option<(FontData, u32)> {
             faces.iter().find(|c| c.family == "BIZ UDPGothic" && c.style == style).or(faces.first()).copied()
         }
     }?;
-    Some((Arc::new(face.bytes), 0))
+    kition_pdf_fonts::package::ready(face)
 }
 
-/// The face of the kit's package, in a page (Kition platform E9c), for a CID font of a Chinese or
-/// Japanese collection that the PDF doesn't embed. `None` until its file came, which this asks for:
-/// the page is drawn again then.
-fn package_cjk_fallback(query: &FontQuery) -> Option<(FontData, u32)> {
+/// Asks for the faces a page draws the text of a CID font with that the PDF names (`name`, with its
+/// descriptor's `serif` flag) and does not embed, unless they came: `japanese` for the Adobe-Japan1
+/// collection, else a Chinese one.
+pub fn want_stand_ins(name: &str, japanese: bool, serif: bool) {
+    if !japanese || japanese_stand_in(name, serif, false).is_none() {
+        kition_pdf_fonts::package::cjk_stand_in();
+    }
+}
+
+/// The kit's Chinese face for a CID font of a Chinese collection that the PDF doesn't embed, or of the
+/// Japanese one while no Japanese face is there. `None` until its file came, which this asks for: the
+/// page is drawn again then.
+fn chinese_fallback(query: &FontQuery) -> Option<(FontData, u32)> {
     let FontQuery::Fallback(f) = query else { return None };
     if !matches!(f.character_collection.as_ref()?.family, CidFamily::AdobeGB1 | CidFamily::AdobeCNS1 | CidFamily::AdobeJapan1) {
         return None;
@@ -117,7 +131,7 @@ fn package_cjk_fallback(query: &FontQuery) -> Option<(FontData, u32)> {
 }
 
 /// Faces added at run time, with the CID collections each covers. They stand in for non-embedded CID
-/// fonts of those collections after the kition-fonts Japanese faces.
+/// fonts of those collections after the kit's own faces.
 static ADDED_CJK: std::sync::RwLock<Vec<(FontData, Vec<CidFamily>)>> = std::sync::RwLock::new(Vec::new());
 
 /// Adds a font file (TTF or OTF) as a substitute for CID fonts a PDF names but does not embed, for

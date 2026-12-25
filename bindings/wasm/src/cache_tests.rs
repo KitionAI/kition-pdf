@@ -31,6 +31,7 @@ fn rasterizations(doc: &PdfDocument) -> u64 {
 
 #[test]
 fn real_page_hits_eviction_and_repeated_navigation_keep_pixels_and_bound_bytes() {
+    let _fonts = crate::tests::no_font_is_added();
     let cached = document();
     let uncached = document();
     budget(&cached, PAGE_BYTES * 2);
@@ -69,6 +70,7 @@ fn real_page_hits_eviction_and_repeated_navigation_keep_pixels_and_bound_bytes()
 
 #[test]
 fn real_oversize_pages_render_without_becoming_resident() {
+    let _fonts = crate::tests::no_font_is_added();
     let cached = document();
     let uncached = document();
     budget(&cached, PAGE_BYTES - 1);
@@ -83,6 +85,7 @@ fn real_oversize_pages_render_without_becoming_resident() {
 
 #[test]
 fn edits_undo_and_redo_replace_the_changed_pages_only_and_never_reuse_old_pixels() {
+    let _fonts = crate::tests::no_font_is_added();
     let mut doc = document();
     let before = page(&doc, 0);
     let second = page(&doc, 1);

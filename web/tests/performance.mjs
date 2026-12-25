@@ -121,7 +121,7 @@ try {
   report.engine = { provenance: process.env.KITION_ENGINE_REVISION ?? 'unknown: hashes alone do not establish source revision' }
   for (const name of ['kition_pdf_kit.js', 'kition_pdf_kit_bg.wasm']) report.engine[name] = hash(await readFile(resolve(root, 'public/engine', name)))
   report.fontAssets = {}
-  for (const name of await readdir(resolve(root, 'public/resources/fonts'))) if (/\.(?:ttf|otf|woff2?)$/i.test(name)) report.fontAssets[name] = hash(await readFile(resolve(root, 'public/resources/fonts', name)))
+  for (const name of await readdir(resolve(root, 'public/resources/fonts'), { recursive: true })) if (/\.(?:ttf|otf|woff2?)$/i.test(name)) report.fontAssets[name] = hash(await readFile(resolve(root, 'public/resources/fonts', name)))
   server = await createServer({ root, configFile: resolve(root, 'vite.config.ts'), server: { host: '127.0.0.1', port: 0 }, logLevel: 'error' })
   await server.listen()
   const origin = `http://127.0.0.1:${server.httpServer.address().port}`

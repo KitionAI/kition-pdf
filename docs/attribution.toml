@@ -4,8 +4,9 @@
 # [[asset]]    a file in this repository (committed or vendored); `sha256` must match the file.
 # [[bundled]]  a file compiled into Kition PDF by a Cargo dependency (its crate version must match Cargo.lock).
 # [[fetched]]  downloaded at build time by xtask (never committed), pinned by `sha256`.
-# [[build_input]] an optional build input outside this repository (e.g. kition-fonts via KITION_FONTS_DIR);
-#              never committed or downloaded here, its own repository attributes each file.
+# [[build_input]] files from outside this repository that a build puts beside the program and the editor
+#              (kition-fonts, or the checkout KITION_FONTS_DIR names); never committed, compiled in or
+#              downloaded here, its own repository attributes each file.
 #
 # licence: SPDX expression from the allowlist in docs/development.md, Only open, provable licences. adobe_data = true marks the closed list of
 # Adobe-authored non-visual technical data allowed by docs/development.md, Nothing from Adobe products.
@@ -721,13 +722,13 @@ sha256 = "e484866d4cce403175bd8d00b128feb08ab42e208de30e42cd9889d8f1735a6e"
 [[build_input]]
 name = "kition-fonts"
 option = "KITION_FONTS_DIR"
-title = "Japanese, Arabic and Telugu faces, when the checkout holds them (the public kition-fonts holds BIZ UDPGothic, BIZ UDMincho, Shippori Mincho and Noto Sans Arabic; Kition's builds don't set the variable, so they compile in none)"
+title = "Japanese and Arabic fonts: BIZ UDPGothic, BIZ UDMincho, Shippori Mincho and Noto Sans Arabic"
 author = "Each face's authors, as the checkout's ATTRIBUTION.md lists them"
 source = "https://github.com/KitionAI/kition-fonts (a checkout next to this repository, or KITION_FONTS_DIR)"
 licence = "OFL-1.1"
 attribution = "https://github.com/KitionAI/kition-fonts/blob/main/ATTRIBUTION.md"
 kind = "font"
-usage = "crates/support/fonts/build.rs compiles in a checkout's Jpan, Arab and Telu faces (not its Chinese, Latin or emoji faces): Japanese fallback in the interface and Japanese glyphs in edited PDF text; Arabic and Telugu interface text; the web build only BIZ UDPGothic Regular and the Arab and Telu faces. It never embeds Source Han, Source Sans, Source Serif or Noto CJK (docs/development.md, Nothing from Adobe products). A build that compiles a face in must add its licence to NOTICE"
+usage = "The editor and the headless program (kit.json resources, resources.lock.json): Japanese and Arabic text written into a page, and Japanese CID fonts a PDF names but does not embed (Adobe-Japan1). The host brings each file, with its licence, once a PDF needs it; nothing compiles one in. Never Source Han, Source Sans, Source Serif or Noto CJK (docs/development.md, Nothing from Adobe products)"
 
 [[build_input]]
 name = "kition-fonts"
@@ -738,7 +739,7 @@ source = "https://github.com/KitionAI/kition-fonts (a checkout next to this repo
 licence = "Apache-2.0"
 attribution = "https://github.com/KitionAI/kition-fonts/blob/main/ATTRIBUTION.md"
 kind = "font"
-usage = "Kition's web editor (web/scripts/build-engine.sh copies it into the web build, and the engine asks for it once a PDF needs it): the face for Chinese text written into a page and for Chinese CID fonts a PDF names but does not embed (Adobe-GB1, Adobe-CNS1), and Japanese ones when no kition-fonts face is compiled in. Not Adobe's and not derived from Source Han (docs/development.md, Nothing from Adobe products)"
+usage = "The editor and the headless program (kit.json resources, resources.lock.json): the face for Chinese text written into a page and for Chinese CID fonts a PDF names but does not embed (Adobe-GB1, Adobe-CNS1), and for Japanese ones until a Japanese face is there. The host brings it once a PDF needs it; nothing compiles it in. Not Adobe's and not derived from Source Han (docs/development.md, Nothing from Adobe products)"
 
 [[asset]]
 path = "web/public/sample/Sample.pdf"

@@ -1,80 +1,117 @@
-//! The font that is a file of the kit's package in a page (Kition platform E9c): Droid Sans
-//! Fallback, for the Chinese and Japanese text no other face has. The engine knows which characters
-//! it has before the file is there, and asks for it once a text or a page's own font needs it
-//! ([`wanted`]). Text is written into the file while a command runs, so what a command writes is
-//! looked through before it does ([`want_for`]).
+//! The fonts that are files of the kit (Kition platform E9c), which its host brings: Droid Sans
+//! Fallback for the Chinese text no other face has, the Japanese faces, and Noto Sans Arabic. The
+//! engine knows which characters each has before a file is there, and asks for one once a text or a
+//! page's own font needs it ([`wanted`]). Text is written into the file while a command runs, so what a
+//! command writes is looked through before it does ([`want_for`]).
+//!
+//! A page and the headless program draw with these. A test that runs the engine in its own process
+//! has the faces it adds, and those of [`crate::KITION_FONTS`], until [`fonts_from_package`].
 
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
-use kition_fontbook::kition_fonts::DROID_SANS_FALLBACK_FULL;
+use kition_fontbook::kition_fonts::{
+    BIZUD_MINCHO_REGULAR, BIZUDP_GOTHIC_REGULAR, DROID_SANS_FALLBACK_FULL, NOTO_SANS_ARABIC_VARIABLE, SHIPPORI_MINCHO_REGULAR,
+};
 use kition_fontbook::{Package, PackagedFont};
 use skrifa::FontRef;
 
 use crate::{KitionFont, face_for, is_japanese, win_ansi_encodable};
 
-static PACKAGE: [&PackagedFont; 1] = [&DROID_SANS_FALLBACK_FULL];
-/// The face before its file came: what it is for, and no bytes to draw with.
-static TO_COME: KitionFont = KitionFont {
-    family: DROID_SANS_FALLBACK_FULL.family,
-    style: DROID_SANS_FALLBACK_FULL.style,
-    scripts: &["Latn", "Cyrl", "Grek", "Hans", "Hant", "Jpan"],
-    bytes: &[],
-};
-static STATE: Mutex<State> = Mutex::new(State { files: Package::new(&PACKAGE), face: Some(&TO_COME) });
-/// Whether the engine's fonts are files of a package: in a page.
+const FACES: usize = 5;
+/// The place of Droid Sans Fallback, the Chinese face, among them.
+const CHINESE: usize = 4;
+static PACKAGE: [&PackagedFont; FACES] =
+    [&BIZUDP_GOTHIC_REGULAR, &BIZUD_MINCHO_REGULAR, &NOTO_SANS_ARABIC_VARIABLE, &SHIPPORI_MINCHO_REGULAR, &DROID_SANS_FALLBACK_FULL];
+/// The faces before their files came: what each is for, and no bytes to draw with.
+static TO_COME: [KitionFont; FACES] = [
+    to_come(&BIZUDP_GOTHIC_REGULAR, &["Jpan"]),
+    to_come(&BIZUD_MINCHO_REGULAR, &["Jpan"]),
+    to_come(&NOTO_SANS_ARABIC_VARIABLE, &["Arab"]),
+    to_come(&SHIPPORI_MINCHO_REGULAR, &["Jpan"]),
+    to_come(&DROID_SANS_FALLBACK_FULL, &["Latn", "Cyrl", "Grek", "Hans", "Hant", "Jpan"]),
+];
+static STATE: Mutex<State> = Mutex::new(State::NEW);
+/// Whether the engine's fonts are files its host brings: in a page and in the headless program.
 static IN_USE: AtomicBool = AtomicBool::new(cfg!(target_arch = "wasm32"));
+
+const fn to_come(font: &'static PackagedFont, scripts: &'static [&'static str]) -> KitionFont {
+    KitionFont { family: font.family, style: font.style, scripts, bytes: &[] }
+}
 
 struct State {
     files: Package,
-    /// The face, or [`TO_COME`]; `None` once its file could not be read.
-    face: Option<&'static KitionFont>,
+    /// Each face, or its place in [`TO_COME`]; `None` once its file could not be read.
+    faces: [Option<&'static KitionFont>; FACES],
+}
+
+impl State {
+    const NEW: Self = Self {
+        files: Package::new(&PACKAGE),
+        faces: [Some(&TO_COME[0]), Some(&TO_COME[1]), Some(&TO_COME[2]), Some(&TO_COME[3]), Some(&TO_COME[4])],
+    };
 }
 
 fn state() -> MutexGuard<'static, State> {
     STATE.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
-/// The package's face, perhaps still to come ([`is_to_come`]); `None` in a process without a package.
-pub(crate) fn face() -> Option<&'static KitionFont> {
-    if IN_USE.load(Ordering::Relaxed) { state().face } else { None }
+/// Whether the engine's fonts are files its host brings.
+pub fn in_use() -> bool {
+    IN_USE.load(Ordering::Relaxed)
 }
 
-/// Whether `face` is the package's before its file came: it can be asked for, not drawn with.
+/// The faces for Japanese and Arabic, each perhaps still to come ([`is_to_come`]).
+pub(crate) fn faces() -> Vec<&'static KitionFont> {
+    state().faces.iter().enumerate().filter(|(at, _)| *at != CHINESE).filter_map(|(_, face)| *face).collect()
+}
+
+/// The Chinese face, perhaps still to come; `None` in a process that has the fonts it is given.
+pub(crate) fn chinese() -> Option<&'static KitionFont> {
+    if in_use() { state().faces.get(CHINESE).copied().flatten() } else { None }
+}
+
+/// Whether `face` is one of these, here or still to come.
+pub(crate) fn has(face: &KitionFont) -> bool {
+    in_use() && state().faces.iter().flatten().any(|known| std::ptr::eq(*known, face))
+}
+
+fn place_to_come(face: &KitionFont) -> Option<usize> {
+    TO_COME.iter().position(|known| std::ptr::eq(known, face))
+}
+
+/// Whether the file of `face` is still to come: it can be asked for, not drawn with.
 pub(crate) fn is_to_come(face: &KitionFont) -> bool {
-    std::ptr::eq(face, &TO_COME)
+    place_to_come(face).is_some()
 }
 
-/// Whether the package's face, still to come, has a glyph for `c`.
-pub(crate) fn will_cover(c: char) -> bool {
-    DROID_SANS_FALLBACK_FULL.covers(c)
+/// Whether `face`, still to come, has a glyph for `c`.
+pub(crate) fn will_cover(face: &KitionFont, c: char) -> bool {
+    place_to_come(face).and_then(|at| PACKAGE.get(at)).is_some_and(|font| font.covers(c))
 }
 
-/// The face is needed: its file is asked for, unless it came.
-pub(crate) fn want() {
-    state().files.want(0);
+/// `face` when it can be drawn with. One still to come is asked for, and there is none until then.
+pub fn ready(face: &KitionFont) -> Option<&KitionFont> {
+    let Some(at) = place_to_come(face) else { return Some(face) };
+    state().files.want(at);
+    None
 }
 
-/// The face that stands in for a font of a Chinese or Japanese character collection
-/// (Adobe-GB1, Adobe-CNS1, Adobe-Japan1) that a PDF names and does not embed. `None` until its
+/// The face that stands in for a font of a Chinese character collection (Adobe-GB1, Adobe-CNS1), and
+/// for a Japanese one until its own has come, that a PDF names and does not embed. `None` until its
 /// file came, which this asks for.
 pub fn cjk_stand_in() -> Option<&'static KitionFont> {
-    let face = face()?;
-    if is_to_come(face) {
-        want();
-        return None;
-    }
-    Some(face)
+    ready(chinese()?)
 }
 
-/// Whether the package's file is still to come; false in a process without a package.
+/// Whether a file is still to come; false in a process that has the fonts it is given.
 pub fn awaits() -> bool {
-    face().is_some_and(is_to_come)
+    in_use() && state().faces.iter().flatten().any(|face| is_to_come(face))
 }
 
-/// Whether the package's file came.
-pub fn came() -> bool {
-    face().is_some_and(|face| !is_to_come(face))
+/// How many of the files came.
+pub fn came() -> usize {
+    if in_use() { state().faces.iter().flatten().filter(|face| !is_to_come(face)).count() } else { 0 }
 }
 
 /// The files that text needs and that have not come, by name.
@@ -89,16 +126,18 @@ pub fn wanted_families() -> Vec<&'static str> {
     PACKAGE.iter().filter(|font| wanted.contains(&font.file)).map(|font| font.family).collect()
 }
 
-/// Asks for the file if `texts`, written into a page together, take a character from it, or one of
-/// them is the font's name.
+/// Asks for the files `texts`, written into a page together, take a character from, and for a font one
+/// of them is the name of.
 pub fn want_for(texts: &[&str]) {
     if !awaits() {
         return;
     }
-    if texts.iter().any(|text| DROID_SANS_FALLBACK_FULL.is_named(text)) {
-        want();
+    for (face, font) in TO_COME.iter().zip(PACKAGE) {
+        if texts.iter().any(|text| font.is_named(text)) {
+            ready(face);
+        }
     }
-    // Text beside Japanese text may be drawn as Japanese, by the Japanese faces a build has.
+    // Text beside Japanese text may be drawn as Japanese, by the Japanese faces.
     let japanese = texts.iter().any(|text| is_japanese(text));
     for c in texts.iter().flat_map(|text| text.chars()).filter(|c| !win_ansi_encodable(*c) && !c.is_control()) {
         face_for(c, false);
@@ -108,26 +147,25 @@ pub fn want_for(texts: &[&str]) {
     }
 }
 
-/// Adds a file of the package; `bytes` is empty when it could not be read, and the engine does
-/// without it then. Answers how many faces it added.
+/// Adds a file of the kit; `bytes` is empty when it could not be read, and the engine does without it
+/// then. Answers how many faces it added.
 pub fn add(file: &str, bytes: Vec<u8>) -> usize {
     let mut state = state();
-    if state.files.settle(file).is_none() {
-        return 0;
-    }
+    let Some(at) = state.files.settle(file) else { return 0 };
+    let (Some(face), Some(known)) = (state.faces.get_mut(at), TO_COME.get(at)) else { return 0 };
     if FontRef::new(&bytes).is_err() {
-        state.face = None;
+        *face = None;
         return 0;
     }
     // It lives as long as the process, as every document face does.
     let bytes: &'static [u8] = Box::leak(bytes.into_boxed_slice());
-    state.face = Some(Box::leak(Box::new(KitionFont { family: TO_COME.family, style: TO_COME.style, scripts: TO_COME.scripts, bytes })));
+    *face = Some(Box::leak(Box::new(KitionFont { family: known.family, style: known.style, scripts: known.scripts, bytes })));
     1
 }
 
-/// Has this process use the font a page has: the package's, as a file still to come. For the tests.
-#[doc(hidden)]
-pub fn as_in_a_page() {
-    *state() = State { files: Package::new(&PACKAGE), face: Some(&TO_COME) };
+/// This process draws with the kit's own font files, which its host brings when text needs one: the
+/// headless program calls it when it starts. A page does without. Files that came before are to come again.
+pub fn fonts_from_package() {
+    *state() = State::NEW;
     IN_USE.store(true, Ordering::Relaxed);
 }

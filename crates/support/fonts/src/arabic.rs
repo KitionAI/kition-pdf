@@ -1,5 +1,6 @@
 //! Arabic text written into PDFs: shaping (joining forms, lam-alef ligatures, mark placement) with
-//! the kition-fonts `Arab` face, and that face's glyph outlines.
+//! the kition-fonts `Arab` face, and that face's glyph outlines. In a page and in the headless program
+//! the face is a file of the kit's ([`crate::package`]), asked for once Arabic text is drawn.
 
 use std::sync::OnceLock;
 
@@ -8,7 +9,7 @@ use skrifa::instance::{LocationRef, Size};
 use skrifa::raw::TableProvider;
 use skrifa::{FontRef, GlyphId, MetadataProvider};
 
-use crate::{GlyphError, GlyphOutline};
+use crate::{GlyphError, GlyphOutline, package};
 
 /// One cluster of shaped Arabic text: the glyphs that show one character (a letter's body and
 /// dots, say), or several characters for a ligature. Em units.
@@ -23,21 +24,26 @@ pub struct ShapedCluster {
 
 fn face() -> Option<&'static (FontRef<'static>, ShaperData)> {
     static FACE: OnceLock<Option<(FontRef<'static>, ShaperData)>> = OnceLock::new();
+    let bytes = package::ready(crate::document_arabic_font()?)?.bytes;
     FACE.get_or_init(|| {
-        let font = FontRef::new(crate::document_arabic_font()?.bytes).ok()?;
+        let font = FontRef::new(bytes).ok()?;
         let data = ShaperData::new(&font);
         Some((font, data))
     })
     .as_ref()
 }
 
-/// Whether the Arabic document face has a glyph for `c` (false without the face).
+/// Whether the Arabic document face has a glyph for `c`, also while it is still to come (false
+/// without the face).
 pub fn arabic_has(c: char) -> bool {
+    if let Some(to_come) = crate::document_arabic_font().filter(|face| package::is_to_come(face)) {
+        return package::will_cover(to_come, c);
+    }
     face().is_some_and(|(font, _)| font.charmap().map(c).is_some())
 }
 
 /// Shape one directional run of `text` with the Arabic document face. The clusters come in
-/// drawing order, left to right. [`GlyphError::NoFont`] without the face;
+/// drawing order, left to right. [`GlyphError::NoFont`] without the face, and until it came;
 /// [`GlyphError::Missing`] when it lacks a character.
 pub fn shape_arabic(text: &str, rtl: bool) -> Result<Vec<ShapedCluster>, GlyphError> {
     let (font, data) = face().ok_or(GlyphError::NoFont)?;
