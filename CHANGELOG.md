@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.2.2026122601
+
 - A PDF opens without the kit's Chinese font, four megabytes the editor read and kept twice for every file, unless the file names a Chinese font it does not embed or somebody writes Chinese into it. A page drawn before the font came is drawn again.
 - A host's steps through the tools (`origin: "system"`) take the parameters and ids `pdf_commands` lists, on a file that is open too, and answer the same ids. The kit read them as its editor's own calls and refused what the guide shows, such as `page.insertBlank`.
 - An agent reads every bookmark of a long list: a page of `bookmark.list` is one that reaches it whole, and `next` goes on from its end. A page of 100 was cut on the way, and `next` passed over the rest of it.
