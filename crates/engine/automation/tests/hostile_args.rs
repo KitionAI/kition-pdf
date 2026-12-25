@@ -223,11 +223,9 @@ fn no_tool_escapes_the_root() {
     .expect("outside file");
     let before = listing(&base);
 
-    // A link inside the root pointing out of it, where the system allows one to be made.
-    #[cfg(unix)]
-    let _ = std::os::unix::fs::symlink(&base, root.join("link-out"));
-    #[cfg(windows)]
-    let _ = std::os::windows::fs::symlink_dir(&base, root.join("link-out"));
+    // A link inside the root pointing out of it.
+    plant_link(&base, &root.join("link-out"));
+    assert!(root.join("link-out").join("outside.pdf").exists(), "the link out of the root was not planted");
 
     let mut a = Automation::new().with_root(&root).expect("root");
 
@@ -288,6 +286,18 @@ fn no_tool_escapes_the_root() {
     let _ = std::fs::remove_dir_all(&base);
     assert!(tried > 100, "only {tried} escape attempts: the path properties are not being found");
     assert!(leaked.is_empty(), "{} confinement failure(s); the first is: {}", leaked.len(), leaked.first().map_or("", String::as_str));
+}
+
+/// Make `link` a link to the folder `target`. Windows lets only a privileged user or one in
+/// Developer Mode make a symbolic link; a junction needs neither, and leads out the same way.
+fn plant_link(target: &Path, link: &Path) {
+    #[cfg(unix)]
+    std::os::unix::fs::symlink(target, link).expect("symbolic link");
+    #[cfg(windows)]
+    if std::os::windows::fs::symlink_dir(target, link).is_err() {
+        let made = std::process::Command::new("cmd").args(["/C", "mklink", "/J"]).arg(link).arg(target).output().expect("run mklink");
+        assert!(made.status.success(), "mklink /J: {}", String::from_utf8_lossy(&made.stderr));
+    }
 }
 
 /// Every regular file under `dir` with its size, not following symbolic links.
