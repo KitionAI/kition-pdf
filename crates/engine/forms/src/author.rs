@@ -789,13 +789,17 @@ fn button_appearance(doc: &Document, f: &Field, w: &Widget) -> Stream {
         content.extend_from_slice(b" Tj ET\n");
     }
     let mut fonts = Dict::new();
-    fonts.set(text.font_name.into_bytes(), text.font);
+    fonts.set(text.font_name.clone().into_bytes(), text.font.clone());
     let mut res = Dict::new();
     res.set(b"Font".to_vec(), Object::Dict(fonts));
     if !xobjects.is_empty() {
         res.set(b"XObject".to_vec(), Object::Dict(xobjects));
     }
-    form_stream(place, content, res)
+    let mut stream = form_stream(place, content, res);
+    if !icon_only {
+        text.mark_undrawn(&caption, &mut stream.dict);
+    }
+    stream
 }
 
 /// Give a push button (an image field) the picture `image` (an image XObject of `px` pixels):
