@@ -1,5 +1,5 @@
 //! Text a WinAnsi font can't draw (Chinese in a Helvetica field or text box, say), drawn from the
-//! document faces (the built-in kition-fonts faces and the ones the host added) as Type 3 glyphs of
+//! document faces (the built-in kition-resources faces and the ones the host added) as Type 3 glyphs of
 //! their outlines, so a generated appearance carries only the glyphs it shows. Form-field and
 //! comment (text box, measurement, stamp) appearances share it, and so do header, footer,
 //! watermark and redaction text on pages; a character no face has stays with the host font (WinAnsi

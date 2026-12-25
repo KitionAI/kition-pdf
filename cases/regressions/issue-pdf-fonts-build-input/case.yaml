@@ -2,16 +2,16 @@ format: 1
 id: regressions/issue-pdf-fonts-build-input
 feature: pdf.content
 intent: >-
-  Of the kition-fonts checkout it is given (KITION_FONTS_DIR) a test draws with the Japanese, Arabic
+  Of the kition-resources checkout it is given (KITION_RESOURCES_DIR) a test draws with the Japanese, Arabic
   and Telugu faces alone, never the Chinese, Latin or emoji ones, which hosts add at run time. Before,
-  every face of the public kition-fonts was built in: Arimo then drew every Helvetica text item as
+  every face of the public kition-resources was built in: Arimo then drew every Helvetica text item as
   Type 3 outlines (16 of 24 address_full tests failed) and Droid Sans Fallback drew Chinese before
   any font was added (document_fonts failed).
 layer: unit
 tags: [guard]
 source:
   kind: probe
-  from: KITION_FONTS_DIR set to the public kition-fonts
+  from: KITION_RESOURCES_DIR set to the public kition-resources
   license: Apache-2.0
 input: []
 steps:

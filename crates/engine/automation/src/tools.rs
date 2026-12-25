@@ -679,7 +679,7 @@ pub fn tools() -> Vec<ToolDef> {
         t(
             "page.addText",
             "Add text to a page",
-            "Add text as page content (not a comment). Place it with at [x, y] (top-left, points from the top-left of the displayed page) and width (wrap width, default 200), or frame. Newlines start new lines; long lines wrap. Style: fontFamily helvetica/times/courier a document font's family (kition-fonts, or one the host added, such as Lora) or a font installed on this computer, fontSize, bold, italic, color ({\"rgb\": \"#RRGGBB\"}), align left/center/right. Characters the standard fonts lack (Chinese, Japanese) are drawn from a document font that has them; the standard families are drawn from Arimo, Tinos and Cousine when the host added them, so the page embeds every font it uses. It stays editable with content.set. Undoable.",
+            "Add text as page content (not a comment). Place it with at [x, y] (top-left, points from the top-left of the displayed page) and width (wrap width, default 200), or frame. Newlines start new lines; long lines wrap. Style: fontFamily helvetica/times/courier a document font's family (kition-resources, or one the host added, such as Lora) or a font installed on this computer, fontSize, bold, italic, color ({\"rgb\": \"#RRGGBB\"}), align left/center/right. Characters the standard fonts lack (Chinese, Japanese) are drawn from a document font that has them; the standard families are drawn from Arimo, Tinos and Cousine when the host added them, so the page embeds every font it uses. It stays editable with content.set. Undoable.",
         )
         .cmd("edit.text")
         .with(schema(

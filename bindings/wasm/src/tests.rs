@@ -220,14 +220,14 @@ fn takes_a_font_for_chinese_text_a_pdf_does_not_embed() {
     let _alone = FONTS.write().unwrap_or_else(std::sync::PoisonError::into_inner);
     assert_eq!(add_font(b"not a font"), 0);
     // A public font, so a missing checkout fails the test instead of skipping it.
-    let font = std::env::var_os("KITION_FONTS_DIR")
+    let font = std::env::var_os("KITION_RESOURCES_DIR")
         .map(std::path::PathBuf::from)
-        .unwrap_or_else(|| std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../kition-fonts"))
+        .unwrap_or_else(|| std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../kition-resources"))
         .join("fonts/droid-sans-fallback/DroidSansFallbackFull.ttf");
     let bytes = std::fs::read(&font).unwrap_or_else(|e| {
         panic!(
-            "{}: {e}. This test needs Droid Sans Fallback from the public kition-fonts: clone \
-             https://github.com/KitionAI/kition-fonts next to this repository, or set KITION_FONTS_DIR to a checkout",
+            "{}: {e}. This test needs Droid Sans Fallback from the public kition-resources: clone \
+             https://github.com/KitionAI/kition-resources next to this repository, or set KITION_RESOURCES_DIR to a checkout",
             font.display()
         )
     });

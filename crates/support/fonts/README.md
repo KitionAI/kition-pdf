@@ -19,7 +19,7 @@ Today it holds what generated appearances need without a font program:
   share it.
 
 The faces that draw Chinese, Japanese and Arabic come from
-[kition-fonts](https://github.com/KitionAI/kition-fonts) and are compiled into nothing. In a page and in
+[kition-resources](https://github.com/KitionAI/kition-resources) and are compiled into nothing. In a page and in
 the headless program (`fonts_from_package`) they are files of the kit, which its host brings once a text
 or a page's own font needs one (`src/package.rs`, kition-sdk engine contract E9c; `kit.json`
 `resources`): Droid Sans Fallback for Chinese, BIZ UDPGothic, BIZ UDMincho and Shippori Mincho for
@@ -27,7 +27,7 @@ Japanese, Noto Sans Arabic for Arabic. The engine knows which characters each ha
 there (`kition_fontbook::kition_fonts`).
 
 This crate's tests, and those of the crates that turn on its feature `testing`, draw with the faces of
-the checkout `KITION_FONTS_DIR` names: its Japanese, Arabic and Telugu ones (manifest scripts `Jpan`,
+the checkout `KITION_RESOURCES_DIR` names: its Japanese, Arabic and Telugu ones (manifest scripts `Jpan`,
 `Arab` or `Telu`, and not `Hans` or `Hant`), as `KITION_FONTS`. Its Chinese, Latin and emoji faces are
 those a test adds (`add_document_font`): with Arimo always there, every Helvetica text item would be
 drawn as Type 3 outlines. A face that covers Chinese (Droid Sans Fallback) draws Han characters in their
@@ -37,7 +37,7 @@ that `is_japanese` (has kana), so "Café 中" takes 中 from the Chinese face, o
 
 The three Japanese faces and Noto Sans Arabic are OFL-1.1. Shippori Mincho's kanji come from
 Genryu Mincho, a derivative of Source Han Serif: it is the one exception to [Nothing from Adobe products](../../../docs/development.md#nothing-from-adobe-products).
-`KITION_FONTS_DIR_SET` records whether the variable is set; `check_test_faces` uses it so that the
+`KITION_RESOURCES_DIR_SET` records whether the variable is set; `check_test_faces` uses it so that the
 tests of these faces skip without the variable and, with it, fail and name each face they need that the
 checkout lacks.
 
@@ -78,6 +78,6 @@ The descriptor does not change glyph programs or replace the Type 3 `FontBBox` m
 `Ascent`/`Descent` are omitted (PDF Reference 1.7, tables 5.9 and 5.19).
 
 The kit's faces also draw the Chinese and Japanese CID fonts a PDF names and does not embed. Font files
-are never committed here ([Fonts live in kition-fonts](../../../docs/development.md#fonts-live-in-kition-fonts)).
+are never committed here ([Fonts live in kition-resources](../../../docs/development.md#fonts-live-in-kition-resources)).
 
 The full font subsystem (parsing, shaping, subsetting and embedding) is not here yet.

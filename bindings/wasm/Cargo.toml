@@ -34,7 +34,7 @@ serde = { workspace = true }
 serde_json = { workspace = true }
 
 [dev-dependencies]
-# The kition-fonts faces the tests draw with (`KITION_FONTS_DIR`).
+# The kition-resources faces the tests draw with (`KITION_RESOURCES_DIR`).
 kition-pdf-fonts = { workspace = true, features = ["testing"] }
 kition-fontbook = { workspace = true, features = ["testing"] }
 # An independent decoder for the tests that search saved bytes, compressed streams included

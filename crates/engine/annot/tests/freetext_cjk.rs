@@ -13,17 +13,17 @@ use std::sync::Arc;
 use kition_pdf_annot::{Meta, NewAnnotation, Shape, Style, add_annotation, page_refs, set_contents};
 use kition_pdf_cos::{Dict, Document, Object, SaveOptions, write_incremental};
 
-/// Droid Sans Fallback from the public kition-fonts: `KITION_FONTS_DIR`, or the checkout next to
+/// Droid Sans Fallback from the public kition-resources: `KITION_RESOURCES_DIR`, or the checkout next to
 /// the repository. A missing checkout fails the test (the fonts are public, so it never skips).
 fn add_chinese_face() {
-    let dir = std::env::var_os("KITION_FONTS_DIR")
+    let dir = std::env::var_os("KITION_RESOURCES_DIR")
         .map(PathBuf::from)
-        .unwrap_or_else(|| PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/../../../../kition-fonts")));
+        .unwrap_or_else(|| PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/../../../../kition-resources")));
     let path = dir.join("fonts/droid-sans-fallback/DroidSansFallbackFull.ttf");
     let bytes = std::fs::read(&path).unwrap_or_else(|error| {
         panic!(
-            "{}: {error}. This test needs Droid Sans Fallback from the public kition-fonts: clone \
-             https://github.com/KitionAI/kition-fonts next to this repository, or set KITION_FONTS_DIR to a checkout",
+            "{}: {error}. This test needs Droid Sans Fallback from the public kition-resources: clone \
+             https://github.com/KitionAI/kition-resources next to this repository, or set KITION_RESOURCES_DIR to a checkout",
             path.display()
         )
     });

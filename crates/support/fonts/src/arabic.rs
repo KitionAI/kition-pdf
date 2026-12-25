@@ -1,5 +1,5 @@
 //! Arabic text written into PDFs: shaping (joining forms, lam-alef ligatures, mark placement) with
-//! the kition-fonts `Arab` face, and that face's glyph outlines. In a page and in the headless program
+//! the kition-resources `Arab` face, and that face's glyph outlines. In a page and in the headless program
 //! the face is a file of the kit's ([`crate::package`]), asked for once Arabic text is drawn.
 
 use std::sync::OnceLock;
@@ -113,7 +113,7 @@ mod tests {
     fn face_or_skip() -> bool {
         crate::check_test_faces(&[crate::TestFace::Script("Arab")]).unwrap_or_else(|e| panic!("{e}"));
         if crate::document_arabic_font().is_none() {
-            eprintln!("skipping the Arabic shaping checks: built without kition-fonts (KITION_FONTS_DIR unset)");
+            eprintln!("skipping the Arabic shaping checks: built without kition-resources (KITION_RESOURCES_DIR unset)");
             assert_eq!(shape_arabic("ب", true), Err(GlyphError::NoFont));
             assert_eq!(arabic_glyph(1).map(|_| ()), Err(GlyphError::NoFont));
             assert!(!arabic_has('ب'));

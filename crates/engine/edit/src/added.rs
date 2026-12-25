@@ -99,7 +99,7 @@ pub struct AddedText {
     pub size: f64,
     pub color: [f64; 3],
     pub align: Align,
-    /// A document face (kition-fonts, or one the host added) the text is drawn from, by family;
+    /// A document face (kition-resources, or one the host added) the text is drawn from, by family;
     /// `None`: the standard `family` (drawn from its metric-compatible document face when there is
     /// one, see [`own_face`]).
     pub face: Option<String>,
@@ -252,13 +252,13 @@ fn wrapped(t: &AddedText) -> Vec<(String, bool)> {
 }
 
 /// Arabic letters, marks, digits and punctuation: an item with any of them is shaped with the
-/// kition-fonts Arabic face.
+/// kition-resources Arabic face.
 fn is_arabic(c: char) -> bool {
     matches!(u32::from(c), 0x0600..=0x06FF | 0x0750..=0x077F | 0x0870..=0x08FF | 0xFB50..=0xFDFF | 0xFE70..=0xFEFC)
 }
 
 /// The first character of `t` that would be drawn as `?`: outside WinAnsiEncoding and not drawn
-/// with the kition-fonts Arabic face, or Arabic that the face can't draw (or that has no
+/// with the kition-resources Arabic face, or Arabic that the face can't draw (or that has no
 /// face to draw it). Page-content tools refuse such text; the Add-text editor keeps it open.
 pub fn first_undrawable(t: &AddedText) -> Option<char> {
     // Text without Arabic: each character in the item's font or face, else a document face that
@@ -379,7 +379,7 @@ fn arabic_error(e: GlyphError, text: &str) -> EditError {
             "Arabic text needs Kition PDF's Arabic font, whose file could not be read".into()
         }
         GlyphError::NoFont => "Arabic text needs Kition PDF's Arabic font, which is not here \
-                               (a test takes it from the kition-fonts checkout KITION_FONTS_DIR names)"
+                               (a test takes it from the kition-resources checkout KITION_RESOURCES_DIR names)"
             .into(),
         GlyphError::Missing => format!("the Arabic font can't show \"{text}\""),
         GlyphError::TooComplex => format!("the Arabic font's glyphs for \"{text}\" are too complex"),
@@ -442,7 +442,7 @@ const GLYPHS_PER_FONT: usize = 240;
 const MAX_ARABIC_FONTS: usize = 16;
 
 /// Draw a text item that has Arabic in it. Each line is laid out in display order; Arabic glyphs
-/// come from Type 3 fonts drawn from the kition-fonts face's outlines (no font file is embedded),
+/// come from Type 3 fonts drawn from the kition-resources face's outlines (no font file is embedded),
 /// with a ToUnicode map for copy and search. Other text uses the item's standard font `latin`.
 fn draw_arabic(doc: &mut Document, t: &AddedText, latin: &str, taken: &Dict, fonts: &mut Dict, out: &mut Vec<u8>) -> Result<(), EditError> {
     let r = text_rect(t);

@@ -11,22 +11,22 @@ use kition_kit::KitDocument;
 use kition_pdf_kit::{PdfDocument, add_font};
 use serde_json::{Value, json};
 
-/// The fonts of a kition-fonts checkout: `KITION_FONTS_DIR`, or the one next to the repository.
+/// The fonts of a kition-resources checkout: `KITION_RESOURCES_DIR`, or the one next to the repository.
 fn kition_fonts() -> PathBuf {
-    std::env::var_os("KITION_FONTS_DIR")
+    std::env::var_os("KITION_RESOURCES_DIR")
         .map(PathBuf::from)
-        .unwrap_or_else(|| PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/../../../kition-fonts")))
+        .unwrap_or_else(|| PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/../../../kition-resources")))
         .join("fonts")
 }
 
-/// Adds a font of the public kition-fonts, the way a host does; a missing checkout fails the test
+/// Adds a font of the public kition-resources, the way a host does; a missing checkout fails the test
 /// (the fonts are public, so it is never skipped).
 fn add(file: &str) {
     let path = kition_fonts().join(file);
     let bytes = std::fs::read(&path).unwrap_or_else(|error| {
         panic!(
-            "{}: {error}. This test needs {file} from the public kition-fonts: clone \
-             https://github.com/KitionAI/kition-fonts next to this repository, or set KITION_FONTS_DIR to a checkout",
+            "{}: {error}. This test needs {file} from the public kition-resources: clone \
+             https://github.com/KitionAI/kition-resources next to this repository, or set KITION_RESOURCES_DIR to a checkout",
             path.display()
         )
     });

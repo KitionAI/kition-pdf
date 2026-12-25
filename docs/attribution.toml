@@ -5,7 +5,7 @@
 # [[bundled]]  a file compiled into Kition PDF by a Cargo dependency (its crate version must match Cargo.lock).
 # [[fetched]]  downloaded at build time by xtask (never committed), pinned by `sha256`.
 # [[build_input]] files from outside this repository that a build puts beside the program and the editor
-#              (kition-fonts, or the checkout KITION_FONTS_DIR names); never committed, compiled in or
+#              (kition-resources, or the checkout KITION_RESOURCES_DIR names); never committed, compiled in or
 #              downloaded here, its own repository attributes each file.
 #
 # licence: SPDX expression from the allowlist in docs/development.md, Only open, provable licences. adobe_data = true marks the closed list of
@@ -720,24 +720,24 @@ usage = "Scan & OCR: reads the words it finds (cargo xtask models)"
 sha256 = "e484866d4cce403175bd8d00b128feb08ab42e208de30e42cd9889d8f1735a6e"
 
 [[build_input]]
-name = "kition-fonts"
-option = "KITION_FONTS_DIR"
+name = "kition-resources"
+option = "KITION_RESOURCES_DIR"
 title = "Japanese and Arabic fonts: BIZ UDPGothic, BIZ UDMincho, Shippori Mincho and Noto Sans Arabic"
 author = "Each face's authors, as the checkout's ATTRIBUTION.md lists them"
-source = "https://github.com/KitionAI/kition-fonts (a checkout next to this repository, or KITION_FONTS_DIR)"
+source = "https://github.com/KitionAI/kition-resources (a checkout next to this repository, or KITION_RESOURCES_DIR)"
 licence = "OFL-1.1"
-attribution = "https://github.com/KitionAI/kition-fonts/blob/main/ATTRIBUTION.md"
+attribution = "https://github.com/KitionAI/kition-resources/blob/main/ATTRIBUTION.md"
 kind = "font"
 usage = "The editor and the headless program (kit.json resources, resources.lock.json): Japanese and Arabic text written into a page, and Japanese CID fonts a PDF names but does not embed (Adobe-Japan1). The host brings each file, with its licence, once a PDF needs it; nothing compiles one in. Never Source Han, Source Sans, Source Serif or Noto CJK (docs/development.md, Nothing from Adobe products)"
 
 [[build_input]]
-name = "kition-fonts"
-option = "KITION_FONTS_DIR"
+name = "kition-resources"
+option = "KITION_RESOURCES_DIR"
 title = "Chinese font: Droid Sans Fallback"
 author = "Ascender Corporation for Google; The Android Open Source Project"
-source = "https://github.com/KitionAI/kition-fonts (a checkout next to this repository, or KITION_FONTS_DIR)"
+source = "https://github.com/KitionAI/kition-resources (a checkout next to this repository, or KITION_RESOURCES_DIR)"
 licence = "Apache-2.0"
-attribution = "https://github.com/KitionAI/kition-fonts/blob/main/ATTRIBUTION.md"
+attribution = "https://github.com/KitionAI/kition-resources/blob/main/ATTRIBUTION.md"
 kind = "font"
 usage = "The editor and the headless program (kit.json resources, resources.lock.json): the face for Chinese text written into a page and for Chinese CID fonts a PDF names but does not embed (Adobe-GB1, Adobe-CNS1), and for Japanese ones until a Japanese face is there. The host brings it once a PDF needs it; nothing compiles it in. Not Adobe's and not derived from Source Han (docs/development.md, Nothing from Adobe products)"
 

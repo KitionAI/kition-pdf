@@ -5,7 +5,7 @@ intent: >-
   Chinese typed into a text box (a FreeText comment) showed on the page as "???" ("文本框 Text box
   测试" drew as "??? Text box ??") although comment.list had the right text: the text box's
   appearance wrote every character in WinAnsi Helvetica. Now the characters Helvetica cannot draw
-  come from a document face (the kition-fonts face the host adds, Droid Sans Fallback in the web
+  come from a document face (the kition-resources face the host adds, Droid Sans Fallback in the web
   editor) as Type 3 glyphs of their outlines with a ToUnicode map, as form fields and added page
   text draw them, and the Latin text stays in Helvetica. The test adds the face the way a host does,
   makes a text box, changes its text, and reads the appearance stream back after save and reopen;

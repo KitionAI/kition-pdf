@@ -10,7 +10,7 @@ license.workspace = true
 workspace = true
 
 [features]
-# The faces of the kition-fonts checkout `KITION_FONTS_DIR` names (`KITION_FONTS`), for the tests of the
+# The faces of the kition-resources checkout `KITION_RESOURCES_DIR` names (`KITION_FONTS`), for the tests of the
 # crates that write text into PDFs.
 testing = []
 

@@ -307,9 +307,9 @@ fn added_arabic_text_is_shaped_in_display_order_and_stays_searchable() {
         AddedText { rect: [72.0, 600.0, 400.0, 700.0], text: "مرحبا World".into(), size: 14.0, align: Align::Right, ..AddedText::default() };
     kition_pdf_fonts::check_test_faces(&[Script("Arab")]).unwrap_or_else(|e| panic!("{e}"));
     if kition_pdf_fonts::document_arabic_font().is_none() {
-        eprintln!("skipping the Arabic drawing checks: built without kition-fonts (KITION_FONTS_DIR unset)");
+        eprintln!("skipping the Arabic drawing checks: built without kition-resources (KITION_RESOURCES_DIR unset)");
         let err = add_content(&mut doc, 0, &Content::Text(text)).unwrap_err();
-        assert!(matches!(&err, EditError::Invalid(m) if m.contains("KITION_FONTS_DIR")), "{err:?}");
+        assert!(matches!(&err, EditError::Invalid(m) if m.contains("KITION_RESOURCES_DIR")), "{err:?}");
         assert!(!doc.is_modified(), "nothing is written when the font is missing");
         return;
     }
@@ -489,7 +489,7 @@ fn descriptor_text_page() -> Document {
     Document::open(Arc::new(out)).unwrap()
 }
 
-/// The Japanese fallback face comes from kition-fonts, an optional build input. Built without it,
+/// The Japanese fallback face comes from kition-resources, an optional build input. Built without it,
 /// the build has no Japanese face by design and the test is skipped; built with a checkout that
 /// lacks a face in `needs`, the test fails and names the face.
 fn without_kition_fonts(test: &str, needs: &[kition_pdf_fonts::TestFace]) -> bool {
@@ -499,7 +499,7 @@ fn without_kition_fonts(test: &str, needs: &[kition_pdf_fonts::TestFace]) -> boo
     if kition_pdf_fonts::document_japanese_font().is_some() {
         return false;
     }
-    eprintln!("skipping {test}: built without kition-fonts (KITION_FONTS_DIR unset)");
+    eprintln!("skipping {test}: built without kition-resources (KITION_RESOURCES_DIR unset)");
     true
 }
 
@@ -760,7 +760,7 @@ fn japanese_paragraph_keeps_ideographic_spaces() {
     assert_eq!(text::text_lines(&reopen(&doc), 0).unwrap()[0].text, replacement);
 }
 
-/// Without kition-fonts there is no Japanese face: editing in Japanese is a clear error that
+/// Without kition-resources there is no Japanese face: editing in Japanese is a clear error that
 /// leaves the page untouched, never a panic; Latin edits work as before.
 #[test]
 fn japanese_edit_without_kition_fonts_is_a_clear_error() {
@@ -769,13 +769,13 @@ fn japanese_edit_without_kition_fonts_is_a_clear_error() {
     let line = text::replace_line(&mut doc, 0, 0, "日本語の文字");
     let block = text::replace_block(&mut doc, 0, 0, "日本語の文字");
     if kition_pdf_fonts::document_japanese_font().is_some() {
-        eprintln!("built with kition-fonts: the Japanese edits succeed (checked by the tests above)");
+        eprintln!("built with kition-resources: the Japanese edits succeed (checked by the tests above)");
         assert!(line.is_ok() && block.is_ok());
         return;
     }
     for result in [line.map(|_| ()), block.map(|_| ())] {
         let Err(EditError::Invalid(msg)) = result else { panic!("expected a clear error, got {result:?}") };
-        assert!(msg.contains("Japanese fallback font") && msg.contains("KITION_FONTS_DIR"), "{msg}");
+        assert!(msg.contains("Japanese fallback font") && msg.contains("KITION_RESOURCES_DIR"), "{msg}");
     }
     assert_eq!(page_content_bytes(&doc, 0), before);
     let latin = text::replace_line(&mut doc, 0, 0, "Hello").unwrap();
@@ -957,7 +957,7 @@ fn missing_glyphs_substitute_helvetica_and_impossible_text_is_refused() {
     let doc2 = reopen(&doc);
     let lines = text::text_lines(&doc2, 0).unwrap();
     assert_eq!((lines[0].text.as_str(), lines[0].base_font.as_str()), ("abc", "Helvetica"));
-    // Neither the standard font nor the kition-fonts Japanese faces have this emoji.
+    // Neither the standard font nor the kition-resources Japanese faces have this emoji.
     let mut doc = text_page("BT /F1 12 Tf 72 700 Td (Hello) Tj ET");
     assert!(text::replace_line(&mut doc, 0, 0, "\u{1f4a9}").is_err());
     assert!(text::replace_line(&mut doc, 0, 5, "x").is_err(), "no such line");
@@ -1399,7 +1399,7 @@ fn page_text_the_standard_fonts_cant_draw_is_refused() {
     let before: Vec<Vec<String>> = (0..3).map(|p| streams(&reopen(&doc), p)).collect();
     let text = AddedText { rect: [72.0, 600.0, 300.0, 700.0], text: "日本語のテキスト".into(), ..AddedText::default() };
     if kition_pdf_fonts::document_japanese_font().is_some() {
-        // A build with a Japanese kition-fonts face draws Japanese text (on a copy of the
+        // A build with a Japanese kition-resources face draws Japanese text (on a copy of the
         // fixture, so the refusals below still start from it).
         add_content(&mut fixture(), 0, &Content::Text(text)).unwrap();
     } else {
@@ -1433,7 +1433,7 @@ fn page_text_the_standard_fonts_cant_draw_is_refused() {
     };
     add_header_footer(&mut doc, &[0], &hf("Left\r\n<<Bates Number#6#1#ACME-#>>"), true, &cx()).unwrap();
     assert!(add_header_footer(&mut doc, &[0], &hf("A\rB"), true, &cx()).unwrap_err().to_string().contains("U+000D"));
-    // Arabic is shaped with the kition-fonts Arabic face: drawable when that face is built
+    // Arabic is shaped with the kition-resources Arabic face: drawable when that face is built
     // in, refused (never written as `?`) when it isn't. Text left to the standard font still counts.
     let arabic = |text: &str| AddedText { rect: [72.0, 600.0, 300.0, 700.0], text: text.into(), ..AddedText::default() };
     // U+061C is in the Arabic block but is a direction mark that's dropped, not shaped: it never
@@ -1449,7 +1449,7 @@ fn page_text_the_standard_fonts_cant_draw_is_refused() {
     } else {
         // The refusal says what's missing; the Add-text editor still keeps the draft.
         let err = add_content(&mut doc, 0, &Content::Text(arabic("مرحبا Hello"))).unwrap_err().to_string();
-        assert!(err.contains("KITION_FONTS_DIR"), "{err}");
+        assert!(err.contains("KITION_RESOURCES_DIR"), "{err}");
         assert_eq!(first_undrawable(&arabic("مرحبا Hello")), Some('م'));
         // An existing item may still take Arabic (it stays movable), but nothing else that
         // the standard font would write as `?`.

@@ -1,4 +1,4 @@
-//! Typed signatures and bounded glyph outlines from approved fonts (bundled, or kition-fonts).
+//! Typed signatures and bounded glyph outlines from approved fonts (bundled, or kition-resources).
 
 use skrifa::instance::{LocationRef, Size};
 use skrifa::outline::{DrawSettings, OutlinePen};
@@ -128,14 +128,14 @@ impl OutlinePen for Flatten {
 }
 
 /// Return one glyph of the Japanese document face ([`crate::document_japanese_font`], Shippori
-/// Mincho from kition-fonts), bounded so hostile replacement text cannot allocate unbounded
+/// Mincho from kition-resources), bounded so hostile replacement text cannot allocate unbounded
 /// outline data. [`GlyphError::NoFont`] without a Japanese face.
 pub fn japanese_glyph(ch: char) -> Result<GlyphOutline, GlyphError> {
     let Some(face) = crate::document_japanese_font() else { return Err(GlyphError::NoFont) };
     japanese_glyph_from(face, ch)
 }
 
-/// The bounded outline and advance from the explicitly selected kition-fonts face.
+/// The bounded outline and advance from the explicitly selected kition-resources face.
 /// Uses the same complexity and missing-glyph checks as [`japanese_glyph`]. A face still to come is
 /// asked for: [`GlyphError::NoFont`] until then.
 pub fn japanese_glyph_from(face: &crate::KitionFont, ch: char) -> Result<GlyphOutline, GlyphError> {
@@ -256,12 +256,12 @@ mod tests {
     fn japanese_glyphs_come_from_kition_fonts() {
         crate::check_test_faces(&[crate::TestFace::Script("Jpan")]).unwrap_or_else(|e| panic!("{e}"));
         if crate::document_japanese_font().is_none() {
-            eprintln!("skipping the glyph checks: built without kition-fonts (KITION_FONTS_DIR unset)");
+            eprintln!("skipping the glyph checks: built without kition-resources (KITION_RESOURCES_DIR unset)");
             assert_eq!(super::japanese_glyph('こ'), Err(super::GlyphError::NoFont));
             return;
         }
         for ch in "日本語の文字こ".chars() {
-            let g = super::japanese_glyph(ch).expect("kition-fonts face has the Japanese glyph");
+            let g = super::japanese_glyph(ch).expect("kition-resources face has the Japanese glyph");
             assert!(g.width > 0.2 && g.width < 2.0);
             assert!(!g.contours.is_empty());
         }

@@ -10,15 +10,15 @@ use std::sync::Arc;
 use kition_pdf_cos::{Dict, Document, Object};
 use kition_pdf_edit::{Context, HeaderFooter, MarkKind, Watermark, add_header_footer, add_watermark, remove_marks};
 
-/// Droid Sans Fallback from the public kition-fonts: `KITION_FONTS_DIR`, or the checkout next to
+/// Droid Sans Fallback from the public kition-resources: `KITION_RESOURCES_DIR`, or the checkout next to
 /// the repository. A missing checkout fails the test (the fonts are public, so it never skips).
 fn add_chinese_face() {
-    let dir = std::env::var_os("KITION_FONTS_DIR")
+    let dir = std::env::var_os("KITION_RESOURCES_DIR")
         .map(PathBuf::from)
-        .unwrap_or_else(|| PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/../../../../kition-fonts")));
+        .unwrap_or_else(|| PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/../../../../kition-resources")));
     let path = dir.join("fonts/droid-sans-fallback/DroidSansFallbackFull.ttf");
     let bytes = std::fs::read(&path)
-        .unwrap_or_else(|e| panic!("{}: {e}. Clone https://github.com/KitionAI/kition-fonts next to this repository", path.display()));
+        .unwrap_or_else(|e| panic!("{}: {e}. Clone https://github.com/KitionAI/kition-resources next to this repository", path.display()));
     assert_eq!(kition_pdf_fonts::add_document_font(bytes), 1, "the face is added");
 }
 

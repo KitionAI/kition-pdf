@@ -813,7 +813,7 @@ fn no_fallback_font() -> EditError {
         "this text needs a fallback font of Kition PDF, whose file could not be read".into()
     } else {
         "this text needs Kition PDF's Japanese fallback font, which is not here \
-         (a test takes it from the kition-fonts checkout KITION_FONTS_DIR names)"
+         (a test takes it from the kition-resources checkout KITION_RESOURCES_DIR names)"
             .into()
     })
 }

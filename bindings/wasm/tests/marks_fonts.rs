@@ -24,15 +24,15 @@ fn in_a_page() -> MutexGuard<'static, ()> {
     one
 }
 
-/// The file, from the kition-fonts checkout `KITION_FONTS_DIR` names, or the one next to the
+/// The file, from the kition-resources checkout `KITION_RESOURCES_DIR` names, or the one next to the
 /// repository (it is public, so a missing one fails the test).
 fn read(file: &str) -> Vec<u8> {
-    let dir = std::env::var_os("KITION_FONTS_DIR")
+    let dir = std::env::var_os("KITION_RESOURCES_DIR")
         .map(PathBuf::from)
-        .unwrap_or_else(|| PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/../../../kition-fonts")));
+        .unwrap_or_else(|| PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/../../../kition-resources")));
     let path = dir.join("fonts").join(file);
     std::fs::read(&path)
-        .unwrap_or_else(|error| panic!("{}: {error}. Clone https://github.com/KitionAI/kition-fonts next to this repository", path.display()))
+        .unwrap_or_else(|error| panic!("{}: {error}. Clone https://github.com/KitionAI/kition-resources next to this repository", path.display()))
 }
 
 /// The files `command` waits for.

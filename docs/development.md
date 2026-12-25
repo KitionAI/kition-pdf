@@ -50,11 +50,11 @@ Three rules must never be broken and override everything else:
 
 ## Build and test
 
-Clone [kition-fonts](https://github.com/KitionAI/kition-fonts) next to this repository first
-(`git clone https://github.com/KitionAI/kition-fonts ../kition-fonts`): the kit draws Chinese, Japanese
+Clone [kition-resources](https://github.com/KitionAI/kition-resources) next to this repository first
+(`git clone https://github.com/KitionAI/kition-resources ../kition-resources`): the kit draws Chinese, Japanese
 and Arabic with files of it (`kit.json` `resources`, `resources.lock.json`). A build of the headless
 program puts them beside the executable, `pnpm engine` beside the engine, and some tests add its fonts
-the way a host does. `KITION_FONTS_DIR` names another checkout. With it set, the tests of the Japanese and
+the way a host does. `KITION_RESOURCES_DIR` names another checkout. With it set, the tests of the Japanese and
 Arabic faces run too, and a test that needs a face the checkout lacks fails and names it
 ([crates/support/fonts/README.md](../crates/support/fonts/README.md)).
 
@@ -179,8 +179,8 @@ the kit includes, ships, embeds, generates for publication, or shows in its docu
     used.
   - **One exception: Shippori Mincho** (OFL-1.1, no Reserved Font Name), the serif face for
     Japanese document text. Its kana are FONTDASU's own, but its kanji come from Genryu Mincho, a
-    derivative of Source Han Serif. It comes only from kition-fonts
-    ([Fonts live in kition-fonts](#fonts-live-in-kition-fonts)), whose `ATTRIBUTION.md` states that
+    derivative of Source Han Serif. It comes only from kition-resources
+    ([Fonts live in kition-resources](#fonts-live-in-kition-resources)), whose `ATTRIBUTION.md` states that
     lineage; the barred families (`crates/support/fonts/src/kition_fonts.rs`) still bar Source Han
     itself. No other Source Han derivative is allowed; adding one needs a maintainer's approval.
 - No Adobe icon or graphic is recreated, traced, redrawn or closely imitated. The kit's visual
@@ -230,11 +230,11 @@ document that uses proprietary fonts or images is never screenshotted.
   by SHA-256. Afterwards it fails if the PDF embeds any font not in its allowlist, which catches the
   browser silently falling back to a system font.
 
-### Fonts live in kition-fonts
+### Fonts live in kition-resources
 
 - Font assets, including every Japanese font, live in
-  [KitionAI/kition-fonts](https://github.com/KitionAI/kition-fonts), not here. No font file is
-  committed to this repository; adding a font means adding it to kition-fonts. (The Latin UI fonts
+  [KitionAI/kition-resources](https://github.com/KitionAI/kition-resources), not here. No font file is
+  committed to this repository; adding a font means adding it to kition-resources. (The Latin UI fonts
   in `assets/fonts/`, Inter, JetBrains Mono and Dancing Script, are the exception.)
 - The kit's fonts are compiled into nothing and are in none of its packages. `kit.json` `resources`
   names their groups and `resources.lock.json` lists the files with their SHA-256, license and npm
@@ -245,7 +245,7 @@ document that uses proprietary fonts or images is never screenshotted.
 
 ### Adding or changing an asset
 
-Fonts go to kition-fonts instead.
+Fonts go to kition-resources instead.
 
 1. Find an asset under an allowed licence from its **original source**: the author's repository or
    a release, not a random mirror. Record the exact version or commit.

@@ -58,7 +58,7 @@ pub struct Manifest {
 }
 
 /// Files from outside this repository that a build puts beside the program and the editor (the fonts of
-/// kition-fonts): not in this repository, not compiled in, not downloaded by it. Its own repository
+/// kition-resources): not in this repository, not compiled in, not downloaded by it. Its own repository
 /// attributes each file.
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -471,11 +471,11 @@ mod tests {
     #[test]
     fn build_inputs_need_an_open_licence_and_https_links() {
         let input = |licence: &str, attribution: &str| BuildInput {
-            name: "kition-fonts".into(),
-            option: "KITION_FONTS_DIR".into(),
+            name: "kition-resources".into(),
+            option: "KITION_RESOURCES_DIR".into(),
             title: "t".into(),
             author: "a".into(),
-            source: "https://github.com/KitionAI/kition-fonts".into(),
+            source: "https://github.com/KitionAI/kition-resources".into(),
             licence: licence.into(),
             attribution: attribution.into(),
             kind: "font".into(),

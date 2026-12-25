@@ -42,7 +42,7 @@ fn style(a: &Args, t: &mut AddedText) -> Result<()> {
                 t.family = family;
                 t.face = None;
             }
-            // A document face (kition-fonts, or one the host added) by its family name, or one the
+            // A document face (kition-resources, or one the host added) by its family name, or one the
             // host lent by any of its names: the name given is kept, which the host knows it by.
             None if lent(f) => t.face = Some(f.trim().to_owned()),
             None => match kition_pdf_fonts::document_font(f, false, false) {

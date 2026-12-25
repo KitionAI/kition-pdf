@@ -1,4 +1,4 @@
-//! Which faces of a kition-fonts checkout the tests draw with beside the ones they add, as the kit does
+//! Which faces of a kition-resources checkout the tests draw with beside the ones they add, as the kit does
 //! with its own (`regressions/issue-pdf-fonts-build-input`).
 
 /// Whether a face for these manifest scripts (ISO 15924) is among them: it is for Japanese, Arabic or
@@ -15,7 +15,7 @@ pub fn built_in(scripts: &[&str]) -> bool {
 mod tests {
     use super::built_in;
 
-    /// The scripts of the public kition-fonts' Chinese, Latin and emoji faces: none is built in, so
+    /// The scripts of the public kition-resources' Chinese, Latin and emoji faces: none is built in, so
     /// they never change the PDFs a build given that checkout writes.
     #[test]
     fn built_in_skips_the_public_kition_fonts_chinese_latin_and_emoji_faces() {

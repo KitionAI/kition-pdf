@@ -10,7 +10,7 @@ layer: unit
 tags: [guard]
 source:
   kind: probe
-  from: KITION_FONTS_DIR set to the public kition-fonts
+  from: KITION_RESOURCES_DIR set to the public kition-resources
   license: Apache-2.0
 input: []
 steps:

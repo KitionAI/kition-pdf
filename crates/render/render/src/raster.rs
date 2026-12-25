@@ -4709,7 +4709,7 @@ trailer << /Root 1 0 R >>
 
     /// A Japanese CID font that isn't embedded (Adobe-Japan1, as `HeiseiMin-W3` with
     /// `UniJIS-UCS2-H` in a reported test file) drew nothing: hayro's substitutes for fonts that
-    /// aren't embedded are Latin-only. With kition-fonts (the build input release builds embed),
+    /// aren't embedded are Latin-only. With kition-resources (the build input release builds embed),
     /// such text now draws in a Japanese face; without it, nothing changes.
     #[test]
     fn non_embedded_japanese_cid_fonts_draw_with_a_kition_fonts_face() {
@@ -4739,7 +4739,7 @@ trailer << /Root 1 0 R >>
             assert!(p.error.is_none(), "{base_font}: {:?}", p.error);
             let inked = p.rgba.as_chunks::<4>().0.iter().filter(|c| c[0] < 128).count();
             if kition_pdf_fonts::document_japanese_font().is_none() {
-                eprintln!("built without kition-fonts (KITION_FONTS_DIR unset): no Japanese face to check");
+                eprintln!("built without kition-resources (KITION_RESOURCES_DIR unset): no Japanese face to check");
                 continue;
             }
             // 日本 at 40 pt covers a few hundred dark pixels; a blank or missing-glyph run doesn't.
@@ -4749,7 +4749,7 @@ trailer << /Root 1 0 R >>
 
     /// A Chinese CID font that isn't embedded (Adobe-GB1 as `STSong-Light`, Adobe-CNS1 as
     /// `MSung-Light`, common in Chinese PDFs) drew nothing. With a face added at run time that
-    /// covers Chinese (Droid Sans Fallback from a kition-fonts checkout: `KITION_FONTS_DIR`, or the one
+    /// covers Chinese (Droid Sans Fallback from a kition-resources checkout: `KITION_RESOURCES_DIR`, or the one
     /// next to the repository; a web build's editor adds it), the text draws; a face that covers no
     /// CJK script is refused.
     #[test]
@@ -4776,14 +4776,14 @@ trailer << /Root 1 0 R >>
             )
         };
         // A public font, so a missing checkout fails the test instead of skipping it.
-        let font = std::env::var_os("KITION_FONTS_DIR")
+        let font = std::env::var_os("KITION_RESOURCES_DIR")
             .map(std::path::PathBuf::from)
-            .unwrap_or_else(|| std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../../kition-fonts"))
+            .unwrap_or_else(|| std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../../kition-resources"))
             .join("fonts/droid-sans-fallback/DroidSansFallbackFull.ttf");
         let bytes = std::fs::read(&font).unwrap_or_else(|e| {
             panic!(
-                "{}: {e}. This test needs Droid Sans Fallback from the public kition-fonts: clone \
-                 https://github.com/KitionAI/kition-fonts next to this repository, or set KITION_FONTS_DIR to a checkout",
+                "{}: {e}. This test needs Droid Sans Fallback from the public kition-resources: clone \
+                 https://github.com/KitionAI/kition-resources next to this repository, or set KITION_RESOURCES_DIR to a checkout",
                 font.display()
             )
         });
@@ -4813,16 +4813,16 @@ trailer << /Root 1 0 R >>
             ..FallbackFontQuery::default()
         });
         let Some((data, index)) = super::japanese_fallback(&query) else {
-            eprintln!("built without kition-fonts (KITION_FONTS_DIR unset): no Japanese face to check");
+            eprintln!("built without kition-resources (KITION_RESOURCES_DIR unset): no Japanese face to check");
             return;
         };
-        let font = skrifa::FontRef::from_index((*data).as_ref(), index).expect("a kition-fonts face parses");
+        let font = skrifa::FontRef::from_index((*data).as_ref(), index).expect("a kition-resources face parses");
         let charmap = font.charmap();
         let missing: Vec<char> = ('\u{FF61}'..='\u{FF9F}').chain(['日', '本']).filter(|&c| charmap.map(c).is_none()).collect();
         assert!(missing.is_empty(), "the Mincho substitute lacks {missing:?}");
     }
 
-    /// 𠮷 (U+20BB7, Adobe-Japan1 CID 13706) in a non-embedded Japanese font: neither kition-fonts
+    /// 𠮷 (U+20BB7, Adobe-Japan1 CID 13706) in a non-embedded Japanese font: neither kition-resources
     /// substitute has it, and hayro drew the substitute's glyph 13706 instead, which is
     /// unrelated (in BIZ UDPGothic, "Ｑ"). It draws the substitute's .notdef now, while 吉, which
     /// the substitutes have, still draws.
@@ -4830,7 +4830,7 @@ trailer << /Root 1 0 R >>
     fn cids_a_substitute_lacks_are_not_drawn_as_other_glyphs() {
         kition_pdf_fonts::check_test_faces(&[kition_pdf_fonts::TestFace::Script("Jpan")]).unwrap_or_else(|e| panic!("{e}"));
         if kition_pdf_fonts::document_japanese_font().is_none() {
-            eprintln!("built without kition-fonts (KITION_FONTS_DIR unset): no Japanese face to check");
+            eprintln!("built without kition-resources (KITION_RESOURCES_DIR unset): no Japanese face to check");
             return;
         }
         let render = |base_font: &str, encoding: &str, code: &str| {
@@ -4895,7 +4895,7 @@ trailer << /Root 1 0 R >>
     fn variation_sequences_draw_their_kanji_in_a_substitute() {
         kition_pdf_fonts::check_test_faces(&[kition_pdf_fonts::TestFace::Script("Jpan")]).unwrap_or_else(|e| panic!("{e}"));
         if kition_pdf_fonts::document_japanese_font().is_none() {
-            eprintln!("built without kition-fonts (KITION_FONTS_DIR unset): no Japanese face to check");
+            eprintln!("built without kition-resources (KITION_RESOURCES_DIR unset): no Japanese face to check");
             return;
         }
         let render = |base_font: &str, encoding: &str, to_unicode: &str, code: &str| {

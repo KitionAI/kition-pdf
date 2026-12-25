@@ -2,17 +2,17 @@ format: 1
 id: regressions/issue-japanese-faces-for-japanese-text
 feature: pdf.content
 intent: >-
-  The kit's Japanese faces (in a test those of kition-fonts, KITION_FONTS_DIR) draw only Japanese
+  The kit's Japanese faces (in a test those of kition-resources, KITION_RESOURCES_DIR) draw only Japanese
   text, that is text with kana. Han characters of other text, such as "Café 中", are refused until
   the host adds a font for them (add_font) and then come from that font, so Chinese is never
   drawn in Japanese glyph forms; Japanese text still draws with the Japanese face. Before, a build
-  given the public kition-fonts drew any Han character with BIZ UDPGothic, and retyping page text
+  given the public kition-resources drew any Han character with BIZ UDPGothic, and retyping page text
   to "Café 中" succeeded where it must be refused.
 layer: unit
 tags: [guard]
 source:
   kind: probe
-  from: KITION_FONTS_DIR set to the public kition-fonts
+  from: KITION_RESOURCES_DIR set to the public kition-resources
   license: Apache-2.0
 input: []
 steps:
