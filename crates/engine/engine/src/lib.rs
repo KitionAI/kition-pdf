@@ -120,6 +120,7 @@ pub use kition_pdf_redact::codes::{CODE_SETS as REDACTION_CODE_SETS, CodeSet as 
 pub use kition_pdf_redact::patterns::{
     MAX_WORDS as REDACT_MAX_WORDS, PATTERNS as REDACT_PATTERNS, Pattern as RedactPattern, find as find_pattern, word_list as redact_word_list,
 };
+pub use kition_pdf_redact::plan_overlays as redact_plan_overlays;
 pub use kition_pdf_redact::sanitize::{HIDDEN, Hidden};
 pub use kition_pdf_sign as sign;
 pub use kition_pdf_sign::{SignOptions, SignatureInfo, Status as SignatureStatus, TrustStore};
@@ -699,6 +700,12 @@ impl Document {
         let e = self.editor.as_ref()?;
         let f = self.form.iter().find(|f| f.name == name)?;
         matches!(f.kind, FormFieldKind::CheckBox | FormFieldKind::Radio).then(|| kition_pdf_forms::check_style(&e.cos, f))
+    }
+
+    /// What the document's annotations write on its pages beside their comments' text
+    /// ([`kition_pdf_annot::captions`]).
+    pub fn captions(&self) -> Vec<String> {
+        self.editor.as_ref().map(|e| kition_pdf_annot::captions(&e.cos)).unwrap_or_default()
     }
 
     /// Remove Hidden Information: what each category would remove.
@@ -1873,7 +1880,7 @@ fn run_edit(doc: &mut kition_pdf_cos::Document, edit: &Edit, cx: &mut EditCtx) -
             kition_pdf_preflight::convert(doc, *level).map_err(|e| EditError::Invalid(e.to_string()))?;
         }
         Edit::AddOcrText { page, words } => {
-            kition_pdf_edit::stamp(doc, *page, "OCR", kition_pdf_ocr::text_layer(words))?;
+            kition_pdf_edit::stamp(doc, *page, "OCR", kition_pdf_ocr::text_layer(words), &kition_pdf_cos::Dict::new())?;
         }
         Edit::EditPageImage { page, index, change } => {
             let img = kition_pdf_edit::page_images(doc, *page)?

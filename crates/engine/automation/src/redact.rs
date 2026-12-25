@@ -3,7 +3,7 @@
 
 use kition_pdf_engine::{
     Edit, Hidden, NewAnnotation, REDACT_MAX_WORDS, REDACTION_CODE_SETS, RedactPattern, RedactionCodeSet, Shape, Style, find_pattern, rect_quad,
-    redact_word_list,
+    redact_plan_overlays, redact_word_list,
 };
 use serde_json::{Value, json};
 
@@ -39,6 +39,8 @@ impl Automation {
             (None, None) if a.get("codes").is_some() => return Err(ToolError::InvalidArgs("codes needs codeSet".into())),
             (None, None) => String::new(),
         };
+        // Refused here, where the text is given, rather than when the marks are applied.
+        redact_plan_overlays(&[&overlay]).map_err(|e| ToolError::InvalidArgs(e.to_string()))?;
         let author = self.author_of(a)?;
         let mut style = Style::default_for(&Shape::Redact { quads: Vec::new(), overlay: String::new(), look: Default::default() });
         if let Some(c) = a.color("fill")? {

@@ -589,7 +589,7 @@ features:
     commands: [content.list, content.set, content.delete]
     target: "Adobe Acrobat"
     gap: "The engine has these commands; no case yet shows the area working end to end in the editor and surviving save and reopen."
-    cases: [regressions/issue-1, regressions/issue-pdf-fonts-build-input, regressions/issue-japanese-faces-for-japanese-text, regressions/issue-control-characters-from-faces, regressions/issue-host-fonts, regressions/issue-package-fonts, regressions/issue-headless-package-fonts]
+    cases: [regressions/issue-1, regressions/issue-pdf-fonts-build-input, regressions/issue-japanese-faces-for-japanese-text, regressions/issue-control-characters-from-faces, regressions/issue-host-fonts, regressions/issue-package-fonts, regressions/issue-headless-package-fonts, regressions/issue-chinese-in-marks]
     since: "2026-11-17"
   - id: pdf.forms
     title: "Forms: fields, fill, reset, add, properties, tab order, detection and actions"

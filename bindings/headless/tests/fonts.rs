@@ -30,17 +30,25 @@ async fn an_agent_writes_chinese_japanese_and_arabic() {
     let seen = call(&kits, "pdf_inspect", json!({ "path": "notice.pdf" })).await;
     let answer = seen.to_string();
     let page = answer.split('"').find(|text| text.starts_with("page:")).unwrap_or_else(|| panic!("a page's id in {answer}"));
-    let steps: Vec<Value> = ["图书馆", "日本語のテキスト", "مرحبا"]
+    let mut steps: Vec<Value> = ["图书馆", "日本語のテキスト", "مرحبا"]
         .iter()
         .enumerate()
         .map(|(at, text)| json!({ "command": "page.addText", "params": { "page": page, "at": [72, 72 + 60 * at], "width": 400, "text": text } }))
         .collect();
+    let area = json!({ "x": 72, "y": 400, "width": 200, "height": 40 });
+    steps.push(json!({ "command": "comment.add", "params": { "page": page, "kind": "textBox", "frame": area, "body": "中文文本框" } }));
+    steps.push(json!({ "command": "file.setHeaderFooter", "params": { "headerCenter": "页眉" } }));
+    steps.push(json!({ "command": "file.setWatermark", "params": { "text": "机密" } }));
+    steps.push(json!({ "command": "measure.distance", "params": { "page": page, "points": [[72, 500], [400, 500]], "label": "临街" } }));
     call(&kits, "pdf_run", json!({ "path": "notice.pdf", "basis": seen["revision"], "steps": steps })).await;
     kits.shutdown().await;
     let pdf = std::fs::read(root.join("notice.pdf")).unwrap();
     for name in ["/DroidSansFallback-Regular", "/BIZUDPGothic-Regular", "/NotoSansArabic"] {
         assert!(pdf.windows(name.len()).any(|window| window == name.as_bytes()), "no text in {name}");
     }
+    // Each of the five Chinese texts has its glyphs: one that came without the font is `?` in Helvetica.
+    let chinese = b"/FontName /DroidSansFallback-Regular";
+    assert_eq!(pdf.windows(chinese.len()).filter(|window| window == chinese).count(), 5);
 }
 
 #[test]

@@ -282,9 +282,9 @@ pub fn build(d: &Dict) -> Option<Stream> {
     draw(d, None)
 }
 
-/// [`build`], adding to `doc` the Type 3 fonts a text box's characters outside WinAnsi (Chinese,
-/// say) are drawn with, from the document faces (`kition_pdf_fonts::Outlined`), as form fields
-/// and added page text draw them.
+/// [`build`], adding to `doc` the Type 3 fonts that characters outside WinAnsi (Chinese, say) in a
+/// text box, a measurement's label or a stamp's name are drawn with, from the document faces
+/// (`kition_pdf_fonts::Outlined`), as form fields and added page text draw them.
 pub fn build_in(doc: &mut Document, d: &Dict) -> Option<Stream> {
     draw(d, Some(doc))
 }
@@ -642,7 +642,7 @@ fn draw(d: &Dict, doc: Option<&mut Document>) -> Option<Stream> {
                     }
                     let kind = crate::StampKind::from_name(other)?;
                     let by = d.get(b"PCByLine").and_then(|o| o.as_string()).map(PdfString::to_text);
-                    return Some(stamp(kind, rect, stroke.unwrap_or(kind.color()), by.as_deref(), opacity, res));
+                    return Some(stamp(kind, rect, stroke.unwrap_or(kind.color()), by.as_deref(), opacity, res, doc));
                 }
             }
         }
@@ -760,13 +760,22 @@ fn draw(d: &Dict, doc: Option<&mut Document>) -> Option<Stream> {
         let value = crate::measure_caption(&label, &value.to_text());
         if value.chars().count() <= 256 && matches!(subtype.as_slice(), b"Line" | b"PolyLine" | b"Polygon") {
             let size = 10.0;
-            let x = (rect[0] + rect[2] - text_width(&value, size)) * 0.5;
+            // As in a text box: what Helvetica can't draw (a Chinese label) comes from the document
+            // faces when there is a document to add their fonts to.
+            let outlined = if doc.is_some() { Outlined::plan(&[value.as_str()], "Helv") } else { Outlined::default() };
+            let x = (rect[0] + rect[2] - outlined.width(&value, size, text_width)) * 0.5;
             let y = rect[3] - 12.0;
             let col = stroke.unwrap_or([0.0, 0.47, 0.84]);
-            out.extend(format!("{}BT /Helv {} Tf {} {} Td ", rg(col), n(size), n(x), n(y)).bytes());
-            // WinAnsi bytes (e.g. 0xB2 for "²") go into the stream as-is, not through UTF-8.
-            out.extend(literal(&win_ansi(&value)));
-            out.extend_from_slice(b" Tj ET\n");
+            if outlined.is_empty() {
+                out.extend(format!("{}BT /Helv {} Tf {} {} Td ", rg(col), n(size), n(x), n(y)).bytes());
+                // WinAnsi bytes (e.g. 0xB2 for "²") go into the stream as-is, not through UTF-8.
+                out.extend(literal(&win_ansi(&value)));
+                out.extend_from_slice(b" Tj ET\n");
+            } else {
+                out.extend(format!("{}BT\n", rg(col)).bytes());
+                outlined.show(&mut out, (x, y), &value, size, &HostFont { name: "Helv", encode: &win_ansi, measure: &text_width });
+                out.extend_from_slice(b"ET\n");
+            }
             let mut font = Dict::new();
             font.set(b"Type".to_vec(), Object::name("Font"));
             font.set(b"Subtype".to_vec(), Object::name("Type1"));
@@ -774,6 +783,9 @@ fn draw(d: &Dict, doc: Option<&mut Document>) -> Option<Stream> {
             font.set(b"Encoding".to_vec(), Object::name("WinAnsiEncoding"));
             let mut fonts = Dict::new();
             fonts.set(b"Helv".to_vec(), Object::Dict(font));
+            if let Some(doc) = doc {
+                outlined.write(doc, &mut fonts);
+            }
             res.set(b"Font".to_vec(), Object::Dict(fonts));
         }
     }
@@ -781,8 +793,9 @@ fn draw(d: &Dict, doc: Option<&mut Document>) -> Option<Stream> {
 }
 
 /// A rubber stamp: a rounded frame (a pointed tag for sign-here stamps) with the label in bold
-/// capitals, and the dynamic stamps' "By … at …" line.
-fn stamp(kind: crate::StampKind, rect: [f64; 4], col: Rgb, by: Option<&str>, opacity: f64, mut res: Dict) -> Stream {
+/// capitals, and the dynamic stamps' "By … at …" line (a name Helvetica can't draw comes from the
+/// document faces, as in a text box).
+fn stamp(kind: crate::StampKind, rect: [f64; 4], col: Rgb, by: Option<&str>, opacity: f64, mut res: Dict, doc: Option<&mut Document>) -> Stream {
     let [x0, y0, x1, y1] = rect;
     let h = y1 - y0;
     let mut c = String::new();
@@ -875,18 +888,22 @@ fn stamp(kind: crate::StampKind, rect: [f64; 4], col: Rgb, by: Option<&str>, opa
     );
     out.extend(literal(&win_ansi(label)));
     out.extend_from_slice(b" Tj\n");
+    let outlined = by.filter(|_| doc.is_some()).map(|b| Outlined::plan(&[b], "Helv")).unwrap_or_default();
     if let Some(b) = by {
         let mut s = by_h;
-        let bw = text_width(b, s);
+        let bw = outlined.width(b, s, text_width);
         if bw > text_area.1 - text_area.0 - 4.0 {
             s *= (text_area.1 - text_area.0 - 4.0) / bw;
         }
-        let bw = text_width(b, s);
-        out.extend(
-            format!("/Helv {} Tf\n1 0 0 1 {} {} Tm ", n(s), n(text_area.0 + (text_area.1 - text_area.0 - bw) / 2.0), n(y0 + h * 0.18)).bytes(),
-        );
-        out.extend(literal(&win_ansi(b)));
-        out.extend_from_slice(b" Tj\n");
+        let bw = outlined.width(b, s, text_width);
+        let (x, y) = (text_area.0 + (text_area.1 - text_area.0 - bw) / 2.0, y0 + h * 0.18);
+        if outlined.is_empty() {
+            out.extend(format!("/Helv {} Tf\n1 0 0 1 {} {} Tm ", n(s), n(x), n(y)).bytes());
+            out.extend(literal(&win_ansi(b)));
+            out.extend_from_slice(b" Tj\n");
+        } else {
+            outlined.show(&mut out, (x, y), b, s, &HostFont { name: "Helv", encode: &win_ansi, measure: &text_width });
+        }
     }
     out.extend_from_slice(b"ET\n");
     let font = |base: &str| {
@@ -900,6 +917,9 @@ fn stamp(kind: crate::StampKind, rect: [f64; 4], col: Rgb, by: Option<&str>, opa
     let mut fonts = Dict::new();
     fonts.set(b"HelvB".to_vec(), font("Helvetica-Bold"));
     fonts.set(b"Helv".to_vec(), font("Helvetica"));
+    if let Some(doc) = doc {
+        outlined.write(doc, &mut fonts);
+    }
     res.set(b"Font".to_vec(), Object::Dict(fonts));
     form(rect, &out, res)
 }

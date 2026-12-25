@@ -2001,6 +2001,21 @@ pub fn is_comment_subtype(subtype: &str) -> bool {
     !matches!(subtype, "Link" | "Widget" | "Popup" | "Screen" | "Movie" | "RichMedia" | "3D" | "PrinterMark" | "TrapNet" | "Watermark")
 }
 
+/// The words of the document's annotations that are drawn on its pages and are not a comment's text:
+/// a measurement's label, the line of a stamp that says who and when, and what a redaction mark puts
+/// over its area once applied. What draws them again needs the fonts they are written with.
+pub fn captions(doc: &Document) -> Vec<String> {
+    let mut out = Vec::new();
+    for page in page_refs(doc).unwrap_or_default() {
+        for entry in annots(doc, page) {
+            let annot = doc.resolve(&entry);
+            let Some(d) = annot.as_dict() else { continue };
+            out.extend([&b"PCMeasureLabel"[..], b"PCByLine", b"OverlayText"].iter().filter_map(|key| text_value(doc, d, key)));
+        }
+    }
+    out
+}
+
 /// Every comment (see [`is_comment_subtype`]), ordered by page and then top edge.
 pub fn summaries(doc: &Document) -> Vec<Summary> {
     let mut out = Vec::new();

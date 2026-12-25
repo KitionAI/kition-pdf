@@ -9,6 +9,7 @@ use std::cell::RefCell;
 use std::sync::Arc;
 
 use kition_kit::fonts::FontUse;
+use kition_pdf_engine::projection::engine_kind;
 use kition_pdf_engine::{AddedContent, BlockStyle, CjkFontNotEmbedded, Document, Edit, FontFamily};
 use kition_pdf_fonts::package;
 use serde_json::Value;
@@ -32,12 +33,13 @@ impl Default for State {
 }
 
 /// Commands that write no text a page shows, by the first part of their ids. A comment's text shows
-/// in a text box alone ([`shown_kind`]).
-const SHOW_NO_TEXT: &[&str] = &["accessibility", "bookmark", "link", "ocr", "redaction", "signature"];
+/// in a text box alone, and its author on a stamp ([`shown_kind`]).
+const SHOW_NO_TEXT: &[&str] = &["accessibility", "bookmark", "link", "ocr", "signature"];
 
-/// Whether a comment of `kind` shows its text on the page.
+/// Whether a comment of `kind`, as an agent (`textBox`) or the editor (`textbox`) says it, shows words
+/// it is given on the page.
 fn shown_kind(kind: &str) -> bool {
-    matches!(kind, "textbox" | "callout" | "typewriter")
+    matches!(engine_kind(kind), "textbox" | "callout" | "typewriter" | "stamp")
 }
 
 /// Every string in `value`, at any depth.
@@ -52,7 +54,7 @@ fn strings<'a>(value: &'a Value, found: &mut Vec<&'a str>) {
 
 /// The text of the document that `command` may write again without being given it: a style changes
 /// how an item, a field or a text box is drawn, and a script sets one field from another.
-fn written_again<'a>(doc: &'a Document, command: &str, found: &mut Vec<&'a str>) {
+fn written_again<'a>(doc: &'a Document, captions: &'a [String], command: &str, found: &mut Vec<&'a str>) {
     let group = command.split_once('.').map_or(command, |(group, _)| group);
     // What an object model batch or a flatten touches is not told by its parameters.
     let all = matches!(command, "model.batch" | "file.flatten");
@@ -72,6 +74,14 @@ fn written_again<'a>(doc: &'a Document, command: &str, found: &mut Vec<&'a str>)
         let shown = doc.info.annotations.iter().filter(|comment| comment.subtype == "FreeText");
         found.extend(shown.filter_map(|comment| comment.contents.as_deref()));
     }
+    found.extend(captions.iter().map(String::as_str));
+}
+
+/// Whether `command` may draw the document's captions again ([`Document::captions`]): a measurement's
+/// label and a stamp's name are drawn with their comment, and what a redaction mark says once it is
+/// applied.
+fn draws_captions(command: &str) -> bool {
+    matches!(command, "model.batch" | "file.flatten" | "redaction.apply") || command.starts_with("comment.") || command.starts_with("measure.")
 }
 
 /// Commands that draw pages while they run, which their answer or their file holds.
@@ -143,10 +153,16 @@ fn look_through(document: &PdfDocument, command: &str, params: &Value) {
     let shows_none = command.split_once('.').is_some_and(|(group, _)| SHOW_NO_TEXT.contains(&group))
         || matches!(command, "comment.reply" | "comment.resolve" | "comment.setReviewState")
         || (command == "comment.add" && !params.get("kind").and_then(Value::as_str).is_some_and(shown_kind));
+    let captions = if !shows_none && draws_captions(command) { doc.captions() } else { Vec::new() };
     let mut found = Vec::new();
-    if !shows_none {
+    if command == "redaction.mark" {
+        // The words it looks for are on the pages already.
+        found.extend(params.get("overlay").and_then(Value::as_str));
+    } else if !shows_none {
         strings(params, &mut found);
-        written_again(doc, command, &mut found);
+        // A stamp says who set it.
+        found.extend(document.auto.comment_name().filter(|_| params.get("kind").and_then(Value::as_str) == Some("stamp")));
+        written_again(doc, &captions, command, &mut found);
     }
     package::want_for(&found);
 }

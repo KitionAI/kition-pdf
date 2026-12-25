@@ -1,0 +1,24 @@
+format: 1
+id: regressions/issue-chinese-in-marks
+feature: pdf.content
+intent: >-
+  A Chinese header, footer or watermark was refused ("the standard fonts can't draw"), a measurement's
+  Chinese label and the name on a stamp showed as ??, and the words over a redacted area became ?? in
+  the page for good, while the command said it had worked. All of them are now drawn from the kit's
+  document fonts, as added page text is, and a command asks for the font before it writes the text, also
+  for a text box an agent adds. Text no font here can draw is refused before anything changes, and the
+  glyphs a mark was drawn with go when the mark goes.
+layer: gate
+dimension: function
+source:
+  kind: issue
+  from: a user's test report of 2026-12-25 (PDF-01, PDF-06)
+  license: owned
+input: []
+steps:
+  - cargo-test: { package: kition-pdf-kit, test: marks_fonts }
+expected:
+  - actual: exit
+    compare: exit
+    value: 0
+since: "2026-12-25"

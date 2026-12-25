@@ -7,6 +7,9 @@
 - An agent reads every bookmark of a long list: a page of `bookmark.list` is one that reaches it whole, and `next` goes on from its end. A page of 100 was cut on the way, and `next` passed over the rest of it.
 - The summary of a PDF says what is in it (`12 pages`). It was the size of the picture.
 - Text is added to a page in any font installed on the computer (`page.addText` and `content.set`, `fontFamily`), by any of its names, such as a Chinese font by its Chinese one. Only the kit's own fonts were taken, and every other name was refused. The page carries the shapes and the text, so it reads the same where the font is not installed.
+- A header, a footer and a watermark are written in Chinese, and in any other script the kit's fonts have; they were refused. The pages of one share its glyphs, which go when it is replaced or removed.
+- A measurement's label, the name on a stamp and the words over a redacted area are drawn in Chinese. They became `?`, the last for good while `redaction.apply` said it had worked. Words no font here can draw are refused by `redaction.mark`, and by `redaction.apply` before anything is removed.
+- A Chinese text added to a page takes the glyphs drawn for it out of the file when it is changed or deleted.
 
 ## 0.2.8
 

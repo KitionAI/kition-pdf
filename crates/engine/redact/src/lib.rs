@@ -15,6 +15,7 @@
 #![deny(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::unimplemented, clippy::todo, clippy::unreachable)]
 
 use kition_pdf_cos::{Dict, Document, ObjRef, Object, Stream};
+use kition_pdf_fonts::{HostFont, Outlined};
 
 pub mod codes;
 mod image;
@@ -37,6 +38,8 @@ pub enum RedactError {
     Unreadable(usize),
     #[error("redaction could not be verified: {0} item(s) were still found under the marks, so nothing was changed")]
     Residue(usize),
+    #[error("no font here can draw \"{0}\" (U+{code:04X}) of a redaction mark's overlay text, so nothing was changed; use other overlay text (redaction.clear takes away the marks there are)", code = u32::from(*.0))]
+    Overlay(char),
     #[error(transparent)]
     Edit(#[from] kition_pdf_edit::EditError),
     #[error(transparent)]
@@ -194,8 +197,16 @@ pub(crate) fn page_streams(doc: &Document, page: &Dict, index: usize) -> Result<
     Ok((list, data))
 }
 
-/// The boxes and overlay text drawn for the applied marks.
-fn overlay_content(marks: &[&Mark]) -> Vec<u8> {
+/// What the overlay `texts` need beside the standard fonts. Refuses text that nothing here can draw:
+/// written anyway, each such character would be a `?` on the page for good.
+pub fn plan_overlays(texts: &[&str]) -> Result<Outlined, RedactError> {
+    let outlined = Outlined::plan(texts, "PCHelv");
+    outlined.undrawn(texts).map_or(Ok(outlined), |c| Err(RedactError::Overlay(c)))
+}
+
+/// The boxes and overlay text drawn for the applied marks; `outlined` draws what the standard fonts
+/// can't.
+fn overlay_content(marks: &[&Mark], outlined: &Outlined) -> Vec<u8> {
     let n = |v: f64| {
         let s = format!("{:.3}", v);
         s.trim_end_matches('0').trim_end_matches('.').to_string()
@@ -214,12 +225,13 @@ fn overlay_content(marks: &[&Mark]) -> Vec<u8> {
         // The overlay text: its font, colour and alignment; auto-sized to fit unless a size is
         // set; repeated to fill the area when asked.
         let look = &m.look;
-        let (res, width): (&str, fn(&str, f64) -> f64) = match look.font {
+        let (res, standard_width): (&str, fn(&str, f64) -> f64) = match look.font {
             kition_pdf_annot::OverlayFont::Helvetica => ("PCHelv", kition_pdf_fonts::helvetica_width),
             // Approximations of the standard metrics (no font program is bundled).
             kition_pdf_annot::OverlayFont::Times => ("PCTimes", |s, size| kition_pdf_fonts::helvetica_width(s, size) * 0.9),
             kition_pdf_annot::OverlayFont::Courier => ("PCCour", |s, size| s.chars().count() as f64 * size * 0.6),
         };
+        let width = |text: &str, size: f64| outlined.width(text, size, standard_width);
         let [cr, cg, cb] = look.color.map(|v| v.clamp(0.0, 1.0));
         for r in &m.rects {
             let (w, h) = (r[2] - r[0], r[3] - r[1]);
@@ -252,9 +264,13 @@ fn overlay_content(marks: &[&Mark]) -> Vec<u8> {
                     2 => r[2] - 1.0 - lw,
                     _ => r[0] + (w - lw) / 2.0,
                 };
-                c.extend(format!("1 0 0 1 {} {} Tm ", n(x), n(y)).bytes());
-                c.extend_from_slice(&kition_pdf_fonts::literal(&kition_pdf_fonts::win_ansi(line)));
-                c.extend_from_slice(b" Tj ");
+                if outlined.is_empty() {
+                    c.extend(format!("1 0 0 1 {} {} Tm ", n(x), n(y)).bytes());
+                    c.extend_from_slice(&kition_pdf_fonts::literal(&kition_pdf_fonts::win_ansi(line)));
+                    c.extend_from_slice(b" Tj ");
+                } else {
+                    outlined.show(&mut c, (x, y), line, size, &HostFont { name: res, encode: &kition_pdf_fonts::win_ansi, measure: &standard_width });
+                }
                 y -= size * 1.2;
             }
             c.extend_from_slice(b"ET Q\n");
@@ -271,6 +287,9 @@ pub fn apply(doc: &mut Document, pages: Option<&[usize]>) -> Result<Report, Reda
     if chosen.is_empty() {
         return Err(RedactError::NothingToApply);
     }
+    // What the words over the areas are drawn with: known, or refused, before anything is removed.
+    let overlays: Vec<&str> = chosen.iter().filter(|m| m.fill.is_some()).map(|m| m.overlay.as_str()).collect();
+    let mut outlined = plan_overlays(&overlays)?;
     let mut report = Report { marks: chosen.len(), ..Report::default() };
     let mut by_page: Vec<usize> = chosen.iter().map(|m| m.page).collect();
     by_page.sort_unstable();
@@ -389,11 +408,12 @@ pub fn apply(doc: &mut Document, pages: Option<&[usize]>) -> Result<Report, Reda
     }
 
     // 4. The boxes.
+    let fonts = kition_pdf_edit::fonts_for_pages(doc, &by_page, &mut outlined);
     for &pi in &by_page {
         let page_marks: Vec<&Mark> = chosen.iter().copied().filter(|m| m.page == pi).collect();
-        let content = overlay_content(&page_marks);
+        let content = overlay_content(&page_marks, &outlined);
         if !content.is_empty() {
-            kition_pdf_edit::stamp(doc, pi, "Redaction", content)?;
+            kition_pdf_edit::stamp(doc, pi, "Redaction", content, &fonts)?;
         }
     }
 

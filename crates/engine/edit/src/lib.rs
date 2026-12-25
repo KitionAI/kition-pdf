@@ -10,12 +10,14 @@
 //! anything is drawn on top, the page's original content is wrapped in `q … Q` (two tiny streams)
 //! so its graphics state can't leak into the mark.
 //!
-//! Text uses standard Helvetica (WinAnsi) added to the page resources as `/PCHelv`.
+//! Text uses standard Helvetica (WinAnsi) added to the page resources as `/PCHelv`; characters it
+//! lacks (Chinese, say) are drawn from the document faces as Type 3 glyphs (`kition_pdf_fonts::Outlined`),
+//! in fonts all the pages of a mark share.
 
 #![deny(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::unimplemented, clippy::todo, clippy::unreachable)]
 
 use kition_pdf_cos::{Dict, Document, Object, Stream};
-use kition_pdf_fonts::{helvetica_width, literal, win_ansi};
+use kition_pdf_fonts::{HostFont, Outlined, helvetica_width, literal, win_ansi};
 
 #[derive(Debug, thiserror::Error, PartialEq)]
 pub enum EditError {
@@ -264,17 +266,27 @@ fn contents(doc: &mut Document, page: &kition_pdf_model::Page) -> Result<Vec<Obj
     })
 }
 
-/// Add the fonts `content` names (Helvetica for text marks, `content` `None`) and an opacity state
-/// to the page's own resources.
-fn add_resources(doc: &mut Document, page: &kition_pdf_model::Page, opacity: Option<f64>, content: Option<&[u8]>) -> Result<(), EditError> {
+/// Whether `content` names the resource `name`.
+fn names(content: &[u8], name: &[u8]) -> bool {
+    content.windows(name.len() + 1).any(|w| w.first() == Some(&b'/') && w.get(1..) == Some(name))
+}
+
+/// Add the fonts `content` names (Helvetica for text marks, `content` `None`), the `outlined` ones
+/// among them, and an opacity state to the page's own resources.
+fn add_resources(
+    doc: &mut Document,
+    page: &kition_pdf_model::Page,
+    opacity: Option<f64>,
+    content: Option<&[u8]>,
+    outlined: &Dict,
+) -> Result<(), EditError> {
     let mut res = page.dict.get(b"Resources").map(|r| doc.resolve(r)).and_then(|r| r.as_dict().cloned()).unwrap_or_default();
     let mut fonts = res.get(b"Font").map(|f| doc.resolve(f)).and_then(|f| f.as_dict().cloned()).unwrap_or_default();
     for (name, base) in [(&b"PCHelv"[..], "Helvetica"), (b"PCTimes", "Times-Roman"), (b"PCCour", "Courier")] {
-        let named = |c: &[u8]| c.windows(name.len() + 1).any(|w| w[0] == b'/' && &w[1..] == name);
         // Text marks (no content given) draw in Helvetica; other content gets what it names.
         let wanted = match content {
             None => name == b"PCHelv",
-            Some(content) => named(content),
+            Some(content) => names(content, name),
         };
         if !wanted {
             continue;
@@ -285,6 +297,11 @@ fn add_resources(doc: &mut Document, page: &kition_pdf_model::Page, opacity: Opt
         font.set(b"BaseFont".to_vec(), Object::name(base));
         font.set(b"Encoding".to_vec(), Object::name("WinAnsiEncoding"));
         fonts.set(name.to_vec(), Object::Dict(font));
+    }
+    for (name, font) in outlined.iter() {
+        if content.is_none_or(|content| names(content, name)) {
+            fonts.set(name.clone(), font.clone());
+        }
     }
     res.set(b"Font".to_vec(), Object::Dict(fonts));
     if let Some(o) = opacity {
@@ -356,12 +373,13 @@ fn place_tagged(doc: &mut Document, page: &kition_pdf_model::Page, tag: &str, co
 }
 
 /// Draw `content` on top of a page (0-based) as permanent page content, with standard Helvetica
-/// available as `/PCHelv`. The stream is tagged `tag` (not a mark kind, so Remove never takes
-/// it away); the original content is wrapped in q/Q first. Used for applied redaction boxes.
-pub fn stamp(doc: &mut Document, page: usize, tag: &str, content: Vec<u8>) -> Result<(), EditError> {
+/// available as `/PCHelv` and the `outlined` fonts ([`fonts_for_pages`]) under their names. The
+/// stream is tagged `tag` (not a mark kind, so Remove never takes it away); the original content is
+/// wrapped in q/Q first. Used for applied redaction boxes.
+pub fn stamp(doc: &mut Document, page: usize, tag: &str, content: Vec<u8>, outlined: &Dict) -> Result<(), EditError> {
     let all = page_list(doc);
     check(&[page], all.len())?;
-    add_resources(doc, &all[page], None, Some(&content))?;
+    add_resources(doc, &all[page], None, Some(&content), outlined)?;
     let p = page_list(doc).swap_remove(page);
     place_tagged(doc, &p, tag, content, false)
 }
@@ -381,25 +399,52 @@ fn begin(kind: MarkKind, subtype: &str, matrix: [f64; 6]) -> String {
 
 const END: &str = "EMC\nQ\n";
 
-/// Refuses page text the standard-14 fonts (WinAnsiEncoding) can't draw: written anyway, each
-/// such character would become a `?` on the page. `lines` must split the text the way the
-/// caller draws it, so a `\r` that would be drawn is refused too.
-pub(crate) fn drawable<'a>(lines: impl IntoIterator<Item = &'a str>) -> Result<(), EditError> {
-    match lines.into_iter().find_map(kition_pdf_fonts::first_non_win_ansi) {
+/// What the `lines` of a mark need beside Helvetica. Refuses page text that nothing here can draw:
+/// written anyway, each such character would become a `?` on the page. `lines` must split the text
+/// the way the caller draws it, so a `\r` that would be drawn is refused too.
+fn plan_text<'a>(lines: impl IntoIterator<Item = &'a str>) -> Result<Outlined, EditError> {
+    let lines: Vec<&str> = lines.into_iter().collect();
+    let outlined = Outlined::plan(&lines, "PCHelv");
+    match outlined.undrawn(&lines) {
+        None => Ok(outlined),
+        Some(c) if kition_pdf_fonts::needs_shaping(c) => Err(EditError::Invalid(format!(
+            "a header, a footer or a watermark can't be written in the script of \"{c}\" (U+{:04X}); add such text to the page (page.addText)",
+            u32::from(c)
+        ))),
         Some(c) => Err(undrawable(c)),
-        None => Ok(()),
     }
+}
+
+/// `outlined`'s fonts in `doc`, for `pages` (0-based) that all show them: names no font of these
+/// pages has. The content drawn with `outlined` afterwards names them so.
+pub fn fonts_for_pages(doc: &mut Document, pages: &[usize], outlined: &mut Outlined) -> Dict {
+    if outlined.is_empty() {
+        return Dict::new();
+    }
+    let mut taken = std::collections::HashSet::new();
+    let all = page_list(doc);
+    for page in pages.iter().filter_map(|i| all.get(*i)) {
+        let fonts = page.dict.get(b"Resources").and_then(|r| doc.resolve(r).as_dict().and_then(|r| r.get(b"Font").map(|f| doc.resolve(f))));
+        taken.extend(fonts.iter().filter_map(|f| f.as_dict()).flat_map(|f| f.iter().map(|(name, _)| name.clone())));
+    }
+    outlined.write_for_pages(doc, &taken)
 }
 
 /// The refusal for page text with `c`, which nothing here can draw.
 pub(crate) fn undrawable(c: char) -> EditError {
     EditError::Invalid(format!(
-        "the standard fonts can't draw \"{c}\" (U+{:04X}); only Western European characters can be added as text for now",
+        "no font here can draw \"{c}\" (U+{:04X}), so the text was not added; use other characters, or a font that has them",
         u32::from(c)
     ))
 }
 
-fn text_op(x: f64, y: f64, text: &str) -> Vec<u8> {
+/// Show `text` at (`x`, `y`) inside `BT … ET`, where Helvetica is set at `size`.
+fn text_op(outlined: &Outlined, x: f64, y: f64, text: &str, size: f64) -> Vec<u8> {
+    if !outlined.is_empty() {
+        let mut v = Vec::new();
+        outlined.show(&mut v, (x, y), text, size, &HostFont { name: "PCHelv", encode: &win_ansi, measure: &helvetica_width });
+        return v;
+    }
     let mut v = format!("1 0 0 1 {} {} Tm ", n(x), n(y)).into_bytes();
     v.extend(literal(&win_ansi(text)));
     v.extend_from_slice(b" Tj\n");
@@ -416,7 +461,7 @@ pub fn add_header_footer(doc: &mut Document, pages: &[usize], hf: &HeaderFooter,
     }
     // Tokens only add ASCII (Bates prefixes and suffixes are part of the template), so checking
     // the templates, split as `expand`'s output is, covers every page.
-    hf.text.iter().try_for_each(|t| drawable(t.lines()))?;
+    let mut outlined = plan_text(hf.text.iter().flat_map(|t| t.lines()))?;
     if !(hf.font_size.is_finite() && hf.font_size > 0.0 && hf.font_size <= 200.0 && hf.margins.iter().all(|m| m.is_finite() && *m >= 0.0)) {
         return Err(EditError::Invalid("invalid font size or margins".into()));
     }
@@ -437,6 +482,7 @@ pub fn add_header_footer(doc: &mut Document, pages: &[usize], hf: &HeaderFooter,
     if replace {
         remove_marks(doc, pages, MarkKind::HeaderFooter)?;
     }
+    let fonts = fonts_for_pages(doc, pages, &mut outlined);
     let all = page_list(doc);
     let count = all.len();
     let bates0 = hf.text.iter().find_map(|t| bates_start(t)).unwrap_or(1);
@@ -458,7 +504,7 @@ pub fn add_header_footer(doc: &mut Document, pages: &[usize], hf: &HeaderFooter,
             let header = slot < 3;
             let line_h = size * 1.2;
             for (li, line) in lines.iter().enumerate() {
-                let tw = helvetica_width(line, size);
+                let tw = outlined.width(line, size, helvetica_width);
                 let x = match slot % 3 {
                     0 => left,
                     1 => (w - tw) / 2.0,
@@ -466,7 +512,7 @@ pub fn add_header_footer(doc: &mut Document, pages: &[usize], hf: &HeaderFooter,
                 };
                 // Headers hang below the top margin; footers sit on the bottom margin.
                 let y = if header { h - top - size * 0.8 - li as f64 * line_h } else { bottom + (lines.len() - 1 - li) as f64 * line_h };
-                body.extend(text_op(x, y, line));
+                body.extend(text_op(&outlined, x, y, line, size));
                 if hf.underline {
                     underlines.push_str(&format!("{} {} {} {} re f\n", n(x), n(y - size * 0.15), n(tw), n((size * 0.06).max(0.4))));
                 }
@@ -479,7 +525,7 @@ pub fn add_header_footer(doc: &mut Document, pages: &[usize], hf: &HeaderFooter,
         let mut content = begin(MarkKind::HeaderFooter, "Header", page.view_matrix(doc)).into_bytes();
         content.extend(body);
         content.extend_from_slice(END.as_bytes());
-        add_resources(doc, page, None, None)?;
+        add_resources(doc, page, None, None, &fonts)?;
         let page = &page_list(doc)[i];
         place(doc, page, MarkKind::HeaderFooter, content, false)?;
     }
@@ -494,15 +540,14 @@ pub fn add_watermark(doc: &mut Document, pages: &[usize], wm: &Watermark, replac
     if text.is_empty() && wm.source.is_none() {
         return Err(EditError::Invalid("type the watermark text first".into()));
     }
-    if wm.source.is_none() {
-        drawable(text.lines())?;
-    }
+    let mut outlined = if wm.source.is_none() { plan_text(text.lines())? } else { Outlined::default() };
     if !(wm.opacity.is_finite() && wm.rotation.is_finite() && wm.font_size.is_finite() && wm.font_size >= 0.0) {
         return Err(EditError::Invalid("invalid watermark settings".into()));
     }
     if replace {
         remove_marks(doc, pages, MarkKind::Watermark)?;
     }
+    let fonts = fonts_for_pages(doc, pages, &mut outlined);
     let opacity = wm.opacity.clamp(0.0, 1.0);
     let lines: Vec<&str> = text.lines().collect();
     for &i in pages {
@@ -513,13 +558,13 @@ pub fn add_watermark(doc: &mut Document, pages: &[usize], wm: &Watermark, replac
             content.push_str(&format!("/PCGS{} gs\n", (opacity * 100.0).round() as i64));
             content.push_str(&picture(src, (w, h), wm.scale, wm.rotation, wm.offset));
             content.push_str(END);
-            add_resources(doc, &page, Some(opacity), Some(content.as_bytes()))?;
+            add_resources(doc, &page, Some(opacity), Some(content.as_bytes()), &fonts)?;
             add_picture_resource(doc, &page_list(doc)[i].clone(), src)?;
             let page = &page_list(doc)[i];
             place(doc, page, MarkKind::Watermark, content.into_bytes(), wm.behind)?;
             continue;
         }
-        let widest = lines.iter().map(|l| helvetica_width(l, 1.0)).fold(0.0, f64::max).max(0.01);
+        let widest = lines.iter().map(|l| outlined.width(l, 1.0, helvetica_width)).fold(0.0, f64::max).max(0.01);
         let size = if wm.font_size > 0.0 { wm.font_size } else { ((w * w + h * h).sqrt() * 0.5 / widest).clamp(6.0, 300.0) };
         let (s, c) = wm.rotation.to_radians().sin_cos();
         let (cx, cy) = (w / 2.0 + wm.offset[0], h / 2.0 + wm.offset[1]);
@@ -542,12 +587,12 @@ pub fn add_watermark(doc: &mut Document, pages: &[usize], wm: &Watermark, replac
         let line_h = size * 1.15;
         let total = line_h * (lines.len() as f64 - 1.0);
         for (li, line) in lines.iter().enumerate() {
-            let tw = helvetica_width(line, size);
-            content.extend(text_op(-tw / 2.0, total / 2.0 - li as f64 * line_h - size * 0.35, line));
+            let tw = outlined.width(line, size, helvetica_width);
+            content.extend(text_op(&outlined, -tw / 2.0, total / 2.0 - li as f64 * line_h - size * 0.35, line, size));
         }
         content.extend_from_slice(b"ET\n");
         content.extend_from_slice(END.as_bytes());
-        add_resources(doc, &page, Some(opacity), None)?;
+        add_resources(doc, &page, Some(opacity), None, &fonts)?;
         let page = &page_list(doc)[i];
         place(doc, page, MarkKind::Watermark, content, wm.behind)?;
     }
@@ -574,7 +619,7 @@ pub fn add_background(doc: &mut Document, pages: &[usize], bg: &Background, repl
             None => content.push_str(&format!("/PCGS{} gs\n{}\n0 0 {} {} re f\n", (opacity * 100.0).round() as i64, rgb(bg.color), n(w), n(h))),
         }
         content.push_str(END);
-        add_resources(doc, &page, Some(opacity), Some(content.as_bytes()))?;
+        add_resources(doc, &page, Some(opacity), Some(content.as_bytes()), &Dict::new())?;
         if let Some(src) = &bg.source {
             add_picture_resource(doc, &page_list(doc)[i].clone(), src)?;
         }
@@ -594,8 +639,8 @@ pub fn remove_marks(doc: &mut Document, pages: &[usize], kind: MarkKind) -> Resu
         let page = &all[i];
         let list = contents(doc, page)?;
         let before = list.len();
-        let mut kept: Vec<Object> = list.into_iter().filter(|o| stream_tag(doc, o).as_deref() != Some(kind.tag())).collect();
-        removed += before - kept.len();
+        let (gone, mut kept): (Vec<Object>, Vec<Object>) = list.into_iter().partition(|o| stream_tag(doc, o).as_deref() == Some(kind.tag()));
+        removed += gone.len();
         // Marks on top come after the closing wrapper; without any, the wrapper has no purpose.
         let is_wrap = |o: &Object| stream_tag(doc, o).as_deref() == Some("Wrap");
         let close = kept.iter().rposition(&is_wrap);
@@ -604,7 +649,15 @@ pub fn remove_marks(doc: &mut Document, pages: &[usize], kind: MarkKind) -> Resu
             kept.retain(|o| !is_wrap(o));
         }
         if before != kept.len() {
-            doc.update_dict(page.obj, |d| d.set(b"Contents".to_vec(), Object::Array(kept)))?;
+            // The glyphs a mark was drawn with go with it.
+            let fonts: Vec<Vec<u8>> = gone.iter().filter_map(Object::as_ref).flat_map(|r| added::own_fonts(doc, r)).collect();
+            let resources = added::without_fonts(doc, &page.dict, &fonts);
+            doc.update_dict(page.obj, |d| {
+                d.set(b"Contents".to_vec(), Object::Array(kept));
+                if let Some(r) = resources {
+                    d.set(b"Resources".to_vec(), Object::Dict(r));
+                }
+            })?;
         }
     }
     Ok(removed)

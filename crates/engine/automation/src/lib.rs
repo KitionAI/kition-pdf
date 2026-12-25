@@ -170,6 +170,11 @@ impl Automation {
         self.comment_name = (!name.trim().is_empty()).then(|| name.to_owned());
     }
 
+    /// The name comments are written under ([`Self::set_comment_name`]).
+    pub fn comment_name(&self) -> Option<&str> {
+        self.comment_name.as_deref()
+    }
+
     /// Confine every path the tools read or write to `root` (relative paths resolve inside it).
     pub fn with_root(mut self, root: impl Into<PathBuf>) -> std::io::Result<Self> {
         let root = root.into().canonicalize()?;

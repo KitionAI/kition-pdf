@@ -1202,16 +1202,7 @@ pub fn delete_content(doc: &mut Document, page: usize, index: usize) -> Result<(
     let a = find(doc, page, index)?;
     let p = page_list(doc).swap_remove(page);
     let list: Vec<Object> = contents(doc, &p)?.into_iter().filter(|o| o.as_ref() != Some(a.obj)).collect();
-    let fonts = own_fonts(doc, a.obj);
-    // Only the page's own resources carry an item's fonts (`write` gives the page a copy).
-    let res = match p.dict.get(b"Resources") {
-        Some(Object::Dict(d)) if !fonts.is_empty() => Some(d.clone()),
-        _ => None,
-    };
-    let res = res.map(|mut r| {
-        drop_fonts(doc, &mut r, &fonts);
-        r
-    });
+    let res = without_fonts(doc, &p.dict, &own_fonts(doc, a.obj));
     doc.update_dict(p.obj, |d| {
         d.set(b"Contents".to_vec(), Object::Array(list));
         if let Some(r) = res {
@@ -1221,12 +1212,23 @@ pub fn delete_content(doc: &mut Document, page: usize, index: usize) -> Result<(
     Ok(())
 }
 
-/// The Type 3 fonts an Arabic item's stream shows text with. Each item has its own (`draw_arabic`
-/// names them so), so they go when the item is replaced or deleted.
-fn own_fonts(doc: &Document, obj: ObjRef) -> Vec<Vec<u8>> {
+/// The Type 3 fonts the stream of an item or a page mark shows text with. Each has its own
+/// (`draw_arabic`, `draw_outlined` and `Outlined::write_for_pages` name them so), so they go when the
+/// item or the mark is replaced or deleted.
+pub(crate) fn own_fonts(doc: &Document, obj: ObjRef) -> Vec<Vec<u8>> {
     let Object::Stream(s) = &*doc.get(obj) else { return Vec::new() };
     let Ok(data) = s.decoded() else { return Vec::new() };
-    data.split(u8::is_ascii_whitespace).filter_map(|w| w.strip_prefix(b"/")).filter(|w| w.starts_with(b"PCAr")).map(<[u8]>::to_vec).collect()
+    let own = |name: &&[u8]| name.starts_with(b"PCAr") || name.starts_with(b"PCTf");
+    data.split(u8::is_ascii_whitespace).filter_map(|w| w.strip_prefix(b"/")).filter(own).map(<[u8]>::to_vec).collect()
+}
+
+/// `page`'s own resources without the fonts `names`: `None` when there is nothing to leave out. Only
+/// the page's own resources carry such fonts (what draws with them gives the page a copy).
+pub(crate) fn without_fonts(doc: &Document, page: &Dict, names: &[Vec<u8>]) -> Option<Dict> {
+    let Some(Object::Dict(own)) = page.get(b"Resources").filter(|_| !names.is_empty()) else { return None };
+    let mut resources = own.clone();
+    drop_fonts(doc, &mut resources, names);
+    Some(resources)
 }
 
 fn drop_fonts(doc: &Document, res: &mut Dict, names: &[Vec<u8>]) {

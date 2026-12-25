@@ -24,7 +24,7 @@ pub use kition_fonts::{
     document_japanese_font, document_japanese_font_for_style, document_japanese_fonts_for_style, ui_arabic_fonts, ui_chinese_fonts, ui_cjk_fonts,
     ui_japanese_fonts, ui_telugu_fonts,
 };
-pub use outlined::{HostFont, Outlined};
+pub use outlined::{HostFont, Outlined, needs_shaping};
 pub use package::fonts_from_package;
 pub use script::{
     GlyphError, GlyphOutline, MAX_SIGNATURE_CHARS, ScriptOutline, japanese_face_has, japanese_glyph, japanese_glyph_from, script_outline,

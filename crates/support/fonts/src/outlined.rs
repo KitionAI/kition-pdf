@@ -1,10 +1,11 @@
 //! Text a WinAnsi font can't draw (Chinese in a Helvetica field or text box, say), drawn from the
 //! document faces (the built-in kition-fonts faces and the ones the host added) as Type 3 glyphs of
 //! their outlines, so a generated appearance carries only the glyphs it shows. Form-field and
-//! comment (text box) appearances share it; a character no face has stays with the host font
-//! (WinAnsi writes it as `?`).
+//! comment (text box, measurement, stamp) appearances share it, and so do header, footer,
+//! watermark and redaction text on pages; a character no face has stays with the host font (WinAnsi
+//! writes it as `?`), unless the caller refuses it ([`Outlined::undrawn`]).
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use kition_pdf_cos::{Dict, Document, Object};
 
@@ -37,6 +38,12 @@ pub struct HostFont<'a> {
 /// The most different characters one appearance draws from document faces.
 const MAX_OUTLINED: usize = 2048;
 
+/// Text of a script whose letters join, stack or run right to left (Hebrew, Arabic and the scripts of
+/// South and South-East Asia): one glyph after another from the left does not write it.
+pub fn needs_shaping(c: char) -> bool {
+    matches!(u32::from(c), 0x0590..=0x109F | 0x1780..=0x17FF | 0xFB1D..=0xFDFF | 0xFE70..=0xFEFC)
+}
+
 impl Outlined {
     /// What `texts` need from the document faces, beside a WinAnsi-encoded host font whose
     /// resource name is `taken` (the Type 3 fonts are named `KPT0`, `KPT1`, … and never `taken`).
@@ -67,6 +74,13 @@ impl Outlined {
             out.glyphs.insert(c, glyph);
         }
         out
+    }
+
+    /// The first character of `texts` that can't be written right: neither a WinAnsi host font nor a
+    /// document face has it (it would show as `?`), or its script needs shaping. For text that goes
+    /// on pages, which is refused rather than written wrong.
+    pub fn undrawn(&self, texts: &[&str]) -> Option<char> {
+        texts.iter().flat_map(|t| t.chars()).find(|c| !win_ansi_encodable(*c) && (needs_shaping(*c) || !self.codes.contains_key(c)))
     }
 
     /// Nothing is outlined: the host font draws everything.
@@ -125,5 +139,24 @@ impl Outlined {
             let r = type3_font(doc, &font.face, &font.chars, |c| self.glyphs.get(&c));
             fonts.set(font.name.clone().into_bytes(), Object::Ref(r));
         }
+    }
+
+    /// The fonts as Type 3 fonts in `doc`, once for all the pages that show them: their names are
+    /// from then on `PCTf` and the font's object number, and none of `taken`, the names of the fonts
+    /// those pages have.
+    pub fn write_for_pages(&mut self, doc: &mut Document, taken: &HashSet<Vec<u8>>) -> Dict {
+        let mut fonts = Dict::new();
+        for font in &mut self.fonts {
+            let r = type3_font(doc, &font.face, &font.chars, |c| self.glyphs.get(&c));
+            // Object numbers alone don't do: a full save renumbers objects but keeps resource names.
+            font.name = format!("PCTf{}", r.num);
+            let mut suffix = 0usize;
+            while taken.contains(font.name.as_bytes()) || fonts.contains(font.name.as_bytes()) {
+                suffix = suffix.saturating_add(1);
+                font.name = format!("PCTf{}_{suffix}", r.num);
+            }
+            fonts.set(font.name.clone().into_bytes(), Object::Ref(r));
+        }
+        fonts
     }
 }
