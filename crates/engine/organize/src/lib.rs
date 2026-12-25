@@ -164,7 +164,7 @@ pub fn rotate_pages(doc: &mut Document, indices: &[usize], degrees: i64) -> Resu
     Ok(())
 }
 
-/// Delete pages. Refuses to delete every page.
+/// Delete pages. Refuses to delete every page. The others keep their labels.
 pub fn delete_pages(doc: &mut Document, indices: &[usize]) -> Result<(), OrganizeError> {
     let all = walk(doc)?;
     check(indices, all.len())?;
@@ -172,7 +172,12 @@ pub fn delete_pages(doc: &mut Document, indices: &[usize]) -> Result<(), Organiz
     if keep.is_empty() {
         return Err(OrganizeError::WouldRemoveAllPages);
     }
+    let labels = labels::carried(doc, all.len());
     rebuild(doc, &keep)?;
+    if let Some(labels) = labels {
+        let kept: Vec<_> = labels.into_iter().enumerate().filter(|(i, _)| !indices.contains(i)).map(|(_, label)| label).collect();
+        labels::put(doc, &kept)?;
+    }
     // The deleted pages go for good: bookmarks, links and widgets that still point at one would
     // otherwise keep it, with its content, in the saved file. Their form widgets leave the form,
     // and bookmarks and links that went to them lose that destination.
@@ -413,22 +418,32 @@ fn drop_widgets(doc: &mut Document, mut widgets: Vec<ObjRef>) -> Result<(), Orga
 }
 
 /// Move the pages at `indices` (kept in their relative order) so they start at position `to`
-/// in the resulting document.
+/// in the resulting document. Every page keeps its label.
 pub fn move_pages(doc: &mut Document, indices: &[usize], to: usize) -> Result<(), OrganizeError> {
     let all = walk(doc)?;
     check(indices, all.len())?;
     let mut sorted = indices.to_vec();
     sorted.sort_unstable();
     sorted.dedup();
-    let moving: Vec<(ObjRef, Dict)> = sorted.iter().map(|i| all[*i].clone()).collect();
-    let mut rest: Vec<(ObjRef, Dict)> = all.iter().enumerate().filter(|(i, _)| !sorted.contains(i)).map(|(_, p)| p.clone()).collect();
-    let at = to.min(rest.len());
-    rest.splice(at..at, moving);
-    rebuild(doc, &rest)
+    let at = to.min(all.len() - sorted.len());
+    let labels = labels::carried(doc, all.len());
+    rebuild(doc, &moved(&all, &sorted, at))?;
+    if let Some(labels) = labels {
+        labels::put(doc, &moved(&labels, &sorted, at))?;
+    }
+    Ok(())
+}
+
+/// `all` with the items at `moving` (sorted, each once) taken out and put, in order, at `at` of the
+/// rest.
+fn moved<T: Clone>(all: &[T], moving: &[usize], at: usize) -> Vec<T> {
+    let mut rest: Vec<T> = all.iter().enumerate().filter(|(i, _)| moving.binary_search(i).is_err()).map(|(_, item)| item.clone()).collect();
+    rest.splice(at..at, moving.iter().filter_map(|i| all.get(*i).cloned()));
+    rest
 }
 
 /// Duplicate pages: copies of `indices` (in order) are inserted after the last of them, sharing
-/// fonts and images with the originals.
+/// fonts and images with the originals. A copy has its original's label.
 pub fn duplicate_pages(doc: &mut Document, indices: &[usize]) -> Result<(), OrganizeError> {
     let n = page_count(doc)?;
     check(indices, n)?;
@@ -449,7 +464,7 @@ pub fn replace_pages(doc: &mut Document, targets: &[usize], src: &Document, src_
     if targets.len() != src_pages.len() || targets.is_empty() {
         return Err(OrganizeError::Invalid(format!("{} pages can't replace {}", src_pages.len(), targets.len())));
     }
-    let imported = import_pages(doc, src, src_pages, n)?;
+    let imported = import::import_unlabelled(doc, src, src_pages, n)?;
     let all = walk(doc)?;
     const SHOWN: [&[u8]; 8] = [b"Contents", b"Resources", b"MediaBox", b"CropBox", b"BleedBox", b"TrimBox", b"ArtBox", b"Rotate"];
     for (t, new) in targets.iter().zip(&imported) {
@@ -472,7 +487,8 @@ pub fn replace_pages(doc: &mut Document, targets: &[usize], src: &Document, src_
     delete_pages(doc, &(n..n + imported.len()).collect::<Vec<_>>())
 }
 
-/// Insert a blank page of `width × height` points at position `at` (0 = before the first page).
+/// Insert a blank page of `width × height` points at position `at` (0 = before the first page). It
+/// has no label, and the others keep theirs.
 pub fn insert_blank_page(doc: &mut Document, at: usize, width: f64, height: f64) -> Result<ObjRef, OrganizeError> {
     let mut all = walk(doc)?;
     let root = pages_root(doc)?;
@@ -483,8 +499,13 @@ pub fn insert_blank_page(doc: &mut Document, at: usize, width: f64, height: f64)
     page.set(b"Resources".to_vec(), Object::Dict(Dict::new()));
     let r = doc.add(page);
     let at = at.min(all.len());
+    let labels = labels::carried(doc, all.len());
     all.insert(at, (r, Dict::new()));
     rebuild(doc, &all)?;
+    if let Some(mut labels) = labels {
+        labels.insert(at, labels::Label::none());
+        labels::put(doc, &labels)?;
+    }
     Ok(r)
 }
 

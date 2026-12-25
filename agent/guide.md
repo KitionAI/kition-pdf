@@ -104,6 +104,10 @@ screens and 16 MiB per document. It does not play a clip, run an action or open 
   pages). Every command that names a page takes its id (`page`, `pages`, `toPage`, a comment's
   `anchor.page`), and every answer names pages by id. A page number is a **position**, from 1, only
   where a page goes: `page.move`'s `to` and `page.insertBlank`'s `at`.
+- **Page labels** (i, ii, A-1 …) go with their pages: `page.delete`, `page.move`, `page.duplicate`
+  and `page.insertBlank` renumber nothing, a copy has its page's label and a blank page none. Their
+  answer has `labelsKept: true` when the file labels its pages, whose numbers may then skip or
+  repeat; `page.number` renumbers them.
 - **Comment threads, comments and links** are named by `"thread:…"`, `"comment:…"` and
   `"link:…"`, as `comment.list` and `link.list` give them (their annotation's `/NM` after the
   prefix; a thread's is its first comment's annotation, and the two ids are never the same).

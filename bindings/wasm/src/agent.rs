@@ -1019,6 +1019,18 @@ pub(crate) fn answer(command: &str, answer: Value, asked: &Value, before: Option
     out
 }
 
+/// Whether `command` rearranged pages that have labels of their own (i, ii, A-1 …), which went with
+/// the pages: the answer says so, as the numbers may no longer follow each other. `objects` is the
+/// document after the command.
+pub(crate) fn labels_kept(command: &str, objects: &Projection) -> bool {
+    matches!(command, "page.delete" | "page.move" | "page.insertBlank" | "page.duplicate")
+        && objects
+            .pages
+            .iter()
+            .enumerate()
+            .any(|(at, page)| page.fields.get("label").and_then(Value::as_str).is_some_and(|label| label.parse().ok() != at.checked_add(1)))
+}
+
 /// Puts `id` first in `object` (when there is one).
 fn prepend_id(object: &mut Map<String, Value>, id: Option<String>) {
     let Some(id) = id else { return };

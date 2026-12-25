@@ -1308,7 +1308,8 @@ impl PdfDocument {
                 out.insert("initialView".into(), Value::Object(view));
             }
         }
-        let mut out = agent::answer(command, answer, &tool_params, before.as_ref(), &self.objects(), mutates);
+        let after = self.objects();
+        let mut out = agent::answer(command, answer, &tool_params, before.as_ref(), &after, mutates);
         // A write that answers nothing of its own answers what it changed, by the ids the agent
         // named (the document, `pdf`, for a write over all of it).
         if mutates
@@ -1317,6 +1318,11 @@ impl PdfDocument {
         {
             let changed = if named.is_empty() { vec!["pdf".to_owned()] } else { named };
             map.insert("changed".into(), json!(changed));
+        }
+        if agent::labels_kept(command, &after)
+            && let Some(map) = out.as_object_mut()
+        {
+            map.insert("labelsKept".into(), json!(true));
         }
         if matches!(command, "bookmark.list" | "bookmark.addFromStructure") { self.fit_bookmarks(out, tool_params.get("offset")) } else { Ok(out) }
     }

@@ -1,0 +1,25 @@
+format: 1
+id: regressions/issue-page-labels-follow-pages
+feature: pdf.pages.organize
+intent: >-
+  A file keeps its page labels (i, ii, iii, 1, 2) by where pages are, and an edit of the pages left
+  them there, so other pages took the wrong labels: with one page of the front matter deleted, the
+  first page of the body became iii. A page keeps its label when pages are moved, deleted,
+  inserted, duplicated, replaced, extracted, split or combined; a blank page has none, and a page of
+  another file brings its own. An undo gives the labels back, a file that only counts from 1 goes
+  on counting and gets no labels, and the answer tells an agent that nothing was renumbered.
+layer: gate
+dimension: function
+source:
+  kind: issue
+  from: a user's test report of 2026-12-25 (PDF-03)
+  license: owned
+input: []
+steps:
+  - cargo-test: { package: kition-pdf-organize, lib: true, filter: label }
+  - cargo-test: { package: kition-pdf, test: page_labels }
+expected:
+  - actual: out:exit
+    compare: exit
+    value: 0
+since: "2026-12-25"

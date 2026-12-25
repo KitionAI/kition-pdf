@@ -1341,6 +1341,155 @@ fn page_label_limits_validate_the_same_ranges_that_are_written() {
     assert_eq!(nums[2].as_int(), Some(1));
 }
 
+/// A five-page document with front matter: i, ii, iii, 1, 2.
+fn labelled() -> Document {
+    let mut d = doc_a();
+    crate::insert_blank_page(&mut d, 3, 300.0, 400.0).unwrap();
+    crate::insert_blank_page(&mut d, 4, 300.0, 400.0).unwrap();
+    crate::number_pages(&mut d, 0, 2, crate::LabelStyle::LowerRoman, "", 1).unwrap();
+    crate::number_pages(&mut d, 3, 4, crate::LabelStyle::Decimal, "", 1).unwrap();
+    assert_eq!(crate::page_labels(&d).unwrap(), ["i", "ii", "iii", "1", "2"]);
+    d
+}
+
+fn has_page_labels(doc: &Document) -> bool {
+    doc.get(doc.root().unwrap()).as_dict().unwrap().contains(b"PageLabels")
+}
+
+/// Checks the labels of `doc` as it is and as another reader of the saved file has them.
+fn assert_labels(doc: &Document, wanted: &[&str], what: &str) {
+    assert_eq!(crate::page_labels(doc).unwrap(), wanted, "{what}");
+    assert_eq!(crate::page_labels(&full_roundtrip(doc)).unwrap(), wanted, "{what}, reopened");
+}
+
+#[test]
+fn a_page_keeps_its_label_when_pages_are_rearranged() {
+    type Edit = fn(&mut Document);
+    let cases: [(&str, Edit, &[&str]); 12] = [
+        ("delete in the front matter", |d| crate::delete_pages(d, &[1]).unwrap(), &["i", "iii", "1", "2"]),
+        ("delete the front matter's first", |d| crate::delete_pages(d, &[0]).unwrap(), &["ii", "iii", "1", "2"]),
+        ("delete across the border", |d| crate::delete_pages(d, &[2, 3]).unwrap(), &["i", "ii", "2"]),
+        ("delete the front matter", |d| crate::delete_pages(d, &[0, 1, 2]).unwrap(), &["1", "2"]),
+        ("move the body to the front", |d| crate::move_pages(d, &[3], 0).unwrap(), &["1", "i", "ii", "iii", "2"]),
+        ("move to the end", |d| crate::move_pages(d, &[0, 2], 9).unwrap(), &["ii", "1", "2", "i", "iii"]),
+        ("move to where they are", |d| crate::move_pages(d, &[1, 2], 1).unwrap(), &["i", "ii", "iii", "1", "2"]),
+        ("duplicate one", |d| crate::duplicate_pages(d, &[1]).unwrap(), &["i", "ii", "ii", "iii", "1", "2"]),
+        ("duplicate two", |d| crate::duplicate_pages(d, &[4, 0]).unwrap(), &["i", "ii", "iii", "1", "2", "i", "2"]),
+        // A page without a label shows where it is, as it does in a document without labels.
+        ("a blank page", |d| drop(crate::insert_blank_page(d, 1, 300.0, 400.0).unwrap()), &["i", "2", "ii", "iii", "1", "2"]),
+        ("a blank page at the end", |d| drop(crate::insert_blank_page(d, 5, 300.0, 400.0).unwrap()), &["i", "ii", "iii", "1", "2", "6"]),
+        ("replace", |d| crate::replace_pages(d, &[1], &doc_b(), &[0]).unwrap(), &["i", "ii", "iii", "1", "2"]),
+    ];
+    for (what, edit, wanted) in cases {
+        let mut d = labelled();
+        edit(&mut d);
+        assert_labels(&d, wanted, what);
+    }
+    // One edit after another, with prefixes and a range that goes on past the pages moved into it.
+    let mut d = labelled();
+    crate::number_pages(&mut d, 3, 4, crate::LabelStyle::Decimal, "A-", 7).unwrap();
+    crate::move_pages(&mut d, &[4], 1).unwrap();
+    crate::duplicate_pages(&mut d, &[3]).unwrap();
+    crate::delete_pages(&mut d, &[0]).unwrap();
+    assert_labels(&d, &["A-8", "ii", "iii", "iii", "A-7"], "several");
+    crate::number_pages(&mut d, 0, 4, crate::LabelStyle::Decimal, "", 1).unwrap();
+    assert!(!has_page_labels(&d), "numbered anew");
+}
+
+#[test]
+fn a_blank_page_has_no_label_of_its_own() {
+    let mut d = labelled();
+    crate::insert_blank_page(&mut d, 0, 300.0, 400.0).unwrap();
+    assert_labels(&d, &["1", "i", "ii", "iii", "1", "2"], "at the front");
+    // It goes on showing where it is, wherever it goes.
+    crate::move_pages(&mut d, &[0], 2).unwrap();
+    assert_labels(&d, &["i", "ii", "3", "iii", "1", "2"], "moved");
+    let ranges = crate::page_label_ranges(&d);
+    assert_eq!((ranges[1].start, ranges[1].style, ranges[1].prefix.as_str()), (2, crate::LabelStyle::None, ""));
+}
+
+#[test]
+fn a_document_counted_from_one_goes_on_counting() {
+    // Without labels, and with the one range many programs write for 1, 2, 3 ….
+    for given in [false, true] {
+        let new = || {
+            let mut d = labelled();
+            crate::set_page_label_ranges(&mut d, &[]).unwrap();
+            if given {
+                let range = crate::LabelRange { start: 0, style: crate::LabelStyle::Decimal, prefix: String::new(), first: 1 };
+                crate::set_page_label_ranges(&mut d, &[range]).unwrap();
+            }
+            assert_eq!(has_page_labels(&d), given);
+            d
+        };
+        let edits: [(fn(&mut Document), usize); 6] = [
+            (|d| crate::delete_pages(d, &[1]).unwrap(), 4),
+            (|d| crate::move_pages(d, &[3], 0).unwrap(), 5),
+            (|d| crate::duplicate_pages(d, &[1]).unwrap(), 6),
+            (|d| drop(crate::insert_blank_page(d, 1, 300.0, 400.0).unwrap()), 6),
+            (|d| drop(crate::import_pages(d, &doc_b(), &[1], 2).unwrap()), 6),
+            (|d| crate::replace_pages(d, &[1], &doc_b(), &[0]).unwrap(), 5),
+        ];
+        for (at, (edit, pages)) in edits.into_iter().enumerate() {
+            let mut d = new();
+            edit(&mut d);
+            let wanted: Vec<String> = (1..=pages).map(|n| n.to_string()).collect();
+            assert_eq!(crate::page_labels(&d).unwrap(), wanted, "edit {at}, {given}");
+            assert_eq!(has_page_labels(&d), given, "edit {at} neither labels the pages nor stops it");
+        }
+        assert!(!has_page_labels(&crate::extract_pages(&new(), &[2, 4]).unwrap()));
+        assert!(!has_page_labels(&crate::combine(&[("a", &new()), ("b", &doc_b())]).unwrap()));
+    }
+}
+
+#[test]
+fn a_page_of_another_document_brings_its_label() {
+    // Labelled into plain, plain into labelled: every page is called what it was called.
+    let mut d = doc_b();
+    crate::import_pages(&mut d, &labelled(), &[2, 3], 1).unwrap();
+    assert_labels(&d, &["1", "iii", "1", "2"], "into a plain document");
+    let mut d = labelled();
+    crate::import_pages(&mut d, &doc_b(), &[1, 0], 3).unwrap();
+    assert_labels(&d, &["i", "ii", "iii", "2", "1", "1", "2"], "into a labelled one");
+
+    let front = labelled();
+    let plain = doc_b();
+    assert_labels(&crate::extract_pages(&front, &[4, 1]).unwrap(), &["2", "ii"], "extracted");
+    let parts = crate::split(&front, &crate::SplitBy::PageCount(3)).unwrap();
+    assert_labels(&parts[0], &["i", "ii", "iii"], "the first part");
+    assert_labels(&parts[1], &["1", "2"], "the second part");
+    assert!(!has_page_labels(&parts[1]), "1, 2 says no more than where they are");
+
+    assert_labels(&crate::combine(&[("a", &front), ("b", &plain)]).unwrap(), &["i", "ii", "iii", "1", "2", "1", "2"], "combined");
+    assert_labels(&crate::combine(&[("b", &plain), ("a", &front)]).unwrap(), &["1", "2", "i", "ii", "iii", "1", "2"], "the other way round");
+    let chosen = crate::combine_selected(&[("b", &plain, Some(&[1])), ("a", &front, Some(&[2, 0]))]).unwrap();
+    assert_labels(&chosen, &["2", "iii", "i"], "chosen pages");
+    let grouped = crate::combine_grouped(&[(0, "a", &front, Some(&[0, 3])), (1, "b", &plain, None), (0, "a", &front, Some(&[4]))]).unwrap();
+    assert_labels(&grouped, &["i", "1", "1", "2", "2"], "a file around another");
+}
+
+#[test]
+fn a_page_edit_leaves_labels_it_cannot_carry() {
+    // A tree that cannot be read: the pages are edited, and the tree is not rewritten.
+    let mut d = labelled();
+    let tree = d.add(Object::Null);
+    let mut dict = Dict::new();
+    dict.set(b"Kids".to_vec(), Object::Array(vec![Object::Ref(tree)]));
+    d.set(tree, Object::Dict(dict));
+    d.update_dict(d.root().unwrap(), |c| c.set(b"PageLabels".to_vec(), Object::Ref(tree))).unwrap();
+    crate::delete_pages(&mut d, &[1]).unwrap();
+    crate::move_pages(&mut d, &[2], 0).unwrap();
+    crate::insert_blank_page(&mut d, 0, 300.0, 400.0).unwrap();
+    crate::duplicate_pages(&mut d, &[0]).unwrap();
+    crate::import_pages(&mut d, &labelled(), &[0], 0).unwrap();
+    assert_eq!(page_count(&d).unwrap(), 7);
+    assert_eq!(d.get(d.root().unwrap()).as_dict().unwrap().reference(b"PageLabels"), Some(tree));
+    // Its pages come into another document without a label.
+    let mut other = labelled();
+    crate::import_pages(&mut other, &d, &[0], 1).unwrap();
+    assert_labels(&other, &["i", "2", "ii", "iii", "1", "2"], "a page of it");
+}
+
 #[test]
 fn page_label_duplicate_starts_keep_the_later_range() {
     let mut d = doc_a();

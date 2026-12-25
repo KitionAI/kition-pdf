@@ -4,8 +4,14 @@
 //! `prefix` and a first number. [`number_pages`] is "Number pages": relabel pages
 //! `from..=to`, and keep every later page showing the label it had before. The tree is written
 //! back as one flat `/Nums` array, with ranges that merely continue the previous one merged.
+//!
+//! The file keeps labels by where pages are, and a label is what a page is called: it is printed
+//! on it, and references name it. So an edit of the pages ([`crate::delete_pages`],
+//! [`crate::move_pages`], …) takes each page's label along ([`carried`], [`put`]). A document whose
+//! labels say only where each page is (none, or 1, 2, 3 … throughout) goes on counting.
 
 use std::collections::HashSet;
+use std::rc::Rc;
 
 use kition_pdf_cos::page_labels::{MAX_LABEL_BYTES, MAX_LABEL_TREE_DEPTH, MAX_LABEL_TREE_WORK, MAX_PREFIX_BYTES, alpha, roman};
 use kition_pdf_cos::{Dict, Document, ObjRef, Object, PdfString};
@@ -340,6 +346,89 @@ fn longest_roman(lo: u64, hi: u64) -> u64 {
     // Each whole thousand between the ends peaks at its thousand plus 12 (for 888); the last is largest.
     let middle = if last.saturating_sub(first) >= 2 { last.saturating_sub(1).saturating_add(12) } else { 0 };
     head.max(tail).max(middle)
+}
+
+/// What a page is labelled, wherever it is.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct Label {
+    style: LabelStyle,
+    prefix: Rc<str>,
+    number: u32,
+}
+
+impl Label {
+    /// No label: a viewer shows where the page is.
+    pub(crate) fn none() -> Self {
+        Self { style: LabelStyle::None, prefix: "".into(), number: 1 }
+    }
+
+    /// Whether the page at `at` (0-based) shows nothing but where it is.
+    fn is_position(&self, at: usize) -> bool {
+        self.prefix.is_empty()
+            && match self.style {
+                LabelStyle::None => true,
+                LabelStyle::Decimal => usize::try_from(self.number).ok() == at.checked_add(1),
+                _ => false,
+            }
+    }
+
+    /// Whether one range gives a page `before` and the next page this.
+    fn continues(&self, before: &Self) -> bool {
+        self.style == before.style
+            && self.prefix == before.prefix
+            && (self.style == LabelStyle::None || before.number.checked_add(1) == Some(self.number))
+    }
+}
+
+/// The labels of `doc`'s pages (`pages` of them), in order. Those before the first range, all of
+/// them without `/PageLabels`, are counted from 1.
+pub(crate) fn labels(doc: &Document, pages: usize) -> Result<Vec<Label>, OrganizeError> {
+    let mut ranges = checked_ranges(doc)?;
+    if ranges.first().is_none_or(|r| r.start > 0) {
+        ranges.insert(0, default_range());
+    }
+    let mut out = Vec::with_capacity(pages);
+    for (i, r) in ranges.iter().enumerate() {
+        let end = ranges.get(i + 1).map_or(pages, |next| next.start.min(pages));
+        let prefix: Rc<str> = r.prefix.as_str().into();
+        for page in r.start..end {
+            out.push(Label { style: r.style, prefix: prefix.clone(), number: r.number(page)? });
+        }
+    }
+    Ok(out)
+}
+
+/// Whether `labels` say only where each page is, as in a document without any.
+pub(crate) fn are_positions(labels: &[Label]) -> bool {
+    labels.iter().enumerate().all(|(at, label)| label.is_position(at))
+}
+
+/// The labels the pages of `doc` take along when they are rearranged: `None` when they say only
+/// where each page is, or cannot be read (such a tree stays as it is).
+pub(crate) fn carried(doc: &Document, pages: usize) -> Option<Vec<Label>> {
+    labels(doc, pages).ok().filter(|labels| !are_positions(labels))
+}
+
+/// Gives the pages of `doc`, in order, `labels`. Labels past the limits a tree is held to leave the
+/// one there is: the edit of the pages does not fail for them.
+pub(crate) fn put(doc: &mut Document, new: &[Label]) -> Result<(), OrganizeError> {
+    if labels(doc, new.len()).is_ok_and(|now| now == new) {
+        return Ok(());
+    }
+    let mut ranges = Vec::new();
+    if !are_positions(new) {
+        let mut before = None;
+        for (start, label) in new.iter().enumerate() {
+            if !before.is_some_and(|before| label.continues(before)) {
+                ranges.push(LabelRange { start, style: label.style, prefix: label.prefix.to_string(), first: label.number });
+            }
+            before = Some(label);
+        }
+    }
+    match set_page_label_ranges(doc, &ranges) {
+        Err(OrganizeError::Invalid(_)) => Ok(()),
+        done => done,
+    }
 }
 
 /// Replace all label ranges (an empty list removes `/PageLabels`).

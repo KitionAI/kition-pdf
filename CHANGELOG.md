@@ -15,6 +15,7 @@
 - A check mark on a comment has an empty appearance, as a reply has, so the file still converts to PDF/A.
 - `comment.mark`, `comment.resolve` and `comment.setReviewState` write the caller's name, and without one the state alone. They wrote `set by unknown`.
 - `pdfa.verify` and `pdfa.convert` name the fonts not embedded that a page or an appearance has in its own resources, such as Helvetica of added text; such a file was called compliant.
+- A page keeps its label (i, ii, A-1 …) when pages are moved, deleted, inserted, duplicated, extracted or combined, and a page of another file brings its own. The labels stayed where they were, so without one page of the front matter the first page of the body became `iii`. A new blank page has none, a file that counts from 1 goes on counting, and `page.number` renumbers.
 
 ## 0.2.8
 

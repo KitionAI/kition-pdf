@@ -15,13 +15,16 @@
 //!   source structure tree is not copied;
 //! - named destinations are resolved against the source's name tree and become explicit ones;
 //! - layers (optional content groups) used by the pages are registered in the destination's
-//!   `/OCProperties`, keeping their default on/off state.
+//!   `/OCProperties`, keeping their default on/off state;
+//! - a page keeps the label it has in its document, when that or the destination labels its pages
+//!   otherwise than 1, 2, 3 ….
 
 use std::collections::HashMap;
 
 use kition_pdf_cos::{Dict, Document, ObjRef, Object};
 
-use crate::{INHERITABLE, OrganizeError, pages_root, rebuild, walk};
+use crate::labels::{self, Label};
+use crate::{INHERITABLE, OrganizeError, page_count, pages_root, rebuild, walk};
 
 /// Keys that must not be followed when copying: they point back up or across the source
 /// document, and following them would drag in unrelated objects.
@@ -194,6 +197,26 @@ pub(crate) fn copy_object(dst: &mut Document, src: &Document, o: &Object, map: H
 /// Resources identical to ones already in `dst` (the same fonts, images, colour profiles) are
 /// shared rather than stored twice (see `dedupe`).
 pub fn import_pages(dst: &mut Document, src: &Document, src_pages: &[usize], at: usize) -> Result<Vec<ObjRef>, OrganizeError> {
+    let ours = labels::labels(dst, page_count(dst)?);
+    let theirs = labels::labels(src, page_count(src)?).unwrap_or_default();
+    let pages = import_unlabelled(dst, src, src_pages, at)?;
+    if let Ok(mut ours) = ours
+        && !(labels::are_positions(&ours) && labels::are_positions(&theirs))
+    {
+        let at = at.min(ours.len());
+        ours.splice(at..at, chosen(&theirs, src_pages));
+        labels::put(dst, &ours)?;
+    }
+    Ok(pages)
+}
+
+/// The labels in `labels`, a document's, of its pages `pages`.
+fn chosen(labels: &[Label], pages: &[usize]) -> Vec<Label> {
+    pages.iter().map(|page| labels.get(*page).cloned().unwrap_or_else(Label::none)).collect()
+}
+
+/// [`import_pages`] that leaves the destination's `/PageLabels` as it is.
+pub(crate) fn import_unlabelled(dst: &mut Document, src: &Document, src_pages: &[usize], at: usize) -> Result<Vec<ObjRef>, OrganizeError> {
     let first_new = dst.object_numbers().last().map_or(1, |n| n + 1);
     let pages = import_pages_mapped(dst, src, src_pages, at)?.pages;
     let created: Vec<ObjRef> = dst.object_numbers().into_iter().filter(|n| *n >= first_new).map(|n| ObjRef::new(n, dst.generation(n))).collect();
@@ -480,6 +503,9 @@ pub fn extract_pages(src: &Document, pages: &[usize]) -> Result<Document, Organi
     let mut out = Document::new_empty();
     // One source: nothing to deduplicate.
     let imported = import_pages_mapped(&mut out, src, pages, 0)?;
+    if let Some(labels) = labels::carried(src, page_count(src)?) {
+        labels::put(&mut out, &chosen(&labels, pages))?;
+    }
     for key in crate::INFO_KEYS {
         if let Some(v) = crate::info(src, key) {
             crate::set_info(&mut out, key, &v)?;
@@ -527,11 +553,34 @@ pub fn split(src: &Document, by: &SplitBy) -> Result<Vec<Document>, OrganizeErro
     split_ranges(n, by).into_iter().map(|r| extract_pages(src, &r.collect::<Vec<_>>())).collect()
 }
 
+/// The labels of a combined document's pages, each as in the document it comes from.
+#[derive(Default)]
+struct Combined {
+    labels: Vec<Label>,
+    /// Whether some document labels its pages otherwise than 1, 2, 3 …: if none does, neither
+    /// does the result.
+    labelled: bool,
+}
+
+impl Combined {
+    /// Adds those of the pages `pages` of `src`. Labels that cannot be read are as none.
+    fn add(&mut self, src: &Document, pages: &[usize]) -> Result<(), OrganizeError> {
+        let labels = labels::labels(src, page_count(src)?).unwrap_or_default();
+        self.labelled |= !labels::are_positions(&labels);
+        self.labels.extend(chosen(&labels, pages));
+        Ok(())
+    }
+
+    fn put(&self, out: &mut Document) -> Result<(), OrganizeError> {
+        if self.labelled { labels::put(out, &self.labels) } else { Ok(()) }
+    }
+}
+
 /// Combine whole documents, in order, into a new document. Each source gets a top-level
 /// bookmark (its `title`) pointing to its first page, as Combine Files does.
 /// The source's own bookmarks are nested (collapsed) under its entry, and its document-level
 /// attachments are carried over. When every source declares the same print standard (PDF/X
-/// with the same output intent), so does the result.
+/// with the same output intent), so does the result. A page keeps its label.
 pub fn combine(sources: &[(&str, &Document)]) -> Result<Document, OrganizeError> {
     let all: Vec<(&str, &Document, Option<&[usize]>)> = sources.iter().map(|(t, d)| (*t, *d, None)).collect();
     combine_selected(&all)
@@ -547,9 +596,10 @@ pub fn combine_selected(sources: &[(&str, &Document, Option<&[usize]>)]) -> Resu
     // only when every source declares the same one.
     let mut standard: Option<(crate::pdfx::PrintStandard, &Document, HashMap<ObjRef, ObjRef>)> = None;
     let mut agreed = true;
-    for (title, src, chosen) in sources {
+    let mut labels = Combined::default();
+    for (title, src, selected) in sources {
         let n = crate::page_count(src)?;
-        let pages: Vec<usize> = match chosen {
+        let pages: Vec<usize> = match selected {
             Some(p) => {
                 if let Some(bad) = p.iter().find(|i| **i >= n) {
                     return Err(OrganizeError::NoSuchPage(*bad));
@@ -560,6 +610,7 @@ pub fn combine_selected(sources: &[(&str, &Document, Option<&[usize]>)]) -> Resu
         };
         let at = crate::page_count(&out)?;
         let imported = import_pages_mapped(&mut out, src, &pages, at)?;
+        labels.add(src, &pages)?;
         if let Some(first) = imported.pages.first() {
             marks.push((title.to_string(), *first, *src, imported.page_map));
         }
@@ -570,6 +621,7 @@ pub fn combine_selected(sources: &[(&str, &Document, Option<&[usize]>)]) -> Resu
             Some((first, _, _)) => agreed &= first.same_as(&declared),
         }
     }
+    labels.put(&mut out)?;
     if let Some((declared, src, objects)) = standard.filter(|_| agreed) {
         crate::pdfx::carry(&mut out, src, &declared, objects)?;
     }
@@ -600,7 +652,7 @@ pub fn combine_grouped(runs: &[Run<'_>]) -> Result<Document, OrganizeError> {
     }
     let mut files: Vec<(usize, File<'_>)> = Vec::new();
     let mut slices: Vec<(usize, usize, usize)> = Vec::with_capacity(runs.len());
-    for (group, title, src, chosen) in runs {
+    for (group, title, src, selected) in runs {
         let at = match files.iter().position(|(g, _)| g == group) {
             Some(at) => at,
             None => {
@@ -610,7 +662,7 @@ pub fn combine_grouped(runs: &[Run<'_>]) -> Result<Document, OrganizeError> {
         };
         let Some((_, file)) = files.get_mut(at) else { continue };
         let n = crate::page_count(file.src)?;
-        let pages: Vec<usize> = match chosen {
+        let pages: Vec<usize> = match selected {
             Some(p) => {
                 if let Some(bad) = p.iter().find(|i| **i >= n) {
                     return Err(OrganizeError::NoSuchPage(*bad));
@@ -645,11 +697,17 @@ pub fn combine_grouped(runs: &[Run<'_>]) -> Result<Document, OrganizeError> {
     // The pages in the runs' order. A file's first run comes before its others, and its pages
     // were copied in run order, so its bookmark (its first copied page) is its first page shown.
     let mut order: Vec<(ObjRef, Dict)> = Vec::new();
+    let mut labels = Combined::default();
     for (file, start, len) in slices {
-        let run = copies.get(file).and_then(|c| c.get(start..start.saturating_add(len))).unwrap_or_default();
+        let within = start..start.saturating_add(len);
+        if let Some((_, file)) = files.get(file) {
+            labels.add(file.src, file.pages.get(within.clone()).unwrap_or_default())?;
+        }
+        let run = copies.get(file).and_then(|c| c.get(within)).unwrap_or_default();
         order.extend(run.iter().map(|r| (*r, Dict::new())));
     }
     rebuild(&mut out, &order)?;
+    labels.put(&mut out)?;
     if let Some((declared, src, objects)) = standard.filter(|_| agreed) {
         crate::pdfx::carry(&mut out, src, &declared, objects)?;
     }

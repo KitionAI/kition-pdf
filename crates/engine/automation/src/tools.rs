@@ -342,21 +342,21 @@ pub fn tools() -> Vec<ToolDef> {
                 }),
                 &["doc", "degrees"],
             )),
-        t("page.delete", "Delete pages", "Delete pages. Undoable until saved.")
+        t("page.delete", "Delete pages", "Delete pages. The others keep their labels (page.number renumbers). Undoable until saved.")
             .destructive()
             .cmd("page.delete")
             .with(schema(json!({ "doc": doc(), "pages": pages("to delete") }), &["doc", "pages"])),
-        t("page.move", "Move pages", "Move pages so the first of them lands at position `to` (1-based, counted before the move). Undoable.").with(schema(
+        t("page.move", "Move pages", "Move pages so the first of them lands at position `to` (1-based, counted before the move). Every page keeps its label (page.number renumbers). Undoable.").with(schema(
             json!({ "doc": doc(), "pages": pages("to move"), "to": { "type": "integer", "minimum": 1 } }),
             &["doc", "pages", "to"],
         )),
-        t("page.insertBlank", "Insert a blank page", "Insert a blank page so it becomes page `at`. Size defaults to the neighbouring page. Undoable.")
+        t("page.insertBlank", "Insert a blank page", "Insert a blank page so it becomes page `at`. Size defaults to the neighbouring page. It has no label, and the others keep theirs (page.number renumbers). Undoable.")
             .cmd("page.insert_blank")
             .with(schema(
                 json!({ "doc": doc(), "at": { "type": "integer", "minimum": 1 }, "width": { "type": "number", "unit": "pt" }, "height": { "type": "number", "unit": "pt" } }),
                 &["doc", "at"],
             )),
-        t("page_insert_file", "Insert pages from a file", "Insert pages of another PDF so the first becomes page `at`. Undoable.")
+        t("page_insert_file", "Insert pages from a file", "Insert pages of another PDF so the first becomes page `at`. Pages keep their labels, those inserted the ones of their own file. Undoable.")
             .cmd("page.insert")
             .with(schema(json!({ "doc": doc(), "path": { "type": "string" }, "at": { "type": "integer", "minimum": 1 }, "pages": pages("of the source file (default: all)") }), &["doc", "path", "at"])),
         t("page_extract", "Extract pages", "Copy pages into a new PDF (links, bookmarks, fields and layers that belong to them come along). separate: true writes each page as its own file into folder; delete: true removes the pages from this document afterwards (undoable).")
@@ -970,7 +970,7 @@ pub fn tools() -> Vec<ToolDef> {
         t("page_replace", "Replace pages", "Replace the content of pages with pages of another PDF (same count). Links, comments, form fields and bookmarks on the original pages stay. Undoable.")
             .cmd("page.replace")
             .with(schema(json!({ "doc": doc(), "pages": pages("to replace"), "path": path_arg(), "fromPages": pages("of the other file, in order (default: its first pages)") }), &["doc", "pages", "path"])),
-        t("page.duplicate", "Duplicate pages", "Insert copies of pages after the last of them (fonts and images are shared, not copied). Undoable.")
+        t("page.duplicate", "Duplicate pages", "Insert copies of pages after the last of them (fonts and images are shared, not copied). A copy has the label of its page (page.number renumbers). Undoable.")
             .cmd("page.duplicate")
             .with(schema(json!({ "doc": doc(), "pages": pages("to duplicate") }), &["doc", "pages"])),
         t(
