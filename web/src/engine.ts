@@ -14,7 +14,6 @@ export function engineManifest(): KitModuleManifest {
     base: new URL('./engine/', document.baseURI).href,
     module: 'kition_pdf_kit',
     documentClass: 'PdfDocument',
-    locked: true,
     setup: canvas ? [{ method: 'setBackdrop', args: [canvas] }] : [],
     // What a commenter's read-only session runs, and the annotation objects and fields a comment
     // command changes besides its thread (kit.json `collaboration.comments`).
