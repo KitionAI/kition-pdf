@@ -1,0 +1,17 @@
+format: 1
+id: regressions/issue-headless-package-fonts
+feature: pdf.content
+intent: >-
+  `kition-pdf` writes Chinese, Japanese and Arabic text with the fonts the kit brings, files the kit's lock
+  lists, which it reads beside itself or in the machine's folder for all kits, and with those its host
+  lends, with no environment variable. It holds none of them.
+layer: gate
+dimension: function
+source: { kind: synthetic, from: the move of the fonts out of the executable, license: owned }
+input: []
+steps:
+  - cargo-test: { package: kition-pdf, test: fonts }
+  - cargo-test: { package: kition-pdf, test: lent_fonts }
+expected:
+  - { actual: out:exit, compare: exit, value: 0 }
+since: "2026-12-24"
