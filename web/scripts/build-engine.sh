@@ -38,11 +38,11 @@ rm -f "$out/.gitignore" "$out/package.json"
 # KITION_FONTS_DIR). The engine asks for it once a PDF needs it (crates/support/fonts/src/package.rs).
 # Not Noto CJK, which docs/development.md (Nothing from Adobe products) rules out.
 fonts="${KITION_FONTS_DIR:-$repo/../kition-fonts}/fonts/droid-sans-fallback"
-rm -rf "$web/public/fonts"
+rm -rf "$web/public/resources/fonts"
 if [ -f "$fonts/DroidSansFallbackFull.ttf" ]; then
-  mkdir -p "$web/public/fonts"
-  cp "$fonts/DroidSansFallbackFull.ttf" "$web/public/fonts/"
-  cp "$fonts/NOTICE" "$web/public/fonts/DroidSansFallback-NOTICE.txt"
+  mkdir -p "$web/public/resources/fonts"
+  cp "$fonts/DroidSansFallbackFull.ttf" "$web/public/resources/fonts/"
+  cp "$fonts/NOTICE" "$web/public/resources/fonts/DroidSansFallback-NOTICE.txt"
 else
   echo "warning: no kition-fonts checkout at $fonts; Chinese text in fonts a PDF does not embed will not show" >&2
 fi

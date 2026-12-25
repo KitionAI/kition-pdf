@@ -70,13 +70,11 @@ Generated Japanese Type 3 fonts record the fallback face's family and style in a
 `FontDescriptor`. `pdf::Metrics::base_font` uses its `FontName` when the Type 3 dictionary has
 no `BaseFont`, so text inspection and edit-tool results identify the fallback after save/reopen.
 The descriptor does not change glyph programs or replace the Type 3 `FontBBox` metrics when
-`Ascent`/`Descent` are omitted (PDF Reference 1.7, tables 5.9 and 5.19). The small web input has
-only Gothic Regular, so it cannot preserve bold. No new font assets or changes to that input are
-needed.
+`Ascent`/`Descent` are omitted (PDF Reference 1.7, tables 5.9 and 5.19).
 
-wasm32 builds embed only BIZ UDPGothic Regular and any `Arab` or `Telu` face, to keep the web build
-small. The web editor adds Droid Sans Fallback from kition-fonts at run time (`addFont`), which
-draws Chinese text added to a page and Chinese CID fonts a PDF does not embed. Font files are never
+wasm32 builds embed none of them. The web editor has Droid Sans Fallback from kition-fonts as a file of
+its package (`src/package.rs`), read when it is needed: it draws Chinese text added to a page and
+Chinese CID fonts a PDF does not embed. Font files are never
 committed here ([Fonts live in kition-fonts](../../../docs/development.md#fonts-live-in-kition-fonts)).
 
 The full font subsystem (parsing, shaping, subsetting and embedding) is not here yet.

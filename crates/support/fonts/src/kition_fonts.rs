@@ -100,7 +100,7 @@ pub fn document_japanese_font() -> Option<&'static KitionFont> {
 /// A real Japanese document face matching serif/sans and weight where available.
 /// Sans text prefers BIZ UDPGothic Bold or Regular. Missing weights fall back to Regular;
 /// serif text keeps the document Mincho preference. No synthetic weight or slant is applied.
-/// `None` without kition-fonts. The small web input currently has only Gothic Regular.
+/// `None` without kition-fonts.
 pub fn document_japanese_font_for_style(serif: bool, bold: bool) -> Option<&'static KitionFont> {
     document_face(KITION_FONTS, serif, bold)
 }

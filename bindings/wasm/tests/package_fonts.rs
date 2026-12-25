@@ -17,6 +17,31 @@ use serde_json::{Value, json};
 const FILE: &str = "DroidSansFallbackFull.ttf";
 const FAMILY: &str = "Droid Sans Fallback";
 
+/// The font files a document needs of the kit's package, by name.
+trait FontsWanted {
+    fn fonts_wanted(&self) -> Vec<String>;
+}
+
+impl FontsWanted for PdfDocument {
+    fn fonts_wanted(&self) -> Vec<String> {
+        font_files(self.package_resources())
+    }
+}
+
+/// Those opening a file needs.
+fn fonts_to_open(name: &str, bytes: &[u8]) -> Vec<String> {
+    font_files(PdfDocument::package_resources_to_open(name, bytes))
+}
+
+fn font_files(paths: Vec<String>) -> Vec<String> {
+    paths.iter().map(|path| kition_kit::resources::file_of(kition_kit::resources::FONTS, path).expect("a font of the package").to_owned()).collect()
+}
+
+/// Gives the engine a font file of the kit's package: whether it has something new.
+fn give_font(file: &str, bytes: Vec<u8>) -> bool {
+    PdfDocument::add_package_resource(&format!("{}/{file}", kition_kit::resources::FONTS), bytes)
+}
+
 /// A process as a page has it, for one test at a time: no file of the package came.
 fn in_a_page() -> MutexGuard<'static, ()> {
     static ONE: Mutex<()> = Mutex::new(());
@@ -38,12 +63,12 @@ fn read(file: &str) -> Vec<u8> {
 
 /// What the page's editor does: gives the engine the files it asks for, and tells the document.
 fn give(doc: &mut PdfDocument) -> Vec<String> {
-    let asked = doc.package_fonts();
+    let asked = doc.fonts_wanted();
     for file in &asked {
-        assert_eq!(PdfDocument::add_package_font(file, read(file)), 1, "{file}");
+        assert!(give_font(file, read(file)), "{file}");
     }
     if !asked.is_empty() {
-        doc.fonts_came();
+        doc.resources_came();
     }
     asked
 }
@@ -96,7 +121,7 @@ fn stream(number: u32, dict: &str, content: &str) -> String {
 fn a_pdf_without_chinese_reads_no_font() {
     let _one = in_a_page();
     let mut doc = PdfDocument::create("notice.pdf", 612, 792).unwrap();
-    assert!(doc.package_fonts().is_empty());
+    assert!(doc.fonts_wanted().is_empty());
     for (command, params) in [
         ("page.addText", text("Winter hours \u{2013} caf\u{e9} \u{20ac}5")),
         // Neither is drawn on a page in the document's own words.
@@ -108,9 +133,9 @@ fn a_pdf_without_chinese_reads_no_font() {
         assert!(!needs(&doc, command, &params), "{command} {params}");
     }
     run(&mut doc, "page.addText", text("Winter hours"));
-    assert!(doc.package_fonts().is_empty());
+    assert!(doc.fonts_wanted().is_empty());
     let bytes = doc.save(Some("notice.pdf")).unwrap();
-    assert!(PdfDocument::package_fonts_to_open("notice.pdf", &bytes).is_empty());
+    assert!(fonts_to_open("notice.pdf", &bytes).is_empty());
 }
 
 #[test]
@@ -141,7 +166,7 @@ fn a_command_that_writes_chinese_waits_for_the_font() {
     // Opened again, the page carries its glyphs: nothing is read until the text is written again.
     package::as_in_a_page();
     let mut again = PdfDocument::open("notice.pdf", &bytes).unwrap();
-    assert!(again.package_fonts().is_empty());
+    assert!(again.fonts_wanted().is_empty());
     let restyle = json!({ "page": 1, "index": 1, "fontSize": 30 });
     assert!(needs(&again, "content.set", &restyle), "the item's own text is written again");
     assert_eq!(give(&mut again), [FILE]);
@@ -180,20 +205,20 @@ fn a_page_that_names_a_chinese_font_is_drawn_again_once_it_came() {
         &[stream(4, "", "BT /F1 40 Tf 20 30 Td <4E2D6587> Tj ET"), SONG.into()].join("\n"),
     );
     let mut doc = PdfDocument::open("song.pdf", &bytes).unwrap();
-    assert_eq!(doc.package_fonts(), [FILE], "asked for before a page is drawn");
+    assert_eq!(doc.fonts_wanted(), [FILE], "asked for before a page is drawn");
     let (without, blank) = picture(&doc);
     let (revision, stamps) = (doc.revision(), doc.page_stamps());
     assert_eq!(give(&mut doc), [FILE]);
     let (with, drawn) = picture(&doc);
     assert!(with != without && drawn > blank + 300, "{drawn} dark pixels, {blank} without the font");
     assert!(doc.revision() > revision && doc.page_stamps() != stamps, "the canvas and the thumbnails draw it again");
-    assert!(!doc.dirty() && doc.package_fonts().is_empty());
+    assert!(!doc.dirty() && doc.fonts_wanted().is_empty());
 
     // As a document that is opened when the font is there.
     let mut later = PdfDocument::open("song.pdf", &bytes).unwrap();
     assert!(picture(&later).0 == with, "whichever came first");
     let revision = later.revision();
-    later.fonts_came();
+    later.resources_came();
     assert_eq!(later.revision(), revision, "nothing to draw again");
     assert_eq!(later.save(Some("song.pdf")).unwrap(), bytes, "the file is as it was");
 }
@@ -212,7 +237,7 @@ fn a_chinese_font_inside_a_form_is_found_too() {
     let mut doc = PdfDocument::open("form.pdf", &bytes).unwrap();
     assert!(needs(&doc, "file.export", &json!({ "format": "png" })));
     package::as_in_a_page();
-    assert!(doc.package_fonts().is_empty(), "the page names no font");
+    assert!(doc.fonts_wanted().is_empty(), "the page names no font");
     let (_, blank) = picture(&doc);
     assert_eq!(give(&mut doc), [FILE], "drawing it found the font");
     assert!(picture(&doc).1 > blank + 300);
@@ -237,9 +262,9 @@ fn a_text_box_without_a_picture_of_its_own_is_drawn_again() {
 fn a_form_of_xfa_packets_gets_the_font_before_it_opens() {
     let _one = in_a_page();
     let plain = pdf("", "");
-    assert!(PdfDocument::package_fonts_to_open("plain.pdf", &plain).is_empty());
+    assert!(fonts_to_open("plain.pdf", &plain).is_empty());
     let xfa = String::from_utf8(plain).unwrap().replace("/Type /Catalog", "/Type /Catalog /AcroForm << /Fields [] /XFA (<xdp/>) >>");
-    assert_eq!(PdfDocument::package_fonts_to_open("xfa.pdf", xfa.as_bytes()), [FILE]);
+    assert_eq!(fonts_to_open("xfa.pdf", xfa.as_bytes()), [FILE]);
 }
 
 #[test]
@@ -248,13 +273,13 @@ fn a_font_that_cannot_be_read_is_done_without() {
     let mut doc = PdfDocument::create("notice.pdf", 612, 792).unwrap();
     assert!(needs(&doc, "page.addText", &text("中文")));
     let early = doc.execute("page.addText", text("中文")).unwrap_err();
-    assert_eq!(doc.package_fonts(), [FILE]);
-    assert_eq!(PdfDocument::add_package_font(FILE, Vec::new()), 0);
-    doc.fonts_came();
-    assert!(doc.package_fonts().is_empty() && !needs(&doc, "page.addText", &text("中文")), "not asked for again");
+    assert_eq!(doc.fonts_wanted(), [FILE]);
+    assert!(!give_font(FILE, Vec::new()));
+    doc.resources_came();
+    assert!(doc.fonts_wanted().is_empty() && !needs(&doc, "page.addText", &text("中文")), "not asked for again");
     assert_eq!(doc.execute("page.addText", text("中文")).unwrap_err(), early, "refused as where there is no such font");
     assert!(early.contains("U+4E2D"), "{early}");
     let named = json!({ "page": 1, "at": [40, 40], "text": "Hours", "fontFamily": FAMILY });
     assert!(doc.execute("page.addText", named).unwrap_err().contains("unknown font family"));
-    assert_eq!(PdfDocument::add_package_font("Other.ttf", read(FILE)), 0, "no file of the package");
+    assert!(!give_font("Other.ttf", read(FILE)), "no file of the package");
 }

@@ -764,23 +764,25 @@ impl KitDocument for PdfDocument {
         lent_fonts::set_font_families(families);
     }
 
-    fn package_fonts(&self) -> Vec<String> {
-        self.fonts_needed()
+    fn package_resources(&self) -> Vec<String> {
+        kition_kit::resources::paths(kition_kit::resources::FONTS, self.fonts_needed())
     }
 
-    fn package_fonts_to_open(_name: &str, bytes: &[u8]) -> Vec<String> {
-        package_fonts::to_open(bytes)
+    fn package_resources_to_open(_name: &str, bytes: &[u8]) -> Vec<String> {
+        kition_kit::resources::paths(kition_kit::resources::FONTS, package_fonts::to_open(bytes))
     }
 
-    fn add_package_font(file: &str, bytes: Vec<u8>) -> usize {
-        let added = kition_pdf_fonts::package::add(file, bytes);
-        if added > 0 {
-            fonts_changed();
-        }
-        added
+    fn add_package_resource(path: &str, bytes: Vec<u8>) -> bool {
+        kition_kit::resources::file_of(kition_kit::resources::FONTS, path).is_some_and(|file| {
+            let added = kition_pdf_fonts::package::add(file, bytes);
+            if added > 0 {
+                fonts_changed();
+            }
+            added > 0
+        })
     }
 
-    fn fonts_came(&mut self) {
+    fn resources_came(&mut self) {
         self.draw_with_it();
     }
 

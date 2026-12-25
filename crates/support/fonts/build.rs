@@ -7,8 +7,8 @@
 //! emoji faces, which are run-time fonts a host adds, as Kition's web editor does. Built in, they
 //! would make a build with the checkout write different PDFs from one without it.
 //!
-//! On wasm32 it embeds only the UI faces (BIZ UDPGothic Regular and any `Arab` or `Telu` face), to
-//! keep the web build within hosting limits (Cloudflare Pages: 25 MiB per file).
+//! On wasm32 it embeds none: a page's fonts are files of the kit's package, read when a PDF needs
+//! them (`src/package.rs`; kition-sdk engine contract E9c).
 
 use std::fmt::Write as _;
 use std::path::PathBuf;
@@ -19,7 +19,8 @@ mod built_in;
 fn main() {
     println!("cargo::rerun-if-env-changed=KITION_FONTS_DIR");
     println!("cargo::rerun-if-env-changed=KITION_FONTS_REQUIRED");
-    let dir = std::env::var_os("KITION_FONTS_DIR").map(PathBuf::from);
+    let wasm = std::env::var("CARGO_CFG_TARGET_ARCH").is_ok_and(|a| a == "wasm32");
+    let dir = std::env::var_os("KITION_FONTS_DIR").filter(|_| !wasm).map(PathBuf::from);
     let mut src = format!("pub const KITION_FONTS_DIR_SET: bool = {};\n", dir.is_some());
     src.push_str("pub static KITION_FONTS: &[KitionFont] = &[\n");
     if let Some(dir) = dir {
@@ -52,7 +53,6 @@ fn kition_fonts(dir: &std::path::Path) -> Result<String, String> {
     let manifest = dir.join("fonts/manifest.txt");
     println!("cargo::rerun-if-changed={}", manifest.display());
     let text = std::fs::read_to_string(&manifest).map_err(|e| format!("{}: {e}", manifest.display()))?;
-    let wasm = std::env::var("CARGO_CFG_TARGET_ARCH").is_ok_and(|a| a == "wasm32");
     let mut out = String::new();
     for line in text.lines().map(str::trim).filter(|l| !l.is_empty() && !l.starts_with('#')) {
         let f: Vec<&str> = line.split(" | ").map(str::trim).collect();
@@ -67,14 +67,6 @@ fn kition_fonts(dir: &std::path::Path) -> Result<String, String> {
         }
         let script_list: Vec<&str> = scripts.split(',').map(str::trim).collect();
         if !built_in::built_in(&script_list) {
-            continue;
-        }
-        // Arabic interface faces are small, so the web build keeps them too.
-        let arabic = script_list.contains(&"Arab");
-        // Telugu faces too, for the Telugu interface.
-        let telugu = script_list.contains(&"Telu");
-        let web_face = (*family == "BIZ UDPGothic" && *style == "Regular") || arabic || telugu;
-        if wasm && !web_face {
             continue;
         }
         let path = dir.join(file).canonicalize().map_err(|e| format!("{file}: {e}"))?;

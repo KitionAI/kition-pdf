@@ -1,4 +1,4 @@
-//! The file of the kit's own `fonts/` folder a PDF needs (engine contract E9c), in a page: Droid
+//! The file of the kit's own `resources/fonts/` folder a PDF needs (engine contract E9c), in a page: Droid
 //! Sans Fallback, for a Chinese or Japanese font the file names and does not embed, and for such text
 //! a command writes. A page names the first kind when the file opens. Text is written into the file
 //! as outlines while its command runs, so a command says beforehand that it needs the font.
