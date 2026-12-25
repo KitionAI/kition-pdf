@@ -211,6 +211,32 @@ fn replies_and_status_thread_onto_the_parent() {
     assert_eq!(text(&all[2], b"Contents"), "Accepted set by Bob");
 }
 
+/// A state reply (a status, a check mark) has a reply's empty appearance, which PDF/A wants on every
+/// annotation, and says who set it only when they have a name: the identity of one without is kept
+/// beside the text, as a comment's is.
+#[test]
+fn a_state_reply_draws_nothing_and_invents_no_name() {
+    let mut doc = fixture();
+    let nameless = Meta { author_id: Some("agent:local".into()), ..meta("m1") };
+    let mut at = vec![
+        set_marked(&mut doc, 0, 0, true, "", &nameless).unwrap(),
+        set_marked(&mut doc, 0, 0, false, "Bob", &meta("m2")).unwrap(),
+        set_review_state(&mut doc, 0, 0, ReviewState::Completed, "", &Meta { id: "m3".into(), ..nameless }).unwrap(),
+    ];
+    at.push(add_reply(&mut doc, 0, 0, "Agreed", "Bob", &meta("m4")).unwrap());
+    let all = list(&doc, 0);
+    let said: Vec<(String, String, String)> =
+        at.iter().map(|i| &all[*i]).map(|d| (text(d, b"Contents"), text(d, b"T"), text(d, AUTHOR_ID_KEY))).collect();
+    let row = |contents: &str, name: &str, id: &str| (contents.to_owned(), name.to_owned(), id.to_owned());
+    assert_eq!(
+        said,
+        [row("Marked", "", "agent:local"), row("Unmarked set by Bob", "Bob", ""), row("Completed", "", "agent:local"), row("Agreed", "Bob", "")]
+    );
+    for i in at {
+        assert_eq!(ap_content(&doc, &all[i]), "", "{i}");
+    }
+}
+
 #[test]
 fn delete_takes_popup_and_reply_chain() {
     let mut doc = fixture();

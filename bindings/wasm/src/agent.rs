@@ -1357,7 +1357,8 @@ fn agent_schema(command: &str, schema: &mut Map<String, Value>) {
         match key.as_str() {
             "page" if !matches!(command, "page.number") => set(schema, "page", page_node("The page", required)),
             "toPage" => set(schema, "toPage", page_node("The page the link goes to", required)),
-            "pages" => {
+            // An export's pages are a string of numbers and ranges for every caller (`export`).
+            "pages" if command != crate::export::EXPORT => {
                 let what = schema
                     .get("pages")
                     .and_then(|node| node.get("description"))

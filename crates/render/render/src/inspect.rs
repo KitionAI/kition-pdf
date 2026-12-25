@@ -32,6 +32,10 @@ const LOAD_STREAM_LIMIT: usize = 256 << 20;
 /// At most this many `/State` entries of a set-layer-visibility action are read.
 const MAX_LAYER_STATE: usize = 1024;
 
+/// At most this many actions of one object, those that follow others included, are looked at for a
+/// script.
+const MAX_ACTIONS: usize = 1024;
+
 /// At most this many layers are read from all of `/RBGroups` together.
 const MAX_LAYER_GROUP_ENTRIES: usize = 4096;
 
@@ -58,6 +62,9 @@ pub struct DocInfo {
     pub file_size: usize,
     pub encrypted: bool,
     pub tagged: bool,
+    /// The document holds a script: a JavaScript action of its own, of a page, an annotation or a
+    /// form field (one that follows another action too), or a named script. An action that goes to
+    /// a page, opens an address or resets a form is none.
     pub has_javascript: bool,
     /// The form is (also) an XFA form, which isn't read yet (`form.xfa-*` in the parity list).
     pub xfa: Option<Xfa>,
@@ -319,7 +326,10 @@ pub struct Field {
     pub value: Option<String>,
     pub page: Option<usize>,
     pub label: Option<String>,
+    /// It or its first widget has an action of any kind.
     pub has_actions: bool,
+    /// It or one of its widgets runs a script.
+    pub has_script: bool,
     /// Rect of the first widget, in user space.
     pub rect: Option<[f32; 4]>,
 }
@@ -552,7 +562,7 @@ impl<'a> Inspector<'a> {
                 }
             }
         }
-        info.has_javascript |= info.fields.iter().any(|f| f.has_actions);
+        info.has_javascript |= info.fields.iter().any(|f| f.has_script);
         let needs_rendering = catalog.get(b"NeedsRendering").ok().and_then(|o| self.resolve(o).as_bool().ok()).unwrap_or(false);
         if catalog.get(b"AcroForm").ok().and_then(|o| self.dict(o)).is_some_and(|form| form.get(b"XFA").is_ok()) {
             info.xfa = Some(if needs_rendering || info.fields.is_empty() { Xfa::Dynamic } else { Xfa::Static });
@@ -569,6 +579,7 @@ impl<'a> Inspector<'a> {
             }
             info.has_javascript |= names.get(b"JavaScript").is_ok();
         }
+        info.has_javascript |= self.scripted(catalog) || catalog.get(b"OpenAction").is_ok_and(|action| self.runs_script(vec![action]));
     }
 
     // ── object helpers ──────────────────────────────────────────────────────────────────────
@@ -903,9 +914,11 @@ impl<'a> Inspector<'a> {
         pages.sort_unstable_by_key(|&(_, &page)| page);
         for (&id, &page) in pages {
             let Ok(page_dict) = self.doc.get_dictionary(id) else { continue };
+            info.has_javascript |= self.scripted(page_dict);
             let Ok(Object::Array(annots)) = page_dict.get(b"Annots").map(|o| self.resolve(o)) else { continue };
             for (index, a) in annots.iter().enumerate() {
                 let Some(d) = self.dict(a) else { continue };
+                info.has_javascript |= self.scripted(d);
                 let Some(subtype) = self.name(d, b"Subtype") else { continue };
                 if subtype == "Screen" && screens > 0 && remaining > 0 {
                     screens -= 1;
@@ -920,12 +933,7 @@ impl<'a> Inspector<'a> {
                     info.attachments.push(self.attachment(name, fs, AttachmentSource::Annotation { page, index }));
                 }
                 if subtype == "Link" {
-                    if let Some(link) = self.link(page, d) {
-                        if matches!(&link.target, LinkTarget::Other(s) if s == "JavaScript") {
-                            info.has_javascript = true;
-                        }
-                        info.links.push(link);
-                    }
+                    info.links.extend(self.link(page, d));
                     continue;
                 }
                 // Not comments: form widgets, pop-ups and non-markup annotations such as the
@@ -1039,6 +1047,38 @@ impl<'a> Inspector<'a> {
         LinkTarget::SetLayers { changes, preserve_rb }
     }
 
+    // ── scripts ─────────────────────────────────────────────────────────────────────────────
+
+    /// Whether one of the actions `d` (a page, an annotation, a field, the catalog) has, in `/A` or
+    /// for an event in `/AA`, runs a script.
+    fn scripted(&self, d: &'a Dictionary) -> bool {
+        let mut actions: Vec<&Object> = d.get(b"A").into_iter().collect();
+        actions.extend(d.get(b"AA").ok().and_then(|o| self.dict(o)).into_iter().flat_map(|events| events.iter().map(|(_, action)| action)));
+        self.runs_script(actions)
+    }
+
+    /// Whether one of `actions`, or one that follows it (`/Next`), is a JavaScript action or a
+    /// rendition action with a script.
+    fn runs_script(&self, mut actions: Vec<&'a Object>) -> bool {
+        // A chain of actions may lead back into itself, and a file may name any number of them.
+        for _ in 0..MAX_ACTIONS {
+            let Some(action) = actions.pop() else { return false };
+            let Object::Dictionary(d) = self.resolve(action) else { continue };
+            match self.name(d, b"S").as_deref() {
+                Some("JavaScript") => return true,
+                Some("Rendition") if d.get(b"JS").is_ok() => return true,
+                _ => {}
+            }
+            if let Ok(next) = d.get(b"Next") {
+                match self.resolve(next) {
+                    Object::Array(several) => actions.extend(several.iter().take(MAX_ACTIONS)),
+                    _ => actions.push(next),
+                }
+            }
+        }
+        false
+    }
+
     // ── form fields ─────────────────────────────────────────────────────────────────────────
 
     fn field(
@@ -1109,8 +1149,9 @@ impl<'a> Inspector<'a> {
         let widget = if d.get(b"Rect").is_ok() { Some(d) } else { kids.first().and_then(|k| self.dict(k)) };
         let page = widget.and_then(|w| w.get(b"P").ok()).and_then(|p| self.page_of(p)).or_else(|| self.find_widget_page(o, kids));
         let has_actions = d.get(b"AA").is_ok() || widget.is_some_and(|w| w.get(b"AA").is_ok() || w.get(b"A").is_ok());
+        let has_script = self.scripted(d) || kids.iter().filter_map(|kid| self.dict(kid)).any(|kid| self.scripted(kid));
         let rect = widget.and_then(|w| w.get(b"Rect").ok()).map(|r| rect4(self.resolve(r)));
-        out.push(Field { name: full, kind, value, page, label: self.text(d, b"TU"), has_actions, rect });
+        out.push(Field { name: full, kind, value, page, label: self.text(d, b"TU"), has_actions, has_script, rect });
     }
 
     fn find_widget_page(&self, field: &Object, kids: &[Object]) -> Option<usize> {

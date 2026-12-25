@@ -1,0 +1,21 @@
+format: 1
+id: regressions/issue-javascript-only-for-scripts
+feature: pdf.document
+intent: >-
+  file.properties said a PDF holds JavaScript when a form field had any action, such as a button that
+  opens a web address. It says so for a script only, now wherever the script is: named, run when the
+  document or a page opens, a link's or a field's, or following another action.
+layer: gate
+dimension: function
+source:
+  kind: issue
+  from: a user's test report of 2026-12-25 (PDF-04)
+  license: owned
+input: []
+steps:
+  - cargo-test: { package: kition-pdf-kit, test: scripts_said }
+expected:
+  - actual: exit
+    compare: exit
+    value: 0
+since: "2026-12-25"

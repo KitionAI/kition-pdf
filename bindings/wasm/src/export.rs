@@ -36,7 +36,7 @@ fn schema() -> Value {
     let formats: Vec<&str> = FORMATS.iter().map(|(format, _)| *format).collect();
     json!({
         "format": { "type": "string", "enum": formats, "required": true, "description": "png or jpg: the pages as pictures, one each. txt: the pages' words in reading order. docx: a Word document of the pages' paragraphs and pictures. html: the same as a web page." },
-        "pages": { "type": "string", "description": "The pages, counted from 1, as numbers and ranges (\"1-3,5\"). Without it all pages, and the first page for a picture." },
+        "pages": { "type": "string", "description": "The pages, counted from 1, in one string of numbers and ranges: \"2\", \"1-3\" or \"1-3,5\" (not page ids). Without it all pages, and the first page for a picture." },
         "dpi": { "type": "number", "unit": "dpi", "minimum": DPI.start(), "maximum": DPI.end(), "default": DEFAULT_DPI, "description": "The picture's resolution. A page too large for it is drawn at the most it allows. Formats: png, jpg." },
         "quality": { "type": "integer", "minimum": 1, "maximum": 100, "default": DEFAULT_QUALITY, "description": "The JPEG quality, from 1 to 100. Formats: jpg." }
     })

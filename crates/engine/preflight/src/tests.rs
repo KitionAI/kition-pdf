@@ -82,6 +82,37 @@ fn convert_fixes_all_but_fonts() {
     assert_eq!(verify(&back, Level::A2b).len(), 1);
 }
 
+/// A font written into the resources that use it, as this kit writes a standard font for text it
+/// adds to a page, is a font like any other: not embedded, it is named. One nothing draws with is
+/// not asked for.
+#[test]
+fn a_font_written_in_the_resources_is_checked_too() {
+    let page = |content: &str, note: &str| {
+        let content = format!("<< /Length {} >>\nstream\n{content}\nendstream", content.len());
+        let note = format!(
+            "<< /Type /XObject /Subtype /Form /BBox [0 0 20 20] /Resources << /Font << /Helv << /Type /Font /Subtype /Type1 /BaseFont /Courier >> >> >> /Length {} >>\nstream\n{note}\nendstream",
+            note.len()
+        );
+        build(
+            &[
+                "<< /Type /Catalog /Pages 2 0 R >>",
+                "<< /Type /Pages /Kids [3 0 R] /Count 1 /MediaBox [0 0 200 200] >>",
+                "<< /Type /Page /Parent 2 0 R /Contents [4 0 R] /Resources << /Font << /PCHelv << /Type /Font /Subtype /Type1 /BaseFont /Helvetica >> >> >> /Annots [5 0 R] >>",
+                &content,
+                "<< /Type /Annot /Subtype /FreeText /Rect [10 10 30 30] /P 3 0 R /F 4 /AP << /N 6 0 R >> >>",
+                &note,
+            ],
+            "",
+        )
+    };
+    let fonts = |mut doc: Document| -> Vec<String> { convert(&mut doc, Level::A2b).unwrap().remaining.into_iter().map(|i| i.message).collect() };
+    assert_eq!(
+        fonts(page("BT /PCHelv 12 Tf (Hi) Tj ET", "BT /Helv 9 Tf (Hi) Tj ET")),
+        ["The font Helvetica isn't embedded", "The font Courier isn't embedded"]
+    );
+    assert_eq!(fonts(page("BT /PCHelv2 12 Tf (Hi) Tj ET", "")), Vec::<String>::new(), "drawn with neither");
+}
+
 #[test]
 fn embedded_files_differ_between_parts() {
     let doc = build(

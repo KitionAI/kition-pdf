@@ -10,6 +10,11 @@
 - A header, a footer and a watermark are written in Chinese, and in any other script the kit's fonts have; they were refused. The pages of one share its glyphs, which go when it is replaced or removed.
 - A measurement's label, the name on a stamp and the words over a redacted area are drawn in Chinese. They became `?`, the last for good while `redaction.apply` said it had worked. Words no font here can draw are refused by `redaction.mark`, and by `redaction.apply` before anything is removed.
 - A Chinese text added to a page takes the glyphs drawn for it out of the file when it is changed or deleted.
+- An agent exports the pages it names: `pages` of `file.export` is one string of page numbers and ranges (`"1-3,5"`) in the command's schema too, which asked for a list of page ids the command refused.
+- `file.properties` says `hasJavascript` for a script only, wherever the file has it. Any action of a form field counted, such as a button that opens a web address, while a script that runs when the document or a page opens did not.
+- A check mark on a comment has an empty appearance, as a reply has, so the file still converts to PDF/A.
+- `comment.mark`, `comment.resolve` and `comment.setReviewState` write the caller's name, and without one the state alone. They wrote `set by unknown`.
+- `pdfa.verify` and `pdfa.convert` name the fonts not embedded that a page or an appearance has in its own resources, such as Helvetica of added text; such a file was called compliant.
 
 ## 0.2.8
 

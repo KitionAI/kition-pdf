@@ -305,6 +305,20 @@ pub fn verify(doc: &Document, level: Level) -> Vec<Issue> {
             issue("6.5.2", format!("Page {} has additional actions", i + 1), Some(i), true);
         }
     }
+    // Fonts written into the resources of what draws with them (the text this kit adds to a page, a
+    // text box's appearance) are no objects of their own: the loop below does not meet them.
+    for p in &pages {
+        for font in resource_fonts(doc, &p.dict, || page_content(doc, &p.dict)) {
+            check_font(doc, &font, &mut issue);
+        }
+    }
+    for (_, o) in &objs {
+        if let Object::Stream(s) = &**o {
+            for font in resource_fonts(doc, &s.dict, || s.decoded().unwrap_or_default()) {
+                check_font(doc, &font, &mut issue);
+            }
+        }
+    }
     for (r, o) in &objs {
         let Some(d) = dict_of(o) else { continue };
         let ty = d.name(b"Type");
@@ -394,6 +408,45 @@ pub fn verify(doc: &Document, level: Level) -> Vec<Issue> {
     let mut seen = std::collections::HashSet::new();
     out.retain(|i| seen.insert((i.clause, i.message.clone(), i.page)));
     out
+}
+
+/// The decoded content of the page `page`, its streams joined.
+fn page_content(doc: &Document, page: &Dict) -> Vec<u8> {
+    let contents = page.get(b"Contents").map(|c| doc.resolve(c));
+    let parts = match contents.as_deref() {
+        Some(Object::Array(parts)) => parts.clone(),
+        Some(one) => vec![one.clone()],
+        None => Vec::new(),
+    };
+    let mut out = Vec::new();
+    for part in &parts {
+        if let Object::Stream(s) = &*doc.resolve(part) {
+            out.extend(s.decoded().unwrap_or_default());
+            out.push(b'\n');
+        }
+    }
+    out
+}
+
+/// The fonts written into `holder`'s resources themselves (one that is an object of its own is
+/// left out) that its content draws with: PDF/A asks for the fonts that are used.
+fn resource_fonts(doc: &Document, holder: &Dict, content: impl FnOnce() -> Vec<u8>) -> Vec<Dict> {
+    let part = |of: &Dict, key: &[u8]| of.get(key).map(|o| doc.resolve(o)).and_then(|o| o.as_dict().cloned());
+    let Some(fonts) = part(holder, b"Resources").and_then(|resources| part(&resources, b"Font")) else { return Vec::new() };
+    let written: Vec<(&Vec<u8>, &Dict)> = fonts.iter().filter_map(|(name, font)| Some((name, font.as_dict()?))).collect();
+    if written.is_empty() {
+        return Vec::new();
+    }
+    let content = content();
+    written.into_iter().filter(|(name, _)| names(&content, name)).map(|(_, font)| font.clone()).collect()
+}
+
+/// Whether `content` names the resource `name`.
+fn names(content: &[u8], name: &[u8]) -> bool {
+    content
+        .split(|b| *b == b'/')
+        .skip(1)
+        .any(|rest| rest.strip_prefix(name).is_some_and(|after| after.first().is_none_or(|b| b.is_ascii_whitespace() || b"()<>[]{}%".contains(b))))
 }
 
 fn check_font(doc: &Document, d: &Dict, issue: &mut impl FnMut(&'static str, String, Option<usize>, bool)) {

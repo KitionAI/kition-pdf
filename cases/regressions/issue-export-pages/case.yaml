@@ -1,0 +1,22 @@
+format: 1
+id: regressions/issue-export-pages
+feature: pdf.export
+intent: >-
+  An export of several pages as pictures was refused however an agent wrote its pages: the command's
+  schema asked for a list of page ids, the command itself for a string of page numbers, and the
+  export's own answer advised the string. The string ("1-3,5") is the one form, in the schema, the
+  advice and the command, for png, jpg and txt, and every other form is refused saying so.
+layer: gate
+dimension: function
+source:
+  kind: issue
+  from: a user's test report of 2026-12-25 (PDF-02)
+  license: owned
+input: []
+steps:
+  - cargo-test: { package: kition-pdf, test: export_pages }
+expected:
+  - actual: exit
+    compare: exit
+    value: 0
+since: "2026-12-25"

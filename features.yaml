@@ -116,7 +116,7 @@ features:
     paths: [bindings/wasm/src/collab.rs, bindings/wasm/tests/comment_authors.rs, bindings/wasm/tests/comment_mentions.rs, bindings/wasm/tests/deleted_comments.rs, crates/engine/annot/src/lib.rs, crates/engine/automation/tests/comment_quote.rs, web/src/hostComments.ts, web/tests/hand/annotation-tools.mjs, web/tests/hand/annotations.mjs, web/tests/hand/markup.mjs]
     gap: "In the editor comments are drawn with the rail's tools, chosen, moved, resized, recoloured and deleted on the page, and edited, replied to, given a status and deleted in the Comments panel (web/tests/hand/annotation-tools.mjs, annotations.mjs, markup.mjs); marking, locking and hiding a comment go only through the parameters dialog."
     target: "Adobe Acrobat"
-    cases: [pdf.comments/incremental-save-reopen, pdf.comments/save-reopen, regressions/issue-2, regressions/issue-4, regressions/issue-pdf-random-ids, pdf.comments/annotation-authors, pdf.comments/mentions, pdf.comments/mentions-saved, regressions/issue-pdf-deleted-comment-saved, pdf.comments/marked-text-quote]
+    cases: [pdf.comments/incremental-save-reopen, pdf.comments/save-reopen, regressions/issue-2, regressions/issue-4, regressions/issue-pdf-random-ids, pdf.comments/annotation-authors, pdf.comments/mentions, pdf.comments/mentions-saved, regressions/issue-pdf-deleted-comment-saved, pdf.comments/marked-text-quote, regressions/issue-state-reply]
     since: "2026-11-17"
   - id: pdf.pages.organize
     title: "Inserted, duplicated, rotated and moved pages, crop boxes and page labels survive saving and reopening"
@@ -200,7 +200,7 @@ features:
     priority: P1
     status: partial
     commands: [file.properties, file.inspect, file.new, file.setInitialView, file.auditSpace, file.listRevisions, file.getHiddenInfo, file.removeHidden, file.flatten, file.removeMarks, action.list]
-    cases: [regressions/issue-remove-marks-selected-pages]
+    cases: [regressions/issue-remove-marks-selected-pages, regressions/issue-javascript-only-for-scripts, regressions/issue-pdfa-fonts-in-resources]
     paths: [bindings/wasm/src/lib.rs, bindings/wasm/tests/marks_regression.rs]
     target: "Adobe Acrobat"
     gap: "The engine has these commands; no case yet shows the area working end to end in the editor and surviving save and reopen."
@@ -533,7 +533,7 @@ features:
     status: has
     commands: [file.export]
     paths: [bindings/wasm/src/export.rs, crates/engine/engine/src/compare.rs, crates/engine/engine/src/export.rs, bindings/wasm/tests/preview_export.rs, web/src/exportFiles.ts, web/src/exportPages.ts, web/tests/export.mjs]
-    cases: [pdf.export/formats, pdf.export/editor]
+    cases: [pdf.export/formats, pdf.export/editor, regressions/issue-export-pages]
     since: "2026-12-22"
   - id: pdf.check.overflow
     title: "The check reports text cut off by its form field or text box, and added content outside its page"

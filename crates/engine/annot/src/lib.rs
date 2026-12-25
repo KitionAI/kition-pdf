@@ -1564,8 +1564,28 @@ pub fn add_reply(doc: &mut Document, page: usize, index: usize, text: &str, auth
 /// Set a comment's review status (Set status ▸ Accepted…). This adds a
 /// state reply (`/State`, `/StateModel /Review`) by `author`; the latest one wins.
 pub fn set_review_state(doc: &mut Document, page: usize, index: usize, state: ReviewState, author: &str, meta: &Meta) -> Result<usize, AnnotError> {
-    let text = format!("{} set by {}", state.name(), if author.is_empty() { "unknown" } else { author });
+    let text = set_by(state.name(), author);
     reply(doc, page, index, &text, author, meta, Some(state))
+}
+
+/// What a state reply says: the state and who set it, or the state alone when the caller has no
+/// name to write. Their identity ([`Meta::author_id`]) is beside the text then, as a comment's is:
+/// no save writes it.
+fn set_by(state: &str, author: &str) -> String {
+    if author.is_empty() { state.to_owned() } else { format!("{state} set by {author}") }
+}
+
+/// The appearance of a reply: an empty form, so nothing is drawn for the reply itself, and the
+/// page still conforms to PDF/A, which wants one on every annotation (ISO 19005-2 §6.3.3).
+fn no_appearance(doc: &mut Document) -> Object {
+    let mut form = Dict::new();
+    form.set(b"Type".to_vec(), Object::name("XObject"));
+    form.set(b"Subtype".to_vec(), Object::name("Form"));
+    form.set(b"BBox".to_vec(), num_array(&[0.0, 0.0, 0.0, 0.0]));
+    let form = doc.add(Object::Stream(kition_pdf_cos::Stream::from_raw(form, Vec::new())));
+    let mut appearance = Dict::new();
+    appearance.set(b"N".to_vec(), Object::Ref(form));
+    Object::Dict(appearance)
 }
 
 fn reply(
@@ -1596,15 +1616,7 @@ fn reply(
         d.set(b"StateModel".to_vec(), PdfString::text("Review"));
         d.set(b"Subj".to_vec(), PdfString::text("Status"));
     }
-    // An empty form: nothing is drawn for the reply itself.
-    let mut fd = Dict::new();
-    fd.set(b"Type".to_vec(), Object::name("XObject"));
-    fd.set(b"Subtype".to_vec(), Object::name("Form"));
-    fd.set(b"BBox".to_vec(), num_array(&[0.0, 0.0, 0.0, 0.0]));
-    let ap = doc.add(Object::Stream(kition_pdf_cos::Stream::from_raw(fd, Vec::new())));
-    let mut apd = Dict::new();
-    apd.set(b"N".to_vec(), Object::Ref(ap));
-    d.set(b"AP".to_vec(), Object::Dict(apd));
+    d.set(b"AP".to_vec(), no_appearance(doc));
     let r = doc.add(Object::Dict(d));
     let mut list = annots(doc, p);
     list.push(Object::Ref(r));
@@ -1640,13 +1652,14 @@ pub fn set_marked(doc: &mut Document, page: usize, index: usize, marked: bool, a
         return Err(AnnotError::Invalid("pop-ups can't be marked".into()));
     }
     let state = if marked { "Marked" } else { "Unmarked" };
-    let text = format!("{state} set by {}", if author.is_empty() { "unknown" } else { author });
+    let text = set_by(state, author);
     let mut d = base_dict("Text", [0.0; 4], p, &text, author, meta);
     d.set(b"Rect".to_vec(), pd.get(b"Rect").cloned().unwrap_or_else(|| num_array(&[0.0; 4])));
     d.set(b"IRT".to_vec(), Object::Ref(parent));
     d.set(b"F".to_vec(), Object::Int(FLAG_HIDDEN | FLAG_PRINT | FLAG_NO_ZOOM | FLAG_NO_ROTATE));
     d.set(b"State".to_vec(), PdfString::text(state));
     d.set(b"StateModel".to_vec(), PdfString::text("Marked"));
+    d.set(b"AP".to_vec(), no_appearance(doc));
     let r = doc.add(Object::Dict(d));
     let mut list = annots(doc, p);
     list.push(Object::Ref(r));

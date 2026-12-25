@@ -1,0 +1,23 @@
+format: 1
+id: regressions/issue-state-reply
+feature: pdf.comments
+intent: >-
+  A check mark on a comment wrote a reply without an appearance, so the file no longer conformed to
+  PDF/A and could not be made to; and a mark, a resolved thread or a status set by a caller without a
+  name said it was set by "unknown". The reply has the empty appearance every reply has, names who set
+  it by the name comment.add writes, and without one says the state alone.
+layer: gate
+dimension: function
+source:
+  kind: issue
+  from: a user's test report of 2026-12-25 (PDF-05, PDF-08)
+  license: owned
+input: []
+steps:
+  - cargo-test: { package: kition-pdf-kit, test: state_replies, filter: a_state }
+  - cargo-test: { package: kition-pdf-annot, filter: a_state_reply_draws_nothing_and_invents_no_name }
+expected:
+  - actual: exit
+    compare: exit
+    value: 0
+since: "2026-12-25"
