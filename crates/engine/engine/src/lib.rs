@@ -2634,6 +2634,28 @@ impl Session {
         self.docs.iter_mut().find(|d| d.id == id).ok_or(EditError::NoDocument)
     }
 
+    /// The number the document's next new object takes, for [`Session::undrawn_since`].
+    pub fn next_object(&self, id: DocId) -> u32 {
+        self.get(id).and_then(|doc| doc.editor.as_ref()).map_or(0, |editor| editor.cos.next_num())
+    }
+
+    /// The characters that the appearances made since [`Session::next_object`] answered `mark`
+    /// show as `?`, because no font here can draw them.
+    pub fn undrawn_since(&self, id: DocId, mark: u32) -> String {
+        let mut chars = String::new();
+        let Some(editor) = self.get(id).and_then(|doc| doc.editor.as_ref()) else { return chars };
+        for num in mark..editor.cos.next_num() {
+            let object = editor.cos.get(kition_pdf_cos::ObjRef::new(num, editor.cos.generation(num)));
+            let kition_pdf_cos::Object::Stream(stream) = &*object else { continue };
+            for c in kition_pdf_fonts::undrawn(&stream.dict).unwrap_or_default().chars() {
+                if !chars.contains(c) {
+                    chars.push(c);
+                }
+            }
+        }
+        chars
+    }
+
     /// Apply an edit. On success the previous state is undoable and the view data is refreshed.
     pub fn apply(&mut self, id: DocId, edit: Edit) -> Result<(), EditError> {
         let moment = self.moment();

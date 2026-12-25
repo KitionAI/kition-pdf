@@ -1148,8 +1148,17 @@ impl Automation {
 
     fn apply(&mut self, a: &Args, edit: Edit) -> Result<Value> {
         let id = self.doc(a)?.id;
+        let mark = self.session.next_object(id);
         self.session.apply(id, edit).map_err(failed)?;
-        Ok(summary(self.doc(a)?))
+        let undrawn = self.session.undrawn_since(id, mark);
+        let mut out = summary(self.doc(a)?);
+        if !undrawn.is_empty() {
+            out["warnings"] = json!([format!(
+                "No font here can draw {}: the page shows \"?\" for each. The text is kept as given, but flattening it is refused.",
+                kition_pdf_fonts::name_characters(&undrawn)
+            )]);
+        }
+        Ok(out)
     }
 
     fn marks(&mut self, tool: &str, a: &Args) -> Result<Value> {

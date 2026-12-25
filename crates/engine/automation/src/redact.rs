@@ -148,6 +148,16 @@ impl Automation {
             Err(edits) => Edit::Batch { label: "Mark for redaction".into(), edits },
         };
         let mut out = self.apply(a, edit)?;
+        // The overlay is drawn in Helvetica when the marks are applied, so say now what it can't write.
+        let undrawn: std::collections::BTreeSet<char> =
+            overlay.chars().filter(|c| !kition_pdf_fonts::win_ansi_encodable(*c) && !c.is_control()).collect();
+        if !undrawn.is_empty() {
+            let chars: String = undrawn.into_iter().collect();
+            out["warnings"] = json!([format!(
+                "The overlay text's font can't write {}: once applied, the box shows \"?\" for each.",
+                kition_pdf_fonts::name_characters(&chars)
+            )]);
+        }
         out["marked"] = json!(count);
         out["pagesMarked"] = json!(marks.iter().map(|m| m.0 + 1).collect::<std::collections::BTreeSet<_>>());
         out["marksPending"] = json!(self.doc(a)?.redaction_marks());

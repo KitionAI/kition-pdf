@@ -5,6 +5,8 @@
 - A host's steps through the tools (`origin: "system"`) take the parameters and ids `pdf_commands` lists, on a file that is open too, and answer the same ids. The kit read them as its editor's own calls and refused what the guide shows, such as `page.insertBlank`.
 - An agent reads every bookmark of a long list: a page of `bookmark.list` is one that reaches it whole, and `next` goes on from its end. A page of 100 was cut on the way, and `next` passed over the rest of it.
 - The summary of a PDF says what is in it (`12 pages`). It was the size of the picture.
+- Text that no font here can draw (Chinese in a headless process, say) no longer goes to `?` in silence: `form.fill`, `form.addField`, `comment.add`, `fillSign.add`, `redaction.mark` and every other edit that draws it answer a warning that names the characters.
+- Flattening refuses while a field, text box or stamp it would merge into the page shows `?` for some of its text, and changes nothing. It kept only the `?`: the value was gone.
 
 ## 0.2.8
 

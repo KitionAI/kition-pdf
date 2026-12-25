@@ -149,7 +149,7 @@ features:
     paths: [bindings/wasm/tests/round_trip.rs, crates/engine/automation/src/forms.rs, crates/engine/automation/tests/automation.rs, web/src/page/fieldValue.ts, web/tests/hand/forms.mjs, web/tests/hand/fields-panel.mjs]
     gap: "In the editor text, check box, radio and drop-down fields are filled on the page and in the Fields panel (web/tests/hand/forms.mjs, fields-panel.mjs); adding a field (form.addField) goes only through the parameters dialog, its rectangle dragged on the page."
     target: "Adobe Acrobat"
-    cases: [pdf.forms.fill/save-reopen, pdf.forms.fill/receipt]
+    cases: [pdf.forms.fill/save-reopen, pdf.forms.fill/receipt, regressions/issue-undrawn-characters]
     since: "2026-11-17"
   - id: pdf.links.edit
     title: "Web and page links survive saving and reopening"
