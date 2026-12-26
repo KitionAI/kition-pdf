@@ -152,7 +152,8 @@ fn resolve_pages<'a>(
 
     let kids = pages_dict.get::<Array<'a>>(KIDS)?;
 
-    for dict in kids.iter::<Dict<'_>>() {
+    // Kition PDF patch: a page that cannot be read does not take the ones after it with it.
+    for dict in kids.resolvable::<Dict<'_>>() {
         match dict.get::<Name<'_>>(TYPE).as_deref() {
             Some(PAGES) => {
                 resolve_pages(&dict, entries, ctx.clone(), resources.clone(), visited, depth + 1);
@@ -276,7 +277,9 @@ impl<'a> Page<'a> {
                 } else if let Some(array) = self.inner.get::<Array<'_>>(CONTENTS) {
                     let mut collected = vec![];
 
-                    for stream in array.iter::<Stream<'_>>() {
+                    // Kition PDF patch: nor does a stream that cannot be read, as one that cannot be
+                    // decoded does not.
+                    for stream in array.resolvable::<Stream<'_>>() {
                         // Kition PDF patch: the streams share one `MAX_DECODED_STREAM` (an array
                         // naming one inflating stream twenty times decoded 5 GB).
                         let left =

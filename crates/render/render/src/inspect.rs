@@ -2345,6 +2345,44 @@ trailer << /Root 1 0 R >>
         assert!((p.width - 3874.96).abs() < 0.1, "width expected ~3874.96, got {}", p.width);
         assert!((p.height - 5493.54).abs() < 0.1, "height expected ~5493.54, got {}", p.height);
     }
+
+    /// The widths of the pages shown.
+    fn widths(bytes: Vec<u8>) -> Vec<f32> {
+        inspect(std::sync::Arc::new(bytes), None).expect("opens").pages.iter().map(|p| p.width).collect()
+    }
+
+    #[test]
+    fn a_page_that_cannot_be_read_does_not_hide_the_others() {
+        let page = |width: u32| format!("<< /Type /Page /Parent 2 0 R /MediaBox [0 0 {width} 100] >>");
+        let whole = ["<< /Type /Catalog /Pages 2 0 R >>".to_string(), "<< /Type /Pages /Kids [3 0 R 4 0 R 5 0 R] /Count 3 >>".to_string()];
+        for damaged in ["<< /Type /Page /Key <48ZZ> >>", "(no page)", "null"] {
+            for at in 0..3 {
+                let mut bodies = whole.to_vec();
+                bodies.extend([100, 200, 300].map(page));
+                bodies[2 + at] = damaged.to_string();
+                let mut expected = vec![100.0, 200.0, 300.0];
+                expected.remove(at);
+                assert_eq!(widths(pdf_of(&bodies)), expected, "{damaged} at {at}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_content_stream_that_cannot_be_read_does_not_hide_the_others() {
+        let stream = |content: &str| format!("<< /Length {} >>\nstream\n{content}\nendstream", content.len());
+        for damaged in ["<< /Length 4 /Key <48ZZ> >>\nstream\n1 w \nendstream", "(no stream)", "null"] {
+            let pdf = pdf_of(&[
+                "<< /Type /Catalog /Pages 2 0 R >>".to_string(),
+                "<< /Type /Pages /Kids [3 0 R] /Count 1 >>".to_string(),
+                "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 100 100] /Contents [4 0 R 5 0 R 6 0 R] >>".to_string(),
+                stream("0 0 9 9 re"),
+                damaged.to_string(),
+                stream("f"),
+            ]);
+            let pdf = hayro_syntax::Pdf::new(pdf).expect("opens");
+            assert_eq!(pdf.pages()[0].page_stream().map(|s| s.trim_ascii_end()), Some(b"0 0 9 9 re f".as_slice()), "{damaged}");
+        }
+    }
 }
 
 /// "1.7" from the parser's version name ("Pdf17", "V1_7", …).

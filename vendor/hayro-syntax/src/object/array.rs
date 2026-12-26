@@ -43,6 +43,31 @@ impl<'a> Array<'a> {
         ResolvedArrayIter::new(self.data, &self.ctx)
     }
 
+    /// Kition PDF patch: the items that are objects of type `T`, themselves or by a reference. One
+    /// that cannot be resolved or is something else is passed over; [`Array::iter`] ends there, and a
+    /// page tree or a page's content would lose all that comes after it.
+    pub(crate) fn resolvable<T>(&self) -> impl Iterator<Item = T> + use<'a, T>
+    where
+        T: ObjectLike<'a>,
+    {
+        let (mut reader, ctx) = (Reader::new(self.data), self.ctx.clone());
+        core::iter::from_fn(move || {
+            loop {
+                reader.skip_white_spaces_and_comments();
+                if reader.at_end() {
+                    return None;
+                }
+                let item = match reader.read_with_context::<MaybeRef<Object<'a>>>(&ctx)? {
+                    MaybeRef::Ref(r) => ctx.xref().get_with::<T>(r.into(), &ctx),
+                    MaybeRef::NotRef(object) => T::try_from(object).ok(),
+                };
+                if item.is_some() {
+                    return item;
+                }
+            }
+        })
+    }
+
     /// Return a flex iterator over the items in the array.
     pub fn flex_iter(&self) -> FlexArrayIter<'a> {
         FlexArrayIter::new(self.data, &self.ctx)
