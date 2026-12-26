@@ -438,9 +438,7 @@ impl Session {
 
     fn active_kdm(&mut self, id: DocId) -> Result<&mut PdfSession, EditError> {
         let doc = self.doc_mut(id)?;
-        if doc.editor.is_none() {
-            return Err(EditError::ReadOnly(doc.read_only_reason.clone().unwrap_or_default()));
-        }
+        doc.check_editable()?;
         let password = doc.kdm_state_password();
         doc.link.ensure(password.as_deref()).ok_or_else(|| kdm_state_error("the document has no KDM state and none could be made"))
     }

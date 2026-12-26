@@ -329,7 +329,8 @@ pub struct Document {
     /// A recovery snapshot was taken since the file was opened or last saved: a change back to
     /// what the file holds (an undo to the saved state) needs one too, to replace it.
     snapshotted: bool,
-    /// Why the document cannot be edited (e.g. encryption), if so.
+    /// Why the document cannot be edited (e.g. encryption), if so. It is read all the same when
+    /// only a save stands in the way: [`Session::extract`] takes the pages that can be read.
     pub read_only_reason: Option<String>,
     /// Interactive form fields of the current state (empty without a form).
     pub form: Arc<Vec<kition_pdf_forms::Field>>,
@@ -658,7 +659,12 @@ impl Document {
     }
 
     pub fn editable(&self) -> bool {
-        self.editor.is_some()
+        self.editor.is_some() && self.read_only_reason.is_none()
+    }
+
+    /// The error of an edit of a document that is only read.
+    fn check_editable(&self) -> Result<(), EditError> {
+        if self.editable() { Ok(()) } else { Err(EditError::ReadOnly(self.read_only_reason.clone().unwrap_or_default())) }
     }
 
     /// What the opening password allows; `None` when the document is not encrypted.
@@ -2630,10 +2636,12 @@ impl Session {
         xfa: Option<XfaLayout>,
     ) -> Result<DocId, OpenError> {
         let config = RenderConfig { password: render_password.as_deref().map(Arc::from), ..Default::default() };
-        let (mut editor, read_only_reason) = match cos.map(|cos| cos.and_then(|cos| cos.check_numbers_left().map(|()| cos))) {
+        let (mut editor, read_only_reason) = match cos {
             Ok(Ok(cos)) => {
+                // What no save could write is said now, not once for every edit tried.
+                let unsaveable = cos.check_numbers_left().and_then(|()| kition_pdf_cos::check_rewrite_keeps_objects(&cos)).err();
                 let keys = Keys { render: render_password.clone(), reopen: password.map(str::to_owned), protection_pending: false };
-                (Some(Editor::new(cos, keys)), None)
+                (Some(Editor::new(cos, keys)), unsaveable.map(|e| e.to_string()))
             }
             Ok(Err(e)) => (None, Some(e.to_string())),
             Err(_) => (None, Some("the document structure could not be read for editing".into())),
@@ -2810,6 +2818,7 @@ impl Session {
         if matches!(edit, Edit::FlattenFillSign) && !kition_pdf_annot::has_visible_fill_sign(&editor.cos) {
             return Ok(None);
         }
+        doc.check_editable()?;
         let mut next = editor.cos.clone();
         let redacted = if let Edit::ApplyRedactions { pages } = edit { redaction_check::areas(&next, pages.as_deref()) } else { Vec::new() };
         // A comment whose text or mentions change gets the user ids the session keeps for it back
@@ -3093,6 +3102,7 @@ impl Session {
         if !kition_pdf_annot::has_visible_fill_sign(&editor.cos) {
             return Ok(());
         }
+        doc.check_editable()?;
         if full && doc.is_signed() {
             return Err(EditError::Signed);
         }

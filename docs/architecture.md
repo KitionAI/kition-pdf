@@ -225,9 +225,15 @@ renumbered, so it drops unreachable objects and every earlier revision (which is
 sanitizing are for). It refuses, rather than guesses, when the trailer holds keys other than
 `/Size`, `/Root`, `/Info`, `/Encrypt` and `/ID` (a `/DocChecksum`, for example), and when an object
 the document names is in the file and could not be read: the error names it, and nothing is written
-(`CosError::UnreadableObject`). So the first edit of a damaged file with such an object is refused,
-and the file stays as it is. A reference to an object that is nowhere in the file is `null` before
-and after. A signed document is never rewritten in full.
+(`CosError::UnreadableObject`). A damaged file with such an object, which only a full rewrite could
+save, opens read-only and says so (`check_rewrite_keeps_objects`); its pages can still be extracted. A
+reference to an object that is nowhere in the file is `null` before and after. A signed document is
+never rewritten in full.
+
+An edit must not lose such an object before the writer sees it. What an edit copies, or writes anew with
+something changed, it reads with `Document::read` (`read_dict`, `read_array`), which tells a missing
+object (`null`) from one that could not be read (the error). `Document::get` and `resolve` give `null`
+for both: they are for showing.
 
 A new object takes the number after the highest the file defines, or after what its `/Size` counts;
 a `/Size` that leaves no room for new objects is not believed. A file with an object numbered so high

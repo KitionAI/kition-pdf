@@ -5,9 +5,11 @@ intent: >-
   Writing a file anew (after a redaction, with a password, or because the file came damaged) takes
   every object the document names. One the file holds and the kit cannot read, which another program
   may read well, was written as null and the save said nothing. The write is refused now, naming the
-  object, so the first edit of such a damaged file is refused and the file stays as it is; a
-  reference to an object that is nowhere in the file is still null, a save that only appends goes
-  on, and a print or a comparison shows what could be read.
+  object, and a damaged file that could only be saved that way opens to be read and says so, so it
+  stays as it is. A reference to an object that is nowhere in the file is still null, also one whose
+  generation the file does not have; a save that only appends goes on; a print or a comparison shows
+  what could be read. An object stream that does not say what it holds does not say that an object is
+  missing, and an older revision of an object is no answer for the newest one.
 layer: gate
 tags: [data-safety]
 source:

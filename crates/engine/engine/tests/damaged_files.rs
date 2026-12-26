@@ -47,12 +47,27 @@ fn open(bytes: &Arc<Vec<u8>>) -> (Session, DocId) {
 fn an_edit_that_would_lose_an_unreadable_object_is_refused_with_its_number() {
     let bytes = file(&[(5, "<< /Token (kept) /Key <48ZZ> >>")], "6", false);
     let (mut session, id) = open(&bytes);
-    assert_eq!(session.get(id).unwrap().info.pages.len(), 1, "the document is shown");
+    let doc = session.get(id).unwrap();
+    assert_eq!(doc.info.pages.len(), 1, "the document is shown");
+    // Said when it opens: no edit of it could be saved, whichever it is.
+    let reason = doc.read_only_reason.clone().unwrap();
+    assert!(reason.starts_with("object 5 is in the file but could not be read"), "{reason}");
+    assert!(!doc.editable());
     let refused = session.apply(id, mark()).unwrap_err().to_string();
     assert!(refused.contains("object 5 is in the file but could not be read"), "{refused}");
     let doc = session.get(id).unwrap();
     assert!(!doc.dirty && doc.can_undo().is_none(), "nothing was changed");
     assert_eq!(session.save_bytes(id).unwrap(), bytes);
+    // Its pages can still be copied out: they do not use the object.
+    let copy = Document::open(session.extract(id, &[0]).unwrap()).unwrap();
+    assert_eq!(kition_pdf_organize::page_count(&copy).unwrap(), 1);
+
+    // An edit is appended to a file with an intact index, so there the object stays where it is.
+    let bytes = file(&[(5, "<< /Token (kept) /Key <48ZZ> >>")], "6", true);
+    let (mut session, id) = open(&bytes);
+    assert_eq!(session.get(id).unwrap().read_only_reason, None);
+    session.apply(id, mark()).unwrap();
+    assert!(session.save_bytes(id).unwrap().starts_with(&bytes));
 
     // The same file with the object readable takes the edit, and is saved with the object.
     let (mut session, id) = open(&file(&[(5, "<< /Token (kept) >>")], "6", false));
