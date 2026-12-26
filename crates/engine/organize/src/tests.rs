@@ -1813,3 +1813,109 @@ fn a_repeated_widget_joins_an_indirect_kids_array() {
     let kids = out.resolve(field.get(b"Kids").unwrap()).as_array().cloned().unwrap();
     assert_eq!(kids.len(), 3, "both original widgets and the repeat's own: {kids:?}");
 }
+
+// ── objects that cannot be read ─────────────────────────────────────────────────────────
+
+/// `doc` with object `num`, a dictionary or a stream, written so that it cannot be read: its `<<`
+/// is a hexadecimal string with a letter that is no digit. Every other byte stays.
+fn unreadable(doc: &Document, num: u32) -> Document {
+    let mut bytes = doc.bytes().to_vec();
+    let header = format!("\n{num} 0 obj\n<");
+    let at = bytes.windows(header.len()).position(|w| w == header.as_bytes()).unwrap() + header.len();
+    bytes[at] = b'Z';
+    open(bytes)
+}
+
+/// The object that could not be read and stopped `result`; `None` when nothing did.
+fn stopped_by<T>(result: Result<T, OrganizeError>) -> Option<u32> {
+    let error = result.err()?;
+    match &error {
+        OrganizeError::Cos(kition_pdf_cos::CosError::UnreadableObject { num, .. })
+        | OrganizeError::Source { error: kition_pdf_cos::CosError::UnreadableObject { num, .. }, .. } => Some(*num),
+        _ => panic!("{error}"),
+    }
+}
+
+#[test]
+fn copying_pages_stops_at_an_object_that_cannot_be_read() {
+    let c = |num| unreadable(&doc_c(), num);
+    // Extract: a page's content, its font, the destinations its link goes by, its layer, itself.
+    for (num, page) in [(5, 0), (7, 0), (9, 0), (6, 1), (8, 1), (4, 1)] {
+        assert_eq!(stopped_by(extract_pages(&c(num), &[page])), Some(num), "extracting page {page}");
+    }
+    // What the page does not use stands in nobody's way.
+    assert_eq!(stopped_by(extract_pages(&c(6), &[0])), None);
+    assert_eq!(stopped_by(split(&c(6), &SplitBy::PageCount(1))), Some(6));
+    // Combine: also a bookmark, the attachments' names, a file attached and its data; the error
+    // says which file.
+    for num in [6, 11, 13, 14, 15] {
+        let broken = c(num);
+        assert_eq!(stopped_by(combine(&[("A", &doc_a()), ("C", &broken)])), Some(num));
+        let error = combine_grouped(&[(0, "A", &doc_a(), None), (1, "C", &broken, None)]).unwrap_err().to_string();
+        assert!(error.starts_with(&format!("C: object {num} is in the file but could not be read")), "{error}");
+    }
+    // Insert from a file, Duplicate, and a page as a background.
+    assert_eq!(stopped_by(import_pages(&mut doc_a(), &c(5), &[0], 1)), Some(5));
+    assert_eq!(stopped_by(duplicate_pages(&mut unreadable(&doc_a(), 6), &[0])), Some(6));
+    assert_eq!(stopped_by(page_as_form(&mut doc_a(), &c(5), 0)), Some(5));
+    // The profile of a print standard, and page labels.
+    assert_eq!(stopped_by(extract_pages(&unreadable(&doc_x4("FOGRA39", "profile"), 8), &[0])), Some(8));
+    let labelled = build(
+        &[
+            "<< /Type /Catalog /Pages 2 0 R /PageLabels 4 0 R >>".into(),
+            "<< /Type /Pages /Kids [3 0 R] /Count 1 /MediaBox [0 0 9 9] >>".into(),
+            "<< /Type /Page /Parent 2 0 R >>".into(),
+            "<< /Nums [0 << /P (A) >>] >>".into(),
+        ],
+        "/Root 1 0 R",
+    );
+    assert_eq!(stopped_by(extract_pages(&open(labelled.clone()), &[0])), None);
+    assert_eq!(stopped_by(extract_pages(&unreadable(&open(labelled), 4), &[0])), Some(4));
+}
+
+#[test]
+fn a_page_tree_with_a_part_that_cannot_be_read_is_not_written_anew() {
+    let kids = |kids: &str| {
+        let pages = "<< /Type /Pages /Kids 4 0 R /Count 1 /MediaBox [0 0 9 9] >>";
+        open(build(&["<< /Type /Catalog /Pages 2 0 R >>".into(), pages.into(), "<< /Type /Page /Parent 2 0 R >>".into(), kids.into()], "/Root 1 0 R"))
+    };
+    assert_eq!(page_count(&kids("[3 0 R]")), Ok(1));
+    type Edit = fn(&mut Document) -> Result<(), OrganizeError>;
+    let edits: [(&str, Edit); 8] = [
+        ("insert a blank page", |doc| insert_blank_page(doc, 0, 9.0, 9.0).map(drop)),
+        ("insert from a file", |doc| import_pages(doc, &doc_b(), &[0], 0).map(drop)),
+        ("duplicate", |doc| duplicate_pages(doc, &[0])),
+        ("move", |doc| move_pages(doc, &[0], 0)),
+        ("delete", |doc| delete_pages(doc, &[0])),
+        ("rotate", |doc| rotate_pages(doc, &[0], 90)),
+        ("crop", |doc| set_page_box(doc, &[0], PageBox::Crop, BoxSpec::Rect([1.0, 1.0, 8.0, 8.0]))),
+        ("extract", |doc| extract_pages(doc, &[0]).map(drop)),
+    ];
+    // A page of the nested tree, the node that holds two of its pages, and a list of pages.
+    let trees = [(5, unreadable(&open(fixture()), 5), 2), (3, unreadable(&open(fixture()), 3), 1), (4, kids("[3 0 R <48ZZ>]"), 0)];
+    for (num, tree, shown) in trees {
+        assert_eq!(page_count(&tree), Ok(shown), "the pages there are, are shown");
+        for (what, edit) in &edits {
+            let mut doc = tree.clone();
+            // Nothing can be asked of a page of a document that shows none.
+            if shown > 0 || what.contains("insert") {
+                assert_eq!(stopped_by(edit(&mut doc)), Some(num), "{what}, object {num}");
+                assert!(!doc.is_modified(), "{what}, object {num}");
+            }
+        }
+    }
+}
+
+#[test]
+fn a_form_that_cannot_be_read_is_not_replaced_by_the_fields_of_new_pages() {
+    let bodies = [
+        "<< /Type /Catalog /Pages 2 0 R /AcroForm 4 0 R >>".to_string(),
+        "<< /Type /Pages /Kids [3 0 R] /Count 1 /MediaBox [0 0 9 9] >>".into(),
+        "<< /Type /Page /Parent 2 0 R >>".into(),
+        "<< /Fields [] /NeedAppearances true >>".into(),
+    ];
+    let doc = open(build(&bodies, "/Root 1 0 R"));
+    // Page A2 has a text field.
+    assert_eq!(stopped_by(import_pages(&mut doc.clone(), &doc_a(), &[1], 1)), None);
+    assert_eq!(stopped_by(import_pages(&mut unreadable(&doc, 4), &doc_a(), &[1], 1)), Some(4));
+}

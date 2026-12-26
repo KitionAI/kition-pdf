@@ -130,12 +130,12 @@ pub fn page_label_ranges(doc: &Document) -> Vec<LabelRange> {
 fn with_label_object<T>(doc: &Document, object: &Object, f: impl FnOnce(&Object) -> Result<T, OrganizeError>) -> Result<T, OrganizeError> {
     let Object::Ref(r) = object else { return f(object) };
     let mut seen = HashSet::from([*r]);
-    let mut object = doc.get(*r);
+    let mut object = doc.read(*r)?;
     while let Object::Ref(r) = object.as_ref() {
         if seen.len() >= MAX_LABEL_TREE_DEPTH || !seen.insert(*r) {
             return Err(invalid_label("a number tree reference is cyclic or too deeply nested"));
         }
-        object = doc.get(*r);
+        object = doc.read(*r)?;
     }
     f(&object)
 }
@@ -407,6 +407,15 @@ pub(crate) fn are_positions(labels: &[Label]) -> bool {
 /// where each page is, or cannot be read (such a tree stays as it is).
 pub(crate) fn carried(doc: &Document, pages: usize) -> Option<Vec<Label>> {
     labels(doc, pages).ok().filter(|labels| !are_positions(labels))
+}
+
+/// The labels of a document pages are copied from: none when its tree is past the limits, and the
+/// error of one that cannot be read, which the copy would lose.
+pub(crate) fn of_source(doc: &Document, pages: usize) -> Result<Vec<Label>, OrganizeError> {
+    match labels(doc, pages) {
+        Err(OrganizeError::Invalid(_)) => Ok(Vec::new()),
+        read => read,
+    }
 }
 
 /// Gives the pages of `doc`, in order, `labels`. Labels past the limits a tree is held to leave the

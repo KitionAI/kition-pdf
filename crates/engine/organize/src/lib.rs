@@ -46,6 +46,9 @@ pub enum OrganizeError {
     Invalid(String),
     #[error("{0}")]
     Cos(#[from] kition_pdf_cos::CosError),
+    /// What stopped the copying of one of several documents.
+    #[error("{name}: {error}")]
+    Source { name: String, error: kition_pdf_cos::CosError },
 }
 
 const INHERITABLE: [&[u8]; 4] = [b"Resources", b"MediaBox", b"CropBox", b"Rotate"];
@@ -58,12 +61,26 @@ pub struct PageRef {
 
 fn pages_root(doc: &Document) -> Result<ObjRef, OrganizeError> {
     let root = doc.root().ok_or(OrganizeError::NoPageTree)?;
-    let catalog = doc.get(root);
+    let catalog = doc.read(root)?;
     catalog.as_dict().and_then(|d| d.reference(b"Pages")).ok_or(OrganizeError::NoPageTree)
 }
 
-/// All leaf pages in order, with their effective inherited attributes.
+/// All leaf pages in order, with their effective inherited attributes. A part of the tree that
+/// cannot be read is passed over: for showing the pages there are.
 fn walk(doc: &Document) -> Result<Vec<(ObjRef, Dict)>, OrganizeError> {
+    walk_reading(doc, &|o: &Object| Ok(doc.resolve(o)))
+}
+
+/// [`walk`] for an edit that writes the page tree anew or copies pages. A part of the tree that
+/// cannot be read is an error: its pages would be left out, and every page behind it has another
+/// number than the one it was asked for by.
+fn whole_tree(doc: &Document) -> Result<Vec<(ObjRef, Dict)>, OrganizeError> {
+    walk_reading(doc, &|o: &Object| doc.read_value(o))
+}
+
+type Reading<'a> = &'a dyn Fn(&Object) -> Result<std::sync::Arc<Object>, kition_pdf_cos::CosError>;
+
+fn walk_reading(doc: &Document, read: Reading<'_>) -> Result<Vec<(ObjRef, Dict)>, OrganizeError> {
     let root = pages_root(doc)?;
     let mut out = Vec::new();
     let mut seen = std::collections::HashSet::new();
@@ -73,7 +90,7 @@ fn walk(doc: &Document) -> Result<Vec<(ObjRef, Dict)>, OrganizeError> {
         if !seen.insert(node) || seen.len() > 1_000_000 {
             continue; // cycles in broken trees
         }
-        let obj = doc.get(node);
+        let obj = read(&Object::Ref(node))?;
         let Some(d) = obj.as_dict() else { continue };
         let mut attrs = inherited.clone();
         for k in INHERITABLE {
@@ -83,7 +100,7 @@ fn walk(doc: &Document) -> Result<Vec<(ObjRef, Dict)>, OrganizeError> {
         }
         let is_pages = d.name(b"Type") == Some(b"Pages") || (d.contains(b"Kids") && d.name(b"Type") != Some(b"Page"));
         if is_pages {
-            let kids = d.get(b"Kids").map(|k| doc.resolve(k)).and_then(|k| k.as_array().cloned()).unwrap_or_default();
+            let kids = d.get(b"Kids").map(read).transpose()?.and_then(|k| k.as_array().cloned()).unwrap_or_default();
             for k in kids.iter().rev() {
                 if let Some(r) = k.as_ref() {
                     stack.push((r, attrs.clone()));
@@ -152,7 +169,7 @@ pub fn rotate_pages(doc: &mut Document, indices: &[usize], degrees: i64) -> Resu
     if degrees % 90 != 0 {
         return Err(OrganizeError::Invalid("rotation must be a multiple of 90 degrees".into()));
     }
-    let all = walk(doc)?;
+    let all = whole_tree(doc)?;
     check(indices, all.len())?;
     let delta = (degrees / 90) * 90;
     for &i in indices {
@@ -166,7 +183,7 @@ pub fn rotate_pages(doc: &mut Document, indices: &[usize], degrees: i64) -> Resu
 
 /// Delete pages. Refuses to delete every page. The others keep their labels.
 pub fn delete_pages(doc: &mut Document, indices: &[usize]) -> Result<(), OrganizeError> {
-    let all = walk(doc)?;
+    let all = whole_tree(doc)?;
     check(indices, all.len())?;
     let keep: Vec<(ObjRef, Dict)> = all.iter().enumerate().filter(|(i, _)| !indices.contains(i)).map(|(_, p)| p.clone()).collect();
     if keep.is_empty() {
@@ -420,7 +437,7 @@ fn drop_widgets(doc: &mut Document, mut widgets: Vec<ObjRef>) -> Result<(), Orga
 /// Move the pages at `indices` (kept in their relative order) so they start at position `to`
 /// in the resulting document. Every page keeps its label.
 pub fn move_pages(doc: &mut Document, indices: &[usize], to: usize) -> Result<(), OrganizeError> {
-    let all = walk(doc)?;
+    let all = whole_tree(doc)?;
     check(indices, all.len())?;
     let mut sorted = indices.to_vec();
     sorted.sort_unstable();
@@ -465,7 +482,7 @@ pub fn replace_pages(doc: &mut Document, targets: &[usize], src: &Document, src_
         return Err(OrganizeError::Invalid(format!("{} pages can't replace {}", src_pages.len(), targets.len())));
     }
     let imported = import::import_unlabelled(doc, src, src_pages, n)?;
-    let all = walk(doc)?;
+    let all = whole_tree(doc)?;
     const SHOWN: [&[u8]; 8] = [b"Contents", b"Resources", b"MediaBox", b"CropBox", b"BleedBox", b"TrimBox", b"ArtBox", b"Rotate"];
     for (t, new) in targets.iter().zip(&imported) {
         // The imported page with its inherited attributes resolved.
@@ -490,7 +507,7 @@ pub fn replace_pages(doc: &mut Document, targets: &[usize], src: &Document, src_
 /// Insert a blank page of `width × height` points at position `at` (0 = before the first page). It
 /// has no label, and the others keep theirs.
 pub fn insert_blank_page(doc: &mut Document, at: usize, width: f64, height: f64) -> Result<ObjRef, OrganizeError> {
-    let mut all = walk(doc)?;
+    let mut all = whole_tree(doc)?;
     let root = pages_root(doc)?;
     let mut page = Dict::new();
     page.set(b"Type".to_vec(), Object::name("Page"));

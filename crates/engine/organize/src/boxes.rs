@@ -6,7 +6,7 @@
 
 use kition_pdf_cos::{Document, Object};
 
-use crate::{OrganizeError, check, walk};
+use crate::{OrganizeError, check, walk, whole_tree};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum PageBox {
@@ -80,7 +80,7 @@ pub fn page_boxes(doc: &Document) -> Result<Vec<[[f64; 4]; 5]>, OrganizeError> {
 
 /// Set a box on `pages` (0-based). Margins apply to each page's own media box.
 pub fn set_page_box(doc: &mut Document, pages: &[usize], which: PageBox, spec: BoxSpec) -> Result<(), OrganizeError> {
-    let all = walk(doc)?;
+    let all = whole_tree(doc)?;
     check(pages, all.len())?;
     let boxes = page_boxes(doc)?;
     let bad = |m: &str| OrganizeError::InvalidBox(m.to_string());

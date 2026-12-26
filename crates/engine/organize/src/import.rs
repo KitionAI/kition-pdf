@@ -18,13 +18,17 @@
 //!   `/OCProperties`, keeping their default on/off state;
 //! - a page keeps the label it has in its document, when that or the destination labels its pages
 //!   otherwise than 1, 2, 3 ….
+//!
+//! What the source holds and nothing here can read stops the copy with an error that names it: the
+//! new document would be without it, and nobody would know. A reference to nothing stays one.
 
 use std::collections::HashMap;
+use std::sync::Arc;
 
-use kition_pdf_cos::{Dict, Document, ObjRef, Object};
+use kition_pdf_cos::{CosError, Dict, Document, ObjRef, Object};
 
 use crate::labels::{self, Label};
-use crate::{INHERITABLE, OrganizeError, page_count, pages_root, rebuild, walk};
+use crate::{INHERITABLE, OrganizeError, page_count, pages_root, rebuild, whole_tree};
 
 /// Keys that must not be followed when copying: they point back up or across the source
 /// document, and following them would drag in unrelated objects.
@@ -46,37 +50,37 @@ struct Copier<'a> {
 
 impl Copier<'_> {
     /// Copy an indirect object (once), returning its destination reference.
-    fn copy_ref(&mut self, dst: &mut Document, r: ObjRef) -> ObjRef {
+    fn copy_ref(&mut self, dst: &mut Document, r: ObjRef) -> Result<ObjRef, CosError> {
         if let Some(d) = self.map.get(&r) {
-            return *d;
+            return Ok(*d);
         }
         // Reserve the number first so cycles (field ↔ widget) terminate.
         let new = dst.add(Object::Null);
         self.map.insert(r, new);
-        let obj = self.src.get(r);
+        let obj = self.src.read(r)?;
         if obj.as_dict().is_some_and(|d| d.name(b"Type") == Some(b"OCG")) {
             self.ocgs.push((r, new));
         }
-        let copied = self.copy_value(dst, &obj, Some(new));
+        let copied = self.copy_value(dst, &obj, Some(new))?;
         dst.set(new, copied);
-        new
+        Ok(new)
     }
 
-    fn copy_value(&mut self, dst: &mut Document, o: &Object, this: Option<ObjRef>) -> Object {
-        match o {
-            Object::Ref(r) => Object::Ref(self.copy_ref(dst, *r)),
-            Object::Array(a) => Object::Array(a.iter().map(|x| self.copy_value(dst, x, None)).collect()),
-            Object::Dict(d) => Object::Dict(self.copy_dict(dst, d, this)),
+    fn copy_value(&mut self, dst: &mut Document, o: &Object, this: Option<ObjRef>) -> Result<Object, CosError> {
+        Ok(match o {
+            Object::Ref(r) => Object::Ref(self.copy_ref(dst, *r)?),
+            Object::Array(a) => Object::Array(a.iter().map(|x| self.copy_value(dst, x, None)).collect::<Result<_, _>>()?),
+            Object::Dict(d) => Object::Dict(self.copy_dict(dst, d, this)?),
             Object::Stream(s) => {
                 let mut s = s.clone();
-                s.dict = self.copy_dict(dst, &s.dict, None);
+                s.dict = self.copy_dict(dst, &s.dict, None)?;
                 Object::Stream(s)
             }
             other => other.clone(),
-        }
+        })
     }
 
-    fn copy_dict(&mut self, dst: &mut Document, d: &Dict, this: Option<ObjRef>) -> Dict {
+    fn copy_dict(&mut self, dst: &mut Document, d: &Dict, this: Option<ObjRef>) -> Result<Dict, CosError> {
         let is_annot = d.name(b"Type") == Some(b"Annot") || (d.contains(b"Subtype") && d.contains(b"Rect") && !d.contains(b"Type"));
         let is_field = d.contains(b"FT") || (d.contains(b"T") && d.contains(b"Kids"));
         let mut out = Dict::new();
@@ -89,7 +93,7 @@ impl Copier<'_> {
                 out.set(k.clone(), v.clone());
                 continue;
             }
-            out.set(k.clone(), self.copy_value(dst, v, None));
+            out.set(k.clone(), self.copy_value(dst, v, None)?);
         }
         if let Some(this) = this {
             if is_annot {
@@ -100,33 +104,29 @@ impl Copier<'_> {
                 self.fields.push(this);
             }
         }
-        out
+        Ok(out)
     }
 
     /// Map a source destination (explicit array or reference to one) to the destination
     /// document; `None` if it targets a page that was not copied.
-    fn map_dest(&self, dest: &Object) -> Option<Object> {
+    fn map_dest(&self, dest: &Object) -> Result<Option<Object>, CosError> {
         self.map_dest_depth(dest, 0)
     }
 
-    fn map_dest_depth(&self, dest: &Object, depth: u8) -> Option<Object> {
-        if depth > 4 {
-            return None;
-        }
-        match dest {
-            Object::Name(n) => self.map_dest_depth(&named_dest(self.src, n)?, depth + 1),
-            Object::String(s) => self.map_dest_depth(&named_dest(self.src, &s.bytes)?, depth + 1),
-            Object::Ref(_) => self.map_dest_depth(&self.src.resolve(dest), depth + 1),
-            Object::Dict(d) => self.map_dest_depth(d.get(b"D")?, depth + 1),
+    fn map_dest_depth(&self, dest: &Object, depth: u8) -> Result<Option<Object>, CosError> {
+        let next = match dest {
+            _ if depth > 4 => None,
+            Object::Name(n) => named_dest(self.src, n)?,
+            Object::String(s) => named_dest(self.src, &s.bytes)?,
+            Object::Ref(r) => Some(self.src.read(*r)?.as_ref().clone()),
+            Object::Dict(d) => d.get(b"D").cloned(),
             Object::Array(a) => {
-                let page = a.first()?.as_ref()?;
-                let new_page = *self.pages.get(&page)?;
-                let mut a = a.clone();
-                a[0] = Object::Ref(new_page);
-                Some(Object::Array(a))
+                let page = a.first().and_then(Object::as_ref).and_then(|page| self.pages.get(&page));
+                return Ok(page.map(|page| Object::Array(std::iter::once(Object::Ref(*page)).chain(a.iter().skip(1).cloned()).collect())));
             }
             _ => None,
-        }
+        };
+        next.map_or(Ok(None), |next| self.map_dest_depth(&next, depth + 1))
     }
 
     /// Rewrite `/P`, `/Dest` and GoTo actions on copied annotations.
@@ -139,8 +139,8 @@ impl Copier<'_> {
                 d.set(b"P".to_vec(), Object::Ref(*p));
             }
             if let Some(dest) = d.get(b"Dest").cloned() {
-                let resolved = self.src.resolve(&dest);
-                match self.map_dest(&resolved) {
+                let dest = self.src.read_value(&dest)?;
+                match self.map_dest(&dest)? {
                     Some(nd) => d.set(b"Dest".to_vec(), nd),
                     None => {
                         d.remove(b"Dest");
@@ -148,11 +148,12 @@ impl Copier<'_> {
                 }
             }
             if let Some(action) = d.get(b"A").cloned() {
-                let action = self.src.resolve(&action);
+                let action = self.src.read_value(&action)?;
                 if let Some(ad) = action.as_dict() {
                     if ad.name(b"S") == Some(b"GoTo") {
-                        let target = ad.get(b"D").map(|x| self.src.resolve(x));
-                        match target.and_then(|t| self.map_dest(&t)) {
+                        let target = ad.get(b"D").map(|x| self.src.read_value(x)).transpose()?;
+                        let target = target.map(|target| self.map_dest(&target)).transpose()?;
+                        match target.flatten() {
                             Some(nd) => {
                                 let mut na = Dict::new();
                                 na.set(b"S".to_vec(), Object::name("GoTo"));
@@ -173,7 +174,7 @@ impl Copier<'_> {
                             fields: Vec::new(),
                             ocgs: Vec::new(),
                         };
-                        let copied = c.copy_value(dst, &Object::Dict(ad.clone()), None);
+                        let copied = c.copy_value(dst, &Object::Dict(ad.clone()), None)?;
                         d.set(b"A".to_vec(), copied);
                     }
                 }
@@ -186,7 +187,7 @@ impl Copier<'_> {
 
 /// Copy `o` from `src` into `dst`, reusing the copies listed in `map` (source → destination), so
 /// an object the copied pages already brought along (an ICC profile) is not stored twice.
-pub(crate) fn copy_object(dst: &mut Document, src: &Document, o: &Object, map: HashMap<ObjRef, ObjRef>) -> Object {
+pub(crate) fn copy_object(dst: &mut Document, src: &Document, o: &Object, map: HashMap<ObjRef, ObjRef>) -> Result<Object, CosError> {
     let mut c = Copier { src, map, pages: HashMap::new(), annots: Vec::new(), fields: Vec::new(), ocgs: Vec::new() };
     c.copy_value(dst, o, None)
 }
@@ -198,7 +199,7 @@ pub(crate) fn copy_object(dst: &mut Document, src: &Document, o: &Object, map: H
 /// shared rather than stored twice (see `dedupe`).
 pub fn import_pages(dst: &mut Document, src: &Document, src_pages: &[usize], at: usize) -> Result<Vec<ObjRef>, OrganizeError> {
     let ours = labels::labels(dst, page_count(dst)?);
-    let theirs = labels::labels(src, page_count(src)?).unwrap_or_default();
+    let theirs = labels::of_source(src, page_count(src)?)?;
     let pages = import_unlabelled(dst, src, src_pages, at)?;
     if let Ok(mut ours) = ours
         && !(labels::are_positions(&ours) && labels::are_positions(&theirs))
@@ -236,11 +237,11 @@ struct Imported {
 
 /// `import_pages`, also returning what was copied from where.
 fn import_pages_mapped(dst: &mut Document, src: &Document, src_pages: &[usize], at: usize) -> Result<Imported, OrganizeError> {
-    let source = walk(src)?;
+    let source = whole_tree(src)?;
     if let Some(bad) = src_pages.iter().find(|i| **i >= source.len()) {
         return Err(OrganizeError::NoSuchPage(*bad));
     }
-    let mut existing = walk(dst)?;
+    let mut existing = whole_tree(dst)?;
     let root = pages_root(dst)?;
     let mut copier = Copier { src, map: HashMap::new(), pages: HashMap::new(), annots: Vec::new(), fields: Vec::new(), ocgs: Vec::new() };
     // Allocate every destination page first, so destinations between copied pages resolve.
@@ -273,28 +274,28 @@ fn import_pages_mapped(dst: &mut Document, src: &Document, src_pages: &[usize], 
             fields: Vec::new(),
             ocgs: Vec::new(),
         });
-        let src_dict = src.get(page).as_dict().cloned().unwrap_or_default();
+        let src_dict = src.read(page)?.as_dict().cloned().unwrap_or_default();
         let mut d = Dict::new();
         for (k, v) in src_dict.iter() {
             if SKIP_ON_PAGE.contains(&k.as_slice()) {
                 continue;
             }
             if k.as_slice() == b"Annots" {
-                let list = src.resolve(v).as_array().cloned().unwrap_or_default();
+                let list = src.read_value(v)?.as_array().cloned().unwrap_or_default();
                 let mut out = Vec::new();
                 for a in list {
                     // On a repeated page a form field's widget becomes one more widget of the
                     // same field (copied already with the page's first copy): one field, one
                     // value, shown on both pages. Copying the field again would make two fields
                     // of one name, filled in separately.
-                    let resolved = src.resolve(&a);
+                    let resolved = src.read_value(&a)?;
                     let field = resolved.as_dict().filter(|d| d.name(b"Subtype") == Some(b"Widget")).and_then(|d| d.reference(b"Parent"));
                     if repeat
                         && let Some(parent) = field
                         && let Some(copied) = copier.map.get(&parent).copied()
                     {
                         let r = dst.add(Object::Null);
-                        let c = copier.copy_value(dst, &resolved, Some(r));
+                        let c = copier.copy_value(dst, &resolved, Some(r))?;
                         dst.set(r, c);
                         // `/Kids` may be an array object of its own: add to it there, so the
                         // field keeps its other widgets.
@@ -321,10 +322,10 @@ fn import_pages_mapped(dst: &mut Document, src: &Document, src_pages: &[usize], 
                     // Direct (inline) annotation dictionaries become indirect objects, so every
                     // copied annotation can be fixed up the same way.
                     let r = match a {
-                        Object::Ref(r) => annots.copy_ref(dst, r),
+                        Object::Ref(r) => annots.copy_ref(dst, r)?,
                         Object::Dict(_) => {
                             let r = dst.add(Object::Null);
-                            let c = annots.copy_value(dst, &a, Some(r));
+                            let c = annots.copy_value(dst, &a, Some(r))?;
                             dst.set(r, c);
                             r
                         }
@@ -336,13 +337,13 @@ fn import_pages_mapped(dst: &mut Document, src: &Document, src_pages: &[usize], 
                 d.set(b"Annots".to_vec(), Object::Array(out));
                 continue;
             }
-            d.set(k.clone(), copier.copy_value(dst, v, None));
+            d.set(k.clone(), copier.copy_value(dst, v, None)?);
         }
         for k in INHERITABLE {
             if !d.contains(k)
                 && let Some(v) = inherited.get(k)
             {
-                let v = copier.copy_value(dst, v, None);
+                let v = copier.copy_value(dst, v, None)?;
                 d.set(k.to_vec(), v);
             }
         }
@@ -368,57 +369,71 @@ fn import_pages_mapped(dst: &mut Document, src: &Document, src_pages: &[usize], 
     Ok(Imported { pages: new_pages, page_map: copier.pages, objects: copier.map })
 }
 
-/// Look up a named destination in the source (`/Dests` dictionary or `/Names /Dests` tree).
-fn named_dest(src: &Document, name: &[u8]) -> Option<Object> {
-    let catalog = src.get(src.root()?).as_dict().cloned()?;
-    if let Some(dests) = catalog.get(b"Dests").map(|d| src.resolve(d))
-        && let Some(v) = dests.as_dict().and_then(|d| d.get(name))
-    {
-        return Some(src.resolve(v).as_ref().clone());
-    }
-    let names = src.resolve(catalog.get(b"Names")?);
-    let tree = names.as_dict()?.get(b"Dests")?.clone();
-    name_tree_lookup(src, &tree, name, 0)
+/// A dictionary's entry `key`, followed if it is a reference.
+fn entry(src: &Document, d: Option<&Dict>, key: &[u8]) -> Result<Option<Arc<Object>>, CosError> {
+    d.and_then(|d| d.get(key)).map(|v| src.read_value(v)).transpose()
 }
 
-fn name_tree_lookup(src: &Document, node: &Object, key: &[u8], depth: u8) -> Option<Object> {
-    if depth > 32 {
-        return None;
+/// The source's catalog.
+fn catalog(src: &Document) -> Result<Option<Dict>, CosError> {
+    Ok(src.root().map(|r| src.read(r)).transpose()?.and_then(|c| c.as_dict().cloned()))
+}
+
+/// Look up a named destination in the source (`/Dests` dictionary or `/Names /Dests` tree).
+fn named_dest(src: &Document, name: &[u8]) -> Result<Option<Object>, CosError> {
+    let catalog = catalog(src)?;
+    let dests = entry(src, catalog.as_ref(), b"Dests")?;
+    if let Some(v) = entry(src, dests.as_ref().and_then(|d| d.as_dict()), name)? {
+        return Ok(Some(v.as_ref().clone()));
     }
-    let node = src.resolve(node);
-    let d = node.as_dict()?;
-    if let Some(names) = d.get(b"Names").map(|n| src.resolve(n)).and_then(|n| n.as_array().cloned()) {
+    let names = entry(src, catalog.as_ref(), b"Names")?;
+    match names.as_ref().and_then(|n| n.as_dict()).and_then(|n| n.get(b"Dests")) {
+        Some(tree) => name_tree_lookup(src, tree, name, 0),
+        None => Ok(None),
+    }
+}
+
+fn name_tree_lookup(src: &Document, node: &Object, key: &[u8], depth: u8) -> Result<Option<Object>, CosError> {
+    if depth > 32 {
+        return Ok(None);
+    }
+    let node = src.read_value(node)?;
+    if let Some(names) = entry(src, node.as_dict(), b"Names")?.and_then(|n| n.as_array().cloned()) {
         for pair in names.chunks(2) {
             if let [k, v] = pair
-                && src.resolve(k).as_string().is_some_and(|s| s.bytes == key)
+                && src.read_value(k)?.as_string().is_some_and(|s| s.bytes == key)
             {
-                return Some(src.resolve(v).as_ref().clone());
+                return Ok(Some(src.read_value(v)?.as_ref().clone()));
             }
         }
     }
-    let kids = d.get(b"Kids").map(|k| src.resolve(k)).and_then(|k| k.as_array().cloned()).unwrap_or_default();
-    kids.iter().find_map(|k| name_tree_lookup(src, k, key, depth + 1))
+    for kid in entry(src, node.as_dict(), b"Kids")?.and_then(|k| k.as_array().cloned()).unwrap_or_default() {
+        if let Some(found) = name_tree_lookup(src, &kid, key, depth + 1)? {
+            return Ok(Some(found));
+        }
+    }
+    Ok(None)
 }
 
 /// All (key, value) pairs of a name tree, in order.
-fn name_tree_entries(src: &Document, node: &Object, depth: u8, out: &mut Vec<(Vec<u8>, Object)>) {
+fn name_tree_entries(src: &Document, node: &Object, depth: u8, out: &mut Vec<(Vec<u8>, Object)>) -> Result<(), CosError> {
     if depth > 32 {
-        return;
+        return Ok(());
     }
-    let node = src.resolve(node);
-    let Some(d) = node.as_dict() else { return };
-    if let Some(names) = d.get(b"Names").map(|n| src.resolve(n)).and_then(|n| n.as_array().cloned()) {
+    let node = src.read_value(node)?;
+    if let Some(names) = entry(src, node.as_dict(), b"Names")?.and_then(|n| n.as_array().cloned()) {
         for pair in names.chunks(2) {
             if let [k, v] = pair
-                && let Some(k) = src.resolve(k).as_string()
+                && let Some(k) = src.read_value(k)?.as_string()
             {
                 out.push((k.bytes.clone(), v.clone()));
             }
         }
     }
-    for k in d.get(b"Kids").map(|k| src.resolve(k)).and_then(|k| k.as_array().cloned()).unwrap_or_default() {
-        name_tree_entries(src, &k, depth + 1, out);
+    for kid in entry(src, node.as_dict(), b"Kids")?.and_then(|k| k.as_array().cloned()).unwrap_or_default() {
+        name_tree_entries(src, &kid, depth + 1, out)?;
     }
+    Ok(())
 }
 
 /// Register copied optional content groups in the destination's `/OCProperties`, keeping each
@@ -427,25 +442,22 @@ fn register_layers(dst: &mut Document, src: &Document, ocgs: &[(ObjRef, ObjRef)]
     if ocgs.is_empty() {
         return Ok(());
     }
-    let src_off: Vec<Object> = src
-        .root()
-        .and_then(|r| src.get(r).as_dict().cloned())
-        .and_then(|c| c.get(b"OCProperties").map(|o| src.resolve(o)))
-        .and_then(|o| o.as_dict().and_then(|d| d.get(b"D")).map(|d| src.resolve(d)))
-        .and_then(|d| d.as_dict().and_then(|d| d.get(b"OFF")).map(|o| src.resolve(o)))
-        .and_then(|o| o.as_array().cloned())
-        .unwrap_or_default();
+    let properties = entry(src, catalog(src)?.as_ref(), b"OCProperties")?;
+    let config = entry(src, properties.as_ref().and_then(|p| p.as_dict()), b"D")?;
+    let off = entry(src, config.as_ref().and_then(|d| d.as_dict()), b"OFF")?;
+    let src_off: Vec<Object> = off.and_then(|o| o.as_array().cloned()).unwrap_or_default();
     let root = dst.root().ok_or(OrganizeError::NoPageTree)?;
     let catalog = dst.get(root).as_dict().cloned().ok_or(OrganizeError::NoPageTree)?;
     let (props_ref, mut props) = match catalog.get(b"OCProperties") {
-        Some(Object::Ref(r)) => (Some(*r), dst.get(*r).as_dict().cloned().unwrap_or_default()),
+        Some(Object::Ref(r)) => (Some(*r), dst.read(*r)?.as_dict().cloned().unwrap_or_default()),
         Some(Object::Dict(d)) => (None, d.clone()),
         _ => (None, Dict::new()),
     };
-    let list = |d: &Dict, k: &[u8], doc: &Document| d.get(k).map(|v| doc.resolve(v)).and_then(|v| v.as_array().cloned()).unwrap_or_default();
-    let mut all = list(&props, b"OCGs", dst);
-    let mut config = props.get(b"D").map(|d| dst.resolve(d)).and_then(|d| d.as_dict().cloned()).unwrap_or_default();
-    let (mut on, mut off, mut order) = (list(&config, b"ON", dst), list(&config, b"OFF", dst), list(&config, b"Order", dst));
+    let list =
+        |d: &Dict, k: &[u8]| -> Result<Vec<Object>, CosError> { Ok(entry(dst, Some(d), k)?.and_then(|v| v.as_array().cloned()).unwrap_or_default()) };
+    let mut all = list(&props, b"OCGs")?;
+    let mut config = entry(dst, Some(&props), b"D")?.and_then(|d| d.as_dict().cloned()).unwrap_or_default();
+    let (mut on, mut off, mut order) = (list(&config, b"ON")?, list(&config, b"OFF")?, list(&config, b"Order")?);
     for (from, to) in ocgs {
         let r = Object::Ref(*to);
         if all.contains(&r) {
@@ -475,11 +487,11 @@ fn register_fields(dst: &mut Document, fields: &[ObjRef]) -> Result<(), Organize
     let root = dst.root().ok_or(OrganizeError::NoPageTree)?;
     let catalog = dst.get(root).as_dict().cloned().ok_or(OrganizeError::NoPageTree)?;
     let (form_ref, mut form) = match catalog.get(b"AcroForm") {
-        Some(Object::Ref(r)) => (Some(*r), dst.get(*r).as_dict().cloned().unwrap_or_default()),
+        Some(Object::Ref(r)) => (Some(*r), dst.read(*r)?.as_dict().cloned().unwrap_or_default()),
         Some(Object::Dict(d)) => (None, d.clone()),
         _ => (None, Dict::new()),
     };
-    let mut list = form.get(b"Fields").map(|f| dst.resolve(f)).and_then(|f| f.as_array().cloned()).unwrap_or_default();
+    let mut list = entry(dst, Some(&form), b"Fields")?.and_then(|f| f.as_array().cloned()).unwrap_or_default();
     for f in fields {
         if !list.contains(&Object::Ref(*f)) {
             list.push(Object::Ref(*f));
@@ -503,8 +515,12 @@ pub fn extract_pages(src: &Document, pages: &[usize]) -> Result<Document, Organi
     let mut out = Document::new_empty();
     // One source: nothing to deduplicate.
     let imported = import_pages_mapped(&mut out, src, pages, 0)?;
-    if let Some(labels) = labels::carried(src, page_count(src)?) {
+    let labels = labels::of_source(src, page_count(src)?)?;
+    if !labels::are_positions(&labels) {
         labels::put(&mut out, &chosen(&labels, pages))?;
+    }
+    if let Some(info) = src.trailer().get(b"Info") {
+        src.read_value(info)?;
     }
     for key in crate::INFO_KEYS {
         if let Some(v) = crate::info(src, key) {
@@ -563,9 +579,9 @@ struct Combined {
 }
 
 impl Combined {
-    /// Adds those of the pages `pages` of `src`. Labels that cannot be read are as none.
+    /// Adds those of the pages `pages` of `src`.
     fn add(&mut self, src: &Document, pages: &[usize]) -> Result<(), OrganizeError> {
-        let labels = labels::labels(src, page_count(src)?).unwrap_or_default();
+        let labels = labels::of_source(src, page_count(src)?)?;
         self.labelled |= !labels::are_positions(&labels);
         self.labels.extend(chosen(&labels, pages));
         Ok(())
@@ -609,12 +625,12 @@ pub fn combine_selected(sources: &[(&str, &Document, Option<&[usize]>)]) -> Resu
             None => (0..n).collect(),
         };
         let at = crate::page_count(&out)?;
-        let imported = import_pages_mapped(&mut out, src, &pages, at)?;
-        labels.add(src, &pages)?;
+        let imported = import_pages_mapped(&mut out, src, &pages, at).map_err(|e| of_file(title, e))?;
+        labels.add(src, &pages).map_err(|e| of_file(title, e))?;
         if let Some(first) = imported.pages.first() {
             marks.push((title.to_string(), *first, *src, imported.page_map));
         }
-        collect_attachments(&mut out, src, &mut attachments);
+        collect_attachments(&mut out, src, &mut attachments).map_err(|e| of_file(title, e.into()))?;
         let declared = crate::pdfx::PrintStandard::of(src);
         match &standard {
             None => standard = Some((declared, *src, imported.objects)),
@@ -682,12 +698,12 @@ pub fn combine_grouped(runs: &[Run<'_>]) -> Result<Document, OrganizeError> {
     let mut agreed = true;
     for (_, file) in &files {
         let at = crate::page_count(&out)?;
-        let imported = import_pages_mapped(&mut out, file.src, &file.pages, at)?;
+        let imported = import_pages_mapped(&mut out, file.src, &file.pages, at).map_err(|e| of_file(file.title, e))?;
         copies.push(imported.pages.clone());
         if let Some(first) = imported.pages.first() {
             marks.push((file.title.to_string(), *first, file.src, imported.page_map));
         }
-        collect_attachments(&mut out, file.src, &mut attachments);
+        collect_attachments(&mut out, file.src, &mut attachments).map_err(|e| of_file(file.title, e.into()))?;
         let declared = crate::pdfx::PrintStandard::of(file.src);
         match &standard {
             None => standard = Some((declared, file.src, imported.objects)),
@@ -701,7 +717,7 @@ pub fn combine_grouped(runs: &[Run<'_>]) -> Result<Document, OrganizeError> {
     for (file, start, len) in slices {
         let within = start..start.saturating_add(len);
         if let Some((_, file)) = files.get(file) {
-            labels.add(file.src, file.pages.get(within.clone()).unwrap_or_default())?;
+            labels.add(file.src, file.pages.get(within.clone()).unwrap_or_default()).map_err(|e| of_file(file.title, e))?;
         }
         let run = copies.get(file).and_then(|c| c.get(within)).unwrap_or_default();
         order.extend(run.iter().map(|r| (*r, Dict::new())));
@@ -718,23 +734,26 @@ pub fn combine_grouped(runs: &[Run<'_>]) -> Result<Document, OrganizeError> {
     Ok(out)
 }
 
+/// The error of copying the file `name` of several: which file it is, when something in it could not
+/// be read.
+fn of_file(name: &str, e: OrganizeError) -> OrganizeError {
+    match e {
+        OrganizeError::Cos(error) => OrganizeError::Source { name: name.to_string(), error },
+        other => other,
+    }
+}
+
 /// Copy a source's document-level attachments (`/Names /EmbeddedFiles`) into `dst`.
-fn collect_attachments(dst: &mut Document, src: &Document, out: &mut Vec<(Vec<u8>, Object)>) {
-    let Some(tree) = src
-        .root()
-        .and_then(|r| src.get(r).as_dict().cloned())
-        .and_then(|c| c.get(b"Names").map(|n| src.resolve(n)))
-        .and_then(|n| n.as_dict().and_then(|d| d.get(b"EmbeddedFiles").cloned()))
-    else {
-        return;
-    };
+fn collect_attachments(dst: &mut Document, src: &Document, out: &mut Vec<(Vec<u8>, Object)>) -> Result<(), CosError> {
+    let names = entry(src, catalog(src)?.as_ref(), b"Names")?;
+    let Some(tree) = names.as_ref().and_then(|n| n.as_dict()).and_then(|n| n.get(b"EmbeddedFiles")) else { return Ok(()) };
     let mut entries = Vec::new();
-    name_tree_entries(src, &tree, 0, &mut entries);
+    name_tree_entries(src, tree, 0, &mut entries)?;
     let mut copier = Copier { src, map: HashMap::new(), pages: HashMap::new(), annots: Vec::new(), fields: Vec::new(), ocgs: Vec::new() };
     for (k, v) in entries {
-        let v = copier.copy_value(dst, &v, None);
-        out.push((k, v));
+        out.push((k, copier.copy_value(dst, &v, None)?));
     }
+    Ok(())
 }
 
 /// Write attachments as a flat, sorted `/EmbeddedFiles` name tree; duplicate names get " (2)"…
@@ -794,14 +813,12 @@ fn add_outline(doc: &mut Document, marks: &[Mark<'_>]) -> Result<(), OrganizeErr
         if let Some(next) = items.get(i + 1) {
             d.set(b"Next".to_vec(), Object::Ref(*next));
         }
-        let first = src
-            .root()
-            .and_then(|r| src.get(r).as_dict().cloned())
-            .and_then(|c| c.get(b"Outlines").map(|o| src.resolve(o)))
-            .and_then(|o| o.as_dict().and_then(|d| d.reference(b"First")));
+        let read = |e: CosError| of_file(title, e.into());
+        let bookmarks = entry(src, catalog(src).map_err(read)?.as_ref(), b"Outlines").map_err(read)?;
+        let first = bookmarks.and_then(|o| o.as_dict().and_then(|d| d.reference(b"First")));
         let mapper = Copier { src, map: HashMap::new(), pages: page_map.clone(), annots: Vec::new(), fields: Vec::new(), ocgs: Vec::new() };
         let mut budget = 10_000usize;
-        if let Some((f, l, n)) = copy_outline_level(doc, &mapper, first, *r, 0, &mut budget) {
+        if let Some((f, l, n)) = copy_outline_level(doc, &mapper, first, *r, 0, &mut budget).map_err(read)? {
             d.set(b"First".to_vec(), Object::Ref(f));
             d.set(b"Last".to_vec(), Object::Ref(l));
             d.set(b"Count".to_vec(), Object::Int(-(n as i64))); // collapsed
@@ -831,9 +848,9 @@ fn copy_outline_level(
     parent: ObjRef,
     depth: u8,
     budget: &mut usize,
-) -> Option<(ObjRef, ObjRef, usize)> {
+) -> Result<Option<(ObjRef, ObjRef, usize)>, CosError> {
     if depth > 32 {
-        return None;
+        return Ok(None);
     }
     let mut seen = std::collections::HashSet::new();
     let mut made: Vec<ObjRef> = Vec::new();
@@ -844,32 +861,29 @@ fn copy_outline_level(
             break;
         }
         *budget -= 1;
-        let Some(item) = m.src.get(r).as_dict().cloned() else { break };
+        let Some(item) = m.src.read(r)?.as_dict().cloned() else { break };
         cur = item.reference(b"Next");
         let new = dst.add(Object::Null);
         let mut d = Dict::new();
-        if let Some(t) = item.get(b"Title").map(|t| m.src.resolve(t)) {
-            d.set(b"Title".to_vec(), t.as_ref().clone());
-        }
-        for k in [&b"C"[..], b"F"] {
-            if let Some(v) = item.get(k) {
-                d.set(k.to_vec(), m.src.resolve(v).as_ref().clone());
+        for k in [&b"Title"[..], b"C", b"F"] {
+            if let Some(v) = entry(m.src, Some(&item), k)? {
+                d.set(k.to_vec(), v.as_ref().clone());
             }
         }
-        let target = item.get(b"Dest").cloned().or_else(|| {
-            let a = m.src.resolve(item.get(b"A")?);
-            let a = a.as_dict()?;
-            (a.name(b"S") == Some(b"GoTo")).then(|| a.get(b"D").cloned()).flatten()
-        });
-        if let Some(dest) = target.and_then(|t| m.map_dest(&t)) {
+        let target = match item.get(b"Dest") {
+            Some(dest) => Some(dest.clone()),
+            None => entry(m.src, Some(&item), b"A")?
+                .and_then(|a| a.as_dict().filter(|a| a.name(b"S") == Some(b"GoTo")).and_then(|a| a.get(b"D").cloned())),
+        };
+        if let Some(dest) = target.map(|t| m.map_dest(&t)).transpose()?.flatten() {
             d.set(b"Dest".to_vec(), dest);
         }
         d.set(b"Parent".to_vec(), Object::Ref(parent));
         if let Some(prev) = made.last() {
             d.set(b"Prev".to_vec(), Object::Ref(*prev));
-            dst.update_dict(*prev, |p| p.set(b"Next".to_vec(), Object::Ref(new))).ok()?;
+            dst.update_dict(*prev, |p| p.set(b"Next".to_vec(), Object::Ref(new)))?;
         }
-        if let Some((f, l, n)) = copy_outline_level(dst, m, item.reference(b"First"), new, depth + 1, budget) {
+        if let Some((f, l, n)) = copy_outline_level(dst, m, item.reference(b"First"), new, depth + 1, budget)? {
             d.set(b"First".to_vec(), Object::Ref(f));
             d.set(b"Last".to_vec(), Object::Ref(l));
             // Keep the source's open/closed state.
@@ -880,7 +894,7 @@ fn copy_outline_level(
         made.push(new);
         total += 1;
     }
-    Some((*made.first()?, *made.last()?, total))
+    Ok(made.first().zip(made.last()).map(|(first, last)| (*first, *last, total)))
 }
 
 /// Page `page` of `src` as a form XObject in `dst` (its content and resources, no annotations),
@@ -889,11 +903,11 @@ fn copy_outline_level(
 /// form and its displayed size in points.
 pub fn page_as_form(dst: &mut Document, src: &Document, page: usize) -> Result<(ObjRef, (f64, f64)), OrganizeError> {
     use kition_pdf_cos::Stream;
-    let all = walk(src)?;
-    // `walk` gives the inheritable attributes (resources, boxes, rotation); the content is
+    let all = whole_tree(src)?;
+    // The tree gives the inheritable attributes (resources, boxes, rotation); the content is
     // the page's own.
     let (pr, d) = all.get(page).cloned().ok_or(OrganizeError::NoSuchPage(page))?;
-    let own = src.get(pr).as_dict().cloned().unwrap_or_default();
+    let own = src.read(pr)?.as_dict().cloned().unwrap_or_default();
     let rect = |k: &[u8]| -> Option<[f64; 4]> {
         let a = src.resolve(d.get(k)?);
         let v: Vec<f64> = a.as_array()?.iter().filter_map(|x| src.resolve(x).as_f64()).collect();
@@ -905,19 +919,19 @@ pub fn page_as_form(dst: &mut Document, src: &Document, page: usize) -> Result<(
     // Content: the page's streams, decoded and joined.
     let mut content = Vec::new();
     if let Some(c) = own.get(b"Contents") {
-        let list = match &*src.resolve(c) {
+        let list = match &*src.read_value(c)? {
             Object::Array(a) => a.clone(),
             _ => vec![c.clone()],
         };
         for o in list {
-            if let Object::Stream(s) = &*src.resolve(&o) {
+            if let Object::Stream(s) = &*src.read_value(&o)? {
                 content.extend(s.decoded().map_err(|e| OrganizeError::Invalid(format!("page {} content: {e}", page + 1)))?);
                 content.push(b'\n');
             }
         }
     }
     let mut copier = Copier { src, map: HashMap::new(), pages: HashMap::new(), annots: Vec::new(), fields: Vec::new(), ocgs: Vec::new() };
-    let resources = d.get(b"Resources").map(|r| copier.copy_value(dst, r, None)).unwrap_or(Object::Dict(Dict::new()));
+    let resources = d.get(b"Resources").map(|r| copier.copy_value(dst, r, None)).transpose()?.unwrap_or(Object::Dict(Dict::new()));
     register_layers(dst, src, &copier.ocgs)?;
     let mut fd = Dict::new();
     fd.set(b"Type".to_vec(), Object::name("XObject"));

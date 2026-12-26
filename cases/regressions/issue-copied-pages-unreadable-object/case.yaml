@@ -1,0 +1,25 @@
+format: 1
+id: regressions/issue-copied-pages-unreadable-object
+feature: pdf.pages.organize
+intent: >-
+  Extracting, splitting, combining, inserting and duplicating pages copy the objects the pages use into
+  another file. One the source holds and the kit cannot read became null in the copy, so a page came out
+  blank and nothing was said; a page tree written anew left out a part of it that could not be read, with
+  its pages. The command stops now and names the object and, when files are combined, the file. An object
+  that is nowhere in the source is still null, and one the pages do not use stands in nobody's way.
+layer: gate
+tags: [data-safety]
+source:
+  kind: issue
+  from: code review before launch, 2026-12
+  license: owned
+input: []
+steps:
+  - cargo-test: { package: kition-pdf-organize, filter: copying_pages_stops_at_an_object_that_cannot_be_read }
+  - cargo-test: { package: kition-pdf-organize, filter: a_page_tree_with_a_part_that_cannot_be_read_is_not_written_anew }
+  - cargo-test: { package: kition-pdf-organize, filter: a_form_that_cannot_be_read_is_not_replaced_by_the_fields_of_new_pages }
+expected:
+  - actual: out:exit
+    compare: exit
+    value: 0
+since: "2026-12-26"
