@@ -5,8 +5,8 @@
 // Enter in the page field, Cmd+Z and PageDown work; a key that finds the body holding
 // the keyboard still works; the arrows, Space, PageDown, Home, End, Cmd+arrows scroll as a
 // reader's do; a page field that names no page shows the current one again;
-// Cmd+A selects every page's text and Cmd+C copies it with a ribbon button holding the keyboard
-//; with the find bar open an edit leaves the count and the view alone, Cmd+G steps,
+// Cmd+A selects every page's text and Cmd+C copies it with the pages or a ribbon button holding the
+// keyboard; with the find bar open an edit leaves the count and the view alone, Cmd+G steps,
 // Escape closes it wherever the keyboard is, and Cmd+F takes the selected text.
 // Prints PASS or FAIL per step.
 import { AURORA_PAGES, AURORA_PER_PAGE, PAGES } from './fixture.mjs'
@@ -184,11 +184,17 @@ try {
     const shown = await until(async () => (await kit.getByTestId('pdf-selection-highlight').count()) > 0, 80)
     const onPages = await frame().evaluate(() => new Set([...document.querySelectorAll('[data-testid="pdf-selection-highlight"]')].map((item) => item.getAttribute('data-page'))).size)
     await step('Cmd+A selects text', shown, `${onPages} pages highlighted in view`)
-    // The keyboard on a ribbon button, then Cmd+C: the selection is what is copied.
     await frame().evaluate(() => {
       window.__handCopied = null
       window.addEventListener('copy', (event) => { window.__handCopied = { text: event.clipboardData?.getData('text/plain') ?? '', prevented: event.defaultPrevented } })
     })
+    const onto = await focused()
+    await page.keyboard.press(`${mod}+c`)
+    await until(async () => (await frame().evaluate(() => window.__handCopied)) != null, 30)
+    const taken = await frame().evaluate(() => window.__handCopied)
+    await step('Cmd+C with the pages holding the keyboard copies the selection', onto === 'pages' && taken?.prevented === true && taken.text.includes('1.1 A quiet display'), `${onto}, ${JSON.stringify(taken?.text.slice(0, 60) ?? null)}`)
+    // The keyboard on a ribbon button, then Cmd+C: the selection is what is copied.
+    await frame().evaluate(() => { window.__handCopied = null })
     // A click on a side panel button takes the keyboard off the pages (to the button; in WebKit,
     // where a click focuses no button, to the editor's frame).
     await kit.getByTestId('pdf-panel-pages').click()

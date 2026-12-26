@@ -1,0 +1,28 @@
+format: 1
+id: regressions/issue-hand-copy-on-pages
+feature: pdf.editor.keyboard-and-view
+intent: >-
+  With text of a page selected and the keyboard on the pages, Ctrl+C copied nothing in WebKit on
+  Linux: it sends a page no copy event for the key when the browser itself has nothing selected, and
+  the editor asked for one only while the keyboard was off the pages. It asks wherever the keyboard
+  is but in a field.
+  web/tests/hand/keys.mjs selects all text and presses the key with the pages, then a button, holding
+  the keyboard.
+layer: gate
+dimension: function
+source:
+  kind: issue
+  from: the text selection test, run on GitHub in WebKit
+  license: owned
+input: []
+steps:
+  - exec:
+      cmd: [pnpm, --dir, web, exec, node, tests/hand/keys.mjs, webkit]
+expected:
+  - actual: out:exec
+    compare: exit
+    value: 0
+requires: [webkit]
+tags: [browser]
+timeout_s: 600
+since: "2026-12-26"

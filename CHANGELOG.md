@@ -20,6 +20,7 @@
 - The font SymbolMT, where the file does not hold it, is drawn with Symbol's signs. It was drawn as Latin letters.
 - An object of a damaged file that can't be read is no longer dropped without a word when the file is written anew. The edit is refused, naming the object, and the file stays as it is.
 - A PDF whose trailer counts more objects than a file can have takes comments without losing its own pages. A new object could take the place of the document's catalog or a page. A file that numbers its own objects that high opens read-only and says why.
+- Ctrl+C copies the selected text in a browser built on WebKit on Linux while the pages have the keyboard. Only the Copy button did.
 - `pdfa.verify` names a file whose first line no comment of binary bytes follows, which PDF/A asks for, and `pdfa.convert` writes such a file anew. It was called compliant.
 - Today's date in Fill & Sign and the date and time on a dynamic stamp are the person's own in the editor, in the browser's time zone. They were UTC, so in Shanghai the morning's date was yesterday's. A stamp an agent puts on without the editor says `UTC` after its time.
 

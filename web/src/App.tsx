@@ -1924,9 +1924,10 @@ export function App({ host, phrase }: { host: HostConnection; phrase: Phrases })
       chooseTool(key === 'v' ? 'select' : 'hand')
       return true
     }
-    // Copy with the keyboard off the pages (a button, the frame): some engines (WebKit on Linux)
-    // send no copy event there without a page selection, so the editor asks for one itself.
-    if (command && !event.altKey && !event.shiftKey && key === 'c' && selection.selected?.text && !(event.target instanceof Node && region.current?.contains(event.target))) {
+    // Copy, wherever the keyboard is but in a field (the pages, a button, the frame): some engines
+    // (WebKit on Linux) send no copy event for the key when the browser itself has nothing selected,
+    // so the editor asks for one.
+    if (command && !event.altKey && !event.shiftKey && key === 'c' && selection.selected?.text && !isTextControl(event.target)) {
       if (!document.execCommand('copy')) selection.copy()
       return true
     }

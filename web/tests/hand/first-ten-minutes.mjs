@@ -386,11 +386,8 @@ try {
     await check('the selection bar shows: Add comment, Highlight, Underline, Strikethrough, Copy', bar.every((count) => count === 1), bar.join(','))
     await act(() => page.keyboard.press(`${mod}+c`))
     await until(async () => (await lastCopy()) != null, 20)
-    let text = (await lastCopy())?.text ?? null
-    // WebKit on Linux sends the pages no copy event for Ctrl+C: read what a copy gives.
-    const sent = text != null
-    if (!sent) text = await copiedNow()
-    await check('Cmd+C copies the selected line', text === '1.7 A quiet display grows over the hills before the rays and the curtain.', `${JSON.stringify(text)}${sent ? '' : ' (no copy event for the key; read with one sent to the pages)'}`)
+    const text = (await lastCopy())?.text ?? null
+    await check('Cmd+C copies the selected line', text === '1.7 A quiet display grows over the hills before the rays and the curtain.', JSON.stringify(text))
   }, { note: 'Replace text is not on the bar (editing page text was cut)' })
 
   // 13. a word and a line.
@@ -416,7 +413,7 @@ try {
     await until(async () => (await highlights()) > 0, 80)
     await act(() => page.keyboard.press(`${mod}+c`))
     await until(async () => (await lastCopy()) != null, 20)
-    const text = (await lastCopy())?.text ?? (await copiedNow())
+    const text = (await lastCopy())?.text ?? ''
     await check('Cmd+A, Cmd+C copies every page\'s text', text.includes('Page 1 heading') && text.includes(`Page ${PAGES} heading`) && text.includes(`${PAGES - 1}.40 A quiet`), `${text.length} characters`)
     await press('Escape')
   }, { note: 'whole document up to 64 pages (the engine\'s text.select limit), the current page beyond' })
