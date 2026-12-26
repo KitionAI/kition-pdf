@@ -1,0 +1,24 @@
+format: 1
+id: regressions/issue-older-definition-in-damaged-file
+feature: pdf.document
+intent: >-
+  An object a file defines several times is the last one. Looked for because the index was wrong, its
+  header was not seen when a tab or a line break stood after the number, so an older revision took its
+  place; and in a file whose index was rebuilt an older definition won over a newer one in an object
+  stream, for the renderer and the editor alike.
+layer: gate
+tags: [data-safety]
+source:
+  kind: issue
+  from: code review before launch, 2026-12
+  license: owned
+input: []
+steps:
+  - cargo-test: { package: kition-pdf-cos, test: damaged, filter: a_header_is_found_whatever_white_space_is_in_it }
+  - cargo-test: { package: kition-pdf-cos, test: damaged, filter: the_last_definition_in_a_rebuilt_file_is_the_object }
+  - cargo-test: { package: kition-pdf-render, filter: a_rebuilt_index_takes_the_newest_definition }
+expected:
+  - actual: out:exit
+    compare: exit
+    value: 0
+since: "2026-12-26"

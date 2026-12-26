@@ -196,6 +196,53 @@ fn an_older_revision_does_not_stand_in_for_an_object_that_cannot_be_read() {
     }
 }
 
+/// Any white space parts the numbers of a header (ISO 32000-2 §7.2.3), also where the header is looked
+/// for because the index is off by some bytes.
+#[test]
+fn a_header_is_found_whatever_white_space_is_in_it() {
+    let old = file(&[CATALOG, PAGES, (4, "<< /Token (old) >>")], "/Size 5");
+    let newer = with_newer(&old, "<< /Token (new) >>", 4);
+    let at = newer.windows(7).rposition(|w| w == b"4 0 obj").unwrap();
+    for space in *b" \t\n\r\x0c\0" {
+        let mut bytes = newer.clone();
+        (bytes[at + 1], bytes[at + 3]) = (space, space);
+        let object = open(bytes).read(ObjRef::new(4, 0)).unwrap();
+        assert_eq!(token(&object), b"new", "{space:?}");
+    }
+    let mut bytes = with_newer(&old, "<< /Token (new) /Key <48ZZ> >>", 4);
+    bytes[at + 1] = b'\t';
+    assert!(matches!(open(bytes).read(ObjRef::new(4, 0)), Err(CosError::UnreadableObject { num: 4, .. })));
+}
+
+fn token(object: &Object) -> Vec<u8> {
+    object.as_dict().unwrap().get(b"Token").and_then(Object::as_string).unwrap().bytes.clone()
+}
+
+#[test]
+fn the_last_definition_in_a_rebuilt_file_is_the_object() {
+    let alone = |token: &str| format!("4 0 obj\n<< /Token {token} >>\nendobj\n");
+    let packed = |num: u32, token: &str| {
+        let member = format!("4 0 << /Token {token} >>");
+        format!("{num} 0 obj\n<< /Type /ObjStm /N 1 /First 4 /Length {} >>\nstream\n{member}\nendstream\nendobj\n", member.len())
+    };
+    let rebuilt = |older: String, newer: String| {
+        let head = format!("%PDF-1.7\n1 0 obj\n{}\nendobj\n2 0 obj\n{}\nendobj\n", CATALOG.1, PAGES.1);
+        let doc = open(format!("{head}{older}{newer}trailer\n<< /Root 1 0 R /Size 7 >>\nstartxref\n0\n%%EOF\n").into_bytes());
+        assert!(doc.revisions().is_empty(), "the file was rebuilt");
+        doc
+    };
+    for (what, older, newer) in [
+        ("in a stream, after one that is not", alone("(old)"), packed(3, "(new)")),
+        ("in no stream, after one that is", packed(3, "(old)"), alone("(new)")),
+        ("in a stream, after one in another", packed(5, "(old)"), packed(3, "(new)")),
+    ] {
+        assert_eq!(token(&rebuilt(older, newer).read(ObjRef::new(4, 0)).unwrap()), b"new", "{what}");
+    }
+    // One that cannot be read is not replaced by the older one here either.
+    let doc = rebuilt(alone("(old)"), packed(3, "<48ZZ>"));
+    assert!(matches!(doc.read(ObjRef::new(4, 0)), Err(CosError::UnreadableObject { num: 4, .. })));
+}
+
 const WORDS: &str = "(the word endstream is a part of this)";
 
 /// A file whose object 4 is a stream of [`WORDS`] and takes its length from object 6.

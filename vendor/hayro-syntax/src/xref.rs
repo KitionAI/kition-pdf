@@ -138,14 +138,10 @@ fn fallback_xref_map_inner<'a>(
                         {
                             for (idx, (obj_num, _)) in obj_stream.offsets.iter().enumerate() {
                                 let id = ObjectIdentifier::new(*obj_num as i32, 0);
-                                // If we already found an entry for that object number that was not
-                                // inside an object stream. Somewhat arbitrary and maybe
-                                // we can do better, but that seems to work for the current
-                                // set of tests.
-                                if xref_map
-                                    .get(&id)
-                                    .is_none_or(|e| !matches!(e, &EntryType::Normal(_)))
-                                {
+                                // Kition PDF patch: the last definition in the file is the newest
+                                // one, also where it is inside an object stream and an older one is
+                                // not (the object stream itself is never one of its own objects).
+                                if id.obj_number != last_obj_num.obj_number {
                                     xref_map.insert(
                                         id,
                                         EntryType::ObjStream(

@@ -2383,6 +2383,21 @@ trailer << /Root 1 0 R >>
             assert_eq!(pdf.pages()[0].page_stream().map(|s| s.trim_ascii_end()), Some(b"0 0 9 9 re f".as_slice()), "{damaged}");
         }
     }
+
+    #[test]
+    fn a_rebuilt_index_takes_the_newest_definition() {
+        let page = |width: u32| format!("<< /Type /Page /Parent 2 0 R /MediaBox [0 0 {width} 100] >>");
+        let alone = format!("3 0 obj\n{}\nendobj\n", page(100));
+        let member = format!("3 0 {}", page(200));
+        let packed = format!("4 0 obj\n<< /Type /ObjStm /N 1 /First 4 /Length {} >>\nstream\n{member}\nendstream\nendobj\n", member.len());
+        for (first, then, width) in [(&alone, &packed, 200.0), (&packed, &alone, 100.0)] {
+            let bytes = format!(
+                "%PDF-1.7\n1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n2 0 obj\n<< /Type /Pages /Kids [3 0 R] /Count 1 >>\nendobj\n\
+                 {first}{then}trailer\n<< /Root 1 0 R >>\nstartxref\n0\n%%EOF\n"
+            );
+            assert_eq!(widths(bytes.into_bytes()), [width]);
+        }
+    }
 }
 
 /// "1.7" from the parser's version name ("Pdf17", "V1_7", …).

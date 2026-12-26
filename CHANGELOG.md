@@ -25,6 +25,7 @@
 - A file with a damaged page opens read-only and says which object of the file can't be read. A comment, an edit, a signature or a redaction could land on the page after the one it was made on. A file whose list of pages names a page twice opens read-only for the same reason.
 - The pages after a damaged one are shown, as is the rest of a page after a part of it that can't be read. They were missing, and a file whose first page was damaged could not be opened.
 - A page whose content may be longer than could be read, because the file's note of its length is damaged, is shown, and changing or redacting it is refused. What was not read was dropped without a word.
+- In a damaged file the newest version of an object is the one that is shown and saved. An older one could take its place.
 - A PDF whose trailer counts more objects than a file can have takes comments without losing its own pages. A new object could take the place of the document's catalog or a page. A file that numbers its own objects that high opens read-only and says why.
 - Ctrl+C copies the selected text in a browser built on WebKit on Linux while the pages have the keyboard. Only the Copy button did.
 - `pdfa.verify` names a file whose first line no comment of binary bytes follows, which PDF/A asks for, and `pdfa.convert` writes such a file anew. It was called compliant.

@@ -711,18 +711,24 @@ impl Document {
     /// The file has object `r.num` with the generation `r` asks for: in its index, or in a header
     /// anywhere in it (an index may state another generation than the object's own header).
     fn has_generation(&self, r: ObjRef) -> bool {
-        if self.generation(r.num) == r.generation {
-            return true;
-        }
-        let header = format!("{} {} obj", r.num, r.generation);
-        let (data, mut from) = (&self.data, 0);
-        while let Some(at) = find(data, header.as_bytes(), from, data.len()) {
-            if at == 0 || data.get(at - 1).is_some_and(|b| !b.is_ascii_digit()) {
-                return true;
+        self.generation(r.num) == r.generation || self.headers(r.num).any(|(_, generation)| generation == r.generation)
+    }
+
+    /// Where the file has a header of object `num` (`num G obj`), and its generation, in the order of
+    /// the file.
+    fn headers(&self, num: u32) -> impl Iterator<Item = (usize, u16)> + '_ {
+        let (data, number) = (&self.data, num.to_string());
+        let mut from = 0;
+        std::iter::from_fn(move || {
+            while let Some(at) = find(data, number.as_bytes(), from, data.len()) {
+                from = at + 1;
+                let in_a_number = at.checked_sub(1).and_then(|before| data.get(before)).is_some_and(|b| b.is_ascii_digit() || b"+-.".contains(b));
+                if !in_a_number && let Some(generation) = header(data, at, num) {
+                    return Some((at, generation));
+                }
             }
-            from = at + 1;
-        }
-        false
+            None
+        })
     }
 
     /// Resolve and return a dictionary (a stream's dictionary counts).
@@ -817,7 +823,7 @@ impl Document {
                 let unread = std::cell::RefCell::new(None);
                 let at = |off: usize| match parse_indirect_shared(&self.data, off, &resolve) {
                     Ok((id, o)) if id.num == num => Some(self.decrypted(id, o)),
-                    Err(e) if heads_object(&self.data, off, num) => {
+                    Err(e) if header(&self.data, off, num).is_some() => {
                         unread.replace(Some(e));
                         None
                     }
@@ -897,20 +903,9 @@ impl Document {
     /// or not: an older revision does not stand in for it. [`CosError::MissingObject`] when the
     /// file has no such header.
     fn scan_for(&self, num: u32) -> Result<(ObjRef, Object), CosError> {
-        let needle = format!("{num} ");
-        let data = &self.data;
         let mut found = Err(CosError::MissingObject(num));
-        let mut i = 0;
-        while let Some(p) = find(data, needle.as_bytes(), i, data.len()) {
-            i = p + 1;
-            if p > 0 && !is_whitespace(data[p - 1]) {
-                continue;
-            }
-            match parse_indirect_shared(data, p, &|r| self.stream_length(r)) {
-                Ok((id, o)) if id.num == num => found = Ok((id, o)),
-                Err(e) if heads_object(data, p, num) => found = Err(e),
-                _ => {}
-            }
+        for (at, _) in self.headers(num) {
+            found = parse_indirect_shared(&self.data, at, &|r| self.stream_length(r));
         }
         found
     }
@@ -1347,10 +1342,16 @@ impl Document {
         if entries.is_empty() {
             return Err(CosError::Syntax { offset: 0, detail: "no objects found".into() });
         }
-        self.entries = Arc::new(entries.clone());
+        let standalone = Arc::new(entries.clone());
+        self.entries = standalone.clone();
         self.cache.lock().map_err(|_| CosError::Poisoned)?.clear();
-        // Objects inside object streams. One that cannot be listed may hold any object the file
-        // refers to and has no header for.
+        // Objects inside object streams, which are as new as their stream: of several definitions the
+        // last one in the file is the object. A stream that cannot be listed may hold any object the
+        // file refers to and has no header for.
+        let place = |num: u32| match standalone.get(&num) {
+            Some(XrefEntry::InFile { offset, .. }) => *offset,
+            _ => 0,
+        };
         let mut unlisted = None;
         for num in headers {
             let members = match self.try_get(num) {
@@ -1361,7 +1362,11 @@ impl Document {
             match members {
                 Ok(stm) => {
                     for (idx, (inner, _)) in stm.index.iter().enumerate() {
-                        entries.entry(*inner).or_insert(XrefEntry::InStream { stream: num, index: idx as u32 });
+                        let known =
+                            entries.get(inner).map(|e| if let XrefEntry::InStream { stream, .. } = e { place(*stream) } else { place(*inner) });
+                        if known.is_none_or(|known| known < place(num)) {
+                            entries.insert(*inner, XrefEntry::InStream { stream: num, index: idx as u32 });
+                        }
                     }
                     if stm.index_cut {
                         unlisted = Some((num, "its index ends before its objects do".to_string()));
@@ -1464,14 +1469,14 @@ pub(crate) const HIGHEST_NUMBER: u32 = i32::MAX as u32;
 /// take numbers nothing uses below ([`Document::unused_number`]).
 const HIGHEST_WITH_ROOM: u32 = HIGHEST_NUMBER - 0x1_0000;
 
-/// The header of object `num` (`num G obj`) is at `offset`, whatever follows it.
-fn heads_object(data: &[u8], offset: usize, num: u32) -> bool {
+/// The generation in the header of object `num` (`num G obj`) at `offset`, whatever follows it.
+fn header(data: &[u8], offset: usize, num: u32) -> Option<u16> {
     let mut lx = Lexer::new(data, offset);
     lx.skip_ws();
     let stated = std::str::from_utf8(lx.token()).ok().and_then(|t| t.parse::<u32>().ok());
     lx.skip_ws();
-    let generation = lx.token();
-    stated == Some(num) && !generation.is_empty() && generation.iter().all(u8::is_ascii_digit) && lx.eat_keyword(b"obj")
+    let generation = std::str::from_utf8(lx.token()).ok().filter(|t| t.bytes().all(|b| b.is_ascii_digit())).and_then(|t| t.parse::<u64>().ok());
+    generation.filter(|_| stated == Some(num) && lx.eat_keyword(b"obj")).map(|g| g.min(u64::from(u16::MAX)) as u16)
 }
 
 #[path = "document/exact_source.rs"]
