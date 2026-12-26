@@ -198,6 +198,10 @@ pub fn write_incremental(doc: &Document, opts: &SaveOptions) -> Result<Vec<u8>, 
     for (num, generation, obj) in doc.overlay_entries() {
         match obj {
             Some(o) => {
+                // An object read from the file and written anew: with the data it has, or not at all.
+                if let Object::Stream(s) = &*o {
+                    doc.check_whole(s)?;
+                }
                 offsets.insert(num, (base + out.len() as u64, generation, true));
                 let o = without_private_keys(&o);
                 write_indirect(num, generation, &prepared(&doc, num, num, generation, &o), &mut out);

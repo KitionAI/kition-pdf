@@ -105,6 +105,24 @@ fn mcids(d: &Dict) -> Vec<i64> {
     out
 }
 
+/// [`page_content`] for an edit that writes it anew: the error of a part that cannot be read whole.
+fn whole_content(doc: &Document, page: &Dict) -> Result<Vec<u8>, AltError> {
+    let Some(c) = page.get(b"Contents") else { return Ok(Vec::new()) };
+    let parts = match &*doc.read_value(c)? {
+        Object::Array(a) => a.clone(),
+        _ => vec![c.clone()],
+    };
+    let mut out = Vec::new();
+    for part in &parts {
+        if let Object::Stream(s) = &*doc.read_value(part)? {
+            doc.check_whole(s)?;
+            out.extend(s.decoded()?);
+            out.push(b'\n');
+        }
+    }
+    Ok(out)
+}
+
 pub(crate) fn page_content(doc: &Document, page: &Dict) -> Vec<u8> {
     let Some(c) = page.get(b"Contents") else { return Vec::new() };
     match &*doc.resolve(c) {
@@ -260,7 +278,7 @@ pub fn mark_decorative(doc: &mut Document, obj: ObjRef) -> Result<(), AltError> 
     let pages = kition_pdf_model::pages(doc);
     let pg = d.get(b"Pg").and_then(Object::as_ref).or_else(|| elements(doc).into_iter().find(|(r, _, _)| *r == obj).and_then(|(_, _, p)| p));
     if let Some(page) = pg.and_then(|p| pages.iter().find(|x| x.obj == p)).filter(|_| !ids.is_empty()) {
-        let mut ops = kition_pdf_content::parse(&page_content(doc, &page.dict)).ops;
+        let mut ops = kition_pdf_content::parse(&whole_content(doc, &page.dict)?).ops;
         let mut changed = false;
         for op in ops.iter_mut() {
             let ours = op.op == b"BDC"

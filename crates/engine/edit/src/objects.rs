@@ -274,7 +274,7 @@ fn translate_added(doc: &mut Document, page: usize, indexes: &[usize], offset: [
         })
         .collect::<Result<Vec<_>, EditError>>()?;
     let data = pieces.splice(edits);
-    let contents = crate::text::rewritten_contents(doc, &streams, data);
+    let contents = crate::text::rewritten_contents(doc, &streams, data)?;
     let refs = match &contents {
         Object::Array(a) => a.clone(),
         one => vec![one.clone()],

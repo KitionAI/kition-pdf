@@ -290,7 +290,10 @@ pub fn change_image(doc: &mut Document, page: usize, index: usize, change: &Imag
     };
     ops.splice(img.op..=img.op, replacement);
     let mut dict = match &*doc.resolve(&obj) {
-        Object::Stream(s) => s.dict.clone(),
+        Object::Stream(s) => {
+            doc.check_whole(s)?;
+            s.dict.clone()
+        }
         _ => Dict::new(),
     };
     dict.remove(b"Length");
@@ -370,7 +373,7 @@ pub(crate) fn translate_images(doc: &mut Document, page: usize, indexes: &[usize
     if !plans.is_empty() {
         return Err(EditError::Invalid("a selected image operation is missing".into()));
     }
-    let contents = crate::text::rewritten_contents(doc, &all, data);
+    let contents = crate::text::rewritten_contents(doc, &all, data)?;
     doc.update_dict(p.obj, |d| d.set(b"Contents".to_vec(), contents))?;
     Ok(())
 }

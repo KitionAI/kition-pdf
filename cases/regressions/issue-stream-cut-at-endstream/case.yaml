@@ -1,0 +1,24 @@
+format: 1
+id: regressions/issue-stream-cut-at-endstream
+feature: pdf.document
+intent: >-
+  A stream says how long it is, often through another object. When that object cannot be read, the stream
+  ends at the first word `endstream`, which may be a part of its data. A save wrote the short stream with
+  its short length, and a redaction did not see what came after the word. The stream is still shown so;
+  whatever would write it anew is refused, naming the object with the length. A length that is nowhere in
+  the file stands in nobody's way.
+layer: gate
+tags: [data-safety]
+source:
+  kind: issue
+  from: code review before launch, 2026-12
+  license: owned
+input: []
+steps:
+  - cargo-test: { package: kition-pdf-cos, test: damaged, filter: a_stream_cut_for_want_of_its_length_is_shown_and_not_written }
+  - cargo-test: { package: kition-pdf-engine, test: damaged_files, filter: content_that_was_not_read_whole_is_not_written_anew }
+expected:
+  - actual: out:exit
+    compare: exit
+    value: 0
+since: "2026-12-26"

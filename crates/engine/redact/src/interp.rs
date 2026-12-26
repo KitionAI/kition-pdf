@@ -779,7 +779,7 @@ fn xobject(
                 scope.gone.object(r, None);
                 return Some(None);
             }
-            let data = match s.decoded() {
+            let data = match doc.check_whole(s).and_then(|()| s.decoded()) {
                 Ok(d) => d,
                 Err(_) if scope.mode == Mode::Apply => {
                     scope.report.forms_removed += 1;

@@ -9,7 +9,7 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::{Arc, Mutex, Weak};
 
 use crate::CosError;
-use crate::object::{Dict, ObjRef, Object};
+use crate::object::{Dict, ObjRef, Object, Stream};
 use crate::parser::{Lexer, is_whitespace, parse_indirect, parse_indirect_shared};
 
 thread_local! {
@@ -684,6 +684,17 @@ impl Document {
         Ok(value.and_then(|v| v.as_array().cloned()).unwrap_or_default())
     }
 
+    /// Whether `stream` has all the data the file gives it, for a caller that writes it anew or
+    /// decides by it what to leave out: [`CosError::UnreadableObject`] with the object that says how
+    /// long it is when that one could not be read. The data then end at the first `endstream`, which
+    /// may be a part of them.
+    pub fn check_whole(&self, stream: &Stream) -> Result<(), CosError> {
+        match stream.dict.get(b"Length") {
+            Some(Object::Ref(length)) => self.read(*length).map(drop),
+            _ => Ok(()),
+        }
+    }
+
     /// What reading `r` came to, with a missing object told from one that could not be read. A
     /// reference with a generation the file does not have is one to nothing (ISO 32000-2
     /// §7.3.10), whatever is stored under its number.
@@ -801,14 +812,7 @@ impl Document {
             None => self.unlisted.as_deref().map_or(Ok(Object::Null), |e| Err(e.clone())),
             Some(XrefEntry::Free { .. }) => Ok(Object::Null),
             Some(XrefEntry::InFile { offset, .. }) => {
-                let resolve = |r: ObjRef| {
-                    if let Some(known) = LENGTHS.with(|m| m.borrow().get(&r.num).copied()) {
-                        return known;
-                    }
-                    let length = self.try_get(r.num).ok().and_then(|o| o.as_int());
-                    LENGTHS.with(|m| m.borrow_mut().insert(r.num, length));
-                    length
-                };
+                let resolve = |r: ObjRef| self.stream_length(r);
                 let off = *offset as usize;
                 let unread = std::cell::RefCell::new(None);
                 let at = |off: usize| match parse_indirect_shared(&self.data, off, &resolve) {
@@ -841,6 +845,16 @@ impl Document {
                 }
             }
         }
+    }
+
+    /// The length a stream takes from the object `r`, asked for while loading the stream.
+    fn stream_length(&self, r: ObjRef) -> Option<i64> {
+        if let Some(known) = LENGTHS.with(|m| m.borrow().get(&r.num).copied()) {
+            return known;
+        }
+        let length = self.try_get(r.num).ok().and_then(|o| o.as_int());
+        LENGTHS.with(|m| m.borrow_mut().insert(r.num, length));
+        length
     }
 
     fn objstm(&self, num: u32) -> Result<Arc<ObjStm>, CosError> {
@@ -892,7 +906,7 @@ impl Document {
             if p > 0 && !is_whitespace(data[p - 1]) {
                 continue;
             }
-            match parse_indirect_shared(data, p, &|_| None) {
+            match parse_indirect_shared(data, p, &|r| self.stream_length(r)) {
                 Ok((id, o)) if id.num == num => found = Ok((id, o)),
                 Err(e) if heads_object(data, p, num) => found = Err(e),
                 _ => {}

@@ -336,7 +336,7 @@ fn own_map(doc: &Document, font: &Font) -> Option<Vec<u8>> {
     let Some(map) = font.dict.get(b"ToUnicode") else { return Some(Vec::new()) };
     match &*doc.read_value(map).ok()? {
         Object::Null => Some(Vec::new()),
-        Object::Stream(map) => map.decoded_strict().ok(),
+        Object::Stream(map) => doc.check_whole(map).and_then(|()| map.decoded_strict()).ok(),
         _ => None,
     }
 }

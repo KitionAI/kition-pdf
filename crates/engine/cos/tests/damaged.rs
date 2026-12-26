@@ -196,6 +196,58 @@ fn an_older_revision_does_not_stand_in_for_an_object_that_cannot_be_read() {
     }
 }
 
+const WORDS: &str = "(the word endstream is a part of this)";
+
+/// A file whose object 4 is a stream of [`WORDS`] and takes its length from object 6.
+fn with_length(length: Option<&str>) -> Vec<u8> {
+    let catalog = (1, "<< /Type /Catalog /Pages 2 0 R /Extension 4 0 R >>");
+    let stream = format!("<< /Length 6 0 R >>\nstream\n{WORDS}\nendstream");
+    let mut objects = vec![catalog, PAGES, (4, stream.as_str())];
+    objects.extend(length.map(|length| (6, length)));
+    file(&objects, "/Size 7")
+}
+
+fn raw(doc: &Document) -> Vec<u8> {
+    let object = doc.read(ObjRef::new(4, 0)).unwrap();
+    let Object::Stream(stream) = &*object else { panic!("object 4 is a stream") };
+    stream.raw.to_vec()
+}
+
+#[test]
+fn a_stream_cut_for_want_of_its_length_is_shown_and_not_written() {
+    let options = SaveOptions { object_streams: false, ..SaveOptions::default() };
+    let keeps = |saved: &[u8]| saved.windows(WORDS.len()).any(|w| w == WORDS.as_bytes());
+    let length = WORDS.len().to_string();
+    let touched = |doc: &Document| {
+        let mut doc = doc.clone();
+        doc.update_dict(ObjRef::new(4, 0), |d| d.set(b"Lang".to_vec(), Object::name("en"))).unwrap();
+        doc
+    };
+    let doc = open(with_length(Some(&length)));
+    assert_eq!(raw(&doc), WORDS.as_bytes());
+    assert!(keeps(&write_full(&doc, &options).unwrap()));
+
+    let bytes = with_length(Some("<48ZZ>"));
+    let doc = open(bytes.clone());
+    assert_eq!(raw(&doc), b"(the word ", "what comes before the word is shown");
+    for refused in [
+        write_full(&doc, &options).unwrap_err(),
+        write_incremental(&touched(&doc), &options).unwrap_err(),
+        check_rewrite_keeps_objects(&open(without_index(bytes.clone()))).unwrap_err(),
+    ] {
+        assert!(matches!(refused, CosError::UnreadableObject { num: 6, .. }), "{refused:?}");
+    }
+    // An edit of something else leaves the file's own bytes of it.
+    let saved = write_incremental(&edited(&doc), &options).unwrap();
+    assert_eq!(&saved[..bytes.len()], &bytes[..]);
+    // A length that is nowhere in the file says nothing more than the stream does.
+    let doc = open(with_length(None));
+    assert!(write_full(&doc, &options).is_ok() && write_incremental(&touched(&doc), &options).is_ok());
+    // Found by looking for its header, the stream has the length the file gives it too.
+    let stream = format!("<< /Length 6 0 R /Token (new) >>\nstream\n{WORDS}\nendstream");
+    assert_eq!(raw(&open(with_newer(&with_length(Some(&length)), &stream, 4))), WORDS.as_bytes());
+}
+
 #[test]
 fn a_reference_with_a_generation_the_file_does_not_have_is_one_to_nothing() {
     // Object 4 has generation 1 and cannot be read. The catalog asks for generation 0 of it.

@@ -356,7 +356,11 @@ fn hexval(b: u8) -> Option<u8> {
 }
 
 /// Parse an indirect object at `offset`: `N G obj <object> [stream…endstream] endobj`.
-/// `resolve_length` resolves an indirect `/Length`. Returns the object and its (num, gen).
+/// `resolve_length` resolves an indirect `/Length`. Returns the object and its (num, gen). A stream
+/// whose length `resolve_length` could not tell ends at the first `endstream` there is, which may be
+/// part of its data: its dictionary keeps the reference ([`Document::check_whole`]).
+///
+/// [`Document::check_whole`]: crate::Document::check_whole
 pub fn parse_indirect(data: &[u8], offset: usize, resolve_length: &dyn Fn(ObjRef) -> Option<i64>) -> Result<(ObjRef, Object), CosError> {
     parse_indirect_in(data, None, offset, resolve_length)
 }
@@ -435,7 +439,9 @@ fn parse_indirect_in(
         }
         .ok_or_else(|| CosError::Syntax { offset: start, detail: "stream data past the end of the file".into() })?;
         let mut dict = dict.clone();
-        dict.set(b"Length".to_vec(), Object::Int(raw.len() as i64));
+        if declared.is_some() || !matches!(dict.get(b"Length"), Some(Object::Ref(_))) {
+            dict.set(b"Length".to_vec(), Object::Int(raw.len() as i64));
+        }
         return Ok((id, Object::Stream(Stream { dict, raw })));
     }
     Ok((id, obj))

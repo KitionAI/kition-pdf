@@ -304,3 +304,44 @@ fn a_file_changed_to_one_with_a_damaged_page_tree_does_not_join_the_session() {
         assert!(!again.get(id).unwrap().editable(), "object {num}");
     }
 }
+
+/// The word `endstream` is a part of what the page draws, and `length` is the object that says how long
+/// that is.
+fn page_with_length(length: Option<&str>) -> Arc<Vec<u8>> {
+    let text = |y: i32, text: &str| format!("BT /F 12 Tf 20 {y} Td ({text}) Tj ET");
+    let content = format!("{} % the word endstream\n{}", text(100, "Hello"), text(40, "below"));
+    let page = "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 200] /Contents 4 0 R \
+                /Resources << /Font << /F << /Type /Font /Subtype /Type1 /BaseFont /Helvetica >> >> >> >>";
+    let stream = format!("<< /Length 5 0 R >>\nstream\n{content}\nendstream");
+    let whole = content.len().to_string();
+    let objects = [(1, "<< /Type /Catalog /Pages 2 0 R >>"), (3, page), (4, stream.as_str()), (5, length.unwrap_or(&whole))];
+    file(&objects, "6", true)
+}
+
+#[test]
+fn content_that_was_not_read_whole_is_not_written_anew() {
+    let lines = |session: &Session, id: DocId| session.get(id).unwrap().text_lines(0).into_iter().map(|line| line.text).collect::<Vec<_>>();
+    let edit = Edit::EditTextLine { page: 0, line: 0, text: "Howdy".into() };
+    let (mut session, id) = open(&page_with_length(None));
+    assert_eq!(lines(&session, id), ["Hello", "below"]);
+    session.apply(id, edit.clone()).unwrap();
+    let (session, id) = open(&session.save_bytes(id).unwrap());
+    assert_eq!(lines(&session, id), ["Howdy", "below"]);
+
+    // Nothing says how long it is: what comes before the word is shown, and nothing says that is all.
+    let bytes = page_with_length(Some("<< /Key <48ZZ> >>"));
+    let (mut session, id) = open(&bytes);
+    assert_eq!(session.get(id).unwrap().read_only_reason, None);
+    assert_eq!(lines(&session, id), ["Hello"]);
+    let says = "object 5 is in the file but could not be read";
+    let refused = session.apply(id, edit).unwrap_err().to_string();
+    assert!(refused.contains(says), "{refused}");
+    let refused = session.extract(id, &[0]).unwrap_err().to_string();
+    assert!(refused.contains(says), "{refused}");
+    // A comment is appended to the file, which keeps the content as it is.
+    let area = Shape::Redact { quads: vec![rect_quad([10.0, 90.0, 100.0, 120.0])], overlay: String::new(), look: Default::default() };
+    session.apply(id, comment(area)).unwrap();
+    let refused = session.apply(id, Edit::ApplyRedactions { pages: None }).unwrap_err().to_string();
+    assert!(refused.contains("page 1 has content that can't be read"), "{refused}");
+    assert!(session.save_bytes(id).unwrap().starts_with(&bytes));
+}

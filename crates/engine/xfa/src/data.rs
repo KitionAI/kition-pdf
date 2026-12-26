@@ -803,7 +803,7 @@ fn packet_text(doc: &Document, o: &Object, warnings: &mut Vec<String>) -> Option
         warnings.push("The XFA data packet is not a stream; the field values were not written to it".into());
         return None;
     };
-    let bytes = match s.decoded_within(64 << 20) {
+    let bytes = match doc.check_whole(s).and_then(|()| s.decoded_within(64 << 20)) {
         Ok(b) => b,
         Err(e) => {
             warnings.push(format!("The XFA data could not be decoded ({e}); the field values were not written to it"));

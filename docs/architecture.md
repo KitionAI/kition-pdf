@@ -233,7 +233,9 @@ never rewritten in full.
 An edit must not lose such an object before the writer sees it. What an edit copies, or writes anew with
 something changed, it reads with `Document::read` (`read_dict`, `read_array`), which tells a missing
 object (`null`) from one that could not be read (the error). `Document::get` and `resolve` give `null`
-for both: they are for showing.
+for both: they are for showing. A stream whose length is an object that could not be read ends at the
+first `endstream`, which may be a part of its data; it is shown so, and `Document::check_whole` stops
+whatever would write it anew.
 
 A command names a page by its number, which is the one the renderer shows; an edit finds the page in
 the page tree. The two agree, or the document only opens to be read (`view_only` in the engine): the

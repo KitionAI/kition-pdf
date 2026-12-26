@@ -925,6 +925,7 @@ pub fn page_as_form(dst: &mut Document, src: &Document, page: usize) -> Result<(
         };
         for o in list {
             if let Object::Stream(s) = &*src.read_value(&o)? {
+                src.check_whole(s)?;
                 content.extend(s.decoded().map_err(|e| OrganizeError::Invalid(format!("page {} content: {e}", page + 1)))?);
                 content.push(b'\n');
             }

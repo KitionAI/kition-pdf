@@ -230,6 +230,9 @@ pub fn optimize_with_progress(doc: &mut Document, settings: &Settings, progress:
             if s.dict.contains(b"Filter") || s.dict.name(b"Type") == Some(b"Metadata") || s.dict.name(b"Type") == Some(b"XRef") || s.raw.len() < 64 {
                 continue;
             }
+            if doc.check_whole(s).is_err() {
+                continue;
+            }
             let mut d = s.dict.clone();
             d.remove(b"Length");
             let packed = Stream::flate(d, &s.raw);

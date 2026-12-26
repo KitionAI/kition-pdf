@@ -201,19 +201,21 @@ pub fn marks(doc: &Document) -> Vec<Mark> {
     out
 }
 
-/// A page's content streams: (the references or inline objects as listed, their decoded data).
+/// A page's content streams: (the references or inline objects as listed, their decoded data). What
+/// cannot be read whole is an error: another program may show what is in it.
 pub(crate) fn page_streams(doc: &Document, page: &Dict, index: usize) -> Result<(Vec<Object>, Vec<Vec<u8>>), RedactError> {
+    let unreadable = |_: kition_pdf_cos::CosError| RedactError::Unreadable(index + 1);
     let list: Vec<Object> = match page.get(b"Contents") {
         None => Vec::new(),
-        Some(c) => match &*doc.resolve(c) {
+        Some(c) => match &*doc.read_value(c).map_err(unreadable)? {
             Object::Array(a) => a.clone(),
             _ => vec![c.clone()],
         },
     };
     let mut data = Vec::new();
     for o in &list {
-        match &*doc.resolve(o) {
-            Object::Stream(s) => data.push(s.decoded().map_err(|_| RedactError::Unreadable(index + 1))?),
+        match &*doc.read_value(o).map_err(unreadable)? {
+            Object::Stream(s) => data.push(doc.check_whole(s).and_then(|()| s.decoded()).map_err(unreadable)?),
             Object::Null => data.push(Vec::new()),
             _ => return Err(RedactError::Unreadable(index + 1)),
         }

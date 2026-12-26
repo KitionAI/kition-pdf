@@ -290,6 +290,7 @@ pub(crate) fn clear(doc: &mut Document, s: &Stream, ctm: &Matrix, rects: &[[f64;
 
 fn cleared(doc: &mut Document, s: &Stream, ctm: &Matrix, rects: &[[f64; 4]]) -> Option<Option<Stream>> {
     let mask = s.dict.get(b"ImageMask").is_some_and(|m| matches!(&*doc.resolve(m), Object::Bool(true)));
+    doc.check_whole(s).ok()?;
     let mut image = samples(doc, s, mask)?;
     // Image masks: a sample of 0 paints unless /Decode is [1 0]; cleared samples must not paint.
     let covered = wipe(&mut image, ctm, rects, mask && !inverted(doc, s));
@@ -299,6 +300,7 @@ fn cleared(doc: &mut Document, s: &Stream, ctm: &Matrix, rects: &[[f64; 4]]) -> 
         let Some(m) = s.dict.get(key).map(|m| doc.resolve(m)) else { continue };
         let Object::Stream(m) = &*m else { continue };
         let stencil = key == b"Mask";
+        doc.check_whole(m).ok()?;
         let mut own = samples(doc, m, stencil)?;
         // Nothing of the image shows where it is cleared.
         if wipe(&mut own, ctm, rects, stencil != inverted(doc, m)) > 0 {
