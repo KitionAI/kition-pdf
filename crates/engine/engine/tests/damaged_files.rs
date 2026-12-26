@@ -5,7 +5,7 @@
 use std::sync::Arc;
 
 use kition_pdf_cos::{Document, ObjRef};
-use kition_pdf_engine::{DocId, Edit, FillMark, NewAnnotation, Protection, Session, Shape, Style, Watermark, rect_quad};
+use kition_pdf_engine::{DocId, Edit, FillMark, NewAnnotation, Protection, Session, Shape, SignOptions, Style, Watermark, rect_quad, sign};
 
 const CONTENT: &str = "1 0 0 rg 20 20 60 60 re f";
 
@@ -38,8 +38,12 @@ fn mark() -> Edit {
 }
 
 fn comment(shape: Shape) -> Edit {
+    comment_on(0, shape)
+}
+
+fn comment_on(page: usize, shape: Shape) -> Edit {
     let style = Style::default_for(&shape);
-    Edit::AddAnnotation(NewAnnotation { page: 0, shape, style, contents: String::new(), author: "Test".into() })
+    Edit::AddAnnotation(NewAnnotation { page, shape, style, contents: String::new(), author: "Test".into() })
 }
 
 fn open(bytes: &Arc<Vec<u8>>) -> (Session, DocId) {
@@ -111,14 +115,19 @@ fn a_file_at_the_limit_of_object_numbers_keeps_its_objects() {
 
 /// `file` with a revision after it that adds object `num`.
 fn with_revision(file: &[u8], num: u32) -> Arc<Vec<u8>> {
+    revised(file, num, "<< /Token (later) >>")
+}
+
+/// `file` with a revision after it in which object `num` is `body`.
+fn revised(file: &[u8], num: u32, body: &str) -> Arc<Vec<u8>> {
     let mark = b"startxref\n";
     let last = file.windows(mark.len()).rposition(|w| w == mark).unwrap() + mark.len();
     let prev = std::str::from_utf8(&file[last..]).unwrap().lines().next().unwrap();
     let mut out = file.to_vec();
     let at = out.len();
-    out.extend(format!("{num} 0 obj\n<< /Token (later) >>\nendobj\n").bytes());
+    out.extend(format!("{num} 0 obj\n{body}\nendobj\n").bytes());
     let xref = out.len();
-    let trailer = format!("trailer\n<< /Root 1 0 R /Size {} /Prev {prev} >>\nstartxref\n{xref}\n%%EOF\n", num + 1);
+    let trailer = format!("trailer\n<< /Root 1 0 R /Size {} /Prev {prev} >>\nstartxref\n{xref}\n%%EOF\n", (num + 1).max(7));
     out.extend(format!("xref\n0 1\n0000000000 65535 f \n{num} 1\n{at:010} 00000 n \n{trailer}").bytes());
     Arc::new(out)
 }
@@ -193,4 +202,105 @@ fn protecting_a_file_keeps_the_private_data_of_other_programs() {
 
     let refused = stopped("/PieceInfo", "<< /Other << /Key <48ZZ> >> >>", &[protect]);
     assert!(refused.contains("object 5 is in the file but could not be read"), "{refused}");
+}
+
+/// Two pages, 200 and 300 points wide: objects 3 and 6. The page tree lists `kids`.
+fn two_pages(kids: &str) -> Arc<Vec<u8>> {
+    let tree = format!("<< /Type /Pages /Kids [{kids}] /Count 2 >>");
+    let second = "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 300 200] /Resources << >> /Contents 4 0 R >>";
+    file(&[(2, &tree), (5, "<< /Token (kept) >>"), (6, second)], "7", true)
+}
+
+/// `bytes` opens to be read, with pages of these widths, and says the `reason`. Every change of a page,
+/// whatever its number, is refused with it, and the file stays as it is.
+fn only_shown(bytes: &Arc<Vec<u8>>, widths: &[f32], reason: &str) {
+    let (mut session, id) = open(bytes);
+    let doc = session.get(id).unwrap();
+    assert_eq!(doc.info.pages.iter().map(|page| page.width).collect::<Vec<_>>(), widths, "{reason}");
+    let said = doc.read_only_reason.clone().unwrap_or_default();
+    assert!(said.contains(reason) && !doc.editable(), "{said:?} is not {reason:?}");
+    let signer = sign::pkcs12::open(include_bytes!("../../sign/tests/data/ec-p256.p12"), "test").unwrap();
+    for page in 0..widths.len() {
+        let area = Shape::Redact { quads: vec![rect_quad([10.0, 10.0, 50.0, 50.0])], overlay: String::new(), look: Default::default() };
+        for edit in [
+            comment_on(page, Shape::Mark { rect: [20.0, 40.0, 40.0, 60.0], mark: FillMark::Check }),
+            comment_on(page, area),
+            Edit::ApplyRedactions { pages: Some(vec![page]) },
+            Edit::EditTextLine { page, line: 0, text: "changed".into() },
+            Edit::RotatePages { pages: vec![page], degrees: 90 },
+            Edit::DeletePages { pages: vec![page] },
+        ] {
+            let refused = session.apply(id, edit.clone()).unwrap_err().to_string();
+            assert!(refused.contains(reason), "{edit:?}: {refused}");
+        }
+        let options = SignOptions { page, rect: Some([20.0, 20.0, 160.0, 50.0]), ..SignOptions::default() };
+        let refused = session.sign(id, &signer, options).unwrap_err().to_string();
+        assert!(refused.contains(reason), "a signature on page {page}: {refused}");
+    }
+    let doc = session.get(id).unwrap();
+    assert!(!doc.dirty && doc.can_undo().is_none(), "nothing was changed");
+    assert_eq!(&session.save_bytes(id).unwrap(), bytes);
+}
+
+/// An edit names a page by its number. Where the page tree of the edit would lack a page that is
+/// shown, or one before it, the number would be another page's.
+#[test]
+fn a_page_that_cannot_be_read_moves_no_edit_to_another_page() {
+    let whole = two_pages("3 0 R 6 0 R");
+    let damaged = "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 250 200] /Key <48ZZ> >>";
+    let says = "object 3 is in the file but could not be read";
+    // An older revision has the page, and is what is shown of it.
+    let revision = revised(&whole, 3, damaged);
+    only_shown(&revision, &[200.0, 300.0], says);
+    // The same file without its index.
+    let at = revision.windows(9).rposition(|w| w == b"startxref").unwrap();
+    only_shown(&Arc::new([&revision[..at], b"startxref\n0\n%%EOF\n"].concat()), &[200.0, 300.0], says);
+    // Nothing is shown of the page: the one after it is.
+    let second = "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 300 200] /Resources << >> /Contents 4 0 R >>";
+    let tree = "<< /Type /Pages /Kids [3 0 R 6 0 R] /Count 2 >>";
+    only_shown(&file(&[(2, tree), (3, damaged), (5, "<< /Token (kept) >>"), (6, second)], "7", true), &[300.0], says);
+    // A node of the page tree.
+    let node = revised(&whole, 2, "<< /Type /Pages /Kids [3 0 R 6 0 R] /Count 2 /Key <48ZZ> >>");
+    only_shown(&node, &[200.0, 300.0], "object 2 is in the file but could not be read");
+
+    // The whole file is edited like any other.
+    let (mut session, id) = open(&whole);
+    assert_eq!(session.get(id).unwrap().read_only_reason, None);
+    session.apply(id, Edit::DeletePages { pages: vec![0] }).unwrap();
+    assert_eq!(session.get(id).unwrap().info.pages[0].width, 300.0);
+}
+
+/// Every object of these files can be read, and an edit would count the pages otherwise all the same.
+#[test]
+fn a_page_tree_that_counts_its_pages_otherwise_is_not_edited() {
+    let twice = "its page tree is damaged (3 pages are shown, and 2 can be found by their number)";
+    only_shown(&two_pages("3 0 R 3 0 R 6 0 R"), &[200.0, 200.0, 300.0], twice);
+    let inline = "<< /Type /Page /MediaBox [0 0 100 200] /Contents 4 0 R >> 6 0 R";
+    only_shown(&two_pages(inline), &[100.0, 300.0], "its page tree is damaged (2 pages are shown, and 1 can be found by their number)");
+}
+
+#[test]
+fn a_file_whose_newest_catalog_cannot_be_read_is_shown() {
+    let bytes = revised(&two_pages("3 0 R 6 0 R"), 1, "<< /Type /Catalog /Pages 2 0 R /Key <48ZZ> >>");
+    only_shown(&bytes, &[200.0, 300.0], "object 1 is in the file but could not be read");
+}
+
+#[test]
+fn a_file_changed_to_one_with_a_damaged_page_tree_does_not_join_the_session() {
+    for (num, body) in [
+        (1, "<< /Type /Catalog /Pages 2 0 R /Key <48ZZ> >>"),
+        (2, "<< /Type /Pages /Kids [3 0 R 6 0 R 3 0 R] /Count 3 >>"),
+        (6, "<< /Type /Page /Parent 2 0 R /Key <48ZZ> >>"),
+    ] {
+        let (mut session, id) = open(&two_pages("3 0 R 6 0 R"));
+        session.version(id).unwrap();
+        session.apply(id, mark()).unwrap();
+        let saved = session.save_bytes(id).unwrap();
+        session.mark_saved(id, saved.clone(), None).unwrap();
+        let changed = revised(&saved, num, body);
+        assert!(!session.reconcile_file(id, changed.clone()).unwrap(), "object {num}");
+        assert_eq!(session.save_bytes(id).unwrap(), saved, "object {num}");
+        let (again, id) = open(&changed);
+        assert!(!again.get(id).unwrap().editable(), "object {num}");
+    }
 }

@@ -129,6 +129,12 @@ pub fn page_count(doc: &Document) -> Result<usize, OrganizeError> {
     Ok(walk(doc)?.len())
 }
 
+/// Whether every node of the page tree and every page can be read: the error names the first that
+/// cannot. Without it the pages after it have other numbers than they have in the file.
+pub fn check_page_tree(doc: &Document) -> Result<(), OrganizeError> {
+    whole_tree(doc).map(drop)
+}
+
 /// Rebuild the page tree as one flat node with `order` as its kids (attributes pushed down).
 fn rebuild(doc: &mut Document, order: &[(ObjRef, Dict)]) -> Result<(), OrganizeError> {
     let root = pages_root(doc)?;

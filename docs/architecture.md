@@ -235,6 +235,12 @@ something changed, it reads with `Document::read` (`read_dict`, `read_array`), w
 object (`null`) from one that could not be read (the error). `Document::get` and `resolve` give `null`
 for both: they are for showing.
 
+A command names a page by its number, which is the one the renderer shows; an edit finds the page in
+the page tree. The two agree, or the document only opens to be read (`view_only` in the engine): the
+whole page tree can be read, and it has as many pages as are shown. A damaged page, one that is listed
+twice and one written into the tree instead of referred to would each move an edit, a comment or a
+redaction to another page.
+
 A new object takes the number after the highest the file defines, or after what its `/Size` counts;
 a `/Size` that leaves no room for new objects is not believed. A file with an object numbered so high
 that nothing fits above it opens read-only and says so (`Document::check_numbers_left`).

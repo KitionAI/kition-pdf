@@ -63,6 +63,11 @@ impl PreparedView {
         })
     }
 
+    /// How many pages are shown.
+    pub(super) fn pages(&self) -> usize {
+        self.info.pages.len()
+    }
+
     pub(super) fn install(self, doc: &mut Document) {
         doc.bytes = self.bytes;
         doc.display = self.display;

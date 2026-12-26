@@ -1,0 +1,30 @@
+format: 1
+id: regressions/issue-edit-on-another-page
+feature: pdf.document
+intent: >-
+  A command names a page by the number it is shown under, and the edit looks that number up in the page
+  tree. Where an object of the tree could not be read, a page was named twice, or one was written into
+  the tree, the two counted differently: a comment, a signature or a redaction landed on the page after
+  the one it was meant for. Such a file opens to be read only now and says why, naming the object that
+  cannot be read; nothing changes it, and a file another program changed into one does not join the open
+  document. The renderer ended its list of pages at a damaged one and showed none of those after it; it
+  passes over the damaged one alone.
+layer: gate
+tags: [data-safety]
+source:
+  kind: issue
+  from: code review before launch, 2026-12
+  license: owned
+input: []
+steps:
+  - cargo-test: { package: kition-pdf-engine, test: damaged_files, filter: a_page_that_cannot_be_read_moves_no_edit_to_another_page }
+  - cargo-test: { package: kition-pdf-engine, test: damaged_files, filter: a_page_tree_that_counts_its_pages_otherwise_is_not_edited }
+  - cargo-test: { package: kition-pdf-engine, test: damaged_files, filter: a_file_whose_newest_catalog_cannot_be_read_is_shown }
+  - cargo-test: { package: kition-pdf-engine, test: damaged_files, filter: a_file_changed_to_one_with_a_damaged_page_tree_does_not_join_the_session }
+  - cargo-test: { package: kition-pdf-render, filter: a_page_that_cannot_be_read_does_not_hide_the_others }
+  - cargo-test: { package: kition-pdf-render, filter: a_content_stream_that_cannot_be_read_does_not_hide_the_others }
+expected:
+  - actual: out:exit
+    compare: exit
+    value: 0
+since: "2026-12-26"

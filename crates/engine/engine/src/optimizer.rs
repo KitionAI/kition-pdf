@@ -60,9 +60,8 @@ impl Session {
         if doc.is_signed() {
             return Err(EditError::Signed);
         }
-        let editor = doc.editor.as_ref().ok_or_else(|| EditError::ReadOnly(doc.read_only_reason.clone().unwrap_or_default()))?;
         Ok(OptimizeJob {
-            cos: editor.cos.clone(),
+            cos: self.cos(id)?.clone(),
             settings: settings.clone(),
             discard: discard.to_vec(),
             opts: SaveOptions { mod_date: self.now().map(kition_pdf_cos::pdf_date), ..SaveOptions::default() },

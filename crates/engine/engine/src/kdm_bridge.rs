@@ -728,16 +728,18 @@ impl Session {
         if !held {
             return Ok(false);
         }
-        let mut opened =
-            kition_pdf_cos::Document::open_with_password(file, editor.keys.reopen.as_deref()).map_err(|e| EditError::Reopen(e.to_string()))?;
+        // A file that can only be read is opened again, which says why: this one, and below.
+        let mut opened = match kition_pdf_cos::Document::open_with_password(file, editor.keys.reopen.as_deref()) {
+            Err(kition_pdf_cos::CosError::UnreadableObject { .. }) => return Ok(false),
+            opened => opened.map_err(|e| EditError::Reopen(e.to_string()))?,
+        };
         let continues = if extended {
             opened.revisions().starts_with(current.revisions())
         } else {
             // The bytes of a revision that ends inside another are no file of their own.
             current.revisions().starts_with(opened.revisions())
         };
-        // A file that can only be read is opened again, which says why.
-        if opened.security().is_some() || !continues || opened.check_numbers_left().is_err() {
+        if opened.security().is_some() || !continues {
             return Ok(false);
         }
         // The histories still name the objects the earlier revision lacks: their numbers stay theirs.
@@ -745,6 +747,9 @@ impl Session {
         let Some(after) = file_difference(current, &opened) else { return Ok(false) };
         let staged = crate::Editor::new(opened.clone(), editor.keys.clone());
         let view = crate::PreparedView::new(doc, &staged, &doc.xfa_warnings)?;
+        if crate::view_only(&opened, view.pages()).is_some() {
+            return Ok(false);
+        }
         if let Some(kdm) = doc.link.kdm.as_mut() {
             kdm.record(&Origin::new(OriginKind::Import, "file:reread"), &after).map_err(kdm_state_error)?;
             kdm.adopt_local(opened.clone());

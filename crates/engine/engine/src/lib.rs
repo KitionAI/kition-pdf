@@ -307,6 +307,29 @@ impl Editor {
 mod staged_save;
 use staged_save::{PreparedEdit, PreparedView};
 
+/// Why a file is opened to be read only.
+struct ViewOnly {
+    reason: String,
+    /// The pages shown are the ones an edit would find under the same numbers.
+    numbered: bool,
+}
+
+/// What stands in the way of every edit of a file `cos` of which `shown` pages are shown, said when
+/// it opens and not once for each edit tried: no save could write it, or an edit of a page could
+/// change another one. Commands name a page by its number, which is the renderer's; the edit finds
+/// it in the page tree, where a damaged page is not counted, nor one that is listed twice.
+fn view_only(cos: &kition_pdf_cos::Document, shown: usize) -> Option<ViewOnly> {
+    let listed = [kition_pdf_organize::page_count(cos).unwrap_or(0), kition_pdf_annot::page_refs(cos).map_or(0, |pages| pages.len())];
+    let numbered = listed == [shown; 2];
+    let unsaveable = cos.check_numbers_left().and_then(|()| kition_pdf_cos::check_rewrite_keeps_objects(cos)).map_err(|e| e.to_string());
+    let reason = unsaveable.and_then(|()| kition_pdf_organize::check_page_tree(cos).map_err(|e| e.to_string())).err();
+    let reason = reason.or_else(|| {
+        let found = listed.into_iter().find(|n| *n != shown)?;
+        Some(format!("its page tree is damaged ({shown} pages are shown, and {found} can be found by their number)"))
+    })?;
+    Some(ViewOnly { reason, numbered })
+}
+
 pub struct Document {
     pub id: DocId,
     pub name: String,
@@ -330,7 +353,8 @@ pub struct Document {
     /// what the file holds (an undo to the saved state) needs one too, to replace it.
     snapshotted: bool,
     /// Why the document cannot be edited (e.g. encryption), if so. It is read all the same when
-    /// only a save stands in the way: [`Session::extract`] takes the pages that can be read.
+    /// only a save stands in the way: [`Session::extract`] takes the pages that can be read. Not
+    /// where a page's number is another page's for an edit: such a document is only shown.
     pub read_only_reason: Option<String>,
     /// Interactive form fields of the current state (empty without a form).
     pub form: Arc<Vec<kition_pdf_forms::Field>>,
@@ -345,6 +369,8 @@ pub struct Document {
     trust: Arc<TrustStore>,
     sig_cache: Arc<kition_pdf_sign::DigestCache>,
     editor: Option<Editor>,
+    /// What the opening password allows of a document without an editor.
+    permissions: Option<kition_pdf_cos::Permissions>,
     config: RenderConfig,
     /// Dynamic XFA forms: what laying the template out produced (pages and fields are
     /// Kition PDF's; XFA viewers draw the form from the XFA packets themselves).
@@ -669,7 +695,7 @@ impl Document {
 
     /// What the opening password allows; `None` when the document is not encrypted.
     pub fn permissions(&self) -> Option<kition_pdf_cos::Permissions> {
-        self.editor.as_ref().and_then(|e| e.cos.permissions())
+        self.editor.as_ref().map_or(self.permissions, |e| e.cos.permissions())
     }
 
     /// Printing is allowed (Table 22, bit 3).
@@ -2636,12 +2662,13 @@ impl Session {
         xfa: Option<XfaLayout>,
     ) -> Result<DocId, OpenError> {
         let config = RenderConfig { password: render_password.as_deref().map(Arc::from), ..Default::default() };
+        let permissions = if let Ok(Ok(cos)) = &cos { cos.permissions() } else { None };
         let (mut editor, read_only_reason) = match cos {
             Ok(Ok(cos)) => {
-                // What no save could write is said now, not once for every edit tried.
-                let unsaveable = cos.check_numbers_left().and_then(|()| kition_pdf_cos::check_rewrite_keeps_objects(&cos)).err();
+                let view_only = view_only(&cos, info.pages.len());
                 let keys = Keys { render: render_password.clone(), reopen: password.map(str::to_owned), protection_pending: false };
-                (Some(Editor::new(cos, keys)), unsaveable.map(|e| e.to_string()))
+                let editor = view_only.as_ref().is_none_or(|v| v.numbered).then(|| Editor::new(cos, keys));
+                (editor, view_only.map(|v| v.reason))
             }
             Ok(Err(e)) => (None, Some(e.to_string())),
             Err(_) => (None, Some("the document structure could not be read for editing".into())),
@@ -2694,6 +2721,7 @@ impl Session {
             trust: self.trust.clone(),
             sig_cache,
             editor,
+            permissions,
             config,
             xfa,
             xfa_warnings: Vec::new(),
@@ -3345,15 +3373,11 @@ impl Session {
     /// are form data only.
     pub fn export_data(&self, id: DocId, format: DataFormat, comments: bool, fields: bool) -> Result<Vec<u8>, EditError> {
         let doc = self.get(id).ok_or(EditError::NoDocument)?;
-        let cos = match doc.editor.as_ref() {
-            Some(e) => e.cos.clone(),
-            None => kition_pdf_cos::Document::open_with_password(doc.bytes.clone(), doc.password.as_deref())
-                .map_err(|e| EditError::Write(e.to_string()))?,
-        };
+        let cos = self.cos(id)?;
         guard(|| match format {
-            DataFormat::Xfdf => kition_pdf_xfdf::export_xfdf(&cos, comments, fields, &doc.name).into_bytes(),
-            DataFormat::Fdf => kition_pdf_xfdf::export_fdf(&cos, comments, fields, &doc.name),
-            other => kition_pdf_xfdf::export_data(&cos, other).into_bytes(),
+            DataFormat::Xfdf => kition_pdf_xfdf::export_xfdf(cos, comments, fields, &doc.name).into_bytes(),
+            DataFormat::Fdf => kition_pdf_xfdf::export_fdf(cos, comments, fields, &doc.name),
+            other => kition_pdf_xfdf::export_data(cos, other).into_bytes(),
         })
         .map_err(EditError::Write)
     }
@@ -3364,12 +3388,7 @@ impl Session {
         if !doc.allows_printing() {
             return Err(EditError::NotPermitted("printing"));
         }
-        let cos = match doc.editor.as_ref() {
-            Some(e) => e.cos.clone(),
-            None => kition_pdf_cos::Document::open_with_password(doc.bytes.clone(), doc.password.as_deref())
-                .map_err(|e| EditError::Write(e.to_string()))?,
-        };
-        kition_pdf_print::impose(&cos, settings).map_err(|e| EditError::Print(e.to_string()))
+        kition_pdf_print::impose(self.cos(id)?, settings).map_err(|e| EditError::Print(e.to_string()))
     }
 
     /// Combine whole files, in order, into new PDF bytes (one bookmark per file).
@@ -3596,6 +3615,12 @@ impl Session {
         doc.editor.as_ref().map(|e| &e.cos).ok_or_else(|| EditError::ReadOnly(doc.read_only_reason.clone().unwrap_or_default()))
     }
 
+    /// [`Self::cos`] of a document that is about to be written with something added.
+    fn editable_cos(&self, id: DocId) -> Result<&kition_pdf_cos::Document, EditError> {
+        self.get(id).ok_or(EditError::NoDocument)?.check_editable()?;
+        self.cos(id)
+    }
+
     fn write_new(&self, doc: &kition_pdf_cos::Document) -> Result<Arc<Vec<u8>>, EditError> {
         // A new document carries no Kition identity (document-data A1).
         let opts = SaveOptions { mod_date: self.now().map(kition_pdf_cos::pdf_date), ..SaveOptions::default() };
@@ -3727,13 +3752,12 @@ impl Session {
     /// the signed file; the caller saves it and then calls [`Session::mark_signed`]. An empty
     /// `opts.date` takes the session clock.
     pub fn sign(&self, doc: DocId, id: &kition_pdf_sign::DigitalId, mut opts: SignOptions) -> Result<Arc<Vec<u8>>, EditError> {
-        let d = self.get(doc).ok_or(EditError::NoDocument)?;
         // Encrypted documents are signed under their permissions (the signer checks them).
-        let editor = d.editor.as_ref().ok_or_else(|| EditError::ReadOnly(d.read_only_reason.clone().unwrap_or_default()))?;
+        let cos = self.editable_cos(doc)?;
         if opts.date.is_empty() {
             opts.date = self.signing_date();
         }
-        Ok(Arc::new(kition_pdf_sign::sign(&editor.cos, id, &opts)?))
+        Ok(Arc::new(kition_pdf_sign::sign(cos, id, &opts)?))
     }
 
     /// [`Session::sign`], embedding an RFC 3161 signature timestamp (PAdES B-T) produced by
@@ -3745,29 +3769,25 @@ impl Session {
         mut opts: SignOptions,
         tsa: &dyn kition_pdf_sign::TimestampAuthority,
     ) -> Result<Arc<Vec<u8>>, EditError> {
-        let d = self.get(doc).ok_or(EditError::NoDocument)?;
-        let editor = d.editor.as_ref().ok_or_else(|| EditError::ReadOnly(d.read_only_reason.clone().unwrap_or_default()))?;
+        let cos = self.editable_cos(doc)?;
         if opts.date.is_empty() {
             opts.date = self.signing_date();
         }
-        Ok(Arc::new(kition_pdf_sign::sign_with_timestamp(&editor.cos, id, &opts, tsa)?))
+        Ok(Arc::new(kition_pdf_sign::sign_with_timestamp(cos, id, &opts, tsa)?))
     }
 
     /// Append a standalone document timestamp (RFC 3161, `/ETSI.RFC3161`) covering the file's
     /// current state. An empty `date` takes the session clock; the transport is the caller's.
     pub fn timestamp_document(&self, doc: DocId, tsa: &dyn kition_pdf_sign::TimestampAuthority, date: String) -> Result<Arc<Vec<u8>>, EditError> {
-        let d = self.get(doc).ok_or(EditError::NoDocument)?;
-        let editor = d.editor.as_ref().ok_or_else(|| EditError::ReadOnly(d.read_only_reason.clone().unwrap_or_default()))?;
+        let cos = self.editable_cos(doc)?;
         let date = if date.is_empty() { self.signing_date() } else { date };
-        Ok(Arc::new(kition_pdf_sign::timestamp_document(&editor.cos, tsa, &date)?))
+        Ok(Arc::new(kition_pdf_sign::timestamp_document(cos, tsa, &date)?))
     }
 
     /// Embed revocation evidence into the catalog's `/DSS` with `/VRI` entries per signature
     /// (PAdES B-LT): an incremental update that never rewrites signed bytes.
     pub fn embed_ltv(&self, doc: DocId, evidence: &kition_pdf_sign::dss::Evidence) -> Result<Arc<Vec<u8>>, EditError> {
-        let d = self.get(doc).ok_or(EditError::NoDocument)?;
-        let editor = d.editor.as_ref().ok_or_else(|| EditError::ReadOnly(d.read_only_reason.clone().unwrap_or_default()))?;
-        Ok(Arc::new(kition_pdf_sign::dss::embed(&editor.cos, evidence)?))
+        Ok(Arc::new(kition_pdf_sign::dss::embed(self.editable_cos(doc)?, evidence)?))
     }
 
     /// Record that the signed file `bytes` was saved (to `path`): like [`Session::mark_saved`],
