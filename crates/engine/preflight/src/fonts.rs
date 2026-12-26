@@ -3,12 +3,14 @@
 //! already: the glyphs of the face that stands in, at the advances the text has. The page looks as
 //! before, the text stays text, and the content streams are not touched.
 //!
-//! Left as they are, and still reported: composite fonts, and a font whose text uses a character the
-//! stand-in has no glyph for, which would draw nothing.
+//! Left as they are, and still reported: composite fonts, a font whose text uses a character the
+//! stand-in has no glyph for, which would draw nothing, and one of which it is not known what is drawn
+//! with it (a graphics state sets it).
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 use kition_pdf_cos::{CosError, Dict, Document, ObjRef, Object, Stream, serialize};
+use kition_pdf_fonts::pdf::{Metrics, glyph_unicode};
 use kition_pdf_fonts::{ProgramGlyph, StandIn, bounds, type1c};
 
 use crate::{objects, page_content};
@@ -38,9 +40,12 @@ fn part(doc: &Document, of: &Dict, key: &[u8]) -> Option<Dict> {
     of.get(key).map(|o| doc.resolve(o)).and_then(|o| o.as_dict().cloned())
 }
 
-/// Whether the descriptor of `d`, a font or a descendant font, has a font program.
+/// Whether the descriptor of `d`, a font or a descendant font, has a font program: one that is there,
+/// not a reference to nothing.
 pub(crate) fn has_program(doc: &Document, d: &Dict) -> bool {
-    part(doc, d, b"FontDescriptor").is_some_and(|fd| fd.contains(b"FontFile") || fd.contains(b"FontFile2") || fd.contains(b"FontFile3"))
+    let program = |o: &Object| matches!(&*doc.resolve(o), Object::Stream(program) if !program.raw.is_empty());
+    part(doc, d, b"FontDescriptor")
+        .is_some_and(|fd| [&b"FontFile"[..], b"FontFile2", b"FontFile3"].into_iter().any(|key| fd.get(key).is_some_and(program)))
 }
 
 /// Whether `d` is a simple font whose glyphs are not in the file.
@@ -54,9 +59,17 @@ fn bytes(o: &Object) -> Vec<u8> {
     out
 }
 
-/// The codes `content` shows with each font name.
-fn shown(content: &[u8]) -> HashMap<Vec<u8>, Codes> {
-    let mut out: HashMap<Vec<u8>, Codes> = HashMap::new();
+/// The codes a content stream shows.
+struct Shown {
+    /// With each font it names.
+    named: HashMap<Vec<u8>, Codes>,
+    /// Before it names one, with the font of what draws it.
+    before: Option<Codes>,
+}
+
+/// The codes `content` shows.
+fn shown(content: &[u8]) -> Shown {
+    let mut out = Shown { named: HashMap::new(), before: None };
     let mut font: Option<Vec<u8>> = None;
     let mut saved = Vec::new();
     for op in kition_pdf_content::parse(content).ops {
@@ -77,8 +90,10 @@ fn shown(content: &[u8]) -> HashMap<Vec<u8>, Codes> {
             b"TJ" => op.operands.first().and_then(Object::as_array).into_iter().flatten().collect(),
             _ => continue,
         };
-        let Some(name) = &font else { continue };
-        let codes = out.entry(name.clone()).or_insert([false; 256]);
+        let codes = match &font {
+            Some(name) => out.named.entry(name.clone()).or_insert([false; 256]),
+            None => out.before.get_or_insert([false; 256]),
+        };
         for text in strings.into_iter().filter_map(Object::as_string) {
             text.bytes.iter().for_each(|code| codes[usize::from(*code)] = true);
         }
@@ -86,8 +101,69 @@ fn shown(content: &[u8]) -> HashMap<Vec<u8>, Codes> {
     out
 }
 
-/// Every simple font without a program, with the codes the pages, forms and appearances that name
-/// it show.
+/// The font `o` is in resources or a graphics state, when it is a simple one whose glyphs are not in
+/// the file.
+fn missing_font(doc: &Document, o: &Object) -> Option<(Place, Dict)> {
+    let place = match o {
+        Object::Ref(r) => Place::Object(*r),
+        Object::Dict(_) => Place::Written(bytes(o)),
+        _ => return None,
+    };
+    let dict = doc.resolve(o).as_dict()?.clone();
+    is_missing(doc, &dict).then_some((place, dict))
+}
+
+/// The fonts graphics states set (`/Font [font size]`), wherever in `o` the states are written.
+fn set_by_states(doc: &Document, o: &Object, found: &mut Vec<(Place, Dict)>) {
+    match o {
+        Object::Dict(dict) => {
+            // Resources have a dictionary there, by name; a graphics state an array.
+            let fonts = dict.get(b"Font").map(|font| doc.resolve(font));
+            let font = fonts.as_deref().and_then(Object::as_array).and_then(|font| font.first());
+            found.extend(font.and_then(|font| missing_font(doc, font)));
+            dict.iter().for_each(|(_, value)| set_by_states(doc, value, found));
+        }
+        Object::Stream(stream) => stream.dict.iter().for_each(|(_, value)| set_by_states(doc, value, found)),
+        Object::Array(items) => items.iter().for_each(|item| set_by_states(doc, item, found)),
+        _ => {}
+    }
+}
+
+/// Something with content that shows text.
+struct Holder<'a> {
+    /// Its resources' missing fonts, by name.
+    missing: HashMap<Vec<u8>, Place>,
+    /// Its resources' other fonts.
+    others: BTreeSet<Vec<u8>>,
+    /// Whether what draws it lends it a font, and resources it lacks: a form, a glyph of a Type 3 font.
+    lent: bool,
+    content: Box<dyn Fn() -> Vec<Vec<u8>> + 'a>,
+}
+
+/// What `dict` is as a [`Holder`]: one whose content is worth a look. The missing fonts of its resources
+/// go into `found`.
+fn holder<'a>(
+    doc: &Document,
+    dict: &Dict,
+    lent: bool,
+    content: Box<dyn Fn() -> Vec<Vec<u8>> + 'a>,
+    found: &mut BTreeMap<Place, Font>,
+) -> Option<Holder<'a>> {
+    let mut holder = Holder { missing: HashMap::new(), others: BTreeSet::new(), lent, content };
+    let fonts = part(doc, dict, b"Resources").and_then(|resources| part(doc, &resources, b"Font")).unwrap_or_default();
+    for (name, font) in fonts.iter() {
+        let Some((place, dict)) = missing_font(doc, font) else {
+            holder.others.insert(name.clone());
+            continue;
+        };
+        found.entry(place.clone()).or_insert_with(|| Font { dict, codes: [false; 256] });
+        holder.missing.insert(name.clone(), place);
+    }
+    (lent || !holder.missing.is_empty()).then_some(holder)
+}
+
+/// Every simple font without a program, with the codes the pages, forms, appearances and glyphs that
+/// draw with it show. Where that is not known it is every code.
 fn missing(doc: &Document) -> BTreeMap<Place, Font> {
     let objs = objects(doc);
     let mut found: BTreeMap<Place, Font> = BTreeMap::new();
@@ -98,34 +174,69 @@ fn missing(doc: &Document) -> BTreeMap<Place, Font> {
             found.insert(Place::Object(*r), Font { dict: d.clone(), codes: [false; 256] });
         }
     }
-    let mut holder = |dict: &Dict, content: &dyn Fn() -> Vec<u8>| {
-        let Some(fonts) = part(doc, dict, b"Resources").and_then(|resources| part(doc, &resources, b"Font")) else { return };
-        let named: Vec<(&Vec<u8>, Place, Dict)> = fonts
-            .iter()
-            .filter_map(|(name, font)| match font {
-                Object::Ref(r) => part(doc, &fonts, name).map(|d| (name, Place::Object(*r), d)),
-                Object::Dict(d) => Some((name, Place::Written(bytes(font)), d.clone())),
-                _ => None,
-            })
-            .filter(|(_, _, d)| is_missing(doc, d))
-            .collect();
-        if named.is_empty() {
-            return;
+    let mut holders: Vec<Holder> = Vec::new();
+    let pages = kition_pdf_model::pages(doc);
+    for page in &pages {
+        holders.extend(holder(doc, &page.dict, false, Box::new(move || vec![page_content(doc, &page.dict)]), &mut found));
+    }
+    for (_, o) in &objs {
+        match &**o {
+            Object::Stream(s) => {
+                let form = s.dict.name(b"Subtype") == Some(b"Form");
+                holders.extend(holder(doc, &s.dict, form, Box::new(move || vec![s.decoded().unwrap_or_default()]), &mut found));
+            }
+            Object::Dict(font) if font.name(b"Subtype") == Some(b"Type3") => {
+                let glyphs = move || {
+                    let glyphs = part(doc, font, b"CharProcs").unwrap_or_default();
+                    let content = |glyph: &Object| match &*doc.resolve(glyph) {
+                        Object::Stream(s) => s.decoded().ok(),
+                        _ => None,
+                    };
+                    let contents: Vec<Vec<u8>> = glyphs.iter().filter_map(|(_, glyph)| content(glyph)).collect();
+                    contents
+                };
+                holders.extend(holder(doc, font, true, Box::new(glyphs), &mut found));
+            }
+            _ => {}
         }
-        let shown = shown(&content());
-        for (name, place, dict) in named {
-            let Some(codes) = shown.get(name) else { continue };
-            let font = found.entry(place).or_insert_with(|| Font { dict, codes: [false; 256] });
+    }
+    let mut states = Vec::new();
+    objs.iter().for_each(|(_, o)| set_by_states(doc, o, &mut states));
+    for (place, dict) in states {
+        found.entry(place).or_insert_with(|| Font { dict, codes: [false; 256] }).codes = [true; 256];
+    }
+    if found.is_empty() {
+        return found;
+    }
+
+    // What content lacks in its own resources is looked for in those of what draws it. Which that is is
+    // not followed: every font of the name counts.
+    let mut by_name: HashMap<&Vec<u8>, BTreeSet<&Place>> = HashMap::new();
+    for (name, place) in holders.iter().flat_map(|holder| &holder.missing) {
+        by_name.entry(name).or_default().insert(place);
+    }
+    let mut add = |place: &Place, codes: &Codes| {
+        if let Some(font) = found.get_mut(place) {
             font.codes.iter_mut().zip(codes).for_each(|(has, more)| *has |= more);
         }
     };
-    for page in kition_pdf_model::pages(doc) {
-        holder(&page.dict, &|| page_content(doc, &page.dict));
-    }
-    for (_, o) in &objs {
-        if let Object::Stream(s) = &**o {
-            holder(&s.dict, &|| s.decoded().unwrap_or_default());
+    let mut before = [false; 256];
+    for holder in &holders {
+        for shown in (holder.content)().iter().map(|content| shown(content)) {
+            for (name, codes) in &shown.named {
+                if let Some(place) = holder.missing.get(name) {
+                    add(place, codes);
+                } else if holder.lent && !holder.others.contains(name) {
+                    by_name.get(name).into_iter().flatten().copied().for_each(|place| add(place, codes));
+                }
+            }
+            if let Some(codes) = shown.before.filter(|_| holder.lent) {
+                before.iter_mut().zip(codes).for_each(|(has, more)| *has |= more);
+            }
         }
+    }
+    for font in found.values_mut() {
+        font.codes.iter_mut().zip(before).for_each(|(has, more)| *has |= more);
     }
     found
 }
@@ -151,8 +262,47 @@ fn written_out(doc: &Document, o: &Object, depth: usize) -> Object {
     }
 }
 
+/// A character code with the glyph it is given in the program.
+struct Named {
+    code: u8,
+    glyph: ProgramGlyph,
+    /// The name of its glyph in the face, when the program has it under one of its own.
+    was: Option<String>,
+}
+
+/// The glyphs of `face` as the program of `font` has them. A name stands for one glyph: a code whose
+/// glyph has another advance under the same name gets a name of its own, when the text shows it. (A
+/// code nothing shows may have no advance at all, and is left out.)
+fn named(font: &Font, face: &StandIn) -> Vec<Named> {
+    let mut out: Vec<Named> = Vec::new();
+    for (code, glyph) in &face.glyphs {
+        let mut glyph = glyph.clone();
+        let same = out.iter().find(|has| has.glyph.name == glyph.name).map(|has| has.glyph.width);
+        let mut was = None;
+        if same.is_some_and(|width| (width - glyph.width).abs() >= 0.5) {
+            if !font.codes[usize::from(*code)] {
+                continue;
+            }
+            let own = format!("{}.c{code:02x}", glyph.name);
+            was = Some(std::mem::replace(&mut glyph.name, own));
+        }
+        out.push(Named { code: *code, glyph, was });
+    }
+    out
+}
+
+/// The text each code of `names` is read as: what the document says, else what the glyph's name does.
+fn read_as(doc: &Document, font: &Font, names: &[Named]) -> Vec<(u8, Option<String>)> {
+    let told = font.dict.contains(b"ToUnicode").then(|| Metrics::from_dict(doc, &font.dict));
+    let text = |named: &Named| {
+        let told = told.as_ref().and_then(|told| told.text_of(u32::from(named.code))).filter(|text| !text.is_empty());
+        told.map(|text| text.into_owned()).or_else(|| glyph_unicode(named.was.as_ref().unwrap_or(&named.glyph.name)).map(String::from))
+    };
+    names.iter().map(|named| (named.code, text(named))).collect()
+}
+
 /// The fonts of `found` the document can hold, with what stands in for each: every character the
-/// text shows has a glyph.
+/// text shows has a glyph, and is still read as the one it was.
 fn fitting(doc: &Document, found: BTreeMap<Place, Font>, stand_in: impl Fn(&[u8]) -> Option<StandIn>) -> Vec<(Place, Font, Option<StandIn>)> {
     let whole = |font: &Font, face: &StandIn| {
         (0..=u8::MAX).filter(|code| font.codes[usize::from(*code)]).all(|code| face.glyphs.iter().any(|(has, _)| *has == code))
@@ -161,7 +311,11 @@ fn fitting(doc: &Document, found: BTreeMap<Place, Font>, stand_in: impl Fn(&[u8]
         .into_iter()
         .map(|(place, font)| {
             let face = stand_in(&bytes(&written_out(doc, &Object::Dict(font.dict.clone()), DEPTH)));
-            let face = face.filter(|face| whole(&font, face));
+            let face = face.filter(|face| whole(&font, face)).filter(|face| {
+                let names = named(&font, face);
+                let read = read_as(doc, &font, &names);
+                names.iter().zip(&read).all(|(named, (_, text))| named.was.is_none() || text.is_some())
+            });
             (place, font, face)
         })
         .collect()
@@ -236,25 +390,18 @@ fn referring(o: &Object, fonts: &HashMap<Vec<u8>, ObjRef>) -> Option<Object> {
 
 /// The dictionary of `font` with the program of `face` in the document.
 fn with_program(doc: &mut Document, font: &Font, face: StandIn) -> Dict {
-    // A glyph a name: a code whose glyph has another advance under the same name gets one of its
-    // own, when the text shows it. (A code nothing shows may have no advance at all.)
+    let program_names = named(font, &face);
+    let own_names = program_names.iter().any(|named| named.was.is_some());
+    let texts = if own_names { read_as(doc, font, &program_names) } else { Vec::new() };
     let mut glyphs: Vec<ProgramGlyph> = Vec::new();
     let mut names: Vec<(u8, String)> = Vec::new();
     let mut widths = [0.0; 256];
-    let mut own_names = face.symbolic;
-    for (code, mut glyph) in face.glyphs {
-        match glyphs.iter().find(|has| has.name == glyph.name).map(|has| has.width) {
-            Some(width) if (width - glyph.width).abs() < 0.5 => {}
-            Some(_) if !font.codes[usize::from(code)] => continue,
-            Some(_) => {
-                glyph.name = format!("{}.c{code:02x}", glyph.name);
-                own_names = true;
-                glyphs.push(glyph.clone());
-            }
-            None => glyphs.push(glyph.clone()),
-        }
+    for Named { code, glyph, .. } in program_names {
         widths[usize::from(code)] = glyph.width;
-        names.push((code, glyph.name));
+        names.push((code, glyph.name.clone()));
+        if !glyphs.iter().any(|has| has.name == glyph.name) {
+            glyphs.push(glyph);
+        }
     }
     let program = type1c(&face.name, &glyphs);
     let name = format!("{}+{}", tag(&program), face.name);
@@ -290,7 +437,7 @@ fn with_program(doc: &mut Document, font: &Font, face: StandIn) -> Dict {
     dict.set(b"BaseFont".to_vec(), Object::name(&name));
     // The encoding stays when it is one every reader knows by its name, and is written out when not.
     let known = dict.get(b"Encoding").is_some_and(|encoding| doc.resolve(encoding).as_name().is_some());
-    if own_names || !known {
+    if own_names || face.symbolic || !known {
         let mut differences = Vec::new();
         let mut next = None;
         for (code, name) in &names {
@@ -305,6 +452,11 @@ fn with_program(doc: &mut Document, font: &Font, face: StandIn) -> Dict {
         encoding.set(b"Differences".to_vec(), Object::Array(differences));
         dict.set(b"Encoding".to_vec(), Object::Dict(encoding));
     }
+    // A reader finds a character by the name of its glyph, and a name made up here tells it nothing.
+    if own_names {
+        let map = Object::Stream(Stream::flate(Dict::new(), &to_unicode(&texts)));
+        dict.set(b"ToUnicode".to_vec(), Object::Ref(doc.add(map)));
+    }
     let (first, last) = (names.first().map_or(0, |(code, _)| *code), names.last().map_or(0, |(code, _)| *code));
     dict.set(b"FirstChar".to_vec(), Object::Int(i64::from(first)));
     dict.set(b"LastChar".to_vec(), Object::Int(i64::from(last)));
@@ -312,6 +464,28 @@ fn with_program(doc: &mut Document, font: &Font, face: StandIn) -> Dict {
     dict.set(b"Widths".to_vec(), Object::Array(advances));
     dict.set(b"FontDescriptor".to_vec(), Object::Ref(doc.add(Object::Dict(descriptor))));
     dict
+}
+
+/// The character map (ISO 32000-2, 9.10.3) that says what each code is read as.
+fn to_unicode(texts: &[(u8, Option<String>)]) -> Vec<u8> {
+    let mut out = String::from(
+        "/CIDInit /ProcSet findresource begin\n12 dict begin\nbegincmap\n\
+         /CIDSystemInfo << /Registry (Adobe) /Ordering (UCS) /Supplement 0 >> def\n\
+         /CMapName /Adobe-Identity-UCS def\n/CMapType 2 def\n1 begincodespacerange\n<00> <FF>\nendcodespacerange\n",
+    );
+    let lines: Vec<String> = texts
+        .iter()
+        .filter_map(|(code, text)| {
+            let units: String = text.as_ref()?.encode_utf16().map(|unit| format!("{unit:04X}")).collect();
+            Some(format!("<{code:02X}> <{units}>\n"))
+        })
+        .collect();
+    // At most 100 in a block.
+    for block in lines.chunks(100) {
+        out.push_str(&format!("{} beginbfchar\n{}endbfchar\n", block.len(), block.concat()));
+    }
+    out.push_str("endcmap\nCMapName currentdict /CMap defineresource pop\nend\nend\n");
+    out.into_bytes()
 }
 
 /// The six letters before the name of a font that holds some of a face's glyphs, from its contents

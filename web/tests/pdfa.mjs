@@ -164,7 +164,8 @@ try {
     // The one file that cannot conform says so, for the one reason.
     const wanted = name !== 'composite-font.pdf'
     const right = answer.compliant === wanted && rules !== undefined && (rules.length === 0) === wanted
-    const reason = wanted || rules?.every((rule) => rule === 'FAIL' || rule.startsWith('6.2.11.4.1'))
+    const broken = rules?.filter((rule) => rule !== 'FAIL') ?? []
+    const reason = wanted || (broken.length > 0 && broken.every((rule) => rule.startsWith('6.2.11.4.1')))
     if (!right || !reason) failed++
     const said = `pdfa.convert: ${answer.compliant ? 'compliant' : JSON.stringify(answer.issues.map((issue) => issue.message))}; veraPDF: ${rules === undefined ? 'nothing' : rules.length ? rules.join(' ') : 'conforms'}`
     console.log(`${right && reason ? 'ok' : 'FAILED'} ${name}: ${said}`)

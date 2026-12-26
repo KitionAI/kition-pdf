@@ -248,6 +248,126 @@ fn a_composite_font_stays_and_is_named() {
     assert_eq!(left, ["The font SimSun isn't embedded"]);
 }
 
+/// What is drawn with a font is not always written where the font is named: a form without resources of
+/// its own, or that names no font, draws with those of the page, and a graphics state sets a font.
+#[test]
+fn a_font_is_written_in_only_with_every_character_drawn_with_it() {
+    let page = |content: &str, form: &str| {
+        let content = format!("<< /Length {} >>\nstream\n{content}\nendstream", content.len());
+        let form = format!("<< /Type /XObject /Subtype /Form /BBox [0 0 99 99] /Length {} >>\nstream\n{form}\nendstream", form.len());
+        build(
+            &[
+                "<< /Type /Catalog /Pages 2 0 R >>",
+                "<< /Type /Pages /Kids [3 0 R] /Count 1 /MediaBox [0 0 200 200] >>",
+                "<< /Type /Page /Parent 2 0 R /Contents [4 0 R] /Resources << /Font << /F1 5 0 R >> /XObject << /Fm 6 0 R >> /ExtGState << /GS 7 0 R >> >> >>",
+                &content,
+                "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
+                &form,
+                "<< /Type /ExtGState /LW 1 >>",
+            ],
+            "",
+        )
+    };
+    let written = |doc: &Document, codes: &'static [u8]| embed_fonts(&mut doc.clone(), boxes(codes)).unwrap();
+    let named = page("BT /F1 12 Tf (Hi) Tj ET /Fm Do", "BT /F1 9 Tf (X) Tj ET");
+    assert_eq!((written(&named, b"Hi"), written(&named, b"HXi")), (0, 1), "the form's own font name, the page's font");
+    let lent = page("BT /F1 12 Tf (Hi) Tj ET /Fm Do", "BT (X) Tj ET");
+    assert_eq!((written(&lent, b"Hi"), written(&lent, b"HXi")), (0, 1), "the font the page had set");
+
+    let state = build(
+        &[
+            "<< /Type /Catalog /Pages 2 0 R >>",
+            "<< /Type /Pages /Kids [3 0 R] /Count 1 /MediaBox [0 0 200 200] >>",
+            "<< /Type /Page /Parent 2 0 R /Contents [4 0 R] /Resources << /ExtGState << /GS << /Font [5 0 R 12] >> >> >> >>",
+            "<< /Length 24 >>\nstream\n/GS gs BT (Hi) Tj ET    \nendstream",
+            "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
+        ],
+        "",
+    );
+    assert_eq!(written(&state, b"Hi"), 0, "what a graphics state's font draws is not followed");
+    let left: Vec<String> = convert(&mut state.clone(), Level::A2b).unwrap().remaining.into_iter().map(|issue| issue.message).collect();
+    assert_eq!(left, ["The font Helvetica isn't embedded"]);
+}
+
+/// A descriptor that names a program the file lacks, or something that is none, holds no font.
+#[test]
+fn a_font_program_that_is_not_there_is_missing() {
+    for program in ["9 0 R", "4 0 R", "7 0 R"] {
+        let descriptor = format!("<< /Type /FontDescriptor /FontName /Arial /Flags 32 /FontFile2 {program} >>");
+        let doc = |font: &str, text: &str| {
+            let text = format!("<< /Length {} >>\nstream\nBT /F1 12 Tf {text} Tj ET\nendstream", text.len() + 19);
+            build(
+                &[
+                    "<< /Type /Catalog /Pages 2 0 R >>",
+                    "<< /Type /Pages /Kids [3 0 R] /Count 1 /MediaBox [0 0 200 200] >>",
+                    "<< /Type /Page /Parent 2 0 R /Contents [8 0 R] /Resources << /Font << /F1 5 0 R >> >> >>",
+                    "<< /Type /Metadata /Note (no program) >>",
+                    font,
+                    &descriptor,
+                    "<< /Length 0 >>\nstream\n\nendstream",
+                    &text,
+                    // Nothing has number 9.
+                ],
+                "",
+            )
+        };
+        let said = |doc: &Document| -> Vec<String> {
+            verify(doc, Level::A2b).into_iter().filter(|issue| issue.clause == FONT_CLAUSE).map(|issue| issue.message).collect()
+        };
+        let mut simple = doc("<< /Type /Font /Subtype /TrueType /BaseFont /Arial /FontDescriptor 6 0 R >>", "(Hi)");
+        assert_eq!(said(&simple), ["The font Arial isn't embedded"], "{program}");
+        assert_eq!(embed_fonts(&mut simple, boxes(b"Hi")).unwrap(), 1, "{program}");
+        assert_eq!(said(&simple), Vec::<String>::new(), "{program}");
+        let descendant = "<< /Type /Font /Subtype /CIDFontType2 /BaseFont /Arial /CIDSystemInfo << /Registry (Adobe) /Ordering (Identity) /Supplement 0 >> /FontDescriptor 6 0 R >>";
+        let composite =
+            doc(&format!("<< /Type /Font /Subtype /Type0 /BaseFont /Arial /Encoding /Identity-H /DescendantFonts [{descendant}] >>"), "<00480049>");
+        assert_eq!(said(&composite), ["The font Arial isn't embedded"], "{program}");
+    }
+}
+
+/// Two codes of one glyph name with two advances become two glyphs, and both are still read, found and
+/// copied as the letter they are.
+#[test]
+fn a_glyph_that_gets_a_name_of_its_own_is_still_read_as_its_letter() {
+    use kition_pdf_fonts::{ProgramGlyph, Segment, StandIn, pdf::Metrics};
+    let doc = |more: &str| {
+        let font = format!(
+            "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding << /Differences [65 /A /A] >> /FirstChar 65 /LastChar 66 /Widths [600 700] {more} >>"
+        );
+        build(
+            &[
+                "<< /Type /Catalog /Pages 2 0 R >>",
+                "<< /Type /Pages /Kids [3 0 R] /Count 1 /MediaBox [0 0 200 200] >>",
+                "<< /Type /Page /Parent 2 0 R /Contents [4 0 R] /Resources << /Font << /F1 5 0 R >> >> >>",
+                "<< /Length 25 >>\nstream\nBT /F1 12 Tf (AB) Tj ET  \nendstream",
+                &font,
+                "<< /Length 53 >>\nstream\n2 beginbfchar <41> <0058> <42> <00590059> endbfchar   \nendstream",
+            ],
+            "",
+        )
+    };
+    let face = |name: &'static str| {
+        move |_: &[u8]| {
+            let glyph = |code: u8, width: f64| {
+                let outline = vec![Segment::Move([50.0, 0.0]), Segment::Line([450.0, 0.0]), Segment::Line([450.0, 700.0])];
+                (code, ProgramGlyph { name: name.into(), width, outline })
+            };
+            Some(StandIn { name: "Boxes".into(), glyphs: vec![glyph(65, 600.0), glyph(66, 700.0)], ..StandIn::default() })
+        }
+    };
+    let read = |doc: &Document| Metrics::from_dict(doc, doc.get(ObjRef::new(5, 0)).as_dict().unwrap()).decode(b"AB");
+    for (more, text) in [("", "AA"), ("/ToUnicode 6 0 R", "XYY")] {
+        let mut doc = doc(more);
+        assert_eq!(read(&doc), text);
+        assert_eq!(embed_fonts(&mut doc, face("A")).unwrap(), 1);
+        assert_eq!(read(&doc), text);
+        let font = doc.get(ObjRef::new(5, 0)).as_dict().unwrap().clone();
+        assert!(font.contains(b"FontDescriptor") && font.contains(b"ToUnicode"));
+    }
+    // A name that says nothing cannot be told apart from another and stays as it is.
+    assert_eq!(embed_fonts(&mut doc(""), face("odd.name")).unwrap(), 0);
+}
+
 #[test]
 fn embedded_files_differ_between_parts() {
     let doc = build(
