@@ -253,9 +253,9 @@ struct Editor {
     /// The file as opened, last saved or read again, without edits: what the document is at
     /// `saved`, and what Revert goes back to. `None` for a document opened with edits no file holds.
     file: Option<kition_pdf_cos::Document>,
-    /// A run of edits that undoes as one step is going on ([`Session::begin_step`]): the state it
-    /// started from stays in `undo` however many edits it makes.
-    in_step: bool,
+    /// The runs of edits that undo as one step going on ([`Session::begin_step`]), one inside the
+    /// other: the state the outermost started from stays in `undo` however many edits they make.
+    open_steps: usize,
 }
 
 /// The bytes of other versions of the file the undo history holds, past which its oldest steps go.
@@ -284,7 +284,7 @@ fn undo_steps_kept(current: usize, steps: impl Iterator<Item = (usize, usize)>) 
 impl Editor {
     /// Drops the oldest undo steps past [`MAX_UNDO`] and [`MAX_UNDO_BYTES`].
     fn trim_undo(&mut self) {
-        if self.in_step {
+        if self.open_steps > 0 {
             return;
         }
         let file = |cos: &kition_pdf_cos::Document| Arc::as_ptr(cos.bytes()).addr();
@@ -295,7 +295,7 @@ impl Editor {
     fn new(cos: kition_pdf_cos::Document, keys: Keys) -> Self {
         let state = fresh_state();
         let file = (!cos.is_modified()).then(|| cos.clone());
-        Self { cos, undo: Vec::new(), redo: Vec::new(), keys, edited: None, state, saved: Some(state), file, in_step: false }
+        Self { cos, undo: Vec::new(), redo: Vec::new(), keys, edited: None, state, saved: Some(state), file, open_steps: 0 }
     }
 
     /// Whether `cos` is not the state the file holds.
@@ -3178,12 +3178,12 @@ impl Session {
     }
 
     /// Starts a run of edits that undo as one step: answers the state the run starts from, which
-    /// ends it ([`Session::end_step`] or [`Session::abandon_step`], one of which must follow).
-    /// Nothing changes yet.
+    /// ends it ([`Session::end_step`] or [`Session::abandon_step`], one of which must follow). A run
+    /// inside another ends first. Nothing changes yet.
     pub fn begin_step(&mut self, id: DocId) -> Result<StepStart, EditError> {
         let doc = self.doc_mut(id)?;
         let editor = doc.editor.as_mut().ok_or_else(|| EditError::ReadOnly(doc.read_only_reason.clone().unwrap_or_default()))?;
-        editor.in_step = true;
+        editor.open_steps += 1;
         Ok(StepStart { doc: id, state: editor.state, redo: editor.redo.clone() })
     }
 
@@ -3192,7 +3192,7 @@ impl Session {
     pub fn end_step(&mut self, start: &StepStart, label: Option<&str>) -> Result<(), EditError> {
         let doc = self.doc_mut(start.doc)?;
         let Some(editor) = doc.editor.as_mut() else { return Ok(()) };
-        editor.in_step = false;
+        editor.open_steps = editor.open_steps.saturating_sub(1);
         // The run's steps: from the one that holds the state it started from to the top.
         let Some(first) = editor.undo.iter().rposition(|step| step.6 == start.state) else { return Ok(()) };
         let made = editor.undo.len() - first;

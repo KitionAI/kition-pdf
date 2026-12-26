@@ -4192,6 +4192,41 @@ fn a_long_batch_is_one_undo_step_and_all_or_nothing() {
     assert_eq!(undone, 100);
 }
 
+/// A step that is several edits itself, as an image turned and moved, ends inside the batch: the
+/// batch stays all or nothing however many steps follow it.
+#[test]
+fn a_long_batch_that_edits_an_image_is_all_or_nothing() {
+    let dir = workdir("long-image-batch");
+    let drawing = "q 50 0 0 50 10 100 cm /Im0 Do Q";
+    let picture = pdf(&[
+        b"<< /Type /Catalog /Pages 2 0 R >>".to_vec(),
+        b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>".to_vec(),
+        b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 200] /Contents 4 0 R /Resources << /XObject << /Im0 5 0 R >> >> >>".to_vec(),
+        format!("<< /Length {} >>\nstream\n{drawing}\nendstream", drawing.len()).into_bytes(),
+        b"<< /Type /XObject /Subtype /Image /Width 1 /Height 1 /BitsPerComponent 8 /ColorSpace /DeviceGray /Filter /ASCIIHexDecode /Length 3 >>\nstream\n80>\nendstream".to_vec(),
+    ]);
+    std::fs::write(dir.join("picture.pdf"), picture).unwrap();
+    let mut a = auto(&dir);
+    let doc = ok(&mut a, "doc_open", json!({ "path": "picture.pdf" }))["doc"].as_u64().unwrap();
+    let state = |a: &mut Automation| {
+        let rotation = ok(a, "file.properties", json!({ "doc": doc }))["pages"][0]["rotation"].clone();
+        (rotation, ok(a, "page.listImages", json!({ "doc": doc, "page": 1 }))["images"].clone())
+    };
+    let before = state(&mut a);
+    let image = json!({ "page": 1, "image": 1, "rotation": 90, "frame": { "x": 100, "y": 20, "width": 40, "height": 40 } });
+    let mut steps = vec![json!({ "command": "image.edit", "params": image })];
+    steps.extend(vec![json!({ "command": "page.rotate", "params": { "pages": [1], "degrees": 90 } }); 101]);
+    let refused = steps.iter().cloned().chain([json!({ "command": "page.delete", "params": { "pages": [99] } })]).collect::<Vec<_>>();
+    let refused = a.call("edit.batch", &json!({ "doc": doc, "steps": refused }));
+    assert!(matches!(&refused, Err(ToolError::Failed(e)) if e.contains("step 103")), "{refused:?}");
+    assert_eq!(state(&mut a), before, "nothing changed");
+    ok(&mut a, "edit.batch", json!({ "doc": doc, "steps": steps }));
+    assert_ne!(state(&mut a), before);
+    ok(&mut a, "edit_undo", json!({ "doc": doc }));
+    assert_eq!(state(&mut a), before, "one step");
+    assert_eq!(a.session().get(kition_pdf_engine::DocId(doc)).unwrap().can_undo(), None);
+}
+
 #[test]
 fn a_batch_is_one_undo_step_and_all_or_nothing() {
     let dir = workdir("batch");
