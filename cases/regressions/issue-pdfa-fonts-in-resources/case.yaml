@@ -4,7 +4,8 @@ feature: pdf.document
 intent: >-
   pdfa.convert and pdfa.verify said a file conforms to PDF/A while its text was drawn in Helvetica that
   the file does not hold: a font written into the resources of a page or an appearance, as text this kit
-  adds has it, was not looked at. It is named as a font that isn't embedded.
+  adds has it, was not looked at. pdfa.verify names it as a font that isn't embedded, and pdfa.convert
+  writes it into the file (regressions/issue-pdfa-embeds-fonts).
 layer: gate
 dimension: function
 source:
