@@ -1,6 +1,6 @@
 use crate::font::blob::{CffFontBlob, OpenTypeFontBlob};
 use crate::font::generated::{glyph_names, mac_os_roman, mac_roman, standard};
-use crate::font::standard_font::StandardKind;
+use crate::font::standard_font::{StandardFont, StandardKind, select_standard_font};
 use crate::font::{
     Encoding, FallbackFontQuery, FontFlags, glyph_name_to_unicode, read_to_unicode,
     strip_subset_prefix, unicode_from_name,
@@ -182,6 +182,29 @@ impl TrueTypeFont {
         }
     }
 
+    /// Kition PDF patch: see [`crate::font::Glyph::sign`]. A `TrueType` program does not name its
+    /// glyphs by code, so what the font in the file has under a code is what the standard one has.
+    pub(crate) fn sign(&self, code: u32) -> Option<(StandardFont, &str)> {
+        let font = match &self.kind {
+            Kind::Embedded(e) => e.signs?,
+            Kind::Standard(s) => s.standard_font(),
+        };
+        let mapped = |map: &CMap| map.lookup_bf_string(code).is_some();
+        if !font.has_signs() || self.to_unicode.as_ref().is_some_and(mapped) {
+            return None;
+        }
+        let code = code as u8;
+        let name = match &self.kind {
+            Kind::Embedded(e) => e
+                .differences
+                .get(&code)
+                .map(String::as_str)
+                .or_else(|| font.code_to_name(code)),
+            Kind::Standard(s) => s.code_to_ps_name(code),
+        };
+        Some((font, name?))
+    }
+
     pub(crate) fn char_code_to_unicode(&self, code: u32) -> Option<BfString> {
         if let Some(to_unicode) = &self.to_unicode
             && let Some(c) = to_unicode.lookup_bf_string(code)
@@ -219,6 +242,8 @@ struct EmbeddedKind {
     cached_mappings: RefCell<HashMap<u8, GlyphId>>,
     /// PostScript name from the PDF.
     postscript_name: Option<String>,
+    /// Kition PDF patch: Symbol or `ZapfDingbats`, when it is one of them by its name.
+    signs: Option<StandardFont>,
 }
 
 impl EmbeddedKind {
@@ -257,6 +282,9 @@ impl EmbeddedKind {
             encoding,
             cached_mappings: RefCell::new(HashMap::new()),
             postscript_name,
+            signs: select_standard_font(dict, &descriptor)
+                .map(|(font, _)| font)
+                .filter(StandardFont::has_signs),
         })
     }
 

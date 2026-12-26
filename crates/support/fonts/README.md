@@ -10,6 +10,8 @@ Today it holds what generated appearances need without a font program:
 - `wrap`: greedy line breaking with that measure (paragraphs on newlines, long words split).
 - `win_ansi`: Unicode → WinAnsiEncoding bytes (`?` for characters it can't represent), and
   `literal` to write bytes as a PDF literal string.
+- `Signs`: what the codes and glyph names of Symbol and ZapfDingbats mean, the two standard fonts whose
+  encoding is their own.
 - `type3_font`: a Type 3 font drawn from a document face's glyph outlines, with a ToUnicode map,
   holding only the characters given (at most `TYPE3_GLYPHS`): how added page text and form-field
   appearances draw what the standard fonts can't (Chinese in a Helvetica field, say).

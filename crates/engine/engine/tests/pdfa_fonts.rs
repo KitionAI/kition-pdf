@@ -89,6 +89,8 @@ fn a_page_looks_and_reads_the_same_with_its_fonts_written_in() {
         |session: &Session| session.get(id).unwrap().pdfa_verify(Level::A2b).iter().filter(|issue| issue.message.starts_with("The font")).count();
     assert_eq!(missing(&session), FONTS.len());
     let (before, text) = seen(session.save_bytes(id).unwrap());
+    // The two fonts of symbols say "abc" in their own encodings.
+    assert!(text.contains("αβχ") && text.contains("❁❂❃"), "{text}");
     assert!(before.iter().any(|value| *value < 100), "the page has text");
 
     session.apply(id, Edit::ConvertPdfA { level: Level::A2b }).unwrap();

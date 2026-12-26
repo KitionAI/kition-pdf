@@ -1,5 +1,6 @@
 use crate::CacheKey;
 use crate::font::cid::Type0Font;
+use crate::font::standard_font::StandardFont;
 use crate::font::true_type::TrueTypeFont;
 use crate::font::type1::Type1Font;
 use hayro_cmap::BfString;
@@ -105,6 +106,15 @@ impl OutlineFont {
             Self::Type1(t) => t.char_code_to_unicode(char_code),
             Self::TrueType(t) => t.char_code_to_unicode(char_code),
             Self::Type0(t) => t.char_code_to_unicode(char_code),
+        }
+    }
+
+    /// Kition PDF patch: see [`crate::font::Glyph::sign`].
+    pub(crate) fn sign(&self, char_code: u32) -> Option<(StandardFont, &str)> {
+        match self {
+            Self::Type1(t) => t.sign(char_code),
+            Self::TrueType(t) => t.sign(char_code),
+            Self::Type0(_) => None,
         }
     }
 

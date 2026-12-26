@@ -17,6 +17,7 @@ pub mod package;
 pub mod pdf;
 mod program;
 mod script;
+mod signs;
 mod type3;
 pub use arabic::{ShapedCluster, arabic_glyph, arabic_has, shape_arabic};
 pub use document::{DocumentFace, add_document_font, breaks_around, document_font, document_fonts, face_for, is_japanese, lent_fonts, metric_face};
@@ -33,6 +34,7 @@ pub use program::{ProgramGlyph, Segment, StandIn, bounds, type1c};
 pub use script::{
     GlyphError, GlyphOutline, MAX_SIGNATURE_CHARS, ScriptOutline, japanese_face_has, japanese_glyph, japanese_glyph_from, script_outline,
 };
+pub use signs::Signs;
 pub use type3::{TYPE3_GLYPHS, type3_font};
 
 /// Approximate advance of `s` in Helvetica (or Arial) at `size` points.

@@ -11,7 +11,7 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 use kition_pdf_cos::{CosError, Dict, Document, ObjRef, Object, Stream, serialize};
 use kition_pdf_fonts::pdf::{Metrics, glyph_unicode};
-use kition_pdf_fonts::{ProgramGlyph, StandIn, bounds, type1c};
+use kition_pdf_fonts::{ProgramGlyph, Signs, StandIn, bounds, type1c};
 
 use crate::{objects, page_content};
 
@@ -335,9 +335,11 @@ fn named(font: &Font, face: &StandIn) -> Vec<Named> {
 /// name does.
 fn read_as(doc: &Document, font: &Font, names: &[Named]) -> Vec<(u8, Option<String>)> {
     let told = font.dict.contains(b"ToUnicode").then(|| Metrics::from_dict(doc, &font.dict));
+    let signs = font.dict.name(b"BaseFont").and_then(Signs::named);
     let text = |named: &Named| {
         let told = told.as_ref().and_then(|told| told.mapped_text_of(u32::from(named.code))).filter(|text| !text.is_empty());
-        told.map(|text| text.into_owned()).or_else(|| glyph_unicode(named.was.as_ref().unwrap_or(&named.glyph.name)).map(String::from))
+        let name = named.was.as_ref().unwrap_or(&named.glyph.name);
+        told.map(|text| text.into_owned()).or_else(|| signs.map_or_else(|| glyph_unicode(name), |signs| signs.glyph_unicode(name)).map(String::from))
     };
     names.iter().map(|named| (named.code, text(named))).collect()
 }
@@ -433,7 +435,9 @@ fn referring(o: &Object, fonts: &HashMap<Vec<u8>, ObjRef>) -> Option<Object> {
 fn with_program(doc: &mut Document, font: &Font, face: StandIn) -> Dict {
     let program_names = named(font, &face);
     let own_names = program_names.iter().any(|named| named.was.is_some());
-    let texts = if own_names { read_as(doc, font, &program_names) } else { Vec::new() };
+    // A reader finds a character by the name of its glyph. A name made up here tells it nothing, and
+    // those of a font of signs mean what they mean by the name of the font, which is another now.
+    let texts = if own_names || face.symbolic { read_as(doc, font, &program_names) } else { Vec::new() };
     let mut glyphs: Vec<ProgramGlyph> = Vec::new();
     let mut names: Vec<(u8, String)> = Vec::new();
     let mut widths = [0.0; 256];
@@ -493,8 +497,7 @@ fn with_program(doc: &mut Document, font: &Font, face: StandIn) -> Dict {
         encoding.set(b"Differences".to_vec(), Object::Array(differences));
         dict.set(b"Encoding".to_vec(), Object::Dict(encoding));
     }
-    // A reader finds a character by the name of its glyph, and a name made up here tells it nothing.
-    if own_names {
+    if !texts.is_empty() {
         let map = Object::Stream(Stream::flate(Dict::new(), &to_unicode(&texts)));
         dict.set(b"ToUnicode".to_vec(), Object::Ref(doc.add(map)));
     }

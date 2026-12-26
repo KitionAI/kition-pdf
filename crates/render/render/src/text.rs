@@ -1,18 +1,20 @@
 //! Text extraction (bootstrap for a future `kition-pdf-text`).
 //!
 //! A hayro `Device` that ignores paint and records every glyph: its Unicode value (ToUnicode →
-//! encoding → glyph name fallbacks, handled by hayro) and its box in *page view space*, i.e.
-//! points with the origin at the top-left of the displayed page, rotation applied, y down. The UI
-//! maps view space to the screen with a single scale.
+//! encoding → glyph name fallbacks, handled by hayro; [`Signs`] for Symbol and ZapfDingbats) and its
+//! box in *page view space*, i.e. points with the origin at the top-left of the displayed page,
+//! rotation applied, y down. The UI maps view space to the screen with a single scale.
 //!
 //! On top of the glyph list: line grouping (baseline clustering), word gaps, plain-text output,
 //! case-insensitive search and reading-order selection.
 
-use hayro::hayro_interpret::font::Glyph;
+use hayro::hayro_interpret::font::{Glyph, StandardFont};
+use hayro::hayro_interpret::hayro_cmap::BfString;
 use hayro::hayro_interpret::hayro_syntax::Pdf;
 use hayro::hayro_interpret::{
     BlendMode, ClipPath, Context, Device, GlyphDrawMode, Image, InterpreterCache, InterpreterSettings, Paint, PathDrawMode, SoftMask, interpret_page,
 };
+use kition_pdf_fonts::Signs;
 use kurbo::{Affine, BezPath, Rect, Shape};
 
 /// One glyph on the page.
@@ -28,6 +30,17 @@ pub struct TextGlyph {
     pub quad: [[f32; 2]; 4],
     /// Unit vector of the writing direction in page view space (`[1, 0]`: left to right).
     pub direction: [f32; 2],
+}
+
+/// The Greek letter for the sign that looks like it: a keyboard types the micro sign, the increment and
+/// the ohm sign for μ, Δ and Ω, and search finds either.
+fn greek(c: char) -> char {
+    match c {
+        '\u{B5}' => 'μ',
+        '\u{2206}' => 'Δ',
+        '\u{2126}' => 'Ω',
+        _ => c,
+    }
 }
 
 /// `s` folded for case-insensitive search, one character for one character.
@@ -95,7 +108,10 @@ impl PageText {
     /// Search with the find options: case-sensitive, whole words only (a word in a script
     /// written without spaces, such as Chinese, is found inside a longer run).
     pub fn find_opts(&self, needle: &str, case_sensitive: bool, whole_words: bool) -> Vec<std::ops::Range<usize>> {
-        let fold = |s: &str| if case_sensitive { s.to_string() } else { fold_case(s) };
+        let fold = |s: &str| {
+            let s: String = s.chars().map(greek).collect();
+            if case_sensitive { s } else { fold_case(&s) }
+        };
         let needle: Vec<char> = fold(needle).split_whitespace().collect::<Vec<_>>().join(" ").chars().collect();
         if needle.is_empty() {
             return Vec::new();
@@ -345,6 +361,19 @@ const WORD_GAP: f32 = 0.15;
 /// a unit vector.
 type Drawn = (usize, [f64; 2], TextGlyph);
 
+/// What `glyph` is read as.
+fn text_of(glyph: &Glyph) -> Option<String> {
+    let sign = glyph.sign().and_then(|(font, name)| match font {
+        StandardFont::Symbol => Signs::Symbol.glyph_unicode(name),
+        StandardFont::ZapfDingBats => Signs::ZapfDingbats.glyph_unicode(name),
+        _ => None,
+    });
+    sign.map(String::from).or_else(|| match glyph.as_unicode()? {
+        BfString::Char(c) => Some(c.to_string()),
+        BfString::String(s) => Some(s),
+    })
+}
+
 struct TextDevice {
     /// Every glyph in content order.
     glyphs: Vec<Drawn>,
@@ -357,15 +386,11 @@ impl<'a> Device<'a> for TextDevice {
     fn push_clip_path(&mut self, _: &ClipPath) {}
     fn push_transparency_group(&mut self, _: f32, _: Option<SoftMask<'a>>, _: BlendMode) {}
     fn draw_glyph(&mut self, glyph: &Glyph<'a>, transform: Affine, glyph_transform: Affine, _: &Paint<'a>, _: &GlyphDrawMode) {
-        let Some(u) = glyph.as_unicode() else {
+        let Some(text) = text_of(glyph) else {
             if std::env::var_os("KITION_PDF_TEXT_DEBUG").is_some() {
                 eprintln!("NOUNICODE {} {:?}", if matches!(glyph, Glyph::Type3(_)) { "t3" } else { "ol" }, (transform * glyph_transform).as_coeffs());
             }
             return;
-        };
-        let text = match u {
-            hayro::hayro_interpret::hayro_cmap::BfString::Char(c) => c.to_string(),
-            hayro::hayro_interpret::hayro_cmap::BfString::String(s) => s,
         };
         if text.chars().all(|c| c.is_control()) {
             return;
@@ -894,6 +919,11 @@ fn unspaced(c: char) -> bool {
 }
 
 #[cfg(test)]
+#[allow(dead_code)]
+#[path = "../tests/support/font_programs.rs"]
+mod programs;
+
+#[cfg(test)]
 mod tests {
     use super::*;
 
@@ -940,6 +970,75 @@ mod tests {
             assert_eq!(rects.len(), 1);
             assert!(rects[0][3] - rects[0][1] > rects[0][2] - rects[0][0], "a vertical search highlight: {rects:?}");
             assert!(text.glyphs[3].rect[0] > text.glyphs[6].rect[0], "columns read right to left in page view coordinates");
+        }
+    }
+
+    /// Symbol and ZapfDingbats need no map to be read, found and copied by: what they mean is in the
+    /// standard. So it is for the fonts under other names, with a Latin encoding, and in the file.
+    #[test]
+    fn signs_are_read_as_what_they_show() {
+        use lopdf::{Dictionary, Document, Object, Stream, dictionary};
+        let page = |font: Dictionary, program: Option<Vec<u8>>, codes: &[u8]| {
+            let mut doc = Document::with_version("1.7");
+            let mut font = font;
+            if let Some(program) = program {
+                let program = doc.add_object(Stream::new(dictionary! { "Length1" => program.len() as i64 }, program));
+                let descriptor =
+                    doc.add_object(dictionary! { "Type" => "FontDescriptor", "FontName" => "ABCDEF+SymbolMT", "Flags" => 4, "FontFile2" => program });
+                font.set("FontDescriptor", descriptor);
+            }
+            let font = doc.add_object(font);
+            let content = [&b"BT /F1 20 Tf 20 100 Td ("[..], codes, b") Tj ET"].concat();
+            let content = doc.add_object(Stream::new(dictionary! {}, content));
+            let pages = doc.new_object_id();
+            let page = doc.add_object(dictionary! { "Type" => "Page", "Parent" => pages, "MediaBox" => vec![Object::Integer(0), Object::Integer(0), Object::Integer(300), Object::Integer(300)], "Resources" => dictionary! {"Font" => dictionary! {"F1" => font}}, "Contents" => content });
+            doc.objects.insert(pages, dictionary! {"Type" => "Pages", "Kids" => vec![Object::Reference(page)], "Count" => 1}.into());
+            let catalog = doc.add_object(dictionary! {"Type" => "Catalog", "Pages" => pages});
+            doc.trailer.set("Root", catalog);
+            let mut bytes = Vec::new();
+            doc.save_to(&mut bytes).unwrap();
+            extract_page(&Pdf::new(std::sync::Arc::new(bytes)).unwrap(), 0, &InterpreterSettings::default()).unwrap()
+        };
+        let symbol = page(dictionary! { "Type" => "Font", "Subtype" => "Type1", "BaseFont" => "Symbol" }, None, b"abDWm\xB3\xE3");
+        assert_eq!(symbol.plain_text(), "αβΔΩμ≥©");
+        assert_eq!(symbol.find("α"), vec![0..1]);
+        assert!(symbol.find("a").is_empty());
+        // Both the letters and the signs a keyboard has for them find it.
+        for needle in ["ΔΩμ", "δωΜ", "\u{2206}\u{2126}\u{B5}"] {
+            assert_eq!(symbol.find(needle), vec![2..5], "{needle}");
+        }
+        assert_eq!(symbol.find_opts("\u{2206}\u{2126}\u{B5}", true, false), vec![2..5]);
+        let dingbats = page(dictionary! { "Type" => "Font", "Subtype" => "Type1", "BaseFont" => "ZapfDingbats" }, None, b"4l\xAC");
+        assert_eq!(dingbats.plain_text(), "✔●①");
+        assert_eq!(dingbats.find("✔"), vec![0..1]);
+        let named = dictionary! { "Type" => "Encoding", "Differences" => vec![Object::Integer(97), "a20".into(), "a71".into()] };
+        let named = page(dictionary! { "Type" => "Font", "Subtype" => "Type1", "BaseFont" => "ZapfDingbats", "Encoding" => named }, None, b"ab4");
+        assert_eq!(named.plain_text(), "✔●✔");
+        for subtype in ["Type1", "TrueType"] {
+            let font = dictionary! { "Type" => "Font", "Subtype" => subtype, "BaseFont" => "SymbolMT", "Encoding" => "WinAnsiEncoding" };
+            assert_eq!(page(font, None, b"abc").plain_text(), "αβχ", "{subtype}");
+        }
+        // A TrueType program does not say what its glyphs are.
+        let widths = vec![Object::Integer(1000), Object::Integer(1000)];
+        let held = dictionary! { "Type" => "Font", "Subtype" => "TrueType", "BaseFont" => "ABCDEF+SymbolMT", "FirstChar" => 65, "LastChar" => 66, "Widths" => widths };
+        assert_eq!(page(held, Some(programs::opentype(None)), b"AB").plain_text(), "\u{391}\u{392}");
+    }
+
+    /// The renderer picks a glyph of Symbol or ZapfDingbats by its name and this kit reads its code: the
+    /// two agree about every one, in every name a font of signs goes by.
+    #[test]
+    fn a_sign_means_what_the_glyph_drawn_for_it_is_named() {
+        for name in ["Symbol", "SymbolMT", "Symbol,Bold", "ZapfDingbats", "ITCZapfDingbats", "SegoeUISymbol", "Helvetica"] {
+            let face = crate::stand_in::stand_in(format!("<< /Type /Font /Subtype /Type1 /BaseFont /{name} >>").as_bytes()).unwrap();
+            let signs = Signs::named(name.as_bytes());
+            assert_eq!(face.symbolic, signs.is_some(), "{name}");
+            let Some(signs) = signs else { continue };
+            assert!(face.glyphs.len() > 150, "{name}: {}", face.glyphs.len());
+            for (code, glyph) in &face.glyphs {
+                let read = signs.unicode(*code);
+                assert!(read.is_some_and(|c| !('\u{E000}'..='\u{F8FF}').contains(&c)), "{name} {code}: {read:?}");
+                assert_eq!(signs.glyph_unicode(&glyph.name), read, "{name} {code} {}", glyph.name);
+            }
         }
     }
 

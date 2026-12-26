@@ -59,6 +59,11 @@ impl StandardFont {
         }
     }
 
+    /// Kition PDF patch: whether the font has signs, in an encoding of its own, and no letters.
+    pub(crate) fn has_signs(&self) -> bool {
+        matches!(self, Self::Symbol | Self::ZapfDingBats)
+    }
+
     pub(crate) fn get_width(&self, mut name: &str) -> Option<f32> {
         // <https://github.com/apache/pdfbox/blob/129aafe26548c1ff935af9c55cb40a996186c35f/pdfbox/src/main/java/org/apache/pdfbox/pdmodel/font/PDSimpleFont.java#L340>
         if name == ".notdef" {
@@ -237,6 +242,12 @@ pub(crate) fn select_standard_font(
     // keywords that appear in the name.
     let lower = name.to_ascii_lowercase();
 
+    // Kition PDF patch: Symbol by its other names and in its made-up styles (`Symbol,Bold`) was
+    // drawn and read as letters.
+    if matches!(lower.split([',', '-']).next(), Some("symbol" | "symbolmt")) {
+        return Some((StandardFont::Symbol, false));
+    }
+
     let is_bold = descriptor.get::<u32>(FONT_WEIGHT).is_some_and(|w| w >= 700)
         || lower.contains("bold")
         || lower.contains("demi");
@@ -397,7 +408,12 @@ impl StandardKind {
         })
     }
 
-    fn code_to_ps_name(&self, code: u8) -> Option<&str> {
+    /// Kition PDF patch: the standard font the text is drawn with.
+    pub(crate) fn standard_font(&self) -> StandardFont {
+        self.base_font
+    }
+
+    pub(crate) fn code_to_ps_name(&self, code: u8) -> Option<&str> {
         let bf = self.base_font;
 
         self.encodings

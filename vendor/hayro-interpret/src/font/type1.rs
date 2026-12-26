@@ -104,16 +104,37 @@ impl Type1Font {
         }
     }
 
+    /// What the `ToUnicode` map says. Null character mappings are skipped, to fall back to glyph name
+    /// lookup: some PDFs have incorrect ToUnicode mappings that map to U+0000.
+    fn mapped(&self, char_code: u32) -> Option<BfString> {
+        self.2
+            .as_ref()?
+            .lookup_bf_string(char_code)
+            .filter(|c| *c != BfString::Char('\0'))
+    }
+
+    /// Kition PDF patch: see [`crate::font::Glyph::sign`].
+    pub(crate) fn sign(&self, char_code: u32) -> Option<(StandardFont, &str)> {
+        let font = match &self.1 {
+            Kind::Standard(s) => s.standard_font(),
+            Kind::Cff(c) => c.standard_font?,
+            Kind::Type1(t) => t.standard_font?,
+        };
+        if !font.has_signs() || self.mapped(char_code).is_some() {
+            return None;
+        }
+        let code = char_code as u8;
+        let name = match &self.1 {
+            Kind::Standard(s) => s.code_to_ps_name(code),
+            Kind::Cff(c) => c.code_to_ps_name(code),
+            Kind::Type1(t) => t.code_to_ps_name(code),
+        };
+        Some((font, name?))
+    }
+
     pub(crate) fn char_code_to_unicode(&self, char_code: u32) -> Option<BfString> {
-        if let Some(to_unicode) = &self.2
-            && let Some(c) = to_unicode.lookup_bf_string(char_code)
-        {
-            // Skip null character mappings and fall back to glyph name
-            // lookup. Some PDFs have incorrect ToUnicode mappings that map
-            // to U+0000.
-            if c != BfString::Char('\0') {
-                return Some(c);
-            }
+        if let Some(c) = self.mapped(char_code) {
+            return Some(c);
         }
 
         let code = char_code as u8;

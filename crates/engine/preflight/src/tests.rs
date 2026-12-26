@@ -399,6 +399,37 @@ fn a_glyph_that_gets_a_name_of_its_own_is_still_read_as_its_letter() {
     assert_eq!(embed_fonts(&mut doc(""), face("odd.name")).unwrap(), 0);
 }
 
+/// A glyph of Symbol or ZapfDingbats under two advances is known by its name, so its font is written in
+/// too, and the text is in the file for a reader that knows neither the font's new name nor its glyphs.
+#[test]
+fn a_sign_with_two_advances_is_written_in_and_read_as_before() {
+    use kition_pdf_fonts::{ProgramGlyph, StandIn, pdf::Metrics};
+    for (base, name, text) in [("Symbol", "alpha", "αα"), ("Symbol", "Delta", "ΔΔ"), ("ZapfDingbats", "a20", "✔✔")] {
+        let font = format!(
+            "<< /Type /Font /Subtype /Type1 /BaseFont /{base} /Encoding << /Differences [65 /{name} /{name}] >> /FirstChar 65 /LastChar 66 /Widths [600 700] >>"
+        );
+        let mut doc = build(
+            &[
+                "<< /Type /Catalog /Pages 2 0 R >>",
+                "<< /Type /Pages /Kids [3 0 R] /Count 1 /MediaBox [0 0 200 200] >>",
+                "<< /Type /Page /Parent 2 0 R /Contents [4 0 R] /Resources << /Font << /F1 5 0 R >> >> >>",
+                "<< /Length 25 >>\nstream\nBT /F1 12 Tf (AB) Tj ET  \nendstream",
+                &font,
+            ],
+            "",
+        );
+        let read = |doc: &Document| Metrics::from_dict(doc, doc.get(ObjRef::new(5, 0)).as_dict().unwrap()).decode(b"AB");
+        assert_eq!(read(&doc), text, "{base} {name}");
+        let glyph = |code: u8, width: f64| (code, ProgramGlyph { name: name.into(), width, outline: Vec::new() });
+        let face =
+            |_: &[u8]| Some(StandIn { name: "Boxes".into(), symbolic: true, glyphs: vec![glyph(65, 600.0), glyph(66, 700.0)], ..StandIn::default() });
+        assert_eq!(embed_fonts(&mut doc, face).unwrap(), 1, "{base} {name}");
+        assert_eq!(read(&doc), text, "{base} {name}, written in");
+        let written = doc.get(ObjRef::new(5, 0)).as_dict().unwrap().clone();
+        assert!(written.name(b"BaseFont").unwrap().ends_with(b"+Boxes") && written.contains(b"ToUnicode"), "{base} {name}");
+    }
+}
+
 #[test]
 fn embedded_files_differ_between_parts() {
     let doc = build(

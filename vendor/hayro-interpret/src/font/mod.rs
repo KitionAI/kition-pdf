@@ -106,6 +106,17 @@ impl Glyph<'_> {
             Glyph::Type3(g) => g.as_unicode(),
         }
     }
+
+    /// Kition PDF patch: the font and the glyph name of a sign, a glyph of Symbol or ZapfDingbats that
+    /// the font's `ToUnicode` map does not name. The glyph list [`Self::as_unicode`] goes by does not
+    /// have the names of `ZapfDingbats` (`a20` is a check mark in that font only), and gives some of
+    /// Symbol's a private character.
+    pub fn sign(&self) -> Option<(StandardFont, &str)> {
+        match self {
+            Glyph::Outline(g) => g.font.sign(g.char_code),
+            Glyph::Type3(_) => None,
+        }
+    }
 }
 
 /// An identifier that uniquely identifies a glyph, for caching purposes.

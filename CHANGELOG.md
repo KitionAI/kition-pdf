@@ -16,6 +16,8 @@
 - A Word document or web page exported from a scanned PDF holds scans stored as fax, JBIG2 or JPEG 2000 pictures. They were left out. A page whose text or pictures can't be read is named and the export refused, where the file lacked them and said nothing.
 - The undo history of a large file takes less memory.
 - `pdfa.convert` (Save as PDF/A) writes the fonts a file names and does not hold into it, such as Helvetica of added text, text boxes and form fields, so such a file becomes PDF/A. The page looks and reads as before. A composite font the file does not hold, and a font with a character the kit has no shape for, stay as they are and are named.
+- Text in Symbol and ZapfDingbats is read as the signs it shows. A file seldom says what those are, so an alpha was read as `a` when the text was edited or the font went by another name, and a check mark as nothing: neither was found or copied. Search finds Δ, Ω and μ by the signs a keyboard has for them too, and Save as PDF/A writes down what each sign is.
+- The font SymbolMT, where the file does not hold it, is drawn with Symbol's signs. It was drawn as Latin letters.
 - `pdfa.verify` names a file whose first line no comment of binary bytes follows, which PDF/A asks for, and `pdfa.convert` writes such a file anew. It was called compliant.
 - Today's date in Fill & Sign and the date and time on a dynamic stamp are the person's own in the editor, in the browser's time zone. They were UTC, so in Shanghai the morning's date was yesterday's. A stamp an agent puts on without the editor says `UTC` after its time.
 

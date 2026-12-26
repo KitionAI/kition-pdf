@@ -3,7 +3,7 @@
 //! (Unicode) — and back, which text the font can show. Widths come from the font dictionary
 //! (`/Widths`, `/W`, `/DW`, `/MissingWidth`); the standard 14 fonts without widths use
 //! approximations. Meanings come from `/ToUnicode`, else the encoding (`/Encoding` base and
-//! `/Differences` glyph names, ISO 32000-2 Annex D).
+//! `/Differences` glyph names, ISO 32000-2 Annex D; Symbol and ZapfDingbats have one of their own).
 
 use std::borrow::Cow;
 use std::collections::{BinaryHeap, HashMap, HashSet};
@@ -11,6 +11,8 @@ use std::sync::Arc;
 
 use hayro_cmap::{CMap, CMapName, load_embedded};
 use kition_pdf_cos::{Dict, Document, Object};
+
+use crate::Signs;
 
 /// How the bytes of a string map to codes.
 #[derive(Clone, Debug, PartialEq)]
@@ -1082,7 +1084,8 @@ fn parse_to_unicode_within(data: &[u8], out: &mut Unicode, mut budget: usize) {
     out.explicit_low = bit_set_below_64k(out.explicit.keys().copied());
 }
 
-/// A glyph name's Unicode (Annex D names, `uniXXXX`, `uXXXX[XX]`, single letters).
+/// A glyph name's Unicode (Annex D names, `uniXXXX`, `uXXXX[XX]`, single letters). The glyphs of
+/// ZapfDingbats have names that mean something in that font only: [`Signs::glyph_unicode`].
 pub fn glyph_unicode(name: &str) -> Option<char> {
     if let Ok(i) = crate::encodings::NAMES.binary_search_by(|(n, _)| (*n).cmp(name)) {
         return char::from_u32(crate::encodings::NAMES[i].1);
@@ -1101,14 +1104,20 @@ fn unicode_map(doc: &Document, font: &Dict, composite: bool) -> Unicode {
             Some(Object::Dict(d)) => d.name(b"BaseEncoding").map(<[u8]>::to_vec),
             _ => None,
         };
+        // A font of signs has no letters to be in a Latin encoding, whatever the file says.
+        let signs = font.name(b"BaseFont").and_then(Signs::named);
         let table: &[u32; 256] = match base_name.as_deref() {
             Some(b"WinAnsiEncoding") => &crate::encodings::WIN_ANSI,
             Some(b"MacRomanEncoding") => &crate::encodings::MAC_ROMAN,
             _ => &crate::encodings::STANDARD,
         };
-        for (code, u) in table.iter().enumerate() {
-            if let Some(c) = char::from_u32(*u).filter(|_| *u != 0) {
-                out.encoding.insert(code as u32, c.to_string());
+        for (code, u) in (0..=u8::MAX).zip(table) {
+            let c = match signs {
+                Some(signs) => signs.unicode(code),
+                None => char::from_u32(*u).filter(|_| *u != 0),
+            };
+            if let Some(c) = c {
+                out.encoding.insert(u32::from(code), c.to_string());
             }
         }
         if let Some(Object::Dict(d)) = enc.as_deref()
@@ -1120,7 +1129,8 @@ fn unicode_map(doc: &Document, font: &Dict, composite: bool) -> Unicode {
                     // Out-of-range codes map nothing a simple font can show.
                     Object::Int(n) => code = u32::try_from((*n).max(0)).unwrap_or(u32::MAX),
                     Object::Name(n) => {
-                        match glyph_unicode(&String::from_utf8_lossy(n)) {
+                        let name = String::from_utf8_lossy(n);
+                        match signs.map_or_else(|| glyph_unicode(&name), |signs| signs.glyph_unicode(&name)) {
                             Some(c) => out.encoding.insert(code, c.to_string()),
                             None => out.encoding.remove(&code),
                         };
@@ -1325,6 +1335,39 @@ mod tests {
             (Metrics::from_dict(&doc, &f).width(code) * 1000.0).round() as i64
         };
         assert_eq!([own("Symbol", 0x61), own("ZapfDingbats", 0x34)], [631, 846], "alpha and the heavy check mark");
+    }
+
+    /// Symbol and ZapfDingbats read by their own encodings, whether the file names an encoding for them
+    /// or not, and by the names of their glyphs.
+    #[test]
+    fn fonts_of_signs_read_by_their_own_encodings() {
+        let mut doc = Document::new_empty();
+        let mut signs = |name: &str, encoding: Option<Object>| {
+            let encoding = encoding.map(|encoding| ("Encoding", encoding));
+            let entries = vec![("Subtype", Object::name("Type1")), ("BaseFont", Object::name(name))];
+            let f = font(&mut doc, entries.into_iter().chain(encoding).collect());
+            Metrics::from_dict(&doc, &f)
+        };
+        let differences = |names: &[&str]| {
+            let items = std::iter::once(Object::Int(97)).chain(names.iter().map(|name| Object::name(name))).collect();
+            let mut encoding = Dict::new();
+            encoding.set(b"Differences".to_vec(), Object::Array(items));
+            Some(Object::Dict(encoding))
+        };
+        for (name, encoding) in
+            [("Symbol", None), ("ABCDEF+SymbolMT", None), ("Symbol,Bold", Some("WinAnsiEncoding")), ("Symbol", Some("StandardEncoding"))]
+        {
+            let m = signs(name, encoding.map(Object::name));
+            assert_eq!(m.decode(b"abc \xB3 D"), "αβχ ≥ Δ", "{name} {encoding:?}");
+        }
+        // Text goes back into the codes that show it; a letter the font does not have has none.
+        let m = signs("Symbol", None);
+        assert_eq!((m.encode("βα").as_deref(), m.encode("a")), (Some(&b"ba"[..]), None));
+        assert_eq!(signs("ZapfDingbats", None).decode(b"4 l"), "✔ ●");
+        assert_eq!(signs("Symbol", differences(&["omega", "Omega", "degree"])).decode(b"abcd"), "ωΩ°δ");
+        assert_eq!(signs("ZapfDingbats", differences(&["a20", "a71"])).decode(b"abc"), "✔●❃");
+        // The names of Symbol's glyphs say the same in every font; those of ZapfDingbats do not.
+        assert_eq!(signs("SegoeUISymbol", differences(&["alpha", "summation", "a20"])).decode(b"abcd"), "α∑d");
     }
 
     fn composite(encoding: &str, w: Vec<Object>, w2: Option<Vec<Object>>) -> Metrics {

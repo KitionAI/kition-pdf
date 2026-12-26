@@ -1,0 +1,27 @@
+format: 1
+id: regressions/issue-symbol-read-as-latin
+feature: pdf.text
+intent: >-
+  Symbol and ZapfDingbats have an encoding of their own that no file writes out. Without a map to
+  Unicode, an alpha of Symbol was read as "a" (page editing, headings, and copying and searching when
+  the font is in the file or goes by another name such as SymbolMT), and a check mark of ZapfDingbats
+  as nothing. Both are read by their own encodings and by the names of their glyphs, the page's text
+  and the text for editing agree about every one of them, search finds the Greek letters by the signs
+  a keyboard has for them, and Save As PDF/A keeps the text.
+layer: gate
+source:
+  kind: issue
+  from: found while testing Save As PDF/A
+  license: owned
+input: []
+steps:
+  - cargo-test: { package: kition-pdf-fonts, filter: signs }
+  - cargo-test: { package: kition-pdf-render, filter: "text::tests::signs_are_read_as_what_they_show" }
+  - cargo-test: { package: kition-pdf-render, filter: "text::tests::a_sign_means_what_the_glyph_drawn_for_it_is_named" }
+  - cargo-test: { package: kition-pdf-preflight, filter: a_sign_with_two_advances_is_written_in_and_read_as_before }
+  - cargo-test: { package: kition-pdf-engine, test: pdfa_fonts }
+expected:
+  - actual: out:exit
+    compare: exit
+    value: 0
+since: "2026-12-26"
