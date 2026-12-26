@@ -220,7 +220,7 @@ fn malformed_appended_original_object_is_refused() {
     let reopened = Document::open(bytes.clone()).unwrap();
     assert_eq!(reopened.revisions().len(), appended.revisions().len() + 1);
     assert!(parse_indirect(&bytes, offset, &|_| None).is_err(), "the appended object itself must be malformed");
-    assert_eq!(reopened.try_get(reference.num).unwrap(), original.try_get(reference.num).unwrap(), "ordinary reading recovers the original object");
+    assert!(reopened.try_get(reference.num).is_err(), "the original object is no answer for the malformed one that replaced it");
     assert!(session.holds(&bytes).is_none());
 }
 

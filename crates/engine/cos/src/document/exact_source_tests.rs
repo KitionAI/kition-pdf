@@ -39,8 +39,9 @@ fn exact_source_ignores_editing_overlay_and_borrows_stream_payload() {
 #[test]
 fn exact_source_refuses_malformed_definition_after_recovery_warmed_cache() {
     let doc = append(&base(&["42"]), ObjRef::new(3, 0), "3 0 obj\n]2\nendobj\n");
-    assert_eq!(*doc.try_get(3).unwrap(), Object::Int(42), "ordinary lookup recovers the older definition");
-    assert!(doc.cache.lock().unwrap().contains_key(&3));
+    assert!(doc.try_get(3).is_err(), "an older definition is no answer for the newest one");
+    // Whatever recovery left in the cache is not the source.
+    doc.cache.lock().unwrap().insert(3, Arc::new(Object::Int(42)));
     assert!(doc.try_get_original_at_xref(ObjRef::new(3, 0)).is_err());
 }
 
@@ -78,7 +79,7 @@ fn exact_source_indirect_lengths_do_not_use_recovered_cached_values() {
     let Object::Stream(stream) = original.try_get_original_at_xref(ObjRef::new(3, 0)).unwrap() else { panic!("source stream") };
     assert_eq!(&*stream.raw, b"payload");
     let broken = append(&original, ObjRef::new(4, 0), "4 0 obj\n]7\nendobj\n");
-    assert_eq!(*broken.try_get(4).unwrap(), Object::Int(7));
+    assert!(broken.try_get(4).is_err(), "an older length is no answer for the newest one");
     assert!(broken.try_get(3).is_ok(), "ordinary stream loading can recover the length");
     assert!(broken.try_get_original_at_xref(ObjRef::new(3, 0)).is_err());
     let wrong_generation = base(&["<< /Length 4 1 R >>\nstream\npayload\nendstream", "7"]);
