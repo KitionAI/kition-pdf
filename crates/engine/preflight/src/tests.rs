@@ -341,7 +341,7 @@ fn a_glyph_that_gets_a_name_of_its_own_is_still_read_as_its_letter() {
                 "<< /Type /Page /Parent 2 0 R /Contents [4 0 R] /Resources << /Font << /F1 5 0 R >> >> >>",
                 "<< /Length 25 >>\nstream\nBT /F1 12 Tf (AB) Tj ET  \nendstream",
                 &font,
-                "<< /Length 53 >>\nstream\n2 beginbfchar <41> <0058> <42> <00590059> endbfchar   \nendstream",
+                "<< /Length 54 >>\nstream\n2 beginbfchar <41> <0058> <42> <00590059> endbfchar   \nendstream",
             ],
             "",
         )

@@ -174,8 +174,8 @@ fn missing(doc: &Document) -> BTreeMap<Place, Font> {
             found.insert(Place::Object(*r), Font { dict: d.clone(), codes: [false; 256] });
         }
     }
-    let mut holders: Vec<Holder> = Vec::new();
     let pages = kition_pdf_model::pages(doc);
+    let mut holders: Vec<Holder> = Vec::new();
     for page in &pages {
         holders.extend(holder(doc, &page.dict, false, Box::new(move || vec![page_content(doc, &page.dict)]), &mut found));
     }
