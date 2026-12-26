@@ -154,9 +154,15 @@ try {
     await until(async () => (await status()) === 'Page 6 of 8', 40)
     await settle()
     await step('choosing a comment goes to its page', (await status()) === 'Page 6 of 8', await status())
-    const outline = await kit.getByTestId('pdf-comment-outline').boundingBox()
-    const at = await toScreen(NOTE.page - 1, 510, 82)
-    await step('the chosen comment is framed where it is on the page', !!outline && at.x > outline.x && at.x < outline.x + outline.width && at.y > outline.y && at.y < outline.y + outline.height, JSON.stringify([outline, at]))
+    // The frame goes with the painted page, which comes after the view it was asked for.
+    const framed = async () => {
+      const outline = await kit.getByTestId('pdf-comment-outline').boundingBox()
+      const at = await toScreen(NOTE.page - 1, 510, 82)
+      return { outline, at, holds: !!outline && at.x > outline.x && at.x < outline.x + outline.width && at.y > outline.y && at.y < outline.y + outline.height }
+    }
+    await until(async () => (await framed()).holds, 40)
+    const { outline, at, holds } = await framed()
+    await step('the chosen comment is framed where it is on the page', holds, JSON.stringify([outline, at]))
     await step('the Comments tab\'s Delete is on with a comment chosen', await remove.isEnabled())
     const note = async () => (await comments()).find((item) => item.id === 'thread:fixture-note' || item.comments[0].body?.startsWith('Fixture'))
     // The fixture's note is another person's (its author is "Fixture author"): only its author
