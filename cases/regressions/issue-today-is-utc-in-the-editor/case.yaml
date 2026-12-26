@@ -1,0 +1,21 @@
+format: 1
+id: regressions/issue-today-is-utc-in-the-editor
+feature: pdf.fill-sign
+intent: >-
+  In the editor, today's date in Fill & Sign and the date and time on a dynamic stamp are those of
+  the person's time zone, which the browser gives. Before, the engine in the page took UTC for local
+  time: a date filled in on a Shanghai morning was yesterday's. The headless kit answers UTC.
+layer: gate
+dimension: function
+source:
+  kind: issue
+  from: found while looking for other kits with their own clock (2026-12-24)
+  license: owned
+input: []
+steps:
+  - exec: { cmd: [pnpm, --dir, web, run, test:clock] }
+expected:
+  - actual: out:exec
+    compare: exit
+    value: 0
+since: "2026-12-26"

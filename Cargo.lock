@@ -1797,13 +1797,12 @@ dependencies = [
 name = "kition-pdf-engine"
 version = "0.2.2026122601"
 dependencies = [
- "chrono",
  "getrandom 0.4.3",
  "icu_properties",
  "idna",
  "image",
- "js-sys",
  "kdm-model",
+ "kition-kit",
  "kition-pdf-a11y",
  "kition-pdf-annot",
  "kition-pdf-compare",

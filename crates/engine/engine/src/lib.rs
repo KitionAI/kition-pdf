@@ -2154,24 +2154,6 @@ fn reproducible_ids() -> Option<u64> {
     None
 }
 
-/// `SOURCE_DATE_EPOCH` (seconds since the Unix epoch), which a reproducible build sets so the
-/// dates it writes are the same on every run. It never changes ids: hosts pass it to every kit
-/// process, and two processes counting ids from it would mint the same ones.
-fn source_date_epoch() -> Option<i64> {
-    #[cfg(not(target_arch = "wasm32"))]
-    return std::env::var("SOURCE_DATE_EPOCH").ok().and_then(|s| s.trim().parse::<i64>().ok());
-    #[cfg(target_arch = "wasm32")]
-    return None;
-}
-
-/// Seconds to add to UTC for local time (0 where unknown).
-fn local_utc_offset() -> i64 {
-    #[cfg(not(target_arch = "wasm32"))]
-    return i64::from(chrono::Local::now().offset().local_minus_utc());
-    #[cfg(target_arch = "wasm32")]
-    return 0;
-}
-
 /// (year, month, day) from a PDF date `D:YYYYMMDD…`.
 fn parse_ymd(d: &str) -> Option<(i64, u32, u32)> {
     let d = d.strip_prefix("D:").unwrap_or(d);
@@ -2471,10 +2453,10 @@ impl Session {
         self.now().unwrap_or(0)
     }
 
-    /// The fixed time, if the session has one: the injected clock, else `SOURCE_DATE_EPOCH` (a
-    /// reproducible build's). A fixed time is UTC.
-    fn fixed_now(&self) -> Option<i64> {
-        self.clock.map(|c| c()).or_else(source_date_epoch)
+    /// Seconds to add to UTC for the person's local time: the browser's time zone in a page, 0 in
+    /// the headless kit (the SDK's clock, platform E24) and with an injected clock (a test's).
+    fn local_offset(&self) -> i64 {
+        if self.clock.is_some() { 0 } else { i64::from(kition_kit::clock::local_offset(kition_kit::clock::now())) * 60 }
     }
 
     /// The seed new ids (a comment's `/NM`) are counted from, so the same steps mint the same
@@ -2489,25 +2471,18 @@ impl Session {
         Moment { now: self.now(), ids: self.counted_ids(), today: self.today() }
     }
 
-    /// Now, in seconds since the Unix epoch: the fixed time, else the system's clock, in a page the
-    /// page's (`Date.now()`), so what the editor writes (a comment's `/M` and `/CreationDate`, a
-    /// save's `/ModDate`) says when, as the headless kit's does.
+    /// Now, in seconds since the Unix epoch: the injected clock's, else the SDK's clock (platform
+    /// E24): the page's in a page, `SOURCE_DATE_EPOCH` where a host fixes the headless kit's. So
+    /// what the editor writes (a comment's `/M` and `/CreationDate`, a save's `/ModDate`) says
+    /// when, as the headless kit's does. A fixed time never changes ids: hosts pass it to every kit
+    /// process, and two processes counting ids from it would mint the same ones.
     fn now(&self) -> Option<i64> {
-        if let Some(t) = self.fixed_now() {
-            return Some(t);
-        }
-        #[cfg(not(target_arch = "wasm32"))]
-        return std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).ok().map(|d| d.as_secs() as i64);
-        #[cfg(target_arch = "wasm32")]
-        return Some((js_sys::Date::now() / 1000.0).floor() as i64);
+        Some(self.clock.map_or_else(|| kition_kit::clock::now().div_euclid(1000), |clock| clock()))
     }
 
-    /// Today's date in local time: (year, month, day). With an injected clock (tests) the clock
-    /// is taken as local time.
     /// A dynamic stamp's second line: "By Ada at 2:14 pm, Oct 02, 2026" (local time).
     pub fn stamp_by_line(&self, author: &str) -> String {
-        let offset = if self.fixed_now().is_some() { 0 } else { local_utc_offset() };
-        let d = self.now().map(|t| kition_pdf_cos::pdf_date(t + offset)).unwrap_or_default();
+        let d = self.now().map(|t| kition_pdf_cos::pdf_date(t + self.local_offset())).unwrap_or_default();
         let num = |a: usize, b: usize| d.get(a..b).and_then(|s| s.parse::<u32>().ok()).unwrap_or(0);
         let (y, mo, day, hh, mm) = (num(2, 6), num(6, 8), num(8, 10), num(10, 12), num(12, 14));
         const MONTHS: [&str; 12] = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
@@ -2516,9 +2491,10 @@ impl Session {
         format!("{who}at {h12}:{mm:02} {}, {} {day:02}, {y}", if hh < 12 { "am" } else { "pm" }, MONTHS[(mo.clamp(1, 12) - 1) as usize])
     }
 
+    /// Today's date in local time: (year, month, day). With an injected clock (tests) the clock
+    /// is taken as local time.
     pub fn today(&self) -> (i64, u32, u32) {
-        let offset = if self.fixed_now().is_some() { 0 } else { local_utc_offset() };
-        self.now().map(|t| kition_pdf_cos::pdf_date(t + offset)).as_deref().and_then(parse_ymd).unwrap_or((1970, 1, 1))
+        self.now().map(|t| kition_pdf_cos::pdf_date(t + self.local_offset())).as_deref().and_then(parse_ymd).unwrap_or((1970, 1, 1))
     }
 
     /// Open a document from bytes. Rendering starts lazily when pages are requested.
@@ -3717,7 +3693,7 @@ impl Session {
 
     /// The signing time as a PDF date in local time with its offset (`D:…+02'00'`).
     pub fn signing_date(&self) -> String {
-        let offset = if self.fixed_now().is_some() { 0 } else { local_utc_offset() };
+        let offset = self.local_offset();
         let local = kition_pdf_cos::pdf_date(self.now().unwrap_or(0) + offset);
         let stamp = local.trim_end_matches('Z');
         if offset == 0 {
