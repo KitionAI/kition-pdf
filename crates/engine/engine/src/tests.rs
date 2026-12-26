@@ -1425,7 +1425,8 @@ fn flattening_keeps_the_look_and_drops_the_objects() {
 #[test]
 fn flattening_keeps_values_the_file_stores_no_look_for() {
     use kition_pdf_cos::{Document, Object, PdfString, SaveOptions, write_full};
-    for appearance_of_old_value in [false, true] {
+    // `Off` is a word like any other in a text field; only a button means by it that it is not on.
+    for (value, appearance_of_old_value) in [("Ada", false), ("Ada", true), ("Off", true)] {
         let mut cos = Document::open(Arc::new(form_fixture())).unwrap();
         let field = |cos: &Document, name: &str| kition_pdf_forms::fields(cos).into_iter().find(|f| f.name == name).unwrap();
         if appearance_of_old_value {
@@ -1433,7 +1434,7 @@ fn flattening_keeps_values_the_file_stores_no_look_for() {
         }
         let widget = field(&cos, "name").widgets[0].obj;
         cos.update_dict(widget, |d| {
-            d.set(b"V".to_vec(), Object::String(PdfString::text("Ada")));
+            d.set(b"V".to_vec(), Object::String(PdfString::text(value)));
             if !appearance_of_old_value {
                 d.remove(b"AP");
             }
@@ -1447,7 +1448,7 @@ fn flattening_keeps_values_the_file_stores_no_look_for() {
         let id = s.open("form.pdf", None, Arc::new(write_full(&cos, &SaveOptions::default()).unwrap()), None).unwrap();
         s.apply(id, Edit::Flatten { comments: false, fields: true }).unwrap();
         assert!(s.get(id).unwrap().form.is_empty());
-        assert_eq!(page_texts(&s, id), ["Ada"], "drawn before: {appearance_of_old_value}");
+        assert_eq!(page_texts(&s, id), [value], "drawn before: {appearance_of_old_value}");
     }
 }
 

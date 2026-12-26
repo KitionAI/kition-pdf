@@ -4,7 +4,7 @@ feature: pdf.document
 intent: >-
   Flattening a form draws every value it holds. A field whose file stores no appearance for its
   value, as some programs write them (and leave to the viewer with /NeedAppearances), vanished from
-  the page with its value.
+  the page with its value. The word `Off` is a value too, but for a button.
 layer: gate
 dimension: data-safety
 tags: [guard]
