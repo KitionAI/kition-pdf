@@ -16,6 +16,11 @@ fn fixture(n: usize) -> Vec<u8> {
         let body = format!("BT /F1 24 Tf 20 150 Td (Page {}) Tj ET", i + 1);
         objs.push(format!("<< /Length {} >>\nstream\n{body}\nendstream", body.len()).into_bytes());
     }
+    pdf(&objs)
+}
+
+/// A PDF of the objects `objs`, numbered from 1, the catalog first.
+fn pdf(objs: &[Vec<u8>]) -> Vec<u8> {
     let mut out = b"%PDF-1.7\n".to_vec();
     let mut offsets = Vec::new();
     for (i, o) in objs.iter().enumerate() {
@@ -2145,6 +2150,33 @@ fn redacting_through_tools() {
     assert!(matches!(a.call("redaction.apply", &json!({ "doc": doc })), Err(ToolError::Failed(_))));
     assert!(matches!(a.call("redaction.mark", &json!({ "doc": doc, "find": "nowhere to be found" })), Err(ToolError::Failed(_))));
     assert!(matches!(a.call("redaction.mark", &json!({ "doc": doc })), Err(ToolError::InvalidArgs(_))));
+}
+
+/// Two fields of one name: a value goes into both when both take it, and the receipt says when one is
+/// locked and keeps its own.
+#[test]
+fn a_value_for_fields_of_one_name_goes_where_it_may() {
+    let dir = workdir("one-name");
+    let mut a = auto(&dir);
+    let mut fill = |second: &str| {
+        let widget = |more: &str| format!("<< /Type /Annot /Subtype /Widget /FT /Tx /T (account) /Rect [20 100 120 120] {more} >>").into_bytes();
+        let form = pdf(&[
+            b"<< /Type /Catalog /Pages 2 0 R /AcroForm << /Fields [5 0 R 6 0 R] /DA (/Helv 0 Tf 0 g) >> >>".to_vec(),
+            b"<< /Type /Pages /Kids [3 0 R 4 0 R] /Count 2 /MediaBox [0 0 200 300] >>".to_vec(),
+            b"<< /Type /Page /Parent 2 0 R /Annots [5 0 R] >>".to_vec(),
+            b"<< /Type /Page /Parent 2 0 R /Annots [6 0 R] >>".to_vec(),
+            widget("/P 3 0 R"),
+            widget(&format!("/P 4 0 R {second}")),
+        ]);
+        let path = format!("form-{}.pdf", second.len());
+        std::fs::write(dir.join(&path), form).unwrap();
+        let doc = ok(&mut a, "doc_open", json!({ "path": path }))["doc"].clone();
+        let r = ok(&mut a, "form.fill", json!({ "doc": doc, "values": { "account": "ADA-1" } }));
+        (r["entered"].clone(), r["rejected"].clone())
+    };
+    assert_eq!(fill(""), (json!(["account"]), json!([])));
+    assert_eq!(fill("/Ff 1 /V (own)"), (json!(["account"]), json!([{ "name": "account", "reason": "locked" }])));
+    assert_eq!(fill("/MaxLen 3"), (json!([]), json!([{ "name": "account", "reason": "tooLong" }])), "all of them or none");
 }
 
 /// An XFA form keeps its XFA data until a mark lies on the form, and the answer says when it goes.

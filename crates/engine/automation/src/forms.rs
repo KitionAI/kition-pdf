@@ -415,6 +415,35 @@ fn option_values(f: &FormField) -> Vec<String> {
     }
 }
 
+/// A text as field `f`'s format and range take it (the standard keystroke and validate rules).
+fn checked_text(f: &FormField, t: &str) -> std::result::Result<String, Rejection> {
+    if f.max_len.is_some_and(|max| t.chars().count() > max) {
+        return Err(Rejection::TooLong);
+    }
+    let t = form_scripts::keystroke(&f.actions.format, &f.name, t).map_err(|_| Rejection::WrongKind)?;
+    form_scripts::validate(&f.actions.validate, &t).map_err(|_| Rejection::WrongKind)?;
+    Ok(t)
+}
+
+/// Whether `choice` is one of the options of field `f`, or `f` takes any.
+fn takes(f: &FormField, choice: &str) -> bool {
+    let options = option_values(f);
+    options.iter().any(|o| o == choice)
+        || (f.kind == FormFieldKind::Combo && f.has(field_flags::EDIT))
+        || (options.is_empty() && f.kind != FormFieldKind::Radio)
+}
+
+/// Whether field `f` takes what another field of its name is given: they are one field.
+fn takes_too(f: &FormField, edit: &Edit) -> std::result::Result<(), Rejection> {
+    let Edit::SetFieldValue { value, .. } = edit else { return Ok(()) };
+    match value {
+        FieldValue::Text(t) => checked_text(f, t).map(|_| ()),
+        FieldValue::Radio(Some(choice)) if !takes(f, choice) => Err(Rejection::NotAnOption),
+        FieldValue::Choice(choices) if !choices.iter().all(|c| takes(f, c)) => Err(Rejection::NotAnOption),
+        _ => Ok(()),
+    }
+}
+
 /// What a value of `form.fill` writes into field `f`, or why the field does not take it.
 /// `asset` answers the bytes of an attachment by its hash.
 fn entry(f: &FormField, v: &Value, asset: &mut dyn FnMut(&str) -> Option<std::sync::Arc<[u8]>>) -> std::result::Result<Edit, Rejection> {
@@ -423,21 +452,7 @@ fn entry(f: &FormField, v: &Value, asset: &mut dyn FnMut(&str) -> Option<std::sy
         return Err(Rejection::Locked);
     }
     let set = |value: FieldValue| Edit::SetFieldValue { name: f.name.clone(), value };
-    // A text the field's format and range take (the standard keystroke and validate rules).
-    let text = |t: String| -> std::result::Result<Edit, Rejection> {
-        if f.max_len.is_some_and(|max| t.chars().count() > max) {
-            return Err(Rejection::TooLong);
-        }
-        let t = form_scripts::keystroke(&f.actions.format, &f.name, &t).map_err(|_| Rejection::WrongKind)?;
-        form_scripts::validate(&f.actions.validate, &t).map_err(|_| Rejection::WrongKind)?;
-        Ok(set(FieldValue::Text(t)))
-    };
-    let takes = |choice: &str| {
-        let options = option_values(f);
-        options.iter().any(|o| o == choice)
-            || (f.kind == FormFieldKind::Combo && f.has(field_flags::EDIT))
-            || (options.is_empty() && f.kind != FormFieldKind::Radio)
-    };
+    let text = |t: String| checked_text(f, &t).map(|t| set(FieldValue::Text(t)));
     match (kind, v) {
         ("text", Value::String(t)) => text(t.clone()),
         ("number", Value::Number(n)) => text(n.as_f64().map(form_scripts::js_number).unwrap_or_else(|| n.to_string())),
@@ -448,7 +463,7 @@ fn entry(f: &FormField, v: &Value, asset: &mut dyn FnMut(&str) -> Option<std::sy
         }
         ("boolean", Value::Bool(on)) => Ok(set(FieldValue::Check(*on))),
         ("choice", Value::String(choice)) => {
-            if !takes(choice) {
+            if !takes(f, choice) {
                 return Err(Rejection::NotAnOption);
             }
             Ok(set(match f.kind {
@@ -458,7 +473,7 @@ fn entry(f: &FormField, v: &Value, asset: &mut dyn FnMut(&str) -> Option<std::sy
         }
         ("choices", Value::Array(list)) => {
             let choices = list.iter().map(|c| c.as_str().map(str::to_owned)).collect::<Option<Vec<_>>>().ok_or(Rejection::WrongKind)?;
-            if !choices.iter().all(|c| takes(c)) {
+            if !choices.iter().all(|c| takes(f, c)) {
                 return Err(Rejection::NotAnOption);
             }
             Ok(set(FieldValue::Choice(choices)))
@@ -623,10 +638,17 @@ impl Automation {
             };
             let session = &mut self.session;
             let mut asset = |hash: &str| blobs.get_or_insert_with(|| session.blobs(id).unwrap_or_default()).0.get(hash).cloned();
-            match entry(f, v, &mut asset) {
+            // The other fields of this name, which take the value too (a page copied with its form
+            // has them); a read-only one keeps its own, and the receipt says so.
+            let (locked, others): (Vec<&FormField>, Vec<&FormField>) =
+                fields.iter().filter(|o| o.name == f.name && o.kind == f.kind && o.obj != f.obj).partition(|o| o.read_only());
+            match entry(f, v, &mut asset).and_then(|edit| others.iter().try_for_each(|o| takes_too(o, &edit)).map(|()| edit)) {
                 Ok(edit) => {
                     edits.push(edit);
                     receipt.entered.push(name.clone());
+                    if !locked.is_empty() {
+                        receipt.rejected.push((name.clone(), Rejection::Locked));
+                    }
                 }
                 Err(reason) => receipt.rejected.push((name.clone(), reason)),
             }

@@ -1200,13 +1200,12 @@ pub fn set_props(doc: &mut Document, name: &str, props: &FieldProps) -> Result<S
 }
 
 /// Delete a field: its widgets leave their pages and the field leaves the form, every object of
-/// its name (a page copied with its form has more than one).
+/// its name and kind (a page copied with its form has more than one). A field of another kind that
+/// only has the name too stays.
 pub fn delete_field(doc: &mut Document, name: &str) -> Result<(), FormError> {
-    let named: Vec<Field> = fields(doc).into_iter().filter(|f| f.name == name).collect();
-    if named.is_empty() {
-        return Err(FormError::NoSuchField(name.into()));
-    }
-    named.iter().try_for_each(|f| remove_field(doc, f))
+    let all = fields(doc);
+    let kind = all.iter().find(|f| f.name == name).ok_or_else(|| FormError::NoSuchField(name.into()))?.kind;
+    all.iter().filter(|f| f.name == name && f.kind == kind).try_for_each(|f| remove_field(doc, f))
 }
 
 /// [`delete_field`] of one field object: the others of its name stay.

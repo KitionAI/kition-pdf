@@ -1571,6 +1571,35 @@ fn fields_of_one_name_are_filled_and_deleted_together() {
     assert_eq!(fields(&reopen(&deleted)).iter().map(|f| f.name.as_str()).collect::<Vec<_>>(), ["total"]);
 }
 
+/// Fields of one name that differ: a locked one, a stricter one, one of another kind.
+#[test]
+fn fields_of_one_name_that_differ_keep_what_is_theirs() {
+    let doc = |second: &str| {
+        document(&[
+            "<< /Type /Catalog /Pages 2 0 R /AcroForm << /Fields [5 0 R 6 0 R] /DA (/Helv 0 Tf 0 g) >> >>".into(),
+            "<< /Type /Pages /Kids [3 0 R 4 0 R] /Count 2 /MediaBox [0 0 600 800] >>".into(),
+            "<< /Type /Page /Parent 2 0 R /Annots [5 0 R] >>".into(),
+            "<< /Type /Page /Parent 2 0 R /Annots [6 0 R] >>".into(),
+            "<< /Type /Annot /Subtype /Widget /FT /Tx /T (account) /V (old) /Rect [50 700 250 720] /P 3 0 R >>".into(),
+            format!("<< /Type /Annot /Subtype /Widget {second} /T (account) /Rect [50 700 250 720] /P 4 0 R >>"),
+        ])
+    };
+    let values = |doc: &Document| fields(&reopen(doc)).iter().map(|f| f.value.join(",")).collect::<Vec<_>>();
+
+    let mut locked = doc("/FT /Tx /Ff 1 /V (theirs)");
+    set_value(&mut locked, "account", &FieldValue::Text("mine".into())).unwrap();
+    assert_eq!(values(&locked), ["mine", "theirs"], "a read-only field keeps its value");
+
+    let mut short = doc("/FT /Tx /MaxLen 3 /V (abc)");
+    assert!(set_value(&mut short, "account", &FieldValue::Text("too long".into())).is_err());
+    assert_eq!(values(&short), ["old", "abc"], "every one takes the value, or none");
+
+    let mut other = doc("/FT /Btn");
+    delete_field(&mut other, "account").unwrap();
+    let left: Vec<FieldKind> = fields(&reopen(&other)).iter().map(|f| f.kind).collect();
+    assert_eq!(left, [FieldKind::CheckBox], "a field of another kind is another field");
+}
+
 /// Fields the file leaves to its viewer to draw get the look of their value; the others keep theirs.
 #[test]
 fn fields_without_a_look_are_drawn_from_their_values() {

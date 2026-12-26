@@ -2,9 +2,11 @@ format: 1
 id: regressions/issue-fields-of-one-name
 feature: pdf.forms.fill
 intent: >-
-  Fields of one name are one field: filling one fills every place it stands, deleting it deletes all
-  of them, and a redaction over one place takes that place. After a page was duplicated or forms
-  were combined only the first was filled, deleted or redacted, whichever was named.
+  Fields of one name and kind are one field: filling one fills every place it stands or none, but
+  for a read-only one, which keeps its value and is named in the answer; deleting it deletes all of
+  them, and a redaction over one place takes that place. A field of another kind that has the name
+  too stays. After a page was duplicated or forms were combined only the first was filled, deleted
+  or redacted, whichever was named.
 layer: gate
 dimension: data-safety
 tags: [guard]
@@ -14,7 +16,8 @@ source:
   license: owned
 input: []
 steps:
-  - cargo-test: { package: kition-pdf-forms, filter: "fields_of_one_name_are_filled_and_deleted_together" }
+  - cargo-test: { package: kition-pdf-forms, filter: "fields_of_one_name" }
+  - cargo-test: { package: kition-pdf-automation, test: automation, filter: "a_value_for_fields_of_one_name_goes_where_it_may" }
   - cargo-test: { package: kition-pdf-redact, filter: "a_field_under_a_mark_goes_and_not_its_namesake" }
 expected:
   - actual: out:exit

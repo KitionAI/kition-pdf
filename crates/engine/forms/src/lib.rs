@@ -887,7 +887,8 @@ fn field_flags(doc: &Document, dict: &Dict) -> Option<u32> {
 
 /// Fill the field `name`, then recalculate. The field's standard format, keystroke and validate
 /// rules are performed natively; any other script it holds is not run. Several field objects of
-/// one name (a page copied with its form) are one field and take one value (ISO 32000-2, 12.7.4.2).
+/// one name (a page copied with its form) are one field and take one value (ISO 32000-2, 12.7.4.2):
+/// all of them or none, but for a read-only one, which stays as it is.
 pub fn set_value(doc: &mut Document, name: &str, value: &FieldValue) -> Result<(), FormError> {
     let all = fields(doc);
     if all.is_empty() {
@@ -897,8 +898,13 @@ pub fn set_value(doc: &mut Document, name: &str, value: &FieldValue) -> Result<(
     if f.read_only() {
         return Err(FormError::ReadOnly(name.into()));
     }
-    for f in all.iter().filter(|other| other.name == name && other.kind == f.kind) {
+    let places: Vec<&Field> = all.iter().filter(|other| other.name == name && other.kind == f.kind && !other.read_only()).collect();
+    if let [f] = places[..] {
         write_value(doc, f, value)?;
+    } else {
+        let mut filled = doc.clone();
+        places.iter().try_for_each(|f| write_value(&mut filled, f, value))?;
+        *doc = filled;
     }
     recalculate(doc)?;
     Ok(())
@@ -941,7 +947,9 @@ pub fn recalculate(doc: &mut Document) -> Result<usize, FormError> {
         let current = f.value.first().cloned().unwrap_or_default();
         let Some(v) = af::calculate(&f.actions.calculate, &lookup) else { continue };
         if current != v && matches!(f.kind, FieldKind::Text | FieldKind::Combo) {
-            for f in now.iter().filter(|other| other.name == name && other.kind == f.kind) {
+            // A read-only object of the name that is not calculated itself keeps its value.
+            let takes = |other: &Field| other.name == name && other.kind == f.kind && (!other.read_only() || calculated(other));
+            for f in now.iter().filter(|other| other.obj == f.obj || takes(other)) {
                 doc.update_dict(f.obj, |d| d.set(b"V".to_vec(), PdfString::text(&v)))?;
                 redraw(doc, f, std::slice::from_ref(&v))?;
             }
