@@ -83,15 +83,15 @@ mod tests {
         &face.glyphs.iter().find(|(c, _)| *c == code).unwrap().1
     }
 
-    /// A glyph as wide as another than the standard font's is stretched, as the page shows it, and
-    /// has the standard font's advance.
+    /// The outlines are those the page is drawn with, and the advances the standard font's: the
+    /// renderer's euro sign reaches past the advance after it.
     #[test]
     fn a_standard_font_has_a_stand_in_with_its_own_advances() {
         let helvetica = stand_in(b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>").unwrap();
         assert_eq!((helvetica.name.as_str(), helvetica.symbolic, helvetica.bold), ("ChromSansOTF", false, false));
         assert_eq!((glyph(&helvetica, b'A').name.as_str(), glyph(&helvetica, b'A').width), ("A", 667.0));
         assert_eq!((glyph(&helvetica, 0x80).name.as_str(), glyph(&helvetica, 0x80).width), ("Euro", 556.0));
-        assert!(kition_pdf_fonts::bounds([glyph(&helvetica, 0x80)])[2] <= 556, "the euro sign ends before the next letter");
+        assert_eq!(kition_pdf_fonts::bounds([glyph(&helvetica, 0x80)])[2], 654, "as wide as the face draws it");
         assert!(glyph(&helvetica, b' ').outline.is_empty());
 
         let symbol = stand_in(b"<< /Type /Font /Subtype /Type1 /BaseFont /Symbol >>").unwrap();
