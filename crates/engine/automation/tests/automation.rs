@@ -2283,6 +2283,24 @@ fn redacting_word_lists_through_tools() {
     assert!(matches!(a.call("redaction.mark", &json!({ "doc": doc, "words": ["absent", "nowhere"] })), Err(ToolError::Failed(_))));
 }
 
+/// A sign that was left because the file writes it in another character would still be read. The
+/// commands say that they take both.
+#[test]
+fn redacting_a_sign_takes_the_one_that_looks_the_same() {
+    let dir = workdir("redact-signs");
+    std::fs::write(dir.join("dose.txt"), "Dose 5 \u{B5}g\nPublic line").unwrap();
+    let mut a = auto(&dir);
+    let doc = ok(&mut a, "file.new", json!({ "from": "text", "path": "dose.txt" }))["doc"].as_u64().unwrap();
+    assert_eq!(ok(&mut a, "redaction.mark", json!({ "doc": doc, "find": "5 \u{3BC}g" }))["marked"], 1);
+    ok(&mut a, "redaction.apply", json!({ "doc": doc }));
+    let text = page_text(&mut a, doc)[0].clone();
+    assert!(!text.contains('\u{B5}') && text.contains("Public line"), "{text}");
+    for name in ["redaction.mark", "text.find"] {
+        let said = tools().into_iter().find(|t| t.name == name).unwrap().description;
+        assert!(["\u{B5}", "\u{3BC}", "\u{2206}", "\u{394}", "\u{2126}", "\u{3A9}"].iter().all(|sign| said.contains(sign)), "{name}: {said}");
+    }
+}
+
 #[test]
 fn removing_hidden_information_through_tools() {
     let dir = workdir("hidden");

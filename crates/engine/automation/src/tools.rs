@@ -308,7 +308,7 @@ pub fn tools() -> Vec<ToolDef> {
                 }),
                 &["doc"],
             )),
-        t("text.find", "Find text", "Find text (whitespace-normalised; case-insensitive unless matchCase) and return each match with its page and line rectangles in points (origin top-left). With wholeWord, a match may not touch a letter or digit on either side.")
+        t("text.find", "Find text", "Find text (whitespace-normalised; case-insensitive unless matchCase) and return each match with its page and line rectangles in points (origin top-left). With wholeWord, a match may not touch a letter or digit on either side. Signs that look the same find each other, with matchCase too: \u{B5} (micro sign) and \u{3BC} (Greek), \u{2206} (increment) and \u{394}, \u{2126} (ohm) and \u{3A9}.")
             .ro()
             .with(schema(json!({
                 "doc": doc(), "text": { "type": "string", "minLength": 1, "description": "The text to find." },
@@ -583,7 +583,7 @@ pub fn tools() -> Vec<ToolDef> {
         t(
             "redaction.mark",
             "Mark for redaction",
-            "Mark content for redaction (nothing is removed until redaction.apply). One of: frame {x, y, width, height} (points from the top-left of the displayed page) with page; quads (selected text: one mark over its lines, each [x1, y1, x2, y2, x3, y3, x4, y4], the corners upper-left, upper-right, lower-left, lower-right in the same space, as comment.add takes quads) with page; find (text, every match); words (a list of words or phrases, every match of each; the result's matchedWords says how many marks each made); pattern (phone, email, creditCard, ssn, date: every match, the Search & Redact patterns); wholePages: true. find, words, pattern and wholePages work on pages (default all). overlay: text shown on the box once applied, or codeSet (foia: U.S. FOIA (b)(1)(A)…(b)(9); privacyAct: U.S. Privacy Act (d)(5), (j)(1)…(k)(7)) with codes, shown as \"(b)(6), (b)(7)(C)\"; fill: box colour (default black). Undoable.",
+            "Mark content for redaction (nothing is removed until redaction.apply). One of: frame {x, y, width, height} (points from the top-left of the displayed page) with page; quads (selected text: one mark over its lines, each [x1, y1, x2, y2, x3, y3, x4, y4], the corners upper-left, upper-right, lower-left, lower-right in the same space, as comment.add takes quads) with page; find (text, every match); words (a list of words or phrases, every match of each; the result's matchedWords says how many marks each made); pattern (phone, email, creditCard, ssn, date: every match, the Search & Redact patterns); wholePages: true. find, words, pattern and wholePages work on pages (default all). find and words mark a sign with the one that looks the same too: \u{B5} (micro sign) with \u{3BC} (Greek), \u{2206} (increment) with \u{394}, \u{2126} (ohm) with \u{3A9}. overlay: text shown on the box once applied, or codeSet (foia: U.S. FOIA (b)(1)(A)…(b)(9); privacyAct: U.S. Privacy Act (d)(5), (j)(1)…(k)(7)) with codes, shown as \"(b)(6), (b)(7)(C)\"; fill: box colour (default black). Undoable.",
         )
         .with(schema(
             json!({
