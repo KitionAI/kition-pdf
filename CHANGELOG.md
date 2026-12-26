@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- A number typed as `12,50` is 12.5 in a field that writes its decimals after a comma, and is refused in one that does not. It became 1250.
+
 ## 0.2.2026122601
 
 - A PDF opens without the kit's Chinese font, four megabytes the editor read and kept twice for every file, unless the file names a Chinese font it does not embed or somebody writes Chinese into it. A page drawn before the font came is drawn again.

@@ -1,0 +1,20 @@
+format: 1
+id: regressions/issue-decimal-comma
+feature: pdf.forms.fill
+intent: >-
+  A number typed into a field is read in the field's own separators: `12,50` is 12.5 where decimals
+  follow a comma, and it is refused elsewhere. The comma was dropped and the form held 1250.
+layer: gate
+dimension: data-safety
+tags: [guard]
+source:
+  kind: issue
+  from: the review of all code before the launch of 2026-12-28
+  license: owned
+input: []
+steps:
+  - exec: { cmd: [pnpm, --dir, web, exec, node, --test, src/page/fieldValue.test.mjs] }
+expected:
+  - actual: out:exit
+    compare: exit
+since: "2026-12-25"

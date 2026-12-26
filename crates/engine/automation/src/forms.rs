@@ -297,8 +297,8 @@ pub(crate) fn names_field(form: &[FormField], name: &str) -> bool {
 fn format_json(f: &Format) -> Value {
     match f {
         Format::None => Value::Null,
-        Format::Number { decimals, currency, .. } => json!({ "kind": "number", "decimals": decimals, "currency": currency }),
-        Format::Percent { decimals, .. } => json!({ "kind": "percent", "decimals": decimals }),
+        Format::Number { decimals, sep, currency, .. } => json!({ "kind": "number", "decimals": decimals, "separator": sep, "currency": currency }),
+        Format::Percent { decimals, sep } => json!({ "kind": "percent", "decimals": decimals, "separator": sep }),
         Format::Date(p) => json!({ "kind": "date", "pattern": p }),
         Format::Time(p) => json!({ "kind": "time", "pattern": p }),
         Format::Special(n) => {
