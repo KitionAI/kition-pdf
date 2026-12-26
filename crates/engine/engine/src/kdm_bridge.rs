@@ -168,10 +168,13 @@ impl Link {
     /// past the limit) that took `steps` KDM state steps.
     pub(crate) fn pushed(&mut self, steps: u32, undo_len: usize) {
         self.undo_steps.push(steps);
-        while self.undo_steps.len() > undo_len {
-            self.undo_steps.remove(0);
-        }
+        self.trim_undo(undo_len);
         self.trim();
+    }
+
+    /// Drops the oldest undo steps past the editor's `undo_len`.
+    pub(crate) fn trim_undo(&mut self, undo_len: usize) {
+        self.undo_steps.drain(..self.undo_steps.len().saturating_sub(undo_len));
     }
 
     /// The editor kept the redo steps `keep` marks (a new step clears only its own scope's).
@@ -563,9 +566,7 @@ impl Session {
                 let previous_state = std::mem::replace(&mut editor.state, crate::fresh_state());
                 let entry = (label.to_owned(), editor.cos.clone(), editor.keys.clone(), crate::Scope::Full, history, editor.edited, previous_state);
                 editor.undo.push(entry);
-                if editor.undo.len() > crate::MAX_UNDO {
-                    editor.undo.remove(0);
-                }
+                editor.trim_undo();
                 // A new step clears its own history's redo steps, never the other scope's.
                 let keep: Vec<bool> = editor.redo.iter().map(|u| u.4 != history).collect();
                 editor.redo.retain(|u| u.4 != history);

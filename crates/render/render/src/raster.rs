@@ -455,6 +455,13 @@ impl PageRenderer {
         self.pdf.as_ref().map(|p| p.pages().len()).unwrap_or(0)
     }
 
+    /// The size, visible region and rotation of a page: how its text layer's points relate to the
+    /// page's own coordinates. `None` when there is no such page.
+    pub fn page_info(&self, page: usize) -> Option<crate::PageInfo> {
+        let pdf = self.pdf.as_ref()?;
+        catch_unwind(AssertUnwindSafe(|| pdf.pages().get(page).map(|p| crate::inspect::geometry(page, p)))).ok().flatten()
+    }
+
     /// Snapshot the work counters collected by this renderer.
     pub fn stats(&self) -> RenderStats {
         self.stats

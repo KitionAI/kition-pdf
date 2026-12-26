@@ -21,10 +21,59 @@ enum Codes {
 
 #[derive(Clone, Debug, PartialEq)]
 enum Std14 {
-    Helvetica,
-    Times,
+    /// A face of [`crate::core_widths::LATIN`], by its place there.
+    Latin(usize),
     Courier,
-    Symbolic,
+    Symbol,
+    ZapfDingbats,
+}
+
+impl Std14 {
+    /// The standard font a font without widths of its own is, or is measured as.
+    fn named(base_font: &[u8]) -> Self {
+        let name = String::from_utf8_lossy(base_font).to_ascii_lowercase();
+        let has = |part: &str| name.contains(part);
+        if has("courier") {
+            return Std14::Courier;
+        }
+        if has("symbol") {
+            return Std14::Symbol;
+        }
+        if has("dingbats") {
+            return Std14::ZapfDingbats;
+        }
+        let bold = usize::from(has("bold"));
+        Std14::Latin(match (has("times"), has("italic") || has("oblique")) {
+            (false, _) => bold,
+            (true, slanted) => 2 + bold + 2 * usize::from(slanted),
+        })
+    }
+
+    /// The advance of `c` per unit of font size; nothing for the two fonts of signs, which have no letters.
+    fn advance(&self, c: char) -> Option<f64> {
+        let Std14::Latin(face) = self else { return matches!(self, Std14::Courier).then_some(0.6) };
+        let known = u16::try_from(u32::from(c)).ok().and_then(|c| {
+            let table = &crate::core_widths::LATIN;
+            table.binary_search_by_key(&c, |row| row.0).ok().and_then(|i| table[i].1.get(*face))
+        });
+        Some(known.map_or_else(|| crate::helvetica_width(c.encode_utf8(&mut [0; 4]), 1.0), |w| f64::from(*w) / 1000.0))
+    }
+}
+
+/// The advance of `s` at `size` points in the standard font `base_font` (`Times-Bold`), as a reader
+/// measures it in a file that gives no widths.
+pub fn standard_width(base_font: &str, s: &str, size: f64) -> f64 {
+    let font = Std14::named(base_font.as_bytes());
+    s.chars().filter_map(|c| font.advance(c)).sum::<f64>() * size
+}
+
+/// How a glyph is placed in vertical writing, per unit of font size (ISO 32000-1 9.7.4.3).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Vertical {
+    /// The displacement down the line (negative).
+    pub advance: f64,
+    /// From the glyph's origin for horizontal writing to the one for vertical writing.
+    pub origin: (f64, f64),
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -37,9 +86,15 @@ pub struct Metrics {
     cid_widths: HashMap<u32, f64>,
     cid_ranges: Vec<(u32, u32, f64)>,
     /// Code → CID for embedded non-identity CMaps (`cidrange` / `cidchar`).
-    cid_map: Vec<(u32, u32, u32)>,
+    cid_map: CidRanges,
     default: f64,
     std14: Option<Std14>,
+    /// Text runs down the page (a CMap of writing mode 1).
+    pub vertical: bool,
+    /// `/DW2`: the y of the vertical origin and the displacement; and `/W2` by CID ranges: the
+    /// displacement and the origin.
+    vertical_default: (f64, f64),
+    vertical_ranges: Vec<(u32, u32, [f64; 3])>,
     /// Glyph units → text space (0.001, or `/FontMatrix[0]` for Type 3).
     pub scale: f64,
     /// Glyph box in text space per unit of font size.
@@ -356,7 +411,7 @@ fn number(t: &Tok) -> Option<u32> {
 /// Codespace ranges and CID mappings from an embedded CMap stream, at most
 /// [`MAX_CMAP_RANGES`] of each (every glyph searches them).
 #[allow(clippy::type_complexity)]
-fn parse_cmap(data: &[u8]) -> (Vec<(usize, Vec<u8>, Vec<u8>)>, Vec<(u32, u32, u32)>) {
+fn parse_cmap(data: &[u8]) -> (CodeSpaces, CidRanges) {
     let (mut spaces, mut cids) = (Vec::new(), Vec::new());
     let mut toks = Lexer::new(data);
     while let Some(t) = toks.next() {
@@ -396,6 +451,80 @@ fn parse_cmap(data: &[u8]) -> (Vec<(usize, Vec<u8>, Vec<u8>)>, Vec<(u32, u32, u3
     (spaces, cids)
 }
 
+/// A width by the code of a font's own encoding; a code without a glyph is as wide as a space.
+fn by_code(table: &[u16; 256], code: u32) -> f64 {
+    let own = usize::try_from(code).ok().and_then(|c| table.get(c)).copied().unwrap_or(0);
+    f64::from(if own == 0 { 250 } else { own }) / 1000.0
+}
+
+/// `/W2`: `c [w1 x y …]` and `first last w1 x y`.
+fn vertical_ranges(doc: &Document, w2: Option<&Object>) -> Vec<(u32, u32, [f64; 3])> {
+    let items = w2.map(|w| doc.resolve(w)).and_then(|w| w.as_array().cloned()).unwrap_or_default();
+    let number = |i: usize| items.get(i).and_then(|o| doc.resolve(o).as_f64());
+    let mut out = Vec::new();
+    let mut i = 0;
+    while let (Some(first), Some(next)) = (number(i), items.get(i + 1)) {
+        let first = first.max(0.0) as u32;
+        if let Object::Array(_) = &*doc.resolve(next) {
+            for (cid, w) in (first..).zip(nums(doc, Some(next)).as_chunks::<3>().0) {
+                out.push((cid, cid, *w));
+            }
+            i += 2;
+        } else if let (Some(last), Some(w), Some(x), Some(y)) = (number(i + 1), number(i + 2), number(i + 3), number(i + 4)) {
+            out.push((first, last.max(0.0) as u32, [w, x, y]));
+            i += 5;
+        } else {
+            break;
+        }
+    }
+    out
+}
+
+/// A CMap's codespaces: how many bytes a code takes, and its first and last bytes.
+type CodeSpaces = Vec<(usize, Vec<u8>, Vec<u8>)>;
+
+/// Codes and the CIDs they stand for: the first and last code, and the first one's CID.
+type CidRanges = Vec<(u32, u32, u32)>;
+
+/// The predefined CMaps that mix one- and two-byte codes (ISO 32000-1 table 118; the others
+/// take two bytes a character): their codespaces, and the CIDs of the one-byte codes, which are
+/// the ones that are not a full em wide.
+fn mixed_cmap(name: &[u8]) -> Option<(CodeSpaces, CidRanges)> {
+    let name = std::str::from_utf8(name).ok()?;
+    let name = name.strip_suffix("-H").or_else(|| name.strip_suffix("-V"))?;
+    let one = |lo: u8, hi: u8| (1, vec![lo], vec![hi]);
+    let two = |lo: u8, hi: u8, second: u8| (2, vec![lo, second], vec![hi, 0xFE]);
+    let ascii = |cid: u32| vec![(0x20, 0x7E, cid)];
+    Some(match name {
+        "GB-EUC" => (vec![one(0, 0x80), two(0xA1, 0xFE, 0xA1)], ascii(814)),
+        "GBpc-EUC" | "GBKp-EUC" => (vec![one(0, 0x80), two(0x81, 0xFE, 0x40)], ascii(1)),
+        "GBK-EUC" => (vec![one(0, 0x80), two(0x81, 0xFE, 0x40)], ascii(814)),
+        "GBK2K" => {
+            let four = (4, vec![0x81, 0x30, 0x81, 0x30], vec![0xFE, 0x39, 0xFE, 0x39]);
+            (vec![one(0, 0x7F), four, two(0x81, 0xFE, 0x40)], ascii(1))
+        }
+        "B5pc" | "ETenms-B5" | "HKscs-B5" => (vec![one(0, 0x80), two(0x81, 0xFE, 0x40)], ascii(1)),
+        "ETen-B5" => (vec![one(0, 0x80), two(0xA1, 0xFE, 0x40)], ascii(13_648)),
+        "CNS-EUC" => {
+            let four = (4, vec![0x8E, 0xA1, 0xA1, 0xA1], vec![0x8E, 0xA7, 0xFE, 0xFE]);
+            (vec![one(0, 0x80), four, two(0xA1, 0xFE, 0xA1)], ascii(1))
+        }
+        "KSC-EUC" => (vec![one(0, 0x80), two(0xA1, 0xFE, 0xA1)], ascii(8094)),
+        "KSCms-UHC-HW" => (vec![one(0, 0x80), two(0x81, 0xFE, 0x41)], ascii(8094)),
+        "KSCms-UHC" | "KSCpc-EUC" => (vec![one(0, 0x80), two(0x81, 0xFE, 0x41)], ascii(1)),
+        "EUC" => {
+            let kana = (2, vec![0x8E, 0xA0], vec![0x8E, 0xDF]);
+            (vec![one(0, 0x80), kana, two(0xA1, 0xFE, 0xA1)], vec![(0x20, 0x7E, 231), (0x8EA0, 0x8EDF, 326)])
+        }
+        "83pv-RKSJ" | "90pv-RKSJ" | "90msp-RKSJ" | "90ms-RKSJ" | "Add-RKSJ" | "Ext-RKSJ" => {
+            let latin = if matches!(name, "83pv-RKSJ" | "90pv-RKSJ" | "90msp-RKSJ") { 1 } else { 231 };
+            let spaces = vec![one(0, 0x80), one(0xA0, 0xDF), two(0x81, 0x9F, 0x40), two(0xE0, 0xFC, 0x40)];
+            (spaces, vec![(0x20, 0x7E, latin), (0xA0, 0xDF, 326)])
+        }
+        _ => return None,
+    })
+}
+
 impl Metrics {
     /// Metrics for text without a usable font (Helvetica-like).
     pub fn fallback() -> Self {
@@ -407,7 +536,10 @@ impl Metrics {
             cid_ranges: Vec::new(),
             cid_map: Vec::new(),
             default: 500.0,
-            std14: Some(Std14::Helvetica),
+            std14: Some(Std14::Latin(0)),
+            vertical: false,
+            vertical_default: (880.0, -1000.0),
+            vertical_ranges: Vec::new(),
             scale: 0.001,
             ascent: 0.9,
             descent: -0.25,
@@ -456,15 +588,25 @@ impl Metrics {
             m.composite = true;
             m.default = 1000.0;
             m.codes = Codes::Two;
-            if let Some(e) = font.get(b"Encoding").map(|e| doc.resolve(e))
-                && let Object::Stream(s) = &*e
-                && let Ok(data) = s.decoded()
-            {
-                let (spaces, cids) = parse_cmap(&data);
-                if !spaces.is_empty() {
-                    m.codes = Codes::Ranges(spaces);
+            match font.get(b"Encoding").map(|e| doc.resolve(e)).as_deref() {
+                Some(Object::Stream(s)) => {
+                    m.vertical = s.dict.int(b"WMode") == Some(1);
+                    if let Ok(data) = s.decoded() {
+                        let (spaces, cids) = parse_cmap(&data);
+                        if !spaces.is_empty() {
+                            m.codes = Codes::Ranges(spaces);
+                        }
+                        m.cid_map = cids;
+                    }
                 }
-                m.cid_map = cids;
+                Some(Object::Name(n)) => {
+                    m.vertical = n.as_slice() == b"V" || n.ends_with(b"-V");
+                    if let Some((spaces, cids)) = mixed_cmap(n) {
+                        m.codes = Codes::Ranges(spaces);
+                        m.cid_map = cids;
+                    }
+                }
+                _ => {}
             }
             let desc = font
                 .get(b"DescendantFonts")
@@ -475,6 +617,10 @@ impl Metrics {
             if let Some(dw) = desc.get(b"DW").and_then(|d| doc.resolve(d).as_f64()) {
                 m.default = dw;
             }
+            if let [y, w] = nums(doc, desc.get(b"DW2")).as_slice() {
+                m.vertical_default = (*y, *w);
+            }
+            m.vertical_ranges = vertical_ranges(doc, desc.get(b"W2"));
             if let Some(w) = desc.get(b"W").map(|w| doc.resolve(w)).and_then(|w| w.as_array().cloned()) {
                 let mut i = 0;
                 while i < w.len() {
@@ -515,16 +661,7 @@ impl Metrics {
                     }
                 }
             } else if m.widths.is_empty() {
-                let base = String::from_utf8_lossy(font.name(b"BaseFont").unwrap_or(b"")).to_ascii_lowercase();
-                m.std14 = Some(if base.contains("courier") {
-                    Std14::Courier
-                } else if base.contains("times") {
-                    Std14::Times
-                } else if base.contains("symbol") || base.contains("dingbats") {
-                    Std14::Symbolic
-                } else {
-                    Std14::Helvetica
-                });
+                m.std14 = Some(Std14::named(font.name(b"BaseFont").unwrap_or(b"")));
             }
         }
         if let Some(d) = descriptor {
@@ -587,15 +724,22 @@ impl Metrics {
             return w * self.scale;
         }
         match &self.std14 {
-            Some(Std14::Courier) => 0.6,
-            Some(Std14::Symbolic) => 0.75,
-            Some(f) => {
-                let c = char::from_u32(code).filter(|c| !c.is_control()).unwrap_or('n');
-                let w = crate::helvetica_width(&c.to_string(), 1.0);
-                if *f == Std14::Times { w * 0.92 } else { w }
-            }
+            Some(Std14::Symbol) => by_code(&crate::core_widths::SYMBOL, code),
+            Some(Std14::ZapfDingbats) => by_code(&crate::core_widths::ZAPF_DINGBATS, code),
+            Some(font) => font.advance(self.unicode.encoding.get(&code).and_then(|t| t.chars().next()).unwrap_or(' ')).unwrap_or_default(),
             None => self.default * self.scale,
         }
+    }
+
+    /// Where `code` goes in vertical writing, or `None` when the font writes along the line.
+    pub fn vertical(&self, code: u32) -> Option<Vertical> {
+        if !self.vertical {
+            return None;
+        }
+        let cid = self.cid(code);
+        let own = self.vertical_ranges.iter().find(|(a, b, _)| cid >= *a && cid <= *b).map(|r| r.2);
+        let [advance, x, y] = own.unwrap_or([self.vertical_default.1, self.width(code) / self.scale / 2.0, self.vertical_default.0]);
+        Some(Vertical { advance: advance * self.scale, origin: (x * self.scale, y * self.scale) })
     }
 
     /// Word spacing applies to the single-byte code 32 (§9.3.3).
@@ -1093,6 +1237,81 @@ mod tests {
         assert_eq!(m.decode(&[0, 0x24, 0, 0x25, 0, 3, 0, 0x30, 0, 0x31, 0, 0x10]), "AB Hié");
         assert_eq!(m.encode("Hi A").as_deref(), Some(&[0, 0x30, 0, 0x31, 0, 3, 0, 0x24][..]));
         assert_eq!(m.encode("Z"), None);
+    }
+
+    /// A standard font without `/Widths` is as wide as its published metrics say, whatever its kind.
+    #[test]
+    fn standard_fonts_without_widths_have_their_own() {
+        let mut doc = Document::new_empty();
+        let mut width = |name: &str, code: u8| {
+            let f = font(
+                &mut doc,
+                vec![("Subtype", Object::name("Type1")), ("BaseFont", Object::name(name)), ("Encoding", Object::name("WinAnsiEncoding"))],
+            );
+            (Metrics::from_dict(&doc, &f).width(code.into()) * 1000.0).round() as i64
+        };
+        assert_eq!([width("Helvetica", b'W'), width("Helvetica-Bold", b'W')], [944, 944]);
+        assert_eq!([width("Helvetica", b'i'), width("Helvetica-Bold", b'i')], [222, 278]);
+        assert_eq!(
+            [width("Times-Roman", b'W'), width("Times-Bold", b'W'), width("Times-Italic", b'W'), width("Times-BoldItalic", b'W')],
+            [944, 1000, 833, 889]
+        );
+        assert_eq!([width("Courier", b'i'), width("Courier-BoldOblique", b'W')], [600, 600]);
+        assert!((standard_width("Times-Bold", "Wi", 10.0) - 12.78).abs() < 1e-9);
+        let own = |name: &str, code: u32| {
+            let mut doc = Document::new_empty();
+            let f = font(&mut doc, vec![("Subtype", Object::name("Type1")), ("BaseFont", Object::name(name))]);
+            (Metrics::from_dict(&doc, &f).width(code) * 1000.0).round() as i64
+        };
+        assert_eq!([own("Symbol", 0x61), own("ZapfDingbats", 0x34)], [631, 846], "alpha and the heavy check mark");
+    }
+
+    fn composite(encoding: &str, w: Vec<Object>, w2: Option<Vec<Object>>) -> Metrics {
+        let mut doc = Document::new_empty();
+        let mut desc = Dict::new();
+        desc.set(b"Subtype".to_vec(), Object::name("CIDFontType0"));
+        desc.set(b"W".to_vec(), Object::Array(w));
+        if let Some(w2) = w2 {
+            desc.set(b"W2".to_vec(), Object::Array(w2));
+        }
+        let entries = vec![
+            ("Subtype", Object::name("Type0")),
+            ("BaseFont", Object::name("STSong-Light")),
+            ("Encoding", Object::name(encoding)),
+            ("DescendantFonts", Object::Array(vec![Object::Dict(desc)])),
+        ];
+        let f = font(&mut doc, entries);
+        Metrics::from_dict(&doc, &f)
+    }
+
+    /// Letters are one byte and half an em, Chinese two bytes and a whole one, in the same text.
+    #[test]
+    fn codes_of_one_and_two_bytes_are_told_apart() {
+        let half = |cid: i64| vec![Object::Int(cid), Object::Int(cid + 94), Object::Int(500)];
+        // "A", U+5F20 in GBK, "b".
+        let text = [b'A', 0xD5, 0xC5, b'b'];
+        let m = composite("GBK-EUC-H", half(814), None);
+        assert_eq!(m.codes(&text), [(0x41, 1), (0xD5C5, 2), (0x62, 1)]);
+        assert_eq!([m.width(0x41), m.width(0xD5C5), m.width(0x62)], [0.5, 1.0, 0.5]);
+        assert_eq!(m.vertical(0x41), None);
+        let m = composite("90ms-RKSJ-H", half(231), None);
+        assert_eq!(m.codes(&[b'A', 0xB1, 0x93, 0xFA]), [(0x41, 1), (0xB1, 1), (0x93FA, 2)], "half-width kana take one byte");
+        // Every other predefined CMap, and Identity, takes two.
+        assert_eq!(composite("UniGB-UCS2-H", half(1), None).codes(&text).len(), 2);
+        assert_eq!(composite("Identity-H", half(1), None).codes(&text).len(), 2);
+    }
+
+    /// Vertical writing goes down by an em unless the font says otherwise, from over the glyph's middle.
+    #[test]
+    fn vertical_writing_goes_down_the_page() {
+        let w2 = vec![Object::Int(7), Object::Int(9), Object::Int(-500), Object::Int(250), Object::Int(700)];
+        let m = composite("Identity-V", vec![Object::Int(5), Object::Array(vec![Object::Int(600)])], Some(w2));
+        let placed = |cid| {
+            let v = m.vertical(cid).unwrap();
+            [v.advance, v.origin.0, v.origin.1].map(|n| (n * 1000.0).round() as i64)
+        };
+        assert_eq!(placed(5), [-1000, 300, 880]);
+        assert_eq!(placed(8), [-500, 250, 700]);
     }
 
     #[test]

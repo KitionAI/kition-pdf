@@ -149,7 +149,7 @@ features:
     paths: [bindings/wasm/tests/round_trip.rs, crates/engine/automation/src/forms.rs, crates/engine/automation/tests/automation.rs, web/src/page/fieldValue.ts, web/tests/hand/forms.mjs, web/tests/hand/fields-panel.mjs]
     gap: "In the editor text, check box, radio and drop-down fields are filled on the page and in the Fields panel (web/tests/hand/forms.mjs, fields-panel.mjs); adding a field (form.addField) goes only through the parameters dialog, its rectangle dragged on the page."
     target: "Adobe Acrobat"
-    cases: [pdf.forms.fill/save-reopen, pdf.forms.fill/receipt, regressions/issue-decimal-comma]
+    cases: [pdf.forms.fill/save-reopen, pdf.forms.fill/receipt, regressions/issue-fields-of-one-name, regressions/issue-decimal-comma]
     since: "2026-11-17"
   - id: pdf.links.edit
     title: "Web and page links survive saving and reopening"
@@ -179,10 +179,10 @@ features:
     priority: P0
     status: has
     commands: [redaction.mark, redaction.apply]
-    paths: [bindings/wasm/tests/round_trip.rs, web/tests/hand/pick.mjs]
+    paths: [crates/engine/redact/src/**, crates/engine/engine/src/redaction_check.rs, crates/support/fonts/src/pdf.rs, bindings/wasm/tests/round_trip.rs, web/tests/hand/pick.mjs]
     gap: "In the editor selected text is marked from the selection bar or its menu and Apply redactions asks first (web/tests/hand/pick.mjs); a box is marked only through the parameters dialog, its rectangle dragged on the page."
     target: "Adobe Acrobat"
-    cases: [pdf.redact.apply/save-reopen]
+    cases: [pdf.redact.apply/save-reopen, regressions/issue-redaction-leaves-content]
     since: "2026-11-17"
   - id: pdf.bookmarks
     title: "Bookmarks: list, add, build from the structure"
@@ -200,8 +200,8 @@ features:
     priority: P1
     status: partial
     commands: [file.properties, file.inspect, file.new, file.setInitialView, file.auditSpace, file.listRevisions, file.getHiddenInfo, file.removeHidden, file.flatten, file.removeMarks, action.list]
-    cases: [regressions/issue-remove-marks-selected-pages, regressions/issue-javascript-only-for-scripts, regressions/issue-pdfa-fonts-in-resources]
-    paths: [bindings/wasm/src/lib.rs, bindings/wasm/tests/marks_regression.rs]
+    cases: [regressions/issue-remove-marks-selected-pages, regressions/issue-javascript-only-for-scripts, regressions/issue-pdfa-fonts-in-resources, regressions/issue-flatten-drops-values]
+    paths: [crates/engine/edit/src/flatten.rs, bindings/wasm/src/lib.rs, bindings/wasm/tests/marks_regression.rs]
     target: "Adobe Acrobat"
     gap: "The engine has these commands; no case yet shows the area working end to end in the editor and surviving save and reopen."
     since: "2026-11-17"
@@ -496,7 +496,7 @@ features:
     priority: P1
     status: has
     commands: [edit.batch]
-    paths: [crates/engine/engine/src/lib.rs, crates/engine/automation/src/conventions.rs, crates/engine/automation/tests/automation.rs, bindings/wasm/src/lib.rs]
+    paths: [crates/engine/engine/src/lib.rs, crates/engine/automation/src/conventions.rs, crates/engine/automation/tests/automation.rs, bindings/wasm/src/lib.rs, bindings/wasm/src/batch.rs]
     gap: "The editor uses it for a selection across pages marked (highlight, underline, strikethrough, redaction). Undo, redo, batches and commands that open, close or save documents cannot be steps."
     cases: [pdf.edit.batch/one-step]
     since: "2026-11-28"
@@ -533,7 +533,7 @@ features:
     status: has
     commands: [file.export]
     paths: [bindings/wasm/src/export.rs, crates/engine/engine/src/compare.rs, crates/engine/engine/src/export.rs, bindings/wasm/tests/preview_export.rs, web/src/exportFiles.ts, web/src/exportPages.ts, web/tests/export.mjs]
-    cases: [pdf.export/formats, pdf.export/editor, regressions/issue-export-pages]
+    cases: [pdf.export/formats, pdf.export/editor, regressions/issue-export-pages, regressions/issue-export-loses-scans]
     since: "2026-12-22"
   - id: pdf.check.overflow
     title: "The check reports text cut off by its form field or text box, and added content outside its page"

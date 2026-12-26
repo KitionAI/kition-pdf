@@ -468,3 +468,328 @@ fn tags_lose_what_redaction_removed() {
     assert_eq!(public.get(b"K").and_then(Object::as_int), Some(1));
     assert!(public.get(b"ActualText").is_some(), "untouched content keeps its tags");
 }
+
+/// Is `needle` anywhere in the document as a full save writes it: in an object's own data or in
+/// what a stream holds?
+fn in_file(doc: &Document, needle: &[u8]) -> bool {
+    let saved = Document::open(Arc::new(write_full(doc, &SaveOptions::default()).unwrap())).unwrap();
+    let has = |data: &[u8]| data.windows(needle.len()).any(|w| w == needle);
+    saved.object_numbers().into_iter().any(|n| {
+        let object = saved.get(ObjRef::new(n, saved.generation(n)));
+        let mut own = Vec::new();
+        let inside = match &*object {
+            Object::Stream(s) => {
+                kition_pdf_cos::serialize(&Object::Dict(s.dict.clone()), &mut own);
+                has(&s.raw) || s.decoded().is_ok_and(|d| has(&d))
+            }
+            o => {
+                kition_pdf_cos::serialize(o, &mut own);
+                false
+            }
+        };
+        inside || has(&own)
+    })
+}
+
+fn gray(width: usize, extra: &str, samples: &[u8]) -> Vec<u8> {
+    stream(
+        &format!(
+            "/Type /XObject /Subtype /Image /Width {width} /Height {} /ColorSpace /DeviceGray /BitsPerComponent 8 {extra}",
+            samples.len() / width
+        ),
+        samples,
+    )
+}
+
+/// The picture the page draws now: the one its rewritten content names.
+fn cleared_picture(doc: &Document) -> Stream {
+    let p = kition_pdf_model::pages(doc).swap_remove(0);
+    let res = doc.resolve(p.dict.get(b"Resources").unwrap()).as_dict().cloned().unwrap();
+    let xo = doc.resolve(res.get(b"XObject").unwrap()).as_dict().cloned().unwrap();
+    let new = xo.iter().find(|(k, _)| k.starts_with(b"PCRedacted")).map(|(_, v)| v.clone()).expect("a cleared copy");
+    let Object::Stream(s) = &*doc.resolve(&new) else { panic!() };
+    s.clone()
+}
+
+#[test]
+fn redacted_pictures_leave_the_file() {
+    // Im1 is covered whole, Im2 in part; a form with a picture of its own is covered in part.
+    let form = stream("/Type /XObject /Subtype /Form /BBox [0 0 40 10] /Resources << /XObject << /In 10 0 R >> >>", b"q 40 0 0 10 0 0 cm /In Do Q");
+    let mut doc = one_page(
+        b"q 10 0 0 10 10 10 cm /Im1 Do Q q 40 0 0 10 100 100 cm /Im2 Do Q q 1 0 0 1 200 200 cm /Fm Do Q",
+        "/XObject << /Im1 7 0 R /Im2 8 0 R /Fm 9 0 R >>",
+        vec![gray(4, "", b"abcd"), gray(8, "", b"efghEFGH"), form, gray(8, "", b"ijklIJKL")],
+    );
+    for shown in [b"abcd", b"efgh", b"ijkl", b"EFGH"] {
+        assert!(in_file(&doc, shown));
+    }
+    mark(&mut doc, 0, &[[5.0, 5.0, 25.0, 25.0], [95.0, 95.0, 120.0, 115.0], [195.0, 195.0, 220.0, 215.0]], "");
+    let r = apply(&mut doc, None).unwrap();
+    assert_eq!((r.images_removed, r.images_cleared, r.forms_rewritten), (1, 2, 1), "{r:?}");
+    for gone in [b"abcd", b"efgh", b"ijkl"] {
+        assert!(!in_file(&doc, gone), "{} is still in the file", String::from_utf8_lossy(gone));
+    }
+    assert!(in_file(&doc, b"\0\0\0\0EFGH") && in_file(&doc, b"\0\0\0\0IJKL"), "what is beside the marks stays");
+}
+
+#[test]
+fn a_picture_another_page_draws_stays_there_only() {
+    // Two pages with one resource dictionary: page 1 draws Im1 and Im2, page 2 only Im2.
+    let page =
+        |contents: usize| format!("<< /Type /Page /Parent 2 0 R /MediaBox [0 0 300 300] /Contents {contents} 0 R /Resources 6 0 R >>").into_bytes();
+    let both = b"q 10 0 0 10 10 10 cm /Im1 Do Q q 10 0 0 10 50 10 cm /Im2 Do Q";
+    let mut doc = pdf(vec![
+        b"<< /Type /Catalog /Pages 2 0 R >>".to_vec(),
+        b"<< /Type /Pages /Kids [3 0 R 4 0 R] /Count 2 /Resources 6 0 R >>".to_vec(),
+        page(5),
+        page(9),
+        stream("", both),
+        b"<< /XObject 10 0 R >>".to_vec(),
+        gray(4, "", b"abcd"),
+        gray(4, "", b"efgh"),
+        stream("", b"q 10 0 0 10 50 10 cm /Im2 Do Q"),
+        b"<< /Im1 7 0 R /Im2 8 0 R >>".to_vec(),
+    ]);
+    mark(&mut doc, 0, &[[0.0, 0.0, 100.0, 50.0]], "");
+    assert_eq!(apply(&mut doc, None).unwrap().images_removed, 2);
+    assert!(!in_file(&doc, b"abcd"), "only page 1 drew it, though page 2's resources name it");
+    assert!(in_file(&doc, b"efgh"), "page 2 still shows it");
+    let doc = reopen_full(&doc);
+    assert_eq!(content(&doc, 1), "q 10 0 0 10 50 10 cm /Im2 Do Q");
+    let p = kition_pdf_model::pages(&doc).swap_remove(1);
+    let res = doc.resolve(p.dict.get(b"Resources").unwrap()).as_dict().cloned().unwrap();
+    let xo = doc.resolve(res.get(b"XObject").unwrap()).as_dict().cloned().unwrap();
+    assert!(xo.contains(b"Im2") && !xo.contains(b"Im1"));
+}
+
+fn reopen_full(doc: &Document) -> Document {
+    Document::open(Arc::new(write_full(doc, &SaveOptions::default()).unwrap())).unwrap()
+}
+
+#[test]
+fn a_mark_on_a_scan_clears_only_what_it_covers() {
+    // A photograph (JPEG): 64 × 16, dark left half, light right half. The mark covers the left
+    // quarter: the picture stays, without it.
+    let samples: Vec<u8> = (0..16 * 64).map(|i| if i % 64 < 32 { 60 } else { 200 }).collect();
+    let mut jpeg = Vec::new();
+    image_crate_jpeg(&mut jpeg, &samples, 64, 16);
+    let scan = stream("/Type /XObject /Subtype /Image /Width 64 /Height 16 /ColorSpace /DeviceGray /BitsPerComponent 8 /Filter /DCTDecode", &jpeg);
+    let mut doc = one_page(b"q 256 0 0 64 0 0 cm /Im1 Do Q", "/XObject << /Im1 7 0 R >>", vec![scan]);
+    mark(&mut doc, 0, &[[-1.0, -1.0, 64.0, 65.0]], "");
+    let r = apply(&mut doc, None).unwrap();
+    assert_eq!((r.images_removed, r.images_cleared), (0, 1), "{r:?}");
+    assert!(!in_file(&doc, &jpeg[jpeg.len() / 2..]), "the original scan left the file");
+    let new = cleared_picture(&doc);
+    assert_eq!(new.dict.name(b"Filter"), Some(&b"DCTDecode"[..]), "a scan stays the size of a scan");
+    let decoded = image_crate_decode(&new.raw);
+    let at = |x: usize| decoded[8 * 64 + x];
+    assert!(at(4) < 12, "cleared: {}", at(4));
+    assert!((50..70).contains(&at(28)) && (190..210).contains(&at(50)), "kept: {} {}", at(28), at(50));
+
+    // A fax page: 8 × 2 black pixels. Its cleared half is black by value and drawn over; the
+    // other half is still the fax's.
+    let bits = "00100110101000101".to_owned() + "11" + "000000000001000000000001";
+    let fax: Vec<u8> = bits.as_bytes().chunks(8).map(|c| (0..8).fold(0, |b, i| b << 1 | u8::from(c.get(i) == Some(&b'1')))).collect();
+    let page = |extra: &str| {
+        stream(
+            &format!("/Type /XObject /Subtype /Image /Width 8 /Height 2 {extra} /Filter /CCITTFaxDecode /DecodeParms << /K -1 /Columns 8 /Rows 2 >>"),
+            &fax,
+        )
+    };
+    let mut doc = one_page(b"q 80 0 0 20 0 0 cm /Im1 Do Q", "/XObject << /Im1 7 0 R >>", vec![page("/ImageMask true")]);
+    mark(&mut doc, 0, &[[-1.0, -1.0, 40.0, 21.0]], "");
+    assert_eq!(apply(&mut doc, None).unwrap().images_cleared, 1);
+    assert_eq!(cleared_picture(&doc).decoded().unwrap(), [0xF0, 0xF0], "a stencil paints its zeros: only the right half does");
+    assert!(!in_file(&doc, &fax));
+}
+
+fn image_crate_jpeg(out: &mut Vec<u8>, samples: &[u8], w: u32, h: u32) {
+    let mut e = ::image::codecs::jpeg::JpegEncoder::new_with_quality(out, 95);
+    e.encode(samples, w, h, ::image::ExtendedColorType::L8).unwrap();
+}
+
+fn image_crate_decode(data: &[u8]) -> Vec<u8> {
+    ::image::load_from_memory_with_format(data, ::image::ImageFormat::Jpeg).unwrap().into_luma8().into_raw()
+}
+
+#[test]
+fn the_mask_of_a_picture_is_cleared_with_it() {
+    // A signature as many programs place it: one black pixel, its shape in the soft mask.
+    let mut doc = one_page(b"q 40 0 0 10 0 0 cm /Im1 Do Q", "/XObject << /Im1 7 0 R >>", vec![gray(1, "/SMask 8 0 R", b"\0"), gray(4, "", b"abcd")]);
+    mark(&mut doc, 0, &[[-1.0, -1.0, 12.0, 11.0]], "");
+    assert_eq!(apply(&mut doc, None).unwrap().images_cleared, 1);
+    assert!(!in_file(&doc, b"abcd") && in_file(&doc, b"\0bcd"));
+    // A stencil mask: a sample of 1 is masked out.
+    let stencil = stream("/Type /XObject /Subtype /Image /Width 8 /Height 1 /ImageMask true /BitsPerComponent 1", &[0b0000_0000]);
+    let mut doc = one_page(b"q 80 0 0 10 0 0 cm /Im1 Do Q", "/XObject << /Im1 7 0 R >>", vec![gray(1, "/Mask 8 0 R", b"\0"), stencil]);
+    mark(&mut doc, 0, &[[-1.0, -1.0, 40.0, 11.0]], "");
+    apply(&mut doc, None).unwrap();
+    let Object::Stream(m) = &*doc.resolve(cleared_picture(&doc).dict.get(b"Mask").unwrap()) else { panic!() };
+    assert_eq!(m.decoded().unwrap(), [0b1111_0000]);
+}
+
+#[test]
+fn text_that_stands_in_for_redacted_text_goes_with_it() {
+    let spans: &[u8] = b"/Span <</ActualText (SECRET one) /Lang (en)>> BDC BT /F1 10 Tf 10 200 Td (Sec) Tj ET EMC \
+        /Span /Own BDC BT /F1 10 Tf 10 180 Td (Sec) Tj ET EMC \
+        /Span /Ref BDC /Span <</E (SECRET four)>> BDC BT /F1 10 Tf 10 160 Td (Sec) Tj ET EMC EMC \
+        /Span <</ActualText (Public)>> BDC BT /F1 10 Tf 10 100 Td (Pub) Tj ET EMC";
+    let mut doc = one_page(
+        spans,
+        "/Properties << /Own << /ActualText (SECRET two) >> /Ref 7 0 R /Other 8 0 R >>",
+        vec![b"<< /ActualText (SECRET three) /MCID 4 >>".to_vec(), b"<< /ActualText (Unused) >>".to_vec()],
+    );
+    mark(&mut doc, 0, &[[5.0, 155.0, 60.0, 212.0]], "");
+    assert_eq!(apply(&mut doc, None).unwrap().glyphs, 9);
+    assert!(!in_file(&doc, b"SECRET"), "{}", content(&doc, 0));
+    let c = content(&doc, 0);
+    assert!(c.contains("/Lang (en)") && c.contains("/MCID 4"), "the rest of the lists stays: {c}");
+    assert!(c.contains("/ActualText (Public)") && in_file(&doc, b"Unused"), "{c}");
+}
+
+#[test]
+fn tags_of_removed_things_let_go_of_them() {
+    // A tagged link, and a form whose own marked content is tagged through /Stm. The element
+    // above them spells out the whole paragraph.
+    let form = stream(
+        "/Type /XObject /Subtype /Form /BBox [0 0 300 300] /Resources << /Font << /F1 5 0 R >> >>",
+        b"/P <</MCID 0>> BDC BT /F1 10 Tf 10 200 Td (SECRET) Tj ET EMC BT /F1 10 Tf 10 50 Td (Public) Tj ET",
+    );
+    let mut doc = pdf(vec![
+        b"<< /Type /Catalog /Pages 2 0 R /StructTreeRoot 8 0 R /MarkInfo << /Marked true >> >>".to_vec(),
+        b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>".to_vec(),
+        b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 300 300] /Contents 4 0 R /Annots [12 0 R] /Thumb 13 0 R /PieceInfo << /App << /Private (SECRET) >> >> /Resources << /XObject << /Fm 7 0 R >> >> >>".to_vec(),
+        stream("", b"/Fm Do"),
+        FONT.replace("95 0 R", "6 0 R").into_bytes(),
+        widths(),
+        form,
+        b"<< /Type /StructTreeRoot /K 9 0 R >>".to_vec(),
+        b"<< /S /Sect /P 8 0 R /T (Section) /ActualText (SECRET address) /K [10 0 R 11 0 R] >>".to_vec(),
+        b"<< /S /P /P 9 0 R /Pg 3 0 R /Alt (SECRET) /K << /Type /MCR /Pg 3 0 R /Stm 7 0 R /MCID 0 >> >>".to_vec(),
+        b"<< /S /Link /P 9 0 R /Pg 3 0 R /T (SECRET link) /K [<< /Type /OBJR /Obj 12 0 R /Pg 3 0 R >>] >>".to_vec(),
+        b"<< /Type /Annot /Subtype /Link /Rect [10 200 60 210] /A << /S /URI /URI (mailto:SECRET@example.org) >> >>".to_vec(),
+        gray(4, "", b"abcd"),
+    ]);
+    mark(&mut doc, 0, &[[5.0, 195.0, 70.0, 212.0]], "");
+    let r = apply(&mut doc, None).unwrap();
+    assert_eq!((r.glyphs, r.annotations, r.tags), (6, 1, 2), "{r:?}");
+    assert!(!in_file(&doc, b"SECRET"));
+    assert!(!in_file(&doc, b"abcd"), "the page's small picture");
+    assert!(in_file(&doc, b"Public") && in_file(&doc, b"(Section)"));
+    let element = |n: u32| doc.get(ObjRef::new(n, 0)).as_dict().cloned().unwrap();
+    let mcr = element(10).get(b"K").and_then(Object::as_dict).cloned().expect("the paragraph keeps its content");
+    assert!(matches!(&*doc.resolve(mcr.get(b"Stm").unwrap()), Object::Stream(_)), "in the rewritten form");
+    assert_eq!(element(11).get(b"K").and_then(Object::as_array).map(Vec::len), Some(0), "the link's reference is gone");
+}
+
+#[test]
+fn replies_to_a_removed_comment_go_too() {
+    // The note was moved under the mark; its reply and their pop-ups stayed where they were.
+    let note =
+        |rect: &str, text: &str, more: &str| format!("<< /Type /Annot /Subtype /Text /Rect [{rect}] /Contents ({text}) {more} >>").into_bytes();
+    let mut doc = one_page(
+        b"",
+        "",
+        vec![
+            note("20 20 40 40", "SECRET note", "/Popup 8 0 R"),
+            b"<< /Type /Annot /Subtype /Popup /Rect [200 20 280 60] /Parent 7 0 R >>".to_vec(),
+            note("200 200 220 220", "about SECRET", "/IRT 7 0 R /Popup 10 0 R"),
+            b"<< /Type /Annot /Subtype /Popup /Rect [200 100 280 140] /Parent 9 0 R >>".to_vec(),
+            note("200 240 220 260", "another", ""),
+        ],
+    );
+    let page = kition_pdf_model::pages(&doc)[0].obj;
+    let list: Vec<Object> = (7..=11).map(|n| Object::Ref(ObjRef::new(n, 0))).collect();
+    doc.update_dict(page, |d| d.set(b"Annots".to_vec(), Object::Array(list))).unwrap();
+    mark(&mut doc, 0, &[[0.0, 0.0, 60.0, 60.0]], "");
+    assert_eq!(apply(&mut doc, None).unwrap().annotations, 2);
+    let p = kition_pdf_model::pages(&doc).swap_remove(0);
+    assert_eq!(annots_of(&doc, &p.dict).len(), 1);
+    assert!(!in_file(&doc, b"SECRET") && in_file(&doc, b"another"));
+}
+
+#[test]
+fn outlines_under_a_mark_leave_no_coordinates() {
+    // A word as one outline that goes on beside the mark, a stroke through it, a straight rule,
+    // and the same outline as a clip.
+    let word = "10 100 m 90 100 l 90 110 l 33.25 107.5 l 21.75 103.25 l 10 110 l h";
+    let src = format!("{word} f 5 105 m 27.125 106.375 l 95 105 l S 0 104 m 200 104 l S q {word} W n 0 0 300 300 re f Q 0 0 300 300 re S");
+    let mut doc = one_page(src.as_bytes(), "", vec![]);
+    let area = [[20.0, 95.0, 40.0, 112.0]];
+    assert!(under(&mut doc, 0, &area) >= 5, "the verifier sees outlines inside a region");
+    mark(&mut doc, 0, &area, "");
+    let r = apply(&mut doc, None).unwrap();
+    assert_eq!((r.paths_removed, r.paths_clipped), (0, 5), "{r:?}");
+    let c = content(&doc, 0);
+    for gone in ["33.25", "21.75", "27.125"] {
+        assert!(!c.contains(gone), "{gone} is still in {c}");
+    }
+    assert!(c.contains("0 104 m\n20 104 l\n40 104 m\n200 104 l\nS"), "the rule is interrupted: {c}");
+    assert!(c.contains("90 110 l") && c.contains("0 0 300 300 re"), "{c}");
+    assert_eq!(under(&mut doc, 0, &area), 0);
+    // A clip that is covered whole lets nothing through, and says nothing of its shape.
+    let mut doc = one_page(b"q 21.75 100 m 33.25 107.5 l 25 103 l W* n 0 0 300 300 re f Q", "", vec![]);
+    mark(&mut doc, 0, &area, "");
+    apply(&mut doc, None).unwrap();
+    assert!(content(&doc, 0).contains("0 0 0 0 re\nW*\nn"), "{}", content(&doc, 0));
+}
+
+#[test]
+fn an_xfa_form_loses_its_second_copy() {
+    let bytes = kition_pdf_xfa::fixtures::static_shell("<form1><page1><name>SECRET</name><agree>1</agree></page1></form1>");
+    let mut doc = Document::open(Arc::new(bytes)).unwrap();
+    assert!(in_file(&doc, b"SECRET"));
+    mark(&mut doc, 0, &[[70.0, 690.0, 310.0, 730.0]], "");
+    let r = apply(&mut doc, None).unwrap();
+    assert!(r.xfa && r.fields == 1, "{r:?}");
+    assert!(!in_file(&doc, b"SECRET"));
+    let left: Vec<String> = kition_pdf_forms::fields(&doc).into_iter().map(|f| f.name).collect();
+    assert_eq!(left, ["form1[0].page1[0].agree[0]"], "the other field is still a field");
+}
+
+#[test]
+fn a_field_under_a_mark_goes_and_not_its_namesake() {
+    // Two pages with a field of one name each, as a page copied with its form has.
+    let field = |value: &str, page: usize| {
+        format!("<< /Type /Annot /Subtype /Widget /FT /Tx /T (name) /V ({value}) /Rect [10 10 90 30] /P {page} 0 R /DA (/Helv 10 Tf 0 g) >>")
+            .into_bytes()
+    };
+    let page = |annot: usize| format!("<< /Type /Page /Parent 2 0 R /MediaBox [0 0 300 300] /Annots [{annot} 0 R] >>").into_bytes();
+    let mut doc = pdf(vec![
+        b"<< /Type /Catalog /Pages 2 0 R /AcroForm << /Fields [5 0 R 6 0 R] >> >>".to_vec(),
+        b"<< /Type /Pages /Kids [3 0 R 4 0 R] /Count 2 >>".to_vec(),
+        page(5),
+        page(6),
+        field("FIRST", 3),
+        field("SECOND", 4),
+    ]);
+    mark(&mut doc, 1, &[[0.0, 0.0, 100.0, 50.0]], "");
+    assert_eq!(apply(&mut doc, None).unwrap().fields, 1);
+    assert!(in_file(&doc, b"FIRST") && !in_file(&doc, b"SECOND"));
+    assert_eq!(kition_pdf_forms::fields(&doc).len(), 1);
+}
+
+#[test]
+fn removed_hidden_information_leaves_the_file() {
+    use crate::sanitize::{Hidden, remove_hidden};
+    // A form drawn only on a hidden layer; a tagged link and a tagged field.
+    let mut doc = pdf(vec![
+        b"<< /Type /Catalog /Pages 2 0 R /StructTreeRoot 8 0 R /OCProperties << /OCGs [7 0 R] /D << /OFF [7 0 R] >> >> /AcroForm << /Fields [11 0 R] >> >>".to_vec(),
+        b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>".to_vec(),
+        b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 300 300] /Contents 4 0 R /Annots [10 0 R 11 0 R] /Resources << /XObject << /Fm 9 0 R >> /Properties << /L1 7 0 R >> /Font << /F1 5 0 R >> >> >>".to_vec(),
+        stream("", b"/OC /L1 BDC /Fm Do EMC BT /F1 10 Tf 10 50 Td (Public) Tj ET"),
+        FONT.replace("95 0 R", "6 0 R").into_bytes(),
+        widths(),
+        b"<< /Type /OCG /Name (Draft) >>".to_vec(),
+        b"<< /Type /StructTreeRoot /K [<< /S /Link /K << /Type /OBJR /Obj 10 0 R >> >> << /S /Form /K << /Type /OBJR /Obj 11 0 R >> >>] >>".to_vec(),
+        stream("/Type /XObject /Subtype /Form /BBox [0 0 300 300] /Resources << /Font << /F1 5 0 R >> >>", b"BT /F1 10 Tf 10 100 Td (HIDDEN) Tj ET"),
+        b"<< /Type /Annot /Subtype /Link /Rect [10 230 50 240] /A << /S /URI /URI (https://example.org/TOKEN) >> >>".to_vec(),
+        b"<< /Type /Annot /Subtype /Widget /FT /Tx /T (ssn) /TU (TOOLTIP) /Rect [10 200 150 220] /DA (/Helv 10 Tf 0 g) >>".to_vec(),
+    ]);
+    remove_hidden(&mut doc, &[Hidden::HiddenLayers]).unwrap();
+    assert!(!in_file(&doc, b"HIDDEN") && in_file(&doc, b"TOKEN") && in_file(&doc, b"TOOLTIP"));
+    remove_hidden(&mut doc, &[Hidden::LinksActionsScripts]).unwrap();
+    assert!(!in_file(&doc, b"TOKEN") && in_file(&doc, b"TOOLTIP"));
+    remove_hidden(&mut doc, &[Hidden::FormFields]).unwrap();
+    assert!(!in_file(&doc, b"TOOLTIP") && in_file(&doc, b"Public"));
+}

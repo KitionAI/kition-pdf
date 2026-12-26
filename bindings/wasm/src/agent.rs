@@ -233,10 +233,10 @@ pub(crate) fn refuse_unoffered(command: &str) -> Result<(), String> {
 // Ids.
 
 /// The kinds of page content an id names, and the word the tools take for each.
-const PARAGRAPH: &str = "paragraph";
-const LINE: &str = "line";
-const IMAGE: &str = "image";
-const CONTENT: &str = "content";
+pub(crate) const PARAGRAPH: &str = "paragraph";
+pub(crate) const LINE: &str = "line";
+pub(crate) const IMAGE: &str = "image";
+pub(crate) const CONTENT: &str = "content";
 
 fn page_id_of(objects: &Projection, number: u64) -> Option<String> {
     objects.page(number).map(|view| projection::page_tool_id(&view.id))
@@ -686,6 +686,9 @@ pub(crate) const DELETES: &[&str] = &["link.delete", "comment.delete", "content.
 
 /// An agent's `command {ids}` deleting several objects as the steps of one `edit.batch`, each
 /// naming one by `id` (a reply of a thread by its thread and `comment`). `None` for another call.
+/// They go from the last in the document to the first: an id that counts places (a page's items,
+/// bookmarks of one title) holds while only what comes after it goes, and a bookmark goes before
+/// the one it is under.
 pub(crate) fn deletions(command: &str, params: &Value, objects: &Projection) -> Option<Result<Value, String>> {
     if !DELETES.contains(&command) {
         return None;
@@ -694,6 +697,8 @@ pub(crate) fn deletions(command: &str, params: &Value, objects: &Projection) -> 
     if ids.is_empty() {
         return Some(Err(format!("{command}: `ids` names at least one")));
     }
+    let mut ids = ids;
+    ids.sort_by_cached_key(|id| std::cmp::Reverse(id.as_str().and_then(|id| place_of(objects, id))));
     let steps: Vec<Value> = ids
         .iter()
         .map(|id| {
@@ -710,6 +715,17 @@ pub(crate) fn deletions(command: &str, params: &Value, objects: &Projection) -> 
         })
         .collect();
     Some(Ok(json!({ "steps": steps })))
+}
+
+/// Where in the document the thing an id names is, for the things told by their places.
+fn place_of(objects: &Projection, id: &str) -> Option<Vec<u64>> {
+    if let Some(item) = bookmark_by_id(objects, id) {
+        return Some(item.path.iter().map(|step| *step as u64).collect());
+    }
+    if let Ok((page, index)) = link_at(objects, id) {
+        return Some(vec![page, index]);
+    }
+    item_at(objects, &json!(id), "ids", &[CONTENT, IMAGE]).ok().map(|(_, page, n)| vec![page, n])
 }
 
 /// The ids of model objects (pages, comments, links, fields, bookmarks) an agent's parameters of

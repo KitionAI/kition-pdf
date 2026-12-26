@@ -1,7 +1,10 @@
 //! Compare files: the text differences between two open documents, a report, and the
 //! differences marked as comments in the newer one.
 
+use std::collections::HashMap;
 use std::sync::Arc;
+
+use kition_pdf_cos::{Dict, ObjRef, Object, SaveOptions, Stream, write_full};
 
 pub use kition_pdf_compare::{Change, Comparison, Kind, Side};
 
@@ -154,53 +157,78 @@ impl OfficeFormat {
 }
 
 impl crate::Document {
-    /// The pages as paragraphs and images (for Word, HTML and RTF export), including what
-    /// form XObjects draw.
-    pub fn export_pages(&self) -> Vec<kition_pdf_export::Page> {
-        let Some(cos) = self.editor.as_ref().map(|e| &e.cos) else { return Vec::new() };
-        self.info
-            .pages
-            .iter()
-            .enumerate()
-            .map(|(i, info)| {
-                let blocks = kition_pdf_edit::reading_blocks(cos, i)
-                    .unwrap_or_default()
-                    .into_iter()
-                    .filter(|b| !b.text.trim().is_empty())
-                    .map(|b| {
-                        let f = b.base_font.to_ascii_lowercase();
-                        kition_pdf_export::Block {
-                            text: b.text,
-                            rect: b.rect,
-                            size: b.size,
-                            bold: f.contains("bold") || f.contains("black") || f.contains("heavy"),
-                            italic: f.contains("italic") || f.contains("oblique"),
-                            color: b.color,
-                        }
-                    })
-                    .collect();
-                let images = kition_pdf_edit::reading_images(cos, i)
-                    .unwrap_or_default()
-                    .iter()
-                    .filter_map(|im| {
-                        let (ext, bytes) = kition_pdf_create::image_file(cos, im.object?).ok()?;
-                        Some(kition_pdf_export::Image { ext: if ext == "jpg" { "jpg" } else { "png" }, bytes, rect: im.rect })
-                    })
-                    .collect();
-                kition_pdf_export::Page { width: info.width as f64, height: info.height as f64, blocks, images }
-            })
-            .collect()
+    /// The pages `pages` (0-based; `None`: all) as paragraphs and images (for Word, HTML and RTF
+    /// export), including what form XObjects draw. An `Err` names the pages that can't be read or
+    /// whose pictures can't be had: a file without them would look whole and not be.
+    pub fn export_pages(&self, pages: Option<&[usize]>) -> Result<Vec<kition_pdf_export::Page>, String> {
+        let editor = self.editor.as_ref().ok_or_else(|| self.read_only_reason.clone().unwrap_or_else(|| "the document can't be read".into()))?;
+        let cos = &editor.cos;
+        let all: Vec<usize> = (0..self.info.pages.len()).collect();
+        let mut unread = Vec::new();
+        let mut read = Vec::new();
+        for &i in pages.unwrap_or(&all) {
+            match (self.info.pages.get(i), kition_pdf_edit::reading_blocks(cos, i), kition_pdf_edit::reading_images(cos, i)) {
+                (Some(info), Ok(blocks), Ok(images)) => read.push((i, info, blocks, images)),
+                _ => unread.push(i),
+            }
+        }
+        // Pictures no program takes as they are (a fax, JBIG2 or JPEG 2000 scan) are drawn.
+        let mut files: HashMap<ObjRef, Option<(&'static str, Vec<u8>)>> = HashMap::new();
+        for r in read.iter().flat_map(|(_, _, _, images)| images).filter_map(|image| image.object) {
+            files.entry(r).or_insert_with(|| kition_pdf_create::image_file(cos, r).ok());
+        }
+        let to_draw: Vec<ObjRef> = files.iter().filter(|(_, file)| file.is_none()).map(|(r, _)| *r).collect();
+        for (r, png) in draw_images(cos, &to_draw, editor.keys.reopen.as_deref())? {
+            files.insert(r, Some(("png", png)));
+        }
+        let mut out = Vec::new();
+        for (i, info, blocks, images) in read {
+            let blocks = blocks
+                .into_iter()
+                .filter(|b| !b.text.trim().is_empty())
+                .map(|b| {
+                    let f = b.base_font.to_ascii_lowercase();
+                    kition_pdf_export::Block {
+                        text: b.text,
+                        rect: b.rect,
+                        size: b.size,
+                        bold: f.contains("bold") || f.contains("black") || f.contains("heavy"),
+                        italic: f.contains("italic") || f.contains("oblique"),
+                        color: b.color,
+                    }
+                })
+                .collect();
+            let drawn = images.iter().filter_map(|image| Some((image.rect, files.get(&image.object?)?.as_ref())));
+            let placed: Option<Vec<kition_pdf_export::Image>> = drawn
+                .map(|(rect, file)| {
+                    let (ext, bytes) = file?;
+                    Some(kition_pdf_export::Image { ext: if *ext == "jpg" { "jpg" } else { "png" }, bytes: bytes.clone(), rect })
+                })
+                .collect();
+            match placed {
+                Some(images) => out.push(kition_pdf_export::Page { width: info.width as f64, height: info.height as f64, blocks, images }),
+                None => unread.push(i),
+            }
+        }
+        if unread.is_empty() {
+            return Ok(out);
+        }
+        unread.sort_unstable();
+        let named: Vec<String> = unread.iter().map(|i| (i + 1).to_string()).collect();
+        Err(format!(
+            "what page {} shows can't be read whole, so the file would lack it; export the other pages, or pictures of these",
+            named.join(", ")
+        ))
     }
 
-    /// The document as a Word, HTML or RTF file.
-    pub fn export_office(&self, format: OfficeFormat) -> Vec<u8> {
-        self.office_file(format, self.export_pages())
+    /// The document as a Word, HTML or RTF file ([`Self::export_pages`]).
+    pub fn export_office(&self, format: OfficeFormat) -> Result<Vec<u8>, String> {
+        Ok(self.office_file(format, self.export_pages(None)?))
     }
 
     /// The pages `pages` (0-based, in that order) as a Word, HTML or RTF file.
-    pub fn export_office_of(&self, format: OfficeFormat, pages: &[usize]) -> Vec<u8> {
-        let all = self.export_pages();
-        self.office_file(format, pages.iter().filter_map(|page| all.get(*page).cloned()).collect())
+    pub fn export_office_of(&self, format: OfficeFormat, pages: &[usize]) -> Result<Vec<u8>, String> {
+        Ok(self.office_file(format, self.export_pages(Some(pages))?))
     }
 
     fn office_file(&self, format: OfficeFormat, pages: Vec<kition_pdf_export::Page>) -> Vec<u8> {
@@ -211,4 +239,64 @@ impl crate::Document {
             OfficeFormat::Rtf => kition_pdf_export::rtf(&pages).into_bytes(),
         }
     }
+}
+
+/// The longest side a drawn picture gets, in pixels: a page scanned at 600 dpi keeps its own.
+const DRAWN_SIDE: f64 = 7200.0;
+
+/// The image XObjects `images` of `cos` as PNGs, drawn by the renderer: each on a page of its own
+/// as large as the picture, in a file with nothing else. One it can't draw is left out: it leaves
+/// its page white, as a white picture does, so such a picture is drawn again over a green page.
+fn draw_images(cos: &kition_pdf_cos::Document, images: &[ObjRef], password: Option<&str>) -> Result<Vec<(ObjRef, Vec<u8>)>, String> {
+    if images.is_empty() {
+        return Ok(Vec::new());
+    }
+    let mut copy = cos.clone();
+    let root = copy.root().ok_or("the document has no catalog")?;
+    let tree = copy.add(Object::Dict(Dict::new()));
+    let mut kids = Vec::new();
+    for r in images {
+        let size = |key: &[u8]| cos.get(*r).as_dict().and_then(|d| d.int(key)).filter(|side| *side > 0).map(|side| side as f64);
+        let (w, h) = (size(b"Width").unwrap_or(1.0), size(b"Height").unwrap_or(1.0));
+        let scale = (DRAWN_SIDE / w.max(h)).min(1.0);
+        let (w, h) = ((w * scale).round().max(1.0), (h * scale).round().max(1.0));
+        let mut xobjects = Dict::new();
+        xobjects.set(b"Im".to_vec(), Object::Ref(*r));
+        let mut resources = Dict::new();
+        resources.set(b"XObject".to_vec(), Object::Dict(xobjects));
+        let mut page = Dict::new();
+        page.set(b"Type".to_vec(), Object::name("Page"));
+        page.set(b"Parent".to_vec(), Object::Ref(tree));
+        page.set(b"MediaBox".to_vec(), Object::Array([0.0, 0.0, w, h].map(Object::Real).to_vec()));
+        page.set(b"Resources".to_vec(), Object::Dict(resources));
+        for under in [String::new(), format!("0 1 0 rg 0 0 {w} {h} re f ")] {
+            let content = Stream::flate(Dict::new(), format!("{under}q {w} 0 0 {h} 0 0 cm /Im Do Q").as_bytes());
+            let mut page = page.clone();
+            page.set(b"Contents".to_vec(), Object::Ref(copy.add(Object::Stream(content))));
+            kids.push(Object::Ref(copy.add(Object::Dict(page))));
+        }
+    }
+    let mut pages = Dict::new();
+    pages.set(b"Type".to_vec(), Object::name("Pages"));
+    pages.set(b"Count".to_vec(), Object::Int(kids.len() as i64));
+    pages.set(b"Kids".to_vec(), Object::Array(kids));
+    copy.set(tree, Object::Dict(pages));
+    let mut catalog = Dict::new();
+    catalog.set(b"Type".to_vec(), Object::name("Catalog"));
+    catalog.set(b"Pages".to_vec(), Object::Ref(tree));
+    copy.set(root, Object::Dict(catalog));
+    let bytes = crate::guard(|| write_full(&copy, &SaveOptions::default()))?.map_err(|e| e.to_string())?;
+    let config = kition_pdf_render::RenderConfig { password: password.map(Arc::from), ..Default::default() };
+    let mut renderer = kition_pdf_render::PageRenderer::new(Arc::new(bytes), config);
+    let mut out = Vec::new();
+    let mut render = |page: usize| renderer.render(kition_pdf_render::RenderRequest { page, scale: 1.0, ..Default::default() });
+    let one_colour = |pixels: &[u8], colour: [u8; 4]| pixels.as_chunks::<4>().0.iter().all(|pixel| *pixel == colour);
+    for (n, r) in images.iter().enumerate() {
+        let drawn = render(2 * n);
+        let shown = !one_colour(&drawn.rgba, [255; 4]) || !one_colour(&render(2 * n + 1).rgba, [0, 255, 0, 255]);
+        if drawn.error.is_none() && drawn.warnings.is_empty() && shown {
+            out.push((*r, crate::export::encode_png(drawn.width, drawn.height, &drawn.rgba)?));
+        }
+    }
+    Ok(out)
 }

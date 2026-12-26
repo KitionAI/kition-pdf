@@ -92,7 +92,13 @@ fn xobject_name(existing: &Dict, pending: &Dict, n: &mut u32) -> String {
 
 /// Flatten comments and/or form fields on `pages`. Returns how many annotations were merged
 /// into page content.
+///
+/// A field whose appearance the file leaves to its viewer (none stored, or `/NeedAppearances`) is
+/// drawn from its value first: what the person saw in it becomes the page content.
 pub fn flatten(doc: &mut Document, pages: &[usize], comments: bool, fields: bool) -> Result<usize, EditError> {
+    if fields {
+        kition_pdf_forms::draw_missing(doc).map_err(|e| EditError::Invalid(e.to_string()))?;
+    }
     flatten_which(doc, pages, Which::Comments { comments, fields })
 }
 

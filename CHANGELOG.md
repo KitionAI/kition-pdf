@@ -2,7 +2,16 @@
 
 ## Unreleased
 
+- What a redaction covers leaves the saved file. The whole of a picture partly under a mark stayed in the file though the page no longer showed it, as did the text that stands in for redacted text, the second copy of a form's values (XFA), replies to a removed comment, the coordinates of an outline partly under the mark, and page thumbnails. The covered part is cut out of the picture and the outline.
+- A redaction takes the letters under its mark in every font: those of the standard fonts without widths of their own, in vertical writing, and in fonts that mix codes of one and two bytes. The last letters of a name could stay. The page is read again afterwards, and a redaction that would leave something under a mark is refused.
+- Removing hidden information takes it out of the file, not only off the page.
+- Several commands sent as one step (`edit.batch`) act on the pages, links and texts their ids named when the step began. After the first of two pages was deleted, the second id named the page behind it.
+- A step of more than a hundred commands is undone whole, and taken back whole when one of its commands fails.
+- Flattening a form keeps the values of fields whose file stores no appearance for them.
+- Fields of one name, on a duplicated page or in combined forms, are filled, deleted and redacted as the one that was meant.
 - A number typed as `12,50` is 12.5 in a field that writes its decimals after a comma, and is refused in one that does not. It became 1250.
+- A Word document, web page or RTF file exported from a scanned PDF holds scans stored as fax, JBIG2 or JPEG 2000 pictures. They were left out.
+- The undo history of a large file takes less memory.
 
 ## 0.2.2026122601
 

@@ -7,23 +7,30 @@
 //! - text: glyphs whose boxes overlap a region are cut out of `Tj`/`TJ`/`'`/`"`, replaced by a
 //!   `TJ` displacement of the same width so the remaining text stays exactly where it was;
 //! - images: fully covered → the `Do` is removed; partly covered → the covered pixels are
-//!   cleared in a copy of the image (or the image is removed when its codec can't be re-encoded);
+//!   cleared in a copy of the image (or the image is removed when it can't be decoded);
 //!   inline images under a region are removed;
 //! - vectors: fully covered paths are removed; partly covered ones are clipped so nothing shows
-//!   inside the regions; shadings are clipped the same way;
+//!   inside the regions, and what of their outlines runs inside is cut out ([`crate::cut`]);
+//!   shadings are clipped the same way;
+//! - marked content around anything removed loses its replacement text (`/ActualText`, `/Alt`,
+//!   `/E`), which spells out what was there;
 //! - form XObjects under a region are rewritten recursively into new objects (copy-on-write, so
 //!   other pages using the original are untouched).
 //!
-//! In verify mode nothing changes; glyphs and inline images that still overlap a region are
-//! counted.
+//! The XObjects and property lists the rewritten content no longer uses are noted in the scope:
+//! they stay in the resources until [`crate::leftovers`] takes them out of the file.
+//!
+//! In verify mode nothing changes; glyphs and inline images that still overlap a region, and the
+//! points of outlines inside one, are counted.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 
 use kition_pdf_content::{Matrix, Op, Pieces, contains, num, overlaps, serialize_ops, string};
 use kition_pdf_cos::{Dict, Document, ObjRef, Object, Stream};
 
-use crate::{Report, image};
+use crate::leftovers::Gone;
+use crate::{Report, cut, image};
 use kition_pdf_fonts::pdf::Metrics;
 
 const MAX_DEPTH: usize = 12;
@@ -54,7 +61,7 @@ pub(crate) struct Output {
     pub streams: Vec<Option<Vec<u8>>>,
     /// New XObjects the rewritten content refers to: (resource name, object).
     pub xobjects: Vec<(Vec<u8>, ObjRef)>,
-    /// Glyphs / inline images still overlapping a region (verify mode).
+    /// Glyphs, inline images and points of outlines still under a region (verify mode).
     pub residue: usize,
 }
 
@@ -69,6 +76,8 @@ pub(crate) struct Scope<'a> {
     pub hidden_layers: Vec<ObjRef>,
     /// Content removed from hidden layers (blocks and XObjects).
     pub layer_blocks: usize,
+    /// What the rewritten content used and no longer does.
+    pub gone: Gone,
     fonts: HashMap<Vec<u8>, Rc<Metrics>>,
     used_names: Vec<Vec<u8>>,
     depth: usize,
@@ -83,6 +92,7 @@ impl<'a> Scope<'a> {
             hidden_text: None,
             hidden_layers: Vec::new(),
             layer_blocks: 0,
+            gone: Gone::default(),
             fonts: HashMap::new(),
             used_names: Vec::new(),
             depth: 0,
@@ -214,8 +224,11 @@ pub(crate) fn process(doc: &mut Document, scope: &mut Scope<'_>, streams: &[Vec<
     let mut parsed = joined.parse();
     if !scope.hidden_layers.is_empty() {
         let props = res_dict(doc, resources, b"Properties");
-        let (kept, removed) = strip_hidden_layers(doc, scope, parsed.ops, &props);
+        let (kept, removed, drawn) = strip_hidden_layers(doc, scope, parsed.ops, &props);
         parsed.ops = kept;
+        for r in drawn.iter().filter_map(|n| xobjects.get(n)?.as_ref()) {
+            scope.gone.object(r, None);
+        }
         if removed > 0 {
             scope.layer_blocks += removed;
             forced_change = true;
@@ -237,7 +250,12 @@ pub(crate) fn process(doc: &mut Document, scope: &mut Scope<'_>, streams: &[Vec<
         }
     }
 
-    for (piece, mut changed) in pieces.into_iter().zip(rewrite) {
+    // The marked content open here: where its `BDC` was written (piece, operator); `BMC` has none.
+    let mut marked: Vec<Option<(usize, usize)>> = Vec::new();
+    // The `BDC`s around something that was removed.
+    let mut emptied: HashSet<(usize, usize)> = HashSet::new();
+    let mut written: Vec<(Vec<Op>, bool)> = Vec::with_capacity(pieces.len());
+    for (at, (piece, mut changed)) in pieces.into_iter().zip(rewrite).enumerate() {
         let mut ops: Vec<Op> = Vec::with_capacity(piece.len());
         for op in piece {
             let o = op.op.as_slice();
@@ -263,44 +281,104 @@ pub(crate) fn process(doc: &mut Document, scope: &mut Scope<'_>, streams: &[Vec<
                 let body = std::mem::take(&mut path);
                 let bbox = path_box.take();
                 let clips = std::mem::replace(&mut clip, false);
-                let hit = scope.mode == Mode::Apply && o != b"n" && bbox.is_some_and(|b| scope.hits(b));
-                if !hit {
+                // A straight line up or across has a box without a width: it lies under a region too.
+                let bbox = bbox.map(|b| [b[0] - 0.005, b[1] - 0.005, b[2] + 0.005, b[3] + 0.005]);
+                let Some(b) = bbox.filter(|b| scope.hits(*b)) else {
+                    ops.extend(body);
+                    ops.push(op);
+                    continue;
+                };
+                let paints = o != b"n";
+                if scope.mode == Mode::Verify {
+                    // Numbers are written to four decimals of the content's own space.
+                    let slack = 0.01 + 2e-4 * gs.ctm.0[..4].iter().map(|v| v.abs()).sum::<f64>();
+                    out.residue += cut::points_inside(&body, &gs.ctm, scope.rects, slack);
                     ops.extend(body);
                     ops.push(op);
                     continue;
                 }
-                let b = bbox.unwrap_or_default();
-                changed = true;
+                let plain: Vec<Op> = body.iter().filter(|p| !p.is("W") && !p.is("W*")).cloned().collect();
+                // The clip the path sets, without what of its outline is under a region. What is
+                // under a region is gone from the page, so the clip there makes no difference.
+                let clip_path = |covered: bool| {
+                    let area = if covered { Some(Vec::new()) } else { cut::cut_out(&plain, &gs.ctm, scope.rects, cut::Use::Area, false) };
+                    let cut = area.is_some();
+                    let mut path = area.unwrap_or_else(|| plain.clone());
+                    if path.is_empty() {
+                        // Nothing shows through it any more.
+                        path.push(Op::new("re", vec![num(0.0); 4]));
+                    }
+                    path.extend(body.iter().filter(|p| p.is("W") || p.is("W*")).cloned());
+                    path.push(Op::new("n", vec![]));
+                    (path, cut)
+                };
                 if scope.covered(b) {
-                    scope.report.paths_removed += 1;
+                    changed = true;
+                    if paints {
+                        scope.report.paths_removed += 1;
+                        emptied.extend(marked.iter().flatten());
+                    }
                     if clips {
-                        // Keep the clipping, drop the painting.
-                        ops.extend(body);
-                        ops.push(Op::new("n", vec![]));
+                        ops.extend(clip_path(true).0);
                     }
-                } else if clips {
+                    continue;
+                }
+                if !paints {
+                    let (path, cut) = clip_path(false);
+                    if clips && cut {
+                        ops.extend(path);
+                        changed = true;
+                    } else if clips {
+                        ops.extend(body);
+                        ops.push(op);
+                    } else {
+                        // It draws nothing and clips nothing.
+                        changed = true;
+                    }
+                    continue;
+                }
+                changed = true;
+                scope.report.paths_clipped += 1;
+                if let Some(c) = clip_out(scope.rects, &gs.ctm, b) {
+                    ops.push(Op::new("q", vec![]));
+                    ops.extend(c);
+                    let area = cut::cut_out(&plain, &gs.ctm, scope.rects, cut::Use::Area, false);
+                    match area {
+                        // The outline only surrounds the regions.
+                        None => {
+                            ops.extend(plain.iter().cloned());
+                            ops.push(op);
+                        }
+                        // The area and the line are cut differently, so each is painted alone.
+                        Some(area) => {
+                            emptied.extend(marked.iter().flatten());
+                            let fill = match o {
+                                b"f" | b"F" | b"B" | b"b" => Some("f"),
+                                b"f*" | b"B*" | b"b*" => Some("f*"),
+                                _ => None,
+                            };
+                            if let Some(fill) = fill.filter(|_| !area.is_empty()) {
+                                ops.extend(area);
+                                ops.push(Op::new(fill, vec![]));
+                            }
+                            if matches!(o, b"S" | b"s" | b"B" | b"B*" | b"b" | b"b*") {
+                                let closes = matches!(o, b"s" | b"b" | b"b*");
+                                let line = cut::cut_out(&plain, &gs.ctm, scope.rects, cut::Use::Line, closes);
+                                let whole = line.is_none();
+                                let line = line.unwrap_or_else(|| plain.clone());
+                                if !line.is_empty() {
+                                    ops.extend(line);
+                                    ops.push(Op::new(if whole && closes { "s" } else { "S" }, vec![]));
+                                }
+                            }
+                        }
+                    }
+                    ops.push(Op::new("Q", vec![]));
+                }
+                if clips {
                     // A clip-and-paint path can't be wrapped in q/Q without losing its clip:
-                    // paint it clipped, then set its clip with a no-op path.
-                    scope.report.paths_clipped += 1;
-                    if let Some(c) = clip_out(scope.rects, &gs.ctm, b) {
-                        let plain: Vec<Op> = body.iter().filter(|p| !p.is("W") && !p.is("W*")).cloned().collect();
-                        ops.push(Op::new("q", vec![]));
-                        ops.extend(c);
-                        ops.extend(plain);
-                        ops.push(op);
-                        ops.push(Op::new("Q", vec![]));
-                    }
-                    ops.extend(body);
-                    ops.push(Op::new("n", vec![]));
-                } else {
-                    scope.report.paths_clipped += 1;
-                    if let Some(c) = clip_out(scope.rects, &gs.ctm, b) {
-                        ops.push(Op::new("q", vec![]));
-                        ops.extend(c);
-                        ops.extend(body);
-                        ops.push(op);
-                        ops.push(Op::new("Q", vec![]));
-                    }
+                    // it was painted clipped, and sets its clip with a no-op path.
+                    ops.extend(clip_path(false).0);
                 }
                 continue;
             }
@@ -311,6 +389,11 @@ pub(crate) fn process(doc: &mut Document, scope: &mut Scope<'_>, streams: &[Vec<
                 clip = false;
             }
             match o {
+                b"BDC" => marked.push(Some((at, ops.len()))),
+                b"BMC" => marked.push(None),
+                b"EMC" => {
+                    marked.pop();
+                }
                 b"q" => stack.push(gs.clone()),
                 b"Q" => {
                     if let Some(g) = stack.pop() {
@@ -392,6 +475,7 @@ pub(crate) fn process(doc: &mut Document, scope: &mut Scope<'_>, streams: &[Vec<
                         continue;
                     }
                     changed = true;
+                    emptied.extend(marked.iter().flatten());
                     scope.report.glyphs += removed;
                     match o {
                         b"\"" => {
@@ -413,6 +497,7 @@ pub(crate) fn process(doc: &mut Document, scope: &mut Scope<'_>, streams: &[Vec<
                         } else {
                             scope.report.images_removed += 1;
                             changed = true;
+                            emptied.extend(marked.iter().flatten());
                             continue;
                         }
                     }
@@ -431,6 +516,7 @@ pub(crate) fn process(doc: &mut Document, scope: &mut Scope<'_>, streams: &[Vec<
                 b"Do" => {
                     if let Some(new) = xobject(doc, scope, &op, &gs, resources, &mut xobjects, &mut out) {
                         changed = true;
+                        emptied.extend(marked.iter().flatten());
                         if let Some(n) = new {
                             ops.push(n);
                         }
@@ -444,9 +530,56 @@ pub(crate) fn process(doc: &mut Document, scope: &mut Scope<'_>, streams: &[Vec<
         if !path.is_empty() {
             ops.append(&mut path);
         }
-        out.streams.push(changed.then(|| serialize_ops(&ops)));
+        written.push((ops, changed));
     }
+    let props = res_dict(doc, resources, b"Properties");
+    for (piece, i) in emptied {
+        if let Some((ops, changed)) = written.get_mut(piece)
+            && let Some(op) = ops.get_mut(i)
+            && drop_replacement_text(doc, op, &props, &mut scope.gone)
+        {
+            *changed = true;
+        }
+    }
+    out.streams = written.into_iter().map(|(ops, changed)| changed.then(|| serialize_ops(&ops))).collect();
     out
+}
+
+/// What a property list says in place of the marked content, or about it.
+pub(crate) const REPLACEMENT_TEXT: [&[u8]; 3] = [b"ActualText", b"Alt", b"E"];
+
+/// Takes the replacement text out of a `BDC`'s property list. A list of the resources is written
+/// into the operator without it (others may use the list); answers whether anything changed.
+fn drop_replacement_text(doc: &Document, op: &mut Op, props: &Dict, gone: &mut Gone) -> bool {
+    let named = match op.operands.get(1) {
+        Some(Object::Name(n)) => props.get(n).cloned(),
+        _ => None,
+    };
+    let list = match (&named, op.operands.get(1)) {
+        (Some(o), _) => doc.resolve(o).as_dict().cloned(),
+        (None, Some(Object::Dict(d))) => Some(d.clone()),
+        _ => None,
+    };
+    let Some(list) = list.filter(|d| REPLACEMENT_TEXT.iter().any(|k| d.contains(k))) else { return false };
+    // An operator can't hold references.
+    let kept: Dict =
+        list.iter().filter(|(k, v)| !REPLACEMENT_TEXT.contains(&k.as_slice()) && is_direct(v)).map(|(k, v)| (k.clone(), v.clone())).collect();
+    if let Some(o) = named {
+        gone.property_list(o);
+    }
+    if let Some(operand) = op.operands.get_mut(1) {
+        *operand = Object::Dict(kept);
+    }
+    true
+}
+
+fn is_direct(o: &Object) -> bool {
+    match o {
+        Object::Ref(_) | Object::Stream(_) => false,
+        Object::Array(a) => a.iter().all(is_direct),
+        Object::Dict(d) => d.iter().all(|(_, v)| is_direct(v)),
+        _ => true,
+    }
 }
 
 /// Lay out a shown string (or `TJ` array) glyph by glyph, advancing `tm`. Returns the `TJ`
@@ -477,10 +610,13 @@ fn show(scope: &Scope<'_>, gs: &Gs, tm: &mut Matrix, items: &[Object]) -> (Vec<O
                 for (code, len) in f.codes(bytes) {
                     let w0 = f.width(code);
                     let spacing = gs.char_spacing + if f.is_space(code, len) { gs.word_spacing } else { 0.0 };
+                    let down = f.vertical(code);
                     let trm = Matrix([size * gs.scale, 0.0, 0.0, size, 0.0, gs.rise]).then(tm).then(&gs.ctm);
+                    // In vertical writing the glyph hangs from the text position.
+                    let trm = down.map_or(trm, |v| Matrix::translate(-v.origin.0, -v.origin.1).then(&trm));
                     let b = trm.bbox([0.0, f.descent, w0, f.ascent]);
                     let origin = trm.apply(0.0, 0.0);
-                    let advance = w0 * size + spacing;
+                    let advance = down.map_or(w0, |v| v.advance) * size + spacing;
                     let hit = match scope.hidden_text {
                         // Invisible (Tr 3) and clip-only (Tr 7) text, or text wholly off the page.
                         Some(page) => {
@@ -490,7 +626,7 @@ fn show(scope: &Scope<'_>, gs: &Gs, tm: &mut Matrix, items: &[Object]) -> (Vec<O
                         None => scope.glyph_hit(b, origin),
                     };
                     glyphs.push(Glyph { bytes: pos..pos + len, advance, hit });
-                    *tm = Matrix::translate(advance * gs.scale, 0.0).then(tm);
+                    *tm = if down.is_some() { Matrix::translate(0.0, advance) } else { Matrix::translate(advance * gs.scale, 0.0) }.then(tm);
                     pos += len;
                 }
                 let mut run: Vec<u8> = Vec::new();
@@ -514,7 +650,8 @@ fn show(scope: &Scope<'_>, gs: &Gs, tm: &mut Matrix, items: &[Object]) -> (Vec<O
             }
             other => {
                 if let Some(v) = other.as_f64() {
-                    *tm = Matrix::translate(-v / 1000.0 * size * gs.scale, 0.0).then(tm);
+                    let moved = -v / 1000.0 * size;
+                    *tm = if f.vertical { Matrix::translate(0.0, moved) } else { Matrix::translate(moved * gs.scale, 0.0) }.then(tm);
                     push_num(&mut out, v);
                 }
             }
@@ -543,6 +680,7 @@ fn xobject(
                 return None;
             }
             scope.layer_blocks += 1;
+            scope.gone.object(r, None);
             Some(None)
         }
         Some(b"Image") => {
@@ -552,12 +690,14 @@ fn xobject(
             }
             if scope.covered(b) {
                 scope.report.images_removed += 1;
+                scope.gone.object(r, None);
                 return Some(None);
             }
             match image::clear(doc, s, &gs.ctm, scope.rects) {
                 Ok(None) => None,
                 Ok(Some(new)) => {
                     let nr = doc.add(Object::Stream(new));
+                    scope.gone.object(r, Some(nr));
                     let n = fresh_name(scope, xobjects);
                     xobjects.set(n.clone(), Object::Ref(nr));
                     out.xobjects.push((n.clone(), nr));
@@ -566,6 +706,7 @@ fn xobject(
                 }
                 Err(()) => {
                     scope.report.images_removed += 1;
+                    scope.gone.object(r, None);
                     Some(None)
                 }
             }
@@ -588,12 +729,14 @@ fn xobject(
                     return None;
                 }
                 scope.report.forms_removed += 1;
+                scope.gone.object(r, None);
                 return Some(None);
             }
             let data = match s.decoded() {
                 Ok(d) => d,
                 Err(_) if scope.mode == Mode::Apply => {
                     scope.report.forms_removed += 1;
+                    scope.gone.object(r, None);
                     return Some(None);
                 }
                 Err(_) => return None,
@@ -615,6 +758,9 @@ fn xobject(
             }
             let mut dict = s.dict.clone();
             dict.remove(b"Length");
+            for key in crate::leftovers::SOURCE_KEYS {
+                dict.remove(key);
+            }
             if !inner.xobjects.is_empty() {
                 let mut res = res;
                 let mut xo = res_dict(doc, &res, b"XObject");
@@ -629,6 +775,7 @@ fn xobject(
                 None => Stream { dict, raw: s.raw.clone() },
             };
             let nr = doc.add(Object::Stream(stream));
+            scope.gone.object(r, Some(nr));
             let n = fresh_name(scope, xobjects);
             xobjects.set(n.clone(), Object::Ref(nr));
             out.xobjects.push((n.clone(), nr));
@@ -640,9 +787,11 @@ fn xobject(
 }
 
 /// Remove marked-content blocks of hidden layers (`/OC /name BDC … EMC`, nested blocks
-/// included). Returns the remaining operators and how many blocks went.
-fn strip_hidden_layers(doc: &Document, scope: &Scope<'_>, ops: Vec<Op>, props: &Dict) -> (Vec<Op>, usize) {
+/// included). Returns the remaining operators, how many blocks went and the names of the
+/// XObjects they drew.
+fn strip_hidden_layers(doc: &Document, scope: &Scope<'_>, ops: Vec<Op>, props: &Dict) -> (Vec<Op>, usize, Vec<Vec<u8>>) {
     let mut out = Vec::with_capacity(ops.len());
+    let mut drawn = Vec::new();
     // For each open marked-content block: does it hide its contents?
     let mut stack: Vec<bool> = Vec::new();
     let mut removed = 0;
@@ -674,9 +823,11 @@ fn strip_hidden_layers(doc: &Document, scope: &Scope<'_>, ops: Vec<Op>, props: &
             _ => {
                 if !hidden_now {
                     out.push(op);
+                } else if op.is("Do") {
+                    drawn.extend(op.name(0).map(<[u8]>::to_vec));
                 }
             }
         }
     }
-    (out, removed)
+    (out, removed, drawn)
 }

@@ -26,8 +26,8 @@ mod author;
 pub mod detect;
 pub use actions::{FieldAction, SCRIPT_REFUSED, Trigger, field_actions, set_field_actions};
 pub use author::{
-    BorderStyle, CheckStyle, FieldFont, FieldProps, Look, LookPatch, NewField, add_field, check_style, delete_field, duplicate_field, look,
-    redraw_field, set_button_icon, set_props,
+    BorderStyle, CheckStyle, FieldFont, FieldProps, Look, LookPatch, NewField, add_field, check_style, delete_field, delete_field_at, draw_missing,
+    duplicate_field, look, redraw_field, set_button_icon, set_props,
 };
 
 #[cfg(test)]
@@ -886,7 +886,8 @@ fn field_flags(doc: &Document, dict: &Dict) -> Option<u32> {
 // ── writing ─────────────────────────────────────────────────────────────────────────────────
 
 /// Fill the field `name`, then recalculate. The field's standard format, keystroke and validate
-/// rules are performed natively; any other script it holds is not run.
+/// rules are performed natively; any other script it holds is not run. Several field objects of
+/// one name (a page copied with its form) are one field and take one value (ISO 32000-2, 12.7.4.2).
 pub fn set_value(doc: &mut Document, name: &str, value: &FieldValue) -> Result<(), FormError> {
     let all = fields(doc);
     if all.is_empty() {
@@ -896,7 +897,9 @@ pub fn set_value(doc: &mut Document, name: &str, value: &FieldValue) -> Result<(
     if f.read_only() {
         return Err(FormError::ReadOnly(name.into()));
     }
-    write_value(doc, f, value)?;
+    for f in all.iter().filter(|other| other.name == name && other.kind == f.kind) {
+        write_value(doc, f, value)?;
+    }
     recalculate(doc)?;
     Ok(())
 }
@@ -928,14 +931,20 @@ pub fn recalculate(doc: &mut Document) -> Result<usize, FormError> {
         let Some(f) = now.iter().find(|f| f.name == name) else { continue };
         let lookup = |n: &str| -> Vec<String> {
             let prefix = format!("{n}.");
-            now.iter().filter(|x| x.name == n || x.name.starts_with(&prefix)).flat_map(|x| x.value.first().cloned()).collect()
+            // Several objects of one name are one field, counted once.
+            let mut names = std::collections::HashSet::new();
+            now.iter()
+                .filter(|x| (x.name == n || x.name.starts_with(&prefix)) && names.insert(x.name.as_str()))
+                .flat_map(|x| x.value.first().cloned())
+                .collect()
         };
         let current = f.value.first().cloned().unwrap_or_default();
         let Some(v) = af::calculate(&f.actions.calculate, &lookup) else { continue };
         if current != v && matches!(f.kind, FieldKind::Text | FieldKind::Combo) {
-            let f = f.clone();
-            doc.update_dict(f.obj, |d| d.set(b"V".to_vec(), PdfString::text(&v)))?;
-            redraw(doc, &f, std::slice::from_ref(&v))?;
+            for f in now.iter().filter(|other| other.name == name && other.kind == f.kind) {
+                doc.update_dict(f.obj, |d| d.set(b"V".to_vec(), PdfString::text(&v)))?;
+                redraw(doc, f, std::slice::from_ref(&v))?;
+            }
             changed += 1;
         }
     }
@@ -1062,6 +1071,8 @@ fn set_states(doc: &mut Document, f: &Field, on: Option<&str>) -> Result<(), For
     for w in &f.widgets {
         let state = match (on, w.on_state.as_deref()) {
             (Some(c), Some(s)) if c == s => s,
+            // Its appearances are made below, under this name.
+            (Some(c), None) if f.kind == FieldKind::CheckBox => c,
             _ => "Off",
         };
         // A widget without appearances for its states gets Kition PDF's own.

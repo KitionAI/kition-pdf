@@ -13,6 +13,11 @@ const METADATA: &[(&str, &str)] = &[("title", "Title"), ("author", "Author"), ("
 /// The most steps one `command_batch` or `edit.batch` runs.
 pub(crate) const MAX_BATCH_STEPS: usize = 1000;
 
+/// Works out a step's parameters when its turn comes ([`Automation::call_batch`]): the batch's
+/// automation as the steps before left it, the step's place (from 0) and the parameters it was
+/// checked with.
+pub type StepParams<'a> = dyn FnMut(&mut Automation, usize, Value) -> std::result::Result<Value, String> + 'a;
+
 /// Tools that cannot be a step of `edit.batch`: the history's own, batches, and tools that open,
 /// list, close or save documents.
 const BATCH_REFUSED: &[&str] = &[
@@ -74,7 +79,10 @@ impl Automation {
     /// step named `label`, all or nothing: a step that fails takes back every step before it and
     /// leaves no undo step. Each step runs as its own tool does (its checks, its confinement); a
     /// step names no other document, and undo, redo, batches and file handling are refused.
-    pub(crate) fn edit_batch(&mut self, args: &Args) -> Result<Value> {
+    ///
+    /// Each step's parameters are `params_of`'s, asked just before it runs: a page number or a
+    /// place told from an id before the batch began may be another thing's by then.
+    pub(crate) fn edit_batch(&mut self, args: &Args, params_of: &mut StepParams<'_>) -> Result<Value> {
         let doc = self.doc(args)?.id;
         let steps = args.get("steps").and_then(Value::as_array).ok_or_else(|| ToolError::InvalidArgs("steps must be an array".into()))?;
         if steps.is_empty() || steps.len() > MAX_BATCH_STEPS {
@@ -97,24 +105,26 @@ impl Automation {
                     index + 1
                 )));
             }
-            let mut params = match a.get("params") {
+            let params = match a.get("params") {
                 None | Some(Value::Null) => serde_json::Map::new(),
                 Some(Value::Object(params)) => params.clone(),
                 Some(_) => return Err(ToolError::InvalidArgs(format!("step {}: params must be an object", index + 1))),
             };
-            match params.get("doc") {
-                None => {
-                    params.insert("doc".into(), json!(doc.0));
-                }
-                Some(other) if other.as_u64() == Some(doc.0) => {}
-                Some(_) => return Err(ToolError::InvalidArgs(format!("step {}: every step runs on the batch's document", index + 1))),
+            if params.get("doc").is_some_and(|other| other.as_u64() != Some(doc.0)) {
+                return Err(ToolError::InvalidArgs(format!("step {}: every step runs on the batch's document", index + 1)));
             }
             calls.push((command, tool, Value::Object(params)));
         }
         let start = self.session.begin_step(doc).map_err(failed)?;
         let mut results = Vec::with_capacity(calls.len());
         for (index, (command, tool, params)) in calls.into_iter().enumerate() {
-            match self.call(tool, &params) {
+            let ran = params_of(self, index, params).map_err(failed).and_then(|mut params| {
+                if let Some(params) = params.as_object_mut() {
+                    params.insert("doc".into(), json!(doc.0));
+                }
+                self.call(tool, &params)
+            });
+            match ran {
                 Ok(content) => results.push(content.into_iter().find_map(|c| match c {
                     Content::Json(v) => Some(v),
                     _ => None,

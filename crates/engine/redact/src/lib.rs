@@ -5,12 +5,16 @@
 //! - text glyphs (the rest of each line keeps its position), inline images, and paths that the
 //!   marks cover; images and vectors partly under a mark lose the covered part;
 //! - content inside form XObjects (rewritten as new objects, so pages sharing them keep theirs);
-//! - comments, links and form fields whose rectangle overlaps a mark;
+//! - what stands in for removed content: replacement text of marked content and of tags;
+//! - comments, links and form fields whose rectangle overlaps a mark, with replies and pop-ups;
+//! - an XFA form's XML, which repeats the form and its values (the pages and fields stay);
 //! - the marks themselves, replaced by boxes in their fill colour (with their overlay text)
 //!   drawn into the page.
 //!
-//! A verification pass then re-reads every redacted page; if any glyph or inline image is still
-//! under a region the whole operation fails (callers keep the previous document: fail-closed).
+//! What was removed is then taken out of the file wherever it is still named ([`leftovers`]), and
+//! a verification pass re-reads every redacted page; if any glyph, inline image or outline is
+//! still under a region the whole operation fails (callers keep the previous document:
+//! fail-closed).
 
 #![deny(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::unimplemented, clippy::todo, clippy::unreachable)]
 
@@ -18,8 +22,10 @@ use kition_pdf_cos::{Dict, Document, ObjRef, Object, Stream};
 use kition_pdf_fonts::{HostFont, Outlined};
 
 pub mod codes;
+mod cut;
 mod image;
 mod interp;
+mod leftovers;
 pub mod patterns;
 pub mod sanitize;
 mod tags;
@@ -110,6 +116,8 @@ pub struct Report {
     pub fields: usize,
     /// Structure elements that lost alternate/actual text or emptied marked content.
     pub tags: usize,
+    /// The document was an XFA form too: its XML is gone.
+    pub xfa: bool,
 }
 
 fn rect_of(doc: &Document, o: Option<&Object>) -> Option<[f64; 4]> {
@@ -295,9 +303,11 @@ pub fn apply(doc: &mut Document, pages: Option<&[usize]>) -> Result<Report, Reda
     by_page.sort_unstable();
     by_page.dedup();
     report.pages = by_page.len();
-    let mut doomed_fields: Vec<String> = Vec::new();
-    let widget_owner: Vec<(ObjRef, String)> =
-        kition_pdf_forms::fields(doc).into_iter().flat_map(|f| f.widgets.iter().map(|w| (w.obj, f.name.clone())).collect::<Vec<_>>()).collect();
+    // Fields by object: a document may have several of one name (a page copied with its form).
+    let mut doomed_fields: Vec<ObjRef> = Vec::new();
+    let widget_owner: Vec<(ObjRef, ObjRef)> =
+        kition_pdf_forms::fields(doc).into_iter().flat_map(|f| f.widgets.iter().map(|w| (w.obj, f.obj)).collect::<Vec<_>>()).collect();
+    let mut gone = leftovers::Gone::default();
 
     for &pi in &by_page {
         let page = kition_pdf_model::pages(doc).swap_remove(pi);
@@ -307,10 +317,13 @@ pub fn apply(doc: &mut Document, pages: Option<&[usize]>) -> Result<Report, Reda
         // 1. Content.
         let (list, data) = page_streams(doc, &page.dict, pi)?;
         let resources = page.dict.get(b"Resources").and_then(|r| doc.resolve(r).as_dict().cloned()).unwrap_or_default();
-        let out = {
+        let lists = resources.get(b"Properties").and_then(|p| doc.resolve(p).as_dict().cloned()).unwrap_or_default();
+        let (out, mut page_gone) = {
             let mut scope = Scope::new(&rects, Mode::Apply, &mut report);
-            process(doc, &mut scope, &data, &resources, kition_pdf_content::Matrix::IDENTITY)
+            let out = process(doc, &mut scope, &data, &resources, kition_pdf_content::Matrix::IDENTITY);
+            (out, scope.gone)
         };
+        let (mut changed_ids, mut empty_ids) = Default::default();
         let mut new_list = list.clone();
         let mut changed = false;
         for (i, new) in out.streams.into_iter().enumerate() {
@@ -344,8 +357,11 @@ pub fn apply(doc: &mut Document, pages: Option<&[usize]>) -> Result<Report, Reda
             // Tags must not keep what the page no longer shows.
             let after = doc.get(page.obj).as_dict().cloned().unwrap_or_default();
             let (_, new_data) = page_streams(doc, &after, pi)?;
-            let (changed_ids, empty_ids) = tags::touched(&data.join(&b'\n'), &new_data.join(&b'\n'));
-            report.tags += tags::clean(doc, page.obj, &changed_ids, &empty_ids)?;
+            (changed_ids, empty_ids) = tags::touched(doc, &data.join(&b'\n'), &new_data.join(&b'\n'), &lists);
+        }
+        // Copies of what the page showed: its small picture, and other programs' own data.
+        if leftovers::SOURCE_KEYS.iter().any(|k| page.dict.contains(k)) {
+            doc.update_dict(page.obj, |d| leftovers::SOURCE_KEYS.iter().for_each(|k| drop(d.remove(k))))?;
         }
 
         // 2. Annotations: the marks, and whatever lies under them (with their pop-ups).
@@ -368,28 +384,38 @@ pub fn apply(doc: &mut Document, pages: Option<&[usize]>) -> Result<Report, Reda
             if rect_of(doc, d.get(b"Rect")).is_some_and(|b| rects.iter().any(|x| kition_pdf_content::overlaps(*x, b, 0.0))) {
                 removed.push(r);
                 if subtype == b"Widget" {
-                    if let Some((_, name)) = widget_owner.iter().find(|(w, _)| *w == r)
-                        && !doomed_fields.contains(name)
+                    if let Some((_, field)) = widget_owner.iter().find(|(w, _)| *w == r)
+                        && !doomed_fields.contains(field)
                     {
-                        doomed_fields.push(name.clone());
+                        doomed_fields.push(*field);
                     }
                 } else {
                     report.annotations += 1;
                 }
             }
         }
-        let kept: Vec<Object> = annots
-            .into_iter()
-            .filter(|a| {
-                let Some(r) = a.as_ref() else { return true };
-                if removed.contains(&r) {
-                    return false;
-                }
-                // Pop-ups of removed annotations go too.
+        // Replies to removed annotations and their pop-ups go too, wherever they are.
+        loop {
+            let before = removed.len();
+            for r in annots.iter().filter_map(Object::as_ref) {
                 let obj = doc.get(r);
-                !obj.as_dict().and_then(|d| d.get(b"Parent")).and_then(Object::as_ref).is_some_and(|p| removed.contains(&p))
-            })
-            .collect();
+                let Some(d) = obj.as_dict().filter(|_| !removed.contains(&r)) else { continue };
+                let of_removed = |k: &[u8]| d.reference(k).is_some_and(|p| removed.contains(&p));
+                if d.name(b"Subtype") == Some(b"Popup") {
+                    if of_removed(b"Parent") {
+                        removed.push(r);
+                    }
+                } else if of_removed(b"IRT") {
+                    removed.push(r);
+                    report.annotations += 1;
+                }
+            }
+            if removed.len() == before {
+                break;
+            }
+        }
+        let kept: Vec<Object> = annots.into_iter().filter(|a| !a.as_ref().is_some_and(|r| removed.contains(&r))).collect();
+        removed.iter().for_each(|r| page_gone.annotation(*r));
         doc.update_dict(page.obj, |d| {
             if kept.is_empty() {
                 d.remove(b"Annots");
@@ -397,15 +423,21 @@ pub fn apply(doc: &mut Document, pages: Option<&[usize]>) -> Result<Report, Reda
                 d.set(b"Annots".to_vec(), Object::Array(kept));
             }
         })?;
+        report.tags += tags::clean(doc, page.obj, &changed_ids, &empty_ids, &page_gone)?;
+        gone.merge(page_gone);
     }
 
     // 3. Form fields with a widget under a mark (all their widgets go).
-    for name in &doomed_fields {
-        if kition_pdf_forms::fields(doc).iter().any(|f| &f.name == name) {
-            kition_pdf_forms::delete_field(doc, name)?;
+    for field in doomed_fields {
+        if let Some(f) = kition_pdf_forms::fields(doc).into_iter().find(|f| f.obj == field) {
+            kition_pdf_forms::delete_field_at(doc, field)?;
+            f.widgets.iter().for_each(|w| gone.annotation(w.obj));
+            gone.annotation(field);
             report.fields += 1;
         }
     }
+    report.xfa = drop_xfa(doc)?;
+    gone.take_out(doc);
 
     // 4. The boxes.
     let fonts = kition_pdf_edit::fonts_for_pages(doc, &by_page, &mut outlined);
@@ -441,6 +473,25 @@ pub fn apply(doc: &mut Document, pages: Option<&[usize]>) -> Result<Report, Reda
     // The previous revision still holds the removed content: the next save must rewrite.
     doc.require_full_save();
     Ok(report)
+}
+
+/// Takes an XFA form's XML out: it holds the form's texts and values a second time, and what of it
+/// stands for a removed place can't be told. The pages and their fields stay as they are.
+fn drop_xfa(doc: &mut Document) -> Result<bool, RedactError> {
+    let Some(root) = doc.root() else { return Ok(false) };
+    let Some(entry) = doc.get(root).as_dict().and_then(|c| c.get(b"AcroForm").cloned()) else { return Ok(false) };
+    let Some(mut form) = doc.resolve(&entry).as_dict().cloned() else { return Ok(false) };
+    if form.remove(b"XFA").is_none() {
+        return Ok(false);
+    }
+    form.remove(kition_pdf_xfa::LAYOUT_KEY);
+    form.remove(kition_pdf_xfa::OVERRIDES_KEY);
+    match entry.as_ref() {
+        Some(r) => doc.set(r, Object::Dict(form)),
+        None => doc.update_dict(root, |c| c.set(b"AcroForm".to_vec(), Object::Dict(form)))?,
+    }
+    doc.update_dict(root, |c| drop(c.remove(b"NeedsRendering")))?;
+    Ok(true)
 }
 
 /// Remove redaction marks without applying them (`None` = all).

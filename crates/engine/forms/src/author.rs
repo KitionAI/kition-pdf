@@ -686,21 +686,40 @@ pub fn add_field(doc: &mut Document, page: usize, rect: [f64; 4], kind: &NewFiel
 /// Regenerate every widget appearance of a field from its current value and settings.
 pub fn redraw_field(doc: &mut Document, name: &str) -> Result<(), FormError> {
     let f = fields(doc).into_iter().find(|f| f.name == name).ok_or_else(|| FormError::NoSuchField(name.into()))?;
-    for w in &f.widgets {
+    redraw_widgets(doc, &f, |_| true)
+}
+
+/// Draws what the file leaves to its viewer: the fields without an appearance, and with
+/// `/NeedAppearances` every text and choice field, whose stored appearance may show an old value.
+/// After it every visible field shows its value in any viewer, and can be made page content.
+pub fn draw_missing(doc: &mut Document) -> Result<(), FormError> {
+    let stale =
+        crate::acroform(doc).is_some_and(|af| matches!(af.get(b"NeedAppearances").map(|v| doc.resolve(v)).as_deref(), Some(Object::Bool(true))));
+    for f in fields(doc) {
+        let text = matches!(f.kind, FieldKind::Text | FieldKind::Combo | FieldKind::List);
+        redraw_widgets(doc, &f, |w| !w.hidden && (!w.appearance || (stale && text)))?;
+    }
+    Ok(())
+}
+
+fn redraw_widgets(doc: &mut Document, f: &Field, which: impl Fn(&Widget) -> bool) -> Result<(), FormError> {
+    for w in f.widgets.iter().filter(|w| which(w)) {
+        // What the state of a button without an appearance is called: a check box's value names it.
+        let mut on = f.value.first().filter(|_| f.kind == FieldKind::CheckBox).cloned().unwrap_or_else(|| "Yes".into());
         let ap = match f.kind {
             FieldKind::Text | FieldKind::Combo | FieldKind::List => {
-                let s = appearance::field_appearance(doc, &f, w, &f.value);
+                let s = appearance::field_appearance(doc, f, w, &f.value);
                 let r = doc.add(Object::Stream(s));
                 let mut d = Dict::new();
                 d.set(b"N".to_vec(), Object::Ref(r));
                 d
             }
             FieldKind::CheckBox | FieldKind::Radio => {
-                let on = w.on_state.clone().unwrap_or_else(|| "Yes".into());
+                on = w.on_state.clone().or_else(|| w.state.clone().filter(|state| state != "Off")).unwrap_or(on);
                 appearance::check_box_states(doc, w, f.kind, &on)
             }
             FieldKind::PushButton => {
-                let s = button_appearance(doc, &f, w);
+                let s = button_appearance(doc, f, w);
                 let r = doc.add(Object::Stream(s));
                 let mut d = Dict::new();
                 d.set(b"N".to_vec(), Object::Ref(r));
@@ -715,7 +734,18 @@ pub fn redraw_field(doc: &mut Document, name: &str) -> Result<(), FormError> {
             }
         };
         let existing = crate::merged_appearance(doc, w.obj, &ap);
-        doc.update_dict(w.obj, |d| d.set(b"AP".to_vec(), Object::Dict(existing)))?;
+        // A button drawn by state shows the one its value names, when it does not say which itself.
+        let state = (matches!(f.kind, FieldKind::CheckBox | FieldKind::Radio) && w.state.is_none()).then_some(if f.value.contains(&on) {
+            on
+        } else {
+            "Off".into()
+        });
+        doc.update_dict(w.obj, |d| {
+            d.set(b"AP".to_vec(), Object::Dict(existing));
+            if let Some(state) = state {
+                d.set(b"AS".to_vec(), Object::Name(crate::name_bytes(&state)));
+            }
+        })?;
     }
     Ok(())
 }
@@ -1169,10 +1199,23 @@ pub fn set_props(doc: &mut Document, name: &str, props: &FieldProps) -> Result<S
     Ok(new_name)
 }
 
-/// Delete a field: its widgets leave their pages and the field leaves the form.
+/// Delete a field: its widgets leave their pages and the field leaves the form, every object of
+/// its name (a page copied with its form has more than one).
 pub fn delete_field(doc: &mut Document, name: &str) -> Result<(), FormError> {
-    let all = fields(doc);
-    let f = all.iter().find(|f| f.name == name).ok_or_else(|| FormError::NoSuchField(name.into()))?.clone();
+    let named: Vec<Field> = fields(doc).into_iter().filter(|f| f.name == name).collect();
+    if named.is_empty() {
+        return Err(FormError::NoSuchField(name.into()));
+    }
+    named.iter().try_for_each(|f| remove_field(doc, f))
+}
+
+/// [`delete_field`] of one field object: the others of its name stay.
+pub fn delete_field_at(doc: &mut Document, field: ObjRef) -> Result<(), FormError> {
+    let f = fields(doc).into_iter().find(|f| f.obj == field).ok_or_else(|| FormError::NoSuchField(format!("object {}", field.num)))?;
+    remove_field(doc, &f)
+}
+
+fn remove_field(doc: &mut Document, f: &crate::Field) -> Result<(), FormError> {
     let widgets: std::collections::HashSet<ObjRef> = f.widgets.iter().map(|w| w.obj).collect();
     for p in page_refs(doc) {
         let Some(a) = doc.get(p).as_dict().and_then(|d| d.get(b"Annots").cloned()) else { continue };

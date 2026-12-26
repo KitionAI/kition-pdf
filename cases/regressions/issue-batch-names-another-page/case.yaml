@@ -1,0 +1,23 @@
+format: 1
+id: regressions/issue-batch-names-another-page
+feature: pdf.edit.batch
+intent: >-
+  The steps of a batch act on what their ids named when the batch began. A page, a link or an added
+  text is numbered by its place, so after a step that deleted the first of two, the second id named
+  the one behind it and the wrong page was deleted. The same holds for several links deleted by one
+  call.
+layer: gate
+dimension: data-safety
+tags: [guard]
+source:
+  kind: issue
+  from: the review of all code before the launch of 2026-12-28
+  license: owned
+input: []
+steps:
+  - cargo-test: { package: kition-pdf-kit, test: batch_ids }
+  - cargo-test: { package: kition-pdf-kit, filter: "batch::tests::" }
+expected:
+  - actual: out:exit
+    compare: exit
+since: "2026-12-25"

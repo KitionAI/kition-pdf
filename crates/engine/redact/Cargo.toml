@@ -17,6 +17,11 @@ kition-pdf-model = { workspace = true }
 kition-pdf-forms = { workspace = true }
 kition-pdf-edit = { workspace = true }
 kition-pdf-annot = { workspace = true }
+kition-pdf-xfa = { workspace = true }
+# Decodes the scans and photographs a region covers part of (as the renderer does) and writes
+# them again; both already in the tree.
+hayro-syntax = { workspace = true }
+image = { version = "0.25", default-features = false, features = ["jpeg"] }
 thiserror = { workspace = true }
 
 [dev-dependencies]

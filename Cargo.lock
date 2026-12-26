@@ -1975,6 +1975,8 @@ dependencies = [
 name = "kition-pdf-redact"
 version = "0.2.2026122601"
 dependencies = [
+ "hayro-syntax",
+ "image",
  "kition-pdf-annot",
  "kition-pdf-content",
  "kition-pdf-cos",
@@ -1982,6 +1984,7 @@ dependencies = [
  "kition-pdf-fonts",
  "kition-pdf-forms",
  "kition-pdf-model",
+ "kition-pdf-xfa",
  "thiserror",
 ]
 

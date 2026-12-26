@@ -1178,13 +1178,7 @@ pub fn rewrite_block(doc: &mut Document, page: usize, block: usize, text: Option
     let (family, bold, italic) = style.family.unwrap_or((source_family(&b.base_font), b.bold, b.italic));
     let bold = style.bold.unwrap_or(bold);
     let type3 = if !reuse && needs_type3(&text) { Some(type3_font(doc, &mut fonts_res, &text, family, bold)?) } else { None };
-    let std_width = move |s: &str, size: f64| -> f64 {
-        match family {
-            crate::added::Family::Courier => s.chars().count() as f64 * 0.6 * size,
-            crate::added::Family::Times => kition_pdf_fonts::helvetica_width(s, size) * 0.92,
-            crate::added::Family::Helvetica => kition_pdf_fonts::helvetica_width(s, size) * if bold { 1.05 } else { 1.0 },
-        }
-    };
+    let std_width = move |s: &str, size: f64| kition_pdf_fonts::standard_width(family.base_font(bold, italic), s, size);
     let [dx, dy] = style.offset.unwrap_or([0.0, 0.0]);
     if !(dx.is_finite() && dy.is_finite()) {
         return Err(EditError::Invalid("the paragraph can't be moved that far".into()));

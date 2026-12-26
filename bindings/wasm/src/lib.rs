@@ -13,6 +13,7 @@
 #![deny(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::unimplemented, clippy::todo, clippy::unreachable)]
 
 mod agent;
+mod batch;
 mod check;
 mod collab;
 mod describe;
@@ -929,71 +930,7 @@ impl KitDocument for PdfDocument {
     /// Runs an automation tool on this document (`doc` is filled in; a caller's `doc` is refused); images in the answer
     /// become their sizes.
     fn execute(&mut self, command: &str, params: Value) -> Result<Value, String> {
-        // The view's rotation is the binding's own (it changes no file).
-        if command == view::ROTATE {
-            return self.rotate_view(&params);
-        }
-        if command == layout::SET_LAYOUT {
-            return self.set_layout(&params);
-        }
-        if command == preview::RENDER {
-            refuse_doc(command, params.as_object(), &preview::command().schema.unwrap_or_default())?;
-            return self.render_preview(&params);
-        }
-        if command == export::EXPORT {
-            refuse_doc(command, params.as_object(), &export::command().schema.unwrap_or_default())?;
-            return self.export_file(&params);
-        }
-        let name = tool_name(command);
-        let tool = self.tools().find(|tool| tool.name == name).ok_or_else(|| format!("unknown command `{command}`"))?;
-        let mut args = match params {
-            Value::Object(map) => map,
-            Value::Null => Map::new(),
-            _ => return Err(format!("{command}: parameters must be an object")),
-        };
-        if let Some(key) = args.keys().find(|key| names_a_file(tool.name, key.as_str())) {
-            return Err(format!("{command}: `{key}` names a file, which this document cannot use"));
-        }
-        // A batch's steps are this document's commands, as if each were run on its own.
-        if tool.name == "edit.batch" {
-            for step in args.get("steps").and_then(Value::as_array).into_iter().flatten() {
-                let Some(id) = step.get("command").and_then(Value::as_str) else { continue };
-                let Some(inner) = self.tools().find(|inner| inner.name == tool_name(id)) else {
-                    return Err(format!("{command}: unknown command `{id}` in a step"));
-                };
-                let params = step.get("params").and_then(Value::as_object);
-                if let Some(key) = params.and_then(|params| params.keys().find(|key| names_a_file(inner.name, key.as_str()))) {
-                    return Err(format!("{command}: `{key}` of {id} names a file, which this document cannot use"));
-                }
-            }
-        }
-        refuse_doc(command, Some(&args), &parameter_schema(tool.name, &tool.input_schema))?;
-        // Tools of the whole session (action.list, ocr.status) take no `doc` and refuse one.
-        if tool.input_schema.get("properties").and_then(|properties| properties.get("doc")).is_some() {
-            args.insert("doc".into(), json!(self.id.0));
-        }
-        // The person's undo or redo: its name and the stamps of the pages before it, to say which
-        // pages it changed.
-        let stepping =
-            matches!(tool.name, "edit_undo" | "edit_redo") && args.get("scope").and_then(Value::as_str).is_none_or(|scope| scope == "person");
-        let before = stepping.then(|| {
-            let label = self.doc().and_then(|doc| if tool.name == "edit_undo" { doc.can_undo() } else { doc.can_redo() }).map(str::to_owned);
-            (label, self.stamps())
-        });
-        let contents = self.auto.call(tool.name, &Value::Object(args)).map_err(|error| error.to_string())?;
-        if let Some((label, stamps)) = before {
-            let serial = self.last_step.borrow().as_ref().map_or(1, |step| step.serial.wrapping_add(1));
-            let pages = changed_pages(&stamps, &self.stamps());
-            *self.last_step.borrow_mut() = Some(HistoryStep { serial, undo: tool.name == "edit_undo", label, pages });
-        }
-        let mut out: Vec<Value> = contents
-            .into_iter()
-            .map(|content| match content {
-                Content::Json(value) => value,
-                Content::Png { width, height, .. } => json!({ "image": { "width": width, "height": height } }),
-            })
-            .collect();
-        Ok(if out.len() == 1 { out.remove(0) } else { Value::Array(out) })
+        self.run(command, params, None)
     }
 
     /// The document: its pages (with where each lies on the canvas, as the view shows it), whether
@@ -1280,6 +1217,81 @@ impl PdfDocument {
         if rewrites { WHOLE_DOCUMENT.to_owned() } else { String::new() }
     }
 
+    /// Runs `command`; an agent's `edit.batch` with its `steps`, whose ids are read when each
+    /// step's turn comes.
+    fn run(&mut self, command: &str, params: Value, steps: Option<&mut batch::Steps>) -> Result<Value, String> {
+        // The view's rotation is the binding's own (it changes no file).
+        if command == view::ROTATE {
+            return self.rotate_view(&params);
+        }
+        if command == layout::SET_LAYOUT {
+            return self.set_layout(&params);
+        }
+        if command == preview::RENDER {
+            refuse_doc(command, params.as_object(), &preview::command().schema.unwrap_or_default())?;
+            return self.render_preview(&params);
+        }
+        if command == export::EXPORT {
+            refuse_doc(command, params.as_object(), &export::command().schema.unwrap_or_default())?;
+            return self.export_file(&params);
+        }
+        let name = tool_name(command);
+        let tool = self.tools().find(|tool| tool.name == name).ok_or_else(|| format!("unknown command `{command}`"))?;
+        let mut args = match params {
+            Value::Object(map) => map,
+            Value::Null => Map::new(),
+            _ => return Err(format!("{command}: parameters must be an object")),
+        };
+        if let Some(key) = args.keys().find(|key| names_a_file(tool.name, key.as_str())) {
+            return Err(format!("{command}: `{key}` names a file, which this document cannot use"));
+        }
+        // A batch's steps are this document's commands, as if each were run on its own.
+        if tool.name == "edit.batch" {
+            for step in args.get("steps").and_then(Value::as_array).into_iter().flatten() {
+                let Some(id) = step.get("command").and_then(Value::as_str) else { continue };
+                let Some(inner) = self.tools().find(|inner| inner.name == tool_name(id)) else {
+                    return Err(format!("{command}: unknown command `{id}` in a step"));
+                };
+                let params = step.get("params").and_then(Value::as_object);
+                if let Some(key) = params.and_then(|params| params.keys().find(|key| names_a_file(inner.name, key.as_str()))) {
+                    return Err(format!("{command}: `{key}` of {id} names a file, which this document cannot use"));
+                }
+            }
+        }
+        refuse_doc(command, Some(&args), &parameter_schema(tool.name, &tool.input_schema))?;
+        // Tools of the whole session (action.list, ocr.status) take no `doc` and refuse one.
+        if tool.input_schema.get("properties").and_then(|properties| properties.get("doc")).is_some() {
+            args.insert("doc".into(), json!(self.id.0));
+        }
+        // The person's undo or redo: its name and the stamps of the pages before it, to say which
+        // pages it changed.
+        let stepping =
+            matches!(tool.name, "edit_undo" | "edit_redo") && args.get("scope").and_then(Value::as_str).is_none_or(|scope| scope == "person");
+        let before = stepping.then(|| {
+            let label = self.doc().and_then(|doc| if tool.name == "edit_undo" { doc.can_undo() } else { doc.can_redo() }).map(str::to_owned);
+            (label, self.stamps())
+        });
+        let (args, doc) = (Value::Object(args), self.id.0);
+        let contents = match steps {
+            Some(steps) => self.auto.call_batch(&args, &mut |auto, index, _| steps.params(auto, doc, index)),
+            None => self.auto.call(tool.name, &args),
+        };
+        let contents = contents.map_err(|error| error.to_string())?;
+        if let Some((label, stamps)) = before {
+            let serial = self.last_step.borrow().as_ref().map_or(1, |step| step.serial.wrapping_add(1));
+            let pages = changed_pages(&stamps, &self.stamps());
+            *self.last_step.borrow_mut() = Some(HistoryStep { serial, undo: tool.name == "edit_undo", label, pages });
+        }
+        let mut out: Vec<Value> = contents
+            .into_iter()
+            .map(|content| match content {
+                Content::Json(value) => value,
+                Content::Png { width, height, .. } => json!({ "image": { "width": width, "height": height } }),
+            })
+            .collect();
+        Ok(if out.len() == 1 { out.remove(0) } else { Value::Array(out) })
+    }
+
     /// Runs `command` for an agent ([`agent`]): the ids the agent names turned into what the tool
     /// reads, and the tool's answer naming every object by its id, with the ids of what the
     /// command made. Kition's tools keep the editor's own commands from agents (`kit.json`'s
@@ -1296,10 +1308,11 @@ impl PdfDocument {
             return self.execute_for_agent("edit.batch", batch);
         }
         let named = agent::named_ids(command, &params, &objects);
+        let mut steps = (command == "edit.batch").then(|| batch::Steps::read(&mut self.auto, self.id.0, &params, objects.clone()));
         let tool_params = agent::params(command, params, &objects).map_err(|error| format!("{command}: {error}"))?;
         let before = agent::makes(command).then(|| agent::Made::of(&objects));
         let mutates = self.tools().find(|tool| tool.name == tool_name(command)).is_some_and(|tool| !tool.read_only);
-        let mut answer = self.execute(command, tool_params.clone())?;
+        let mut answer = self.run(command, tool_params.clone(), steps.as_mut())?;
         // How the document opens is read with its other facts: file.setInitialView only sets.
         if command == "file.properties" && tool_params.get("set").is_none() {
             let view = self.execute("file.setInitialView", Value::Object(Map::new()))?;

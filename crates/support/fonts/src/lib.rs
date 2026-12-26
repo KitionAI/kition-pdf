@@ -8,6 +8,7 @@
 mod arabic;
 #[cfg(any(test, feature = "testing"))]
 mod built_in;
+mod core_widths;
 mod document;
 mod encodings;
 mod kition_fonts;
@@ -26,6 +27,7 @@ pub use kition_fonts::{
 };
 pub use outlined::{HostFont, Outlined, needs_shaping};
 pub use package::fonts_from_package;
+pub use pdf::standard_width;
 pub use script::{
     GlyphError, GlyphOutline, MAX_SIGNATURE_CHARS, ScriptOutline, japanese_face_has, japanese_glyph, japanese_glyph_from, script_outline,
 };

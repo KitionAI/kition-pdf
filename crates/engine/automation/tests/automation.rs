@@ -4108,6 +4108,38 @@ fn file_tools_run_on_lent_bytes_and_give_back_what_they_write() {
     assert_eq!(page_text(&mut a, doc).len(), 5);
 }
 
+/// A batch longer than the undo history is still one step, and still all or nothing.
+#[test]
+fn a_long_batch_is_one_undo_step_and_all_or_nothing() {
+    let dir = workdir("long-batch");
+    let mut a = auto(&dir);
+    let doc = ok(&mut a, "doc_open", json!({ "path": "a.pdf" }))["doc"].as_u64().unwrap();
+    let rotation = |a: &mut Automation| ok(a, "file.properties", json!({ "doc": doc }))["pages"][0]["rotation"].clone();
+    let turn = json!({ "command": "page.rotate", "params": { "pages": [1], "degrees": 90 } });
+    let mut steps = vec![turn.clone(); 121];
+    steps.push(json!({ "command": "page.delete", "params": { "pages": [99] } }));
+    let refused = a.call("edit.batch", &json!({ "doc": doc, "steps": steps }));
+    assert!(matches!(&refused, Err(ToolError::Failed(e)) if e.contains("step 122")), "{refused:?}");
+    assert_eq!(rotation(&mut a), 0, "nothing changed");
+    assert_eq!(a.session().get(kition_pdf_engine::DocId(doc)).unwrap().can_undo(), None);
+    let done = ok(&mut a, "edit.batch", json!({ "doc": doc, "steps": vec![turn.clone(); 121], "label": "Turn" }));
+    assert_eq!(done["document"]["undo"], "Turn");
+    assert_eq!(rotation(&mut a), 90);
+    ok(&mut a, "edit_undo", json!({ "doc": doc }));
+    assert_eq!(rotation(&mut a), 0);
+    assert_eq!(a.session().get(kition_pdf_engine::DocId(doc)).unwrap().can_undo(), None, "one step");
+    // The history goes on being as long as it was: the oldest of many single edits go.
+    for _ in 0..105 {
+        ok(&mut a, "page.rotate", json!({ "doc": doc, "pages": [1], "degrees": 90 }));
+    }
+    ok(&mut a, "edit.batch", json!({ "doc": doc, "steps": vec![turn; 3] }));
+    let mut undone = 0;
+    while a.call("edit_undo", &json!({ "doc": doc })).is_ok() {
+        undone += 1;
+    }
+    assert_eq!(undone, 100);
+}
+
 #[test]
 fn a_batch_is_one_undo_step_and_all_or_nothing() {
     let dir = workdir("batch");

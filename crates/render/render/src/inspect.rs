@@ -371,6 +371,22 @@ pub struct FontInfo {
     pub encoding: Option<String>,
 }
 
+/// The geometry of the page at `index`, labelled with its number.
+pub(crate) fn geometry(index: usize, page: &hayro::hayro_syntax::page::Page<'_>) -> PageInfo {
+    let (w, h) = page.render_dimensions();
+    let c = page.intersected_crop_box();
+    let rotation = match page.rotation() {
+        hayro::hayro_syntax::page::Rotation::None => 0,
+        hayro::hayro_syntax::page::Rotation::Horizontal => 90,
+        hayro::hayro_syntax::page::Rotation::Flipped => 180,
+        hayro::hayro_syntax::page::Rotation::FlippedHorizontal => 270,
+    };
+    let crop = [c.x0 as f32, c.y0 as f32, c.x1 as f32, c.y1 as f32];
+    // Degenerate boxes still get a usable placeholder size so layout never divides by zero.
+    let (w, h) = if w.is_finite() && h.is_finite() && w >= 1.0 && h >= 1.0 { (w, h) } else { (612.0, 792.0) };
+    PageInfo { width: w, height: h, label: (index + 1).to_string(), crop, rotation }
+}
+
 /// Inspect a document. Fails only if the renderer itself cannot open the file (or needs a
 /// password). Never panics: parser crashes are caught and reported.
 pub fn inspect(bytes: Arc<Vec<u8>>, password: Option<&str>) -> Result<DocInfo, OpenError> {
@@ -405,24 +421,7 @@ fn inspect_inner(bytes: Arc<Vec<u8>>, password: Option<&str>, source: Option<&ki
             LoadPdfError::Invalid => OpenError::Invalid("no readable page tree or cross-reference data was found".into()),
         })?;
     let mut info = DocInfo { file_size: bytes.len(), pdf_version: version_label(&format!("{:?}", pdf.version())), ..Default::default() };
-    let pages = catch_unwind(AssertUnwindSafe(|| {
-        let mut out = Vec::new();
-        for (i, page) in pdf.pages().iter().enumerate() {
-            let (w, h) = page.render_dimensions();
-            let c = page.intersected_crop_box();
-            let rotation = match page.rotation() {
-                hayro::hayro_syntax::page::Rotation::None => 0,
-                hayro::hayro_syntax::page::Rotation::Horizontal => 90,
-                hayro::hayro_syntax::page::Rotation::Flipped => 180,
-                hayro::hayro_syntax::page::Rotation::FlippedHorizontal => 270,
-            };
-            let crop = [c.x0 as f32, c.y0 as f32, c.x1 as f32, c.y1 as f32];
-            // Degenerate boxes still get a usable placeholder size so layout never divides by zero.
-            let (w, h) = if w.is_finite() && h.is_finite() && w >= 1.0 && h >= 1.0 { (w, h) } else { (612.0, 792.0) };
-            out.push(PageInfo { width: w, height: h, label: (i + 1).to_string(), crop, rotation });
-        }
-        out
-    }));
+    let pages = catch_unwind(AssertUnwindSafe(|| pdf.pages().iter().enumerate().map(|(i, page)| geometry(i, page)).collect()));
     match pages {
         Ok(p) => info.pages = p,
         Err(p) => return Err(OpenError::Invalid(format!("the page tree could not be read: {}", crate::raster::panic_message(&p)))),

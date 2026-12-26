@@ -1,0 +1,22 @@
+format: 1
+id: regressions/issue-fields-of-one-name
+feature: pdf.forms.fill
+intent: >-
+  Fields of one name are one field: filling one fills every place it stands, deleting it deletes all
+  of them, and a redaction over one place takes that place. After a page was duplicated or forms
+  were combined only the first was filled, deleted or redacted, whichever was named.
+layer: gate
+dimension: data-safety
+tags: [guard]
+source:
+  kind: issue
+  from: the review of all code before the launch of 2026-12-28
+  license: owned
+input: []
+steps:
+  - cargo-test: { package: kition-pdf-forms, filter: "fields_of_one_name_are_filled_and_deleted_together" }
+  - cargo-test: { package: kition-pdf-redact, filter: "a_field_under_a_mark_goes_and_not_its_namesake" }
+expected:
+  - actual: out:exit
+    compare: exit
+since: "2026-12-25"

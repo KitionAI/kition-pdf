@@ -1226,6 +1226,38 @@ fn redaction_marks_apply_for_good_and_undo() {
 }
 
 #[test]
+fn the_undo_history_of_a_large_file_is_shorter() {
+    let mb = 1usize << 20;
+    let kept = |size: usize, edits_a_save: usize| crate::undo_steps_kept(0, (0..100).map(|step| (step / edits_a_save, size)));
+    assert_eq!(kept(mb, 1), 100, "a hundred saves of a small file");
+    assert_eq!(kept(50 * mb, 1), 11, "ten other versions of 50 MB, and the edit since");
+    assert_eq!(kept(50 * mb, 100), 100, "edits of one version share it");
+    assert_eq!(kept(900 * mb, 1), 3, "two steps back at least");
+}
+
+/// The renderer reads the redacted file again: a character it still sees in a marked area refuses
+/// the redaction, whatever the redaction's own measuring said. The words on the box are no residue.
+#[test]
+fn the_renderer_reads_redacted_areas_again() {
+    let (mut s, id) = session_with(2);
+    let cos = s.get(id).unwrap().editor.as_ref().unwrap().cos.clone();
+    let left = |rect: [f64; 4]| crate::redaction_check::check(&cos, &vec![(0, vec![rect])], None);
+    // "Page 1" at 24 pt from x 20: the "1" starts near x 82.7.
+    assert!(matches!(left([80.0, 140.0, 100.0, 180.0]), Err(EditError::Redact(kition_pdf_redact::RedactError::Residue(1)))));
+    assert!(left([120.0, 140.0, 190.0, 180.0]).is_ok(), "nothing stands there");
+    // On a turned page the areas are still the page's own, and the label is read as what it is.
+    s.apply(id, Edit::RotatePages { pages: vec![0], degrees: 90 }).unwrap();
+    let shape =
+        Shape::Redact { quads: vec![kition_pdf_annot::rect_quad([80.0, 140.0, 140.0, 180.0])], overlay: "GONE".into(), look: Default::default() };
+    let mark =
+        Edit::AddAnnotation(NewAnnotation { page: 0, style: Style::default_for(&shape), shape, contents: String::new(), author: "Ada".into() });
+    s.apply(id, mark).unwrap();
+    s.apply(id, Edit::ApplyRedactions { pages: None }).unwrap();
+    let text = page_texts(&s, id).swap_remove(0);
+    assert!(text.contains("Page") && text.contains("GONE") && !text.contains('1'), "{text}");
+}
+
+#[test]
 fn printing_lays_out_sheets_that_render() {
     let (s, id) = session_with(5);
     let settings = print::Settings {
@@ -1386,6 +1418,37 @@ fn flattening_keeps_the_look_and_drops_the_objects() {
     assert_eq!(page_texts(&s, id), ["Ada"], "the field's text is now page content");
     s.undo(id).unwrap();
     assert_eq!(s.get(id).unwrap().form.len(), 2);
+}
+
+/// A form filled by a program that leaves the drawing to the viewer: the values the person sees
+/// become page content, not nothing.
+#[test]
+fn flattening_keeps_values_the_file_stores_no_look_for() {
+    use kition_pdf_cos::{Document, Object, PdfString, SaveOptions, write_full};
+    for appearance_of_old_value in [false, true] {
+        let mut cos = Document::open(Arc::new(form_fixture())).unwrap();
+        let field = |cos: &Document, name: &str| kition_pdf_forms::fields(cos).into_iter().find(|f| f.name == name).unwrap();
+        if appearance_of_old_value {
+            kition_pdf_forms::set_value(&mut cos, "name", &FieldValue::Text("Old".into())).unwrap();
+        }
+        let widget = field(&cos, "name").widgets[0].obj;
+        cos.update_dict(widget, |d| {
+            d.set(b"V".to_vec(), Object::String(PdfString::text("Ada")));
+            if !appearance_of_old_value {
+                d.remove(b"AP");
+            }
+        })
+        .unwrap();
+        let root = cos.root().unwrap();
+        let mut form = kition_pdf_forms::acroform(&cos).unwrap();
+        form.set(b"NeedAppearances".to_vec(), Object::Bool(true));
+        cos.update_dict(root, |d| d.set(b"AcroForm".to_vec(), Object::Dict(form))).unwrap();
+        let mut s = Session::new();
+        let id = s.open("form.pdf", None, Arc::new(write_full(&cos, &SaveOptions::default()).unwrap()), None).unwrap();
+        s.apply(id, Edit::Flatten { comments: false, fields: true }).unwrap();
+        assert!(s.get(id).unwrap().form.is_empty());
+        assert_eq!(page_texts(&s, id), ["Ada"], "drawn before: {appearance_of_old_value}");
+    }
 }
 
 fn fill_item(shape: Shape, contents: &str) -> Edit {
@@ -2157,6 +2220,31 @@ fn actions_run_their_steps_on_files() {
     assert!(actions::run_on(&custom, "bad.pdf", Arc::new(b"nope".to_vec()), |_, _| {}).is_err());
 }
 
+/// A scanned page is a fax, JBIG2 or JPEG 2000 picture no text file holds as it is: it is drawn
+/// into the file, and a picture nothing can draw refuses the export instead of leaving it out.
+#[test]
+fn exporting_office_files_keeps_scans() {
+    let scan = |filter: &str, data: &[u8]| {
+        let mut out = b"%PDF-1.7\n1 0 obj << /Type /Catalog /Pages 2 0 R >> endobj\n2 0 obj << /Type /Pages /Kids [3 0 R] /Count 1 >> endobj\n3 0 obj << /Type /Page /Parent 2 0 R /MediaBox [0 0 64 64] /Contents 4 0 R /Resources << /XObject << /Im 5 0 R >> >> >> endobj\n4 0 obj << /Length 27 >>\nstream\nq 64 0 0 64 0 0 cm /Im Do Q\nendstream endobj\n".to_vec();
+        out.extend(format!("5 0 obj << /Type /XObject /Subtype /Image /Width 16 /Height 2 /ColorSpace /DeviceGray /BitsPerComponent 1 /Filter /{filter} /DecodeParms << /K -1 /Columns 16 /Rows 2 >> /Length {} >>\nstream\n", data.len()).bytes());
+        out.extend_from_slice(data);
+        out.extend_from_slice(b"\nendstream endobj\ntrailer << /Root 1 0 R /Size 6 >>\n%%EOF\n");
+        let mut s = Session::new();
+        let id = s.open("scan.pdf", None, Arc::new(out), None).unwrap();
+        s.get(id).unwrap().export_pages(None)
+    };
+    // Group 4: a line of eight white and eight black dots (horizontal mode 001, white 8 10011,
+    // black 8 000101), one like it (vertical 0, twice), and the end of the block.
+    let fax = [0b0011_0011, 0b0001_0111, 0b0000_0000, 0b0001_0000, 0b0000_0001];
+    let pages = scan("CCITTFaxDecode", &fax).unwrap();
+    assert_eq!(pages[0].images.len(), 1);
+    let picture = image::load_from_memory(&pages[0].images[0].bytes).unwrap().to_luma8();
+    assert_eq!(picture.dimensions(), (16, 2));
+    assert_eq!((picture.get_pixel(2, 0).0, picture.get_pixel(13, 1).0), ([255], [0]));
+    let refused = scan("JPXDecode", b"not a picture").unwrap_err();
+    assert!(refused.contains("page 1"), "{refused}");
+}
+
 #[test]
 fn exporting_office_files_keeps_images() {
     let mut s = Session::new();
@@ -2166,13 +2254,13 @@ fn exporting_office_files_keeps_images() {
     let pic = s.create_from_images(&[("p.png".into(), png)]).unwrap();
     let pid = s.open("p.pdf", None, pic, None).unwrap();
     let d = s.get(pid).unwrap();
-    assert_eq!(d.export_pages()[0].images.len(), 1);
-    let docx = d.export_office(compare::OfficeFormat::Docx);
+    assert_eq!(d.export_pages(None).unwrap()[0].images.len(), 1);
+    let docx = d.export_office(compare::OfficeFormat::Docx).unwrap();
     assert!(docx.windows(16).any(|w| w == b"word/media/image"));
     if let Ok(dir) = std::env::var("KITION_PDF_EXPORT_DIR") {
         std::fs::write(format!("{dir}/pic.docx"), &docx).unwrap();
     }
-    assert!(String::from_utf8(d.export_office(compare::OfficeFormat::Html)).unwrap().contains("data:image/png;base64,"));
+    assert!(String::from_utf8(d.export_office(compare::OfficeFormat::Html).unwrap()).unwrap().contains("data:image/png;base64,"));
 }
 
 /// A page whose content is drawn through a form XObject exports its text (the file from
@@ -2196,9 +2284,9 @@ trailer <</Root 1 0 R>>
     let mut s = Session::new();
     let id = s.open("form.pdf", None, Arc::new(pdf.to_vec()), None).unwrap();
     let d = s.get(id).unwrap();
-    let blocks: Vec<String> = d.export_pages()[0].blocks.iter().map(|b| b.text.clone()).collect();
+    let blocks: Vec<String> = d.export_pages(None).unwrap()[0].blocks.iter().map(|b| b.text.clone()).collect();
     assert_eq!(blocks, ["Hello from a test invoice"]);
-    assert!(String::from_utf8(d.export_office(compare::OfficeFormat::Html)).unwrap().contains("Hello from a test invoice"));
+    assert!(String::from_utf8(d.export_office(compare::OfficeFormat::Html).unwrap()).unwrap().contains("Hello from a test invoice"));
     // Edit text still offers only what the page's own streams show.
     assert!(d.text_blocks(0).is_empty());
 }
@@ -2230,9 +2318,9 @@ BT /F1 11 Tf 0 g 72 650 Td (Black body text that is long enough to be the body s
     let mut s = Session::new();
     let id = s.open("c.pdf", None, Arc::new(pdf), None).unwrap();
     let d = s.get(id).unwrap();
-    let html = String::from_utf8(d.export_office(compare::OfficeFormat::Html)).unwrap();
+    let html = String::from_utf8(d.export_office(compare::OfficeFormat::Html).unwrap()).unwrap();
     assert!(html.contains("style=\"color:#0D3B2E\">Annual Report"), "{html}");
-    let blocks = &d.export_pages()[0].blocks;
+    let blocks = &d.export_pages(None).unwrap()[0].blocks;
     assert!(blocks.iter().any(|b| b.text == "Annual Report" && b.color == [0.05, 0.23, 0.18]), "{blocks:?}");
 }
 

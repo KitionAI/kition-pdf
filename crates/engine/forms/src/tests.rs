@@ -1545,3 +1545,55 @@ fn invalid_appearance_patches_are_refused_before_anything_is_written() {
     assert!(set_props(&mut doc, "name", &props).is_err());
     assert_eq!(write_incremental(&doc, &SaveOptions::default()).unwrap(), before);
 }
+
+/// A page copied with its form gives two field objects of one name: they are one field.
+#[test]
+fn fields_of_one_name_are_filled_and_deleted_together() {
+    let doc = || {
+        document(&[
+            "<< /Type /Catalog /Pages 2 0 R /AcroForm << /Fields [5 0 R 6 0 R 7 0 R] /CO [7 0 R] /DA (/Helv 0 Tf 0 g) >> >>".into(),
+            "<< /Type /Pages /Kids [3 0 R 4 0 R] /Count 2 /MediaBox [0 0 600 800] >>".into(),
+            "<< /Type /Page /Parent 2 0 R /Annots [5 0 R 7 0 R] >>".into(),
+            "<< /Type /Page /Parent 2 0 R /Annots [6 0 R] >>".into(),
+            "<< /Type /Annot /Subtype /Widget /FT /Tx /T (price) /Rect [50 700 250 720] /P 3 0 R >>".into(),
+            "<< /Type /Annot /Subtype /Widget /FT /Tx /T (price) /Rect [50 700 250 720] /P 4 0 R >>".into(),
+            "<< /Type /Annot /Subtype /Widget /FT /Tx /T (total) /Rect [50 600 250 620] /P 3 0 R /AA << /C << /S /JavaScript /JS (AFSimple_Calculate\\(\"SUM\", new Array \\(\"price\"\\)\\);) >> >> >>".into(),
+        ])
+    };
+    let mut filled = doc();
+    set_value(&mut filled, "price", &FieldValue::Text("12".into())).unwrap();
+    let all = fields(&reopen(&filled));
+    let values: Vec<(&str, &str)> = all.iter().map(|f| (f.name.as_str(), f.value[0].as_str())).collect();
+    assert_eq!(values, [("price", "12"), ("price", "12"), ("total", "12")], "one value, counted once");
+    assert!(all.iter().all(|f| f.widgets[0].appearance));
+    let mut deleted = doc();
+    delete_field(&mut deleted, "price").unwrap();
+    assert_eq!(fields(&reopen(&deleted)).iter().map(|f| f.name.as_str()).collect::<Vec<_>>(), ["total"]);
+}
+
+/// Fields the file leaves to its viewer to draw get the look of their value; the others keep theirs.
+#[test]
+fn fields_without_a_look_are_drawn_from_their_values() {
+    let mut doc = fixture();
+    let checked = field(&fields(&doc), "bare").obj;
+    doc.update_dict(checked, |d| d.set(b"V".to_vec(), Object::name("Ja"))).unwrap();
+    draw_missing(&mut doc).unwrap();
+    let doc = reopen(&doc);
+    let all = fields(&doc);
+    assert!(all.iter().flat_map(|f| &f.widgets).all(|w| w.appearance));
+    let bare = &field(&all, "bare").widgets[0];
+    assert_eq!((bare.on_state.as_deref(), bare.state.as_deref()), (Some("Ja"), Some("Ja")));
+    let agree = doc.get(field(&all, "agree").obj);
+    let states = doc.resolve(agree.as_dict().unwrap().get(b"AP").unwrap());
+    let normal = doc.resolve(states.as_dict().unwrap().get(b"N").unwrap());
+    assert!(normal.as_dict().unwrap().get(b"Yes").unwrap().as_ref().is_some_and(|r| r.num == 7), "its own look is kept");
+}
+
+#[test]
+fn a_check_box_without_a_look_shows_that_it_was_checked() {
+    let mut doc = fixture();
+    set_value(&mut doc, "bare", &FieldValue::Check(true)).unwrap();
+    let all = fields(&reopen(&doc));
+    let bare = field(&all, "bare");
+    assert_eq!((bare.value.as_slice(), bare.widgets[0].state.as_deref()), (&["Yes".to_string()][..], Some("Yes")));
+}

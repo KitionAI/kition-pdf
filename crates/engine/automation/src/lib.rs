@@ -30,6 +30,8 @@ mod signing;
 mod text_selection;
 mod tools;
 
+pub use conventions::StepParams;
+
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -225,6 +227,16 @@ impl Automation {
 
     /// Run the tool `name` with JSON `args` (an object; `null` means no arguments).
     pub fn call(&mut self, name: &str, args: &Value) -> Result<Vec<Content>> {
+        self.call_with(name, args, &mut |_, _, params| Ok(params))
+    }
+
+    /// `edit.batch` with each step's parameters worked out when its turn comes ([`StepParams`]):
+    /// how a caller that names things by id keeps meaning them while the steps before move them.
+    pub fn call_batch(&mut self, args: &Value, params_of: &mut StepParams<'_>) -> Result<Vec<Content>> {
+        self.call_with("edit.batch", args, params_of)
+    }
+
+    fn call_with(&mut self, name: &str, args: &Value, params_of: &mut StepParams<'_>) -> Result<Vec<Content>> {
         let empty = json!({});
         let args = if args.is_null() { &empty } else { args };
         if !args.is_object() {
@@ -245,7 +257,7 @@ impl Automation {
         if let (Some(doc), Some(author)) = (doc, author) {
             self.session.set_comment_author(doc, Some(author)).map_err(failed)?;
         }
-        let answer = self.dispatch(name, a);
+        let answer = self.dispatch(name, a, params_of);
         if let Some(doc) = doc {
             let _ = self.session.set_comment_author(doc, None);
         }
@@ -253,7 +265,7 @@ impl Automation {
     }
 
     /// [`Self::call`]'s tool `name`, its arguments checked.
-    fn dispatch(&mut self, name: &str, a: Args) -> Result<Vec<Content>> {
+    fn dispatch(&mut self, name: &str, a: Args, params_of: &mut StepParams<'_>) -> Result<Vec<Content>> {
         let out = match name {
             "doc_open" => self.doc_open(&a)?,
             "doc_list" => json!({ "documents": self.session.docs().iter().map(summary).collect::<Vec<_>>() }),
@@ -332,7 +344,7 @@ impl Automation {
             "command_list" => self.command_list(&a)?,
             "command_run" => return self.command_run(&a),
             "command_batch" => self.command_batch(&a)?,
-            "edit.batch" => self.edit_batch(&a)?,
+            "edit.batch" => self.edit_batch(&a, params_of)?,
             "file.inspect" => self.doc_inspect(&a)?,
             "file.render" => return self.render_preview(&a).map(|c| vec![c]),
             "page.number" => {

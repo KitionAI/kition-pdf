@@ -1,0 +1,21 @@
+format: 1
+id: regressions/issue-export-loses-scans
+feature: pdf.export
+intent: >-
+  A Word document or web page exported from a scanned PDF holds its pages: pictures in CCITT, JBIG2
+  and JPEG 2000, which neither format takes as they are, are written as PNG. They were left out and
+  the export was an empty file that said it had worked.
+layer: gate
+dimension: data-safety
+tags: [guard]
+source:
+  kind: issue
+  from: the review of all code before the launch of 2026-12-28
+  license: owned
+input: []
+steps:
+  - cargo-test: { package: kition-pdf-engine, filter: "exporting_office_files_keeps" }
+expected:
+  - actual: out:exit
+    compare: exit
+since: "2026-12-25"

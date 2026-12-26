@@ -1,0 +1,23 @@
+format: 1
+id: regressions/issue-undo-of-a-long-batch
+feature: pdf.edit.batch
+intent: >-
+  A batch of more steps than the undo history holds is still one undo step, and a step that fails
+  takes back all the steps before it; the first ones had left the history and stayed in the
+  document. The history of a large file is shorter, since each saved state of it holds the whole
+  file: every autosave added one.
+layer: gate
+dimension: data-safety
+tags: [guard]
+source:
+  kind: issue
+  from: the review of all code before the launch of 2026-12-28
+  license: owned
+input: []
+steps:
+  - cargo-test: { package: kition-pdf-automation, test: automation, filter: "a_long_batch_is_one_undo_step_and_all_or_nothing" }
+  - cargo-test: { package: kition-pdf-engine, filter: "the_undo_history_of_a_large_file_is_shorter" }
+expected:
+  - actual: out:exit
+    compare: exit
+since: "2026-12-25"

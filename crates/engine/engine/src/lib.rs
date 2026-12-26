@@ -24,6 +24,7 @@ pub mod kdm_bridge;
 pub mod links;
 pub mod ocr;
 pub mod optimizer;
+mod redaction_check;
 pub mod signature_image;
 pub mod stamps;
 mod upright_image;
@@ -145,7 +146,8 @@ use kition_pdf_render::{DocInfo, Layer, LayerOp, OpenError, RenderConfig, Render
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct DocId(pub u64);
 
-/// Undo/redo depth. Snapshots share unchanged data, so this is memory-cheap.
+/// Undo/redo depth. Snapshots share unchanged data, so this is memory-cheap. A run of edits that
+/// undoes as one step ([`Session::begin_step`]) keeps all of its own until it ends.
 const MAX_UNDO: usize = 100;
 
 /// The passwords that go with one state of a document (protection can change them).
@@ -251,13 +253,49 @@ struct Editor {
     /// The file as opened, last saved or read again, without edits: what the document is at
     /// `saved`, and what Revert goes back to. `None` for a document opened with edits no file holds.
     file: Option<kition_pdf_cos::Document>,
+    /// A run of edits that undoes as one step is going on ([`Session::begin_step`]): the state it
+    /// started from stays in `undo` however many edits it makes.
+    in_step: bool,
+}
+
+/// The bytes of other versions of the file the undo history holds, past which its oldest steps go.
+/// Edits share the file they were made on, but every save makes the whole file anew: a hundred
+/// saves of a 50 MB scan would be more than a browser gives the engine.
+const MAX_UNDO_BYTES: usize = 512 << 20;
+
+/// How many of the undo steps stay, of the files they were made on (`steps`, newest first: which
+/// file and its size) beside `current`: at least those of two other files, however large.
+fn undo_steps_kept(current: usize, steps: impl Iterator<Item = (usize, usize)>) -> usize {
+    let mut files = vec![current];
+    let (mut held, mut kept) = (0usize, 0);
+    for (file, size) in steps {
+        if !files.contains(&file) {
+            held = held.saturating_add(size);
+            if held > MAX_UNDO_BYTES && files.len() > 2 {
+                break;
+            }
+            files.push(file);
+        }
+        kept += 1;
+    }
+    kept
 }
 
 impl Editor {
+    /// Drops the oldest undo steps past [`MAX_UNDO`] and [`MAX_UNDO_BYTES`].
+    fn trim_undo(&mut self) {
+        if self.in_step {
+            return;
+        }
+        let file = |cos: &kition_pdf_cos::Document| Arc::as_ptr(cos.bytes()).addr();
+        let kept = undo_steps_kept(file(&self.cos), self.undo.iter().rev().map(|step| (file(&step.1), step.1.bytes().len())));
+        self.undo.drain(..self.undo.len().saturating_sub(kept.min(MAX_UNDO)));
+    }
+
     fn new(cos: kition_pdf_cos::Document, keys: Keys) -> Self {
         let state = fresh_state();
         let file = (!cos.is_modified()).then(|| cos.clone());
-        Self { cos, undo: Vec::new(), redo: Vec::new(), keys, edited: None, state, saved: Some(state), file }
+        Self { cos, undo: Vec::new(), redo: Vec::new(), keys, edited: None, state, saved: Some(state), file, in_step: false }
     }
 
     /// Whether `cos` is not the state the file holds.
@@ -2724,9 +2762,7 @@ impl Session {
         let previous_edited = std::mem::replace(&mut editor.edited, moment.now);
         let previous_state = std::mem::replace(&mut editor.state, fresh_state());
         editor.undo.push((edit.label(), previous, previous_keys, scope, history, previous_edited, previous_state));
-        if editor.undo.len() > MAX_UNDO {
-            editor.undo.remove(0);
-        }
+        editor.trim_undo();
         // A new step clears its own history's redo steps, never the other scope's.
         let keep: Vec<bool> = editor.redo.iter().map(|u| u.4 != history).collect();
         editor.redo.retain(|u| u.4 != history);
@@ -2789,6 +2825,7 @@ impl Session {
             return Ok(None);
         }
         let mut next = editor.cos.clone();
+        let redacted = if let Edit::ApplyRedactions { pages } = edit { redaction_check::areas(&next, pages.as_deref()) } else { Vec::new() };
         // A comment whose text or mentions change gets the user ids the session keeps for it back
         // into its object first (a file saved or opened again holds none), so its mentions follow
         // the text and the KDM state takes them; no save writes them.
@@ -2833,6 +2870,9 @@ impl Session {
         guard(|| doc.link.stamp(&mut next, &editor.cos, rewrite && !removes_private_data(edit)))
             .map_err(|m| EditError::Invalid(format!("{} failed unexpectedly ({m}); the document was not changed", edit.label())))?;
         let next = if rewrite { kdm_bridge::rewritten(&next, moment.now.map(kition_pdf_cos::pdf_date), keys.reopen.as_deref())? } else { next };
+        if !redacted.is_empty() {
+            guard(|| redaction_check::check(&next, &redacted, keys.reopen.as_deref())).unwrap_or_else(|m| Err(EditError::Reopen(m)))?;
+        }
         let scope = if rewrite { Scope::Full } else { scope_of(edit) };
         Ok(Some(PreparedEdit { cos: next, keys, scope, xfa_notes }))
     }
@@ -3124,6 +3164,8 @@ impl Session {
             doc.link.saved(&editor.cos, extends, password.as_deref());
             editor.saved = Some(editor.state);
             editor.file = Some(editor.cos.clone());
+            editor.trim_undo();
+            doc.link.trim_undo(editor.undo.len());
         }
         if let Some(p) = path {
             doc.name = std::path::Path::new(&p).file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| p.clone());
@@ -3135,11 +3177,13 @@ impl Session {
         Self::refresh(doc)
     }
 
-    /// Starts a run of edits that undo as one step ([`Session::end_step`]): answers the state the
-    /// run starts from, which ends it. Nothing changes yet.
-    pub fn begin_step(&self, id: DocId) -> Result<StepStart, EditError> {
-        let doc = self.get(id).ok_or(EditError::NoDocument)?;
-        let editor = doc.editor.as_ref().ok_or_else(|| EditError::ReadOnly(doc.read_only_reason.clone().unwrap_or_default()))?;
+    /// Starts a run of edits that undo as one step: answers the state the run starts from, which
+    /// ends it ([`Session::end_step`] or [`Session::abandon_step`], one of which must follow).
+    /// Nothing changes yet.
+    pub fn begin_step(&mut self, id: DocId) -> Result<StepStart, EditError> {
+        let doc = self.doc_mut(id)?;
+        let editor = doc.editor.as_mut().ok_or_else(|| EditError::ReadOnly(doc.read_only_reason.clone().unwrap_or_default()))?;
+        editor.in_step = true;
         Ok(StepStart { doc: id, state: editor.state, redo: editor.redo.clone() })
     }
 
@@ -3148,6 +3192,7 @@ impl Session {
     pub fn end_step(&mut self, start: &StepStart, label: Option<&str>) -> Result<(), EditError> {
         let doc = self.doc_mut(start.doc)?;
         let Some(editor) = doc.editor.as_mut() else { return Ok(()) };
+        editor.in_step = false;
         // The run's steps: from the one that holds the state it started from to the top.
         let Some(first) = editor.undo.iter().rposition(|step| step.6 == start.state) else { return Ok(()) };
         let made = editor.undo.len() - first;
@@ -3155,6 +3200,8 @@ impl Session {
             if let (Some(label), Some(step)) = (label, editor.undo.last_mut()) {
                 step.0 = label.to_owned();
             }
+            editor.trim_undo();
+            doc.link.trim_undo(editor.undo.len());
             return Ok(());
         }
         let mut steps = editor.undo.drain(first..);
@@ -3162,10 +3209,11 @@ impl Session {
         let scope = steps.fold(oldest.3, |scope, step| if step.3 == scope { scope } else { Scope::Full });
         let (name, snapshot, keys, _, history, edited, state) = oldest;
         editor.undo.push((label.map_or(name, str::to_owned), snapshot, keys, scope, history, edited, state));
+        editor.trim_undo();
         // The KDM state's steps of each history step, beside them: summed into the one step.
         let kept = doc.link.undo_steps.len().saturating_sub(made);
         let kdm_state: u32 = doc.link.undo_steps.drain(kept..).fold(0u32, u32::saturating_add);
-        doc.link.undo_steps.push(kdm_state);
+        doc.link.pushed(kdm_state, editor.undo.len());
         Ok(())
     }
 

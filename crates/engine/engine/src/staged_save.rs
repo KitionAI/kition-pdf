@@ -153,9 +153,7 @@ impl Session {
             let previous_edited = std::mem::replace(&mut editor.edited, moment.now);
             let previous_state = std::mem::replace(&mut editor.state, super::fresh_state());
             editor.undo.push((Edit::FlattenFillSign.label(), previous, previous_keys, prepared.scope, history, previous_edited, previous_state));
-            if editor.undo.len() > MAX_UNDO {
-                editor.undo.remove(0);
-            }
+            editor.trim_undo();
             editor.redo.retain(|u| u.4 != history);
             note_warnings(&mut xfa_warnings, &prepared.xfa_notes);
             Some(editor.cos.clone())

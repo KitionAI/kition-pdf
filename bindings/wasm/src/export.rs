@@ -162,8 +162,8 @@ impl PdfDocument {
                 let text = Exporter::new(doc).text_of(&asked.unwrap_or_else(all))?;
                 return Ok(one(text.into_bytes(), None));
             }
-            "docx" => return Ok(one(doc.export_office_of(OfficeFormat::Docx, &asked.unwrap_or_else(all)), None)),
-            "html" => return Ok(one(doc.export_office_of(OfficeFormat::Html, &asked.unwrap_or_else(all)), None)),
+            "docx" => return Ok(one(doc.export_office_of(OfficeFormat::Docx, &asked.unwrap_or_else(all))?, None)),
+            "html" => return Ok(one(doc.export_office_of(OfficeFormat::Html, &asked.unwrap_or_else(all))?, None)),
             "jpg" => ImageFormat::Jpeg { quality },
             _ => ImageFormat::Png,
         };

@@ -14,6 +14,7 @@ kition-pdf-annot = { workspace = true }
 kition-pdf-cos = { workspace = true }
 kition-pdf-content = { workspace = true }
 kition-pdf-fonts = { workspace = true }
+kition-pdf-forms = { workspace = true }
 kition-pdf-model = { workspace = true }
 thiserror = { workspace = true }
 # Display order of right-to-left lines in added text; already in the tree via the interface.
@@ -23,6 +24,5 @@ unicode-bidi = "0.3"
 # The kition-resources faces the tests draw with (`KITION_RESOURCES_DIR`).
 kition-pdf-fonts = { workspace = true, features = ["testing"] }
 hayro-syntax = { workspace = true }
-# The fidelity scorecard (`tests/fidelity.rs`): fills a form field, writes its report.
-kition-pdf-forms = { workspace = true }
+# The report the fidelity scorecard writes (`tests/fidelity.rs`).
 serde_json = { workspace = true }

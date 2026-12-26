@@ -8,6 +8,7 @@ use kition_pdf_content::Matrix;
 use kition_pdf_cos::{Dict, Document, ObjRef, Object};
 
 use crate::interp::{Mode, Scope, process};
+use crate::leftovers::Gone;
 use crate::{RedactError, Report, annots_of, page_streams};
 
 /// The categories of the Remove Hidden Information panel that Kition PDF handles.
@@ -136,7 +137,8 @@ fn hidden_layers(doc: &Document) -> Vec<ObjRef> {
 }
 
 /// Glyphs of hidden text, or content of hidden layers, on every page (`write` = remove them).
-fn content_pass(doc: &mut Document, text: bool, layers: bool, write: bool) -> Result<usize, RedactError> {
+/// `gone`: what pages no longer use then.
+fn content_pass(doc: &mut Document, text: bool, layers: bool, write: bool, gone: &mut Gone) -> Result<usize, RedactError> {
     let off = if layers { hidden_layers(doc) } else { Vec::new() };
     if !text && off.is_empty() {
         return Ok(0);
@@ -161,6 +163,7 @@ fn content_pass(doc: &mut Document, text: bool, layers: bool, write: bool) -> Re
         }
         scope.hidden_layers = off.clone();
         let out = process(doc, &mut scope, &data, &resources, Matrix::IDENTITY);
+        gone.merge(std::mem::take(&mut scope.gone));
         let blocks = scope.layer_blocks;
         total += out.residue + blocks + report.glyphs;
         if !write {
@@ -216,10 +219,10 @@ pub fn scan(doc: &Document) -> Vec<(Hidden, usize)> {
                 Hidden::Attachments => sub(doc, &names, b"EmbeddedFiles").map_or(0, |t| name_tree_len(doc, &t, 0)) + count_sub(b"FileAttachment"),
                 Hidden::Comments => annots.iter().filter(|a| is_comment(a.name(b"Subtype").unwrap_or(b""))).count(),
                 Hidden::FormFields => kition_pdf_forms::fields(doc).len(),
-                Hidden::HiddenText => content_pass(&mut doc2, true, false, false).unwrap_or(0),
+                Hidden::HiddenText => content_pass(&mut doc2, true, false, false, &mut Gone::default()).unwrap_or(0),
                 Hidden::HiddenLayers => {
                     let off = hidden_layers(doc).len();
-                    if off == 0 { 0 } else { off + content_pass(&mut doc2, false, true, false).unwrap_or(0) }
+                    if off == 0 { 0 } else { off + content_pass(&mut doc2, false, true, false, &mut Gone::default()).unwrap_or(0) }
                 }
                 Hidden::Bookmarks => sub(doc, &cat, b"Outlines").map_or(0, |o| outline_len(doc, o.get(b"First"), 0)),
                 Hidden::LinksActionsScripts => {
@@ -243,17 +246,17 @@ pub fn remove_hidden(doc: &mut Document, which: &[Hidden]) -> Result<Vec<(Hidden
     let count = |h: Hidden| counts.iter().find(|c| c.0 == h).map_or(0, |c| c.1);
     let (root, _) = catalog(doc).ok_or(RedactError::NothingToApply)?;
     let mut done = Vec::new();
+    // What pages no longer show leaves the file, also where resources or tags still name it.
+    let mut gone = Gone::default();
     // Content first (it needs the layers and the form still in place).
     let (text, layers) = (which.contains(&Hidden::HiddenText), which.contains(&Hidden::HiddenLayers));
     if (text && count(Hidden::HiddenText) > 0) || (layers && count(Hidden::HiddenLayers) > 0) {
-        content_pass(doc, text, layers, true)?;
+        content_pass(doc, text, layers, true, &mut gone)?;
     }
     if which.contains(&Hidden::FormFields) && count(Hidden::FormFields) > 0 {
-        // Fields without appearances get one first, so their values stay visible.
         for f in kition_pdf_forms::fields(doc) {
-            if f.widgets.iter().any(|w| !doc.get(w.obj).as_dict().is_some_and(|d| d.contains(b"AP"))) {
-                kition_pdf_forms::redraw_field(doc, &f.name)?;
-            }
+            gone.annotation(f.obj);
+            f.widgets.iter().for_each(|w| gone.annotation(w.obj));
         }
         let n = kition_pdf_model::pages(doc).len();
         kition_pdf_edit::flatten(doc, &(0..n).collect::<Vec<_>>(), false, true)?;
@@ -287,6 +290,7 @@ pub fn remove_hidden(doc: &mut Document, which: &[Hidden]) -> Result<Vec<(Hidden
             let d = doc.get(r).as_dict().cloned().unwrap_or_default();
             let parent_gone = d.get(b"Parent").and_then(Object::as_ref).is_some_and(|x| removed.contains(&x));
             if removed.contains(&r) || (d.name(b"Subtype") == Some(b"Popup") && parent_gone) {
+                gone.annotation(r);
                 continue;
             }
             if which.contains(&Hidden::LinksActionsScripts) && (d.contains(b"AA") || (d.name(b"Subtype") == Some(b"Widget") && d.contains(b"A"))) {
@@ -382,6 +386,7 @@ pub fn remove_hidden(doc: &mut Document, which: &[Hidden]) -> Result<Vec<(Hidden
     if done.is_empty() {
         return Err(RedactError::NothingToApply);
     }
+    gone.take_out(doc);
     doc.require_full_save();
     Ok(done)
 }
