@@ -56,6 +56,7 @@ function holdCommands() {
       else super.postMessage(message, ...rest)
     }
   }
+  window.heldCommands = () => held.length
   window.letCommandsCome = () => {
     holding = false
     note('the commands come')
@@ -169,6 +170,9 @@ try {
     const commandButtons = () => inFrame(() => document.querySelectorAll('[data-testid^="pdf-cmd-comment"]').length)
     const tabEvents = async () => (await inFrame(() => window.tabEvents)).slice(-40).join('; ')
     const chosen = kitZh.getByTestId('ribbon-tab-comment')
+    const asked = await until(async () => (await inFrame(() => window.heldCommands())) > 0)
+    const first = await kitZh.getByTestId('ribbon-tab-home').getAttribute('aria-selected')
+    await step('(setup) the Home tab is chosen, and the commands are asked for and not known', asked && first === 'true', `asked ${asked}, Home aria-selected ${first}`, zh)
     await chosen.click()
     await zh.waitForTimeout(500)
     const selected = await chosen.getAttribute('aria-selected')

@@ -91,9 +91,18 @@ try {
       await frame.waitForFunction(() => document.querySelector('[data-testid="pdf-status"]')?.textContent === 'Page 300 of 300')
       await frame.waitForFunction(() => document.querySelector('[data-testid="pdf-thumb-299"] canvas')?.width > 1)
       result.checks.push('keyboard End navigates to and paints the last page')
+      // The last page's own picture: which way it lies, and whether the page's blue mark is on it.
+      const last = () => frame.evaluate(() => {
+        const canvas = document.querySelector('[data-testid="pdf-thumb-299"] canvas')
+        const [, green, blue] = canvas.getContext('2d').getImageData(canvas.width >> 1, canvas.height >> 1, 1, 1).data
+        return { landscape: canvas.width > canvas.height, painted: blue > green + 40 }
+      })
+      assert.deepEqual(await last(), { landscape: false, painted: true })
       const before = await frame.evaluate(() => window.thumbnailProbe.calls.length)
       await page.evaluate(() => window.devHost.connection().ai.run([{ command: 'page.rotate', params: { pages: [300], degrees: 90 } }], false, { origin: 'system' }))
       await frame.waitForFunction(count => window.thumbnailProbe.calls.length > count, before)
+      await frame.waitForFunction(() => { const canvas = document.querySelector('[data-testid="pdf-thumb-299"] canvas'); return canvas?.width > canvas?.height && canvas.height > 1 })
+      assert.deepEqual(await last(), { landscape: true, painted: true })
       result.checks.push('an edit of a page in view renders its thumbnail again')
       await frame.evaluate(() => { window.thumbnailProbe.fail = true })
       await kit.getByTestId('pdf-thumbs').evaluate(element => { element.scrollTop = 80 * 240 })

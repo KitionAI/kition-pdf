@@ -159,7 +159,7 @@ try {
           }
         }
       }
-      await selectionLifecycle({ page, frame, kit, canvas, result, manifest, dpr, upload, place, point, drag, verify, settle, snap, none })
+      await selectionLifecycle({ browser: options.browser, page, frame, kit, canvas, result, manifest, dpr, upload, place, point, drag, verify, settle, snap, none })
       assert.deepEqual(result.pageErrors, [])
       result.status = 'passed'
     } catch (error) {

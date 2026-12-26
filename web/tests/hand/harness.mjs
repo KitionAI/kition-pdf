@@ -55,7 +55,8 @@ export async function openHand(script, which, { query = 'locale=en-US', autosave
     try {
       await body()
     } catch (error) {
-      await step(`${name}: ran to the end`, false, error instanceof Error ? error.message.split('\n').slice(0, 4).join(' / ') : String(error))
+      // The picture is of the tab the part was in: the newest one.
+      await step(`${name}: ran to the end`, false, error instanceof Error ? error.message.split('\n').slice(0, 4).join(' / ') : String(error), page.context().pages().at(-1))
     }
   }
   const finish = async () => {

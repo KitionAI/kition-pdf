@@ -206,8 +206,20 @@ try {
     const text = copied?.text ?? ''
     await step('Cmd+C with a button holding the keyboard copies the selection', copied?.prevented === true && text.includes('1.1 A quiet display'), JSON.stringify(text.slice(0, 60)))
     await step('Select All took every page', text.includes(`${PAGES}.40 A quiet`) && text.includes('Page 1 heading'), `${text.length} characters`)
+    /** Whether Cmd+C was left to what has the keyboard: the pages gave nothing to the clipboard. */
+    const leftAlone = async () => {
+      await frame().evaluate(() => { window.__handCopied = null })
+      await page.keyboard.press(`${mod}+c`)
+      await page.waitForTimeout(300)
+      return (await frame().evaluate(() => window.__handCopied))?.prevented !== true
+    }
+    await kit.getByTestId('pdf-page-field').click()
+    const kept = (await kit.getByTestId('pdf-selection-highlight').count()) > 0
+    await step('Cmd+C in a field is the field\'s, also while text of the pages is selected', kept && (await leftAlone()), kept ? '' : 'the selection was gone')
+    await press('Escape')
     await press('Escape')
     await step('Escape clears the selection', (await kit.getByTestId('pdf-selection-highlight').count()) === 0)
+    await step('Cmd+C with nothing selected copies nothing', await leftAlone())
   })
 
   await part('edit while finding', async () => {

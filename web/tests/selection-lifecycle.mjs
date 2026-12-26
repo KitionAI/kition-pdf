@@ -20,7 +20,7 @@ export const lifecycleNames = [
 ]
 
 export async function selectionLifecycle(harness) {
-  const { page, frame, kit, canvas, result, manifest, upload, place, point, drag, verify, settle, snap, none } = harness
+  const { browser, page, frame, kit, canvas, result, manifest, upload, place, point, drag, verify, settle, snap, none } = harness
   const full = { ...selectionCases(manifest.pages[0])[0], page: 1 }
   const partial = { ...selectionCases(manifest.pages[0])[2], page: 1 }
   const run = async (index, task) => { result.checks[index].status = 'running'; await task(); result.checks[index].status = 'passed' }
@@ -40,6 +40,8 @@ export async function selectionLifecycle(harness) {
         return { available: true, matches: await Promise.race([navigator.clipboard.readText(), unanswered]) === expectedText }
       } catch { return { available: false } }
     }, expected)
+    // Chromium was given the leave to read: no answer there is a failure.
+    if (browser === 'chromium') assert.equal(actual.available, true, 'The clipboard of Chromium gave no answer')
     if (actual.available) assert.equal(actual.matches, true, 'Native clipboard differs from selected plain text')
     return { action, status: actual.available ? 'passed' : 'untested', ...(actual.available ? {} : { reason: 'Browser clipboard read unavailable or permission denied' }) }
   }
