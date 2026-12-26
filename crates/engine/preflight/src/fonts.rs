@@ -331,17 +331,45 @@ fn named(font: &Font, face: &StandIn) -> Vec<Named> {
     out
 }
 
-/// The text each code of `names` is read as: what the document's own map says, else what the glyph's
-/// name does.
-fn read_as(doc: &Document, font: &Font, names: &[Named]) -> Vec<(u8, Option<String>)> {
-    let told = font.dict.contains(b"ToUnicode").then(|| Metrics::from_dict(doc, &font.dict));
+/// The character map of `font`: empty for a font without one, `None` for one that cannot be read.
+fn own_map(doc: &Document, font: &Font) -> Option<Vec<u8>> {
+    let Some(map) = font.dict.get(b"ToUnicode") else { return Some(Vec::new()) };
+    match &*doc.read_value(map).ok()? {
+        Object::Null => Some(Vec::new()),
+        Object::Stream(map) => map.decoded_strict().ok(),
+        _ => None,
+    }
+}
+
+/// What says how the text of a font is read once its program is in the file.
+enum Map {
+    /// What the document has: a map, or the names of the glyphs.
+    AsItIs,
+    /// This map: the one the document has, with the characters added that it does not name.
+    With(Vec<u8>),
+}
+
+/// The map `font` needs to be read as before with the glyphs `names`. `None` when that is not known (its
+/// own map cannot be read, or the name of a glyph says nothing): the font stays as it is.
+fn map_for(doc: &Document, font: &Font, symbolic: bool, names: &[Named]) -> Option<Map> {
+    // A reader finds a character by the name of its glyph. A name made up here tells it nothing, and
+    // those of a font of signs mean what they mean by the name of the font, which is another now.
+    if !symbolic && names.iter().all(|named| named.was.is_none()) {
+        return Some(Map::AsItIs);
+    }
+    let own = own_map(doc, font)?;
+    let told = Metrics::from_dict(doc, &font.dict);
     let signs = font.dict.name(b"BaseFont").and_then(Signs::named);
-    let text = |named: &Named| {
-        let told = told.as_ref().and_then(|told| told.mapped_text_of(u32::from(named.code))).filter(|text| !text.is_empty());
+    let mut lacking: Vec<(u8, char)> = Vec::new();
+    for named in names.iter().filter(|named| told.mapped_text_of(u32::from(named.code)).is_none()) {
         let name = named.was.as_ref().unwrap_or(&named.glyph.name);
-        told.map(|text| text.into_owned()).or_else(|| signs.map_or_else(|| glyph_unicode(name), |signs| signs.glyph_unicode(name)).map(String::from))
-    };
-    names.iter().map(|named| (named.code, text(named))).collect()
+        match signs.map_or_else(|| glyph_unicode(name), |signs| signs.glyph_unicode(name)) {
+            Some(c) => lacking.push((named.code, c)),
+            None if named.was.is_some() => return None,
+            None => {}
+        }
+    }
+    Some(if lacking.is_empty() { Map::AsItIs } else { Map::With(with_characters(&own, &lacking)) })
 }
 
 /// The fonts of `found` the document can hold, with what stands in for each: every character the
@@ -354,11 +382,7 @@ fn fitting(doc: &Document, found: BTreeMap<Place, Font>, stand_in: impl Fn(&[u8]
         .into_iter()
         .map(|(place, font)| {
             let face = stand_in(&bytes(&written_out(doc, &Object::Dict(font.dict.clone()), DEPTH)));
-            let face = face.filter(|face| whole(&font, face)).filter(|face| {
-                let names = named(&font, face);
-                let read = read_as(doc, &font, &names);
-                names.iter().zip(&read).all(|(named, (_, text))| named.was.is_none() || text.is_some())
-            });
+            let face = face.filter(|face| whole(&font, face)).filter(|face| map_for(doc, &font, face.symbolic, &named(&font, face)).is_some());
             (place, font, face)
         })
         .collect()
@@ -435,9 +459,7 @@ fn referring(o: &Object, fonts: &HashMap<Vec<u8>, ObjRef>) -> Option<Object> {
 fn with_program(doc: &mut Document, font: &Font, face: StandIn) -> Dict {
     let program_names = named(font, &face);
     let own_names = program_names.iter().any(|named| named.was.is_some());
-    // A reader finds a character by the name of its glyph. A name made up here tells it nothing, and
-    // those of a font of signs mean what they mean by the name of the font, which is another now.
-    let texts = if own_names || face.symbolic { read_as(doc, font, &program_names) } else { Vec::new() };
+    let map = map_for(doc, font, face.symbolic, &program_names);
     let mut glyphs: Vec<ProgramGlyph> = Vec::new();
     let mut names: Vec<(u8, String)> = Vec::new();
     let mut widths = [0.0; 256];
@@ -497,8 +519,8 @@ fn with_program(doc: &mut Document, font: &Font, face: StandIn) -> Dict {
         encoding.set(b"Differences".to_vec(), Object::Array(differences));
         dict.set(b"Encoding".to_vec(), Object::Dict(encoding));
     }
-    if !texts.is_empty() {
-        let map = Object::Stream(Stream::flate(Dict::new(), &to_unicode(&texts)));
+    if let Some(Map::With(map)) = map {
+        let map = Object::Stream(Stream::flate(Dict::new(), &map));
         dict.set(b"ToUnicode".to_vec(), Object::Ref(doc.add(map)));
     }
     let (first, last) = (names.first().map_or(0, |(code, _)| *code), names.last().map_or(0, |(code, _)| *code));
@@ -510,26 +532,32 @@ fn with_program(doc: &mut Document, font: &Font, face: StandIn) -> Dict {
     dict
 }
 
-/// The character map (ISO 32000-2, 9.10.3) that says what each code is read as.
-fn to_unicode(texts: &[(u8, Option<String>)]) -> Vec<u8> {
-    let mut out = String::from(
-        "/CIDInit /ProcSet findresource begin\n12 dict begin\nbegincmap\n\
-         /CIDSystemInfo << /Registry (Adobe) /Ordering (UCS) /Supplement 0 >> def\n\
-         /CMapName /Adobe-Identity-UCS def\n/CMapType 2 def\n1 begincodespacerange\n<00> <FF>\nendcodespacerange\n",
-    );
-    let lines: Vec<String> = texts
+/// The character map (ISO 32000-2, 9.10.3) `own` with the characters `lacking` in it too, all else as
+/// it is; one with those alone where `own` is empty.
+fn with_characters(own: &[u8], lacking: &[(u8, char)]) -> Vec<u8> {
+    let lines: Vec<String> = lacking
         .iter()
-        .filter_map(|(code, text)| {
-            let units: String = text.as_ref()?.encode_utf16().map(|unit| format!("{unit:04X}")).collect();
-            Some(format!("<{code:02X}> <{units}>\n"))
+        .map(|(code, c)| {
+            let units: String = c.encode_utf16(&mut [0; 2]).iter().map(|unit| format!("{unit:04X}")).collect();
+            format!("<{code:02X}> <{units}>\n")
         })
         .collect();
     // At most 100 in a block.
-    for block in lines.chunks(100) {
-        out.push_str(&format!("{} beginbfchar\n{}endbfchar\n", block.len(), block.concat()));
+    let named: String = lines.chunks(100).map(|block| format!("{} beginbfchar\n{}endbfchar\n", block.len(), block.concat())).collect();
+    if own.is_empty() {
+        let out = format!(
+            "/CIDInit /ProcSet findresource begin\n12 dict begin\nbegincmap\n\
+             /CIDSystemInfo << /Registry (Adobe) /Ordering (UCS) /Supplement 0 >> def\n\
+             /CMapName /Adobe-Identity-UCS def\n/CMapType 2 def\n1 begincodespacerange\n<00> <FF>\nendcodespacerange\n{named}\
+             endcmap\nCMapName currentdict /CMap defineresource pop\nend\nend\n"
+        );
+        return out.into_bytes();
     }
-    out.push_str("endcmap\nCMapName currentdict /CMap defineresource pop\nend\nend\n");
-    out.into_bytes()
+    // Before what the map names itself, wherever that ends.
+    let ranges = b"endcodespacerange";
+    let at = own.windows(ranges.len()).rposition(|w| w == ranges).map_or(0, |at| at + ranges.len());
+    let (head, rest) = own.split_at(at);
+    [head, b"\n", named.as_bytes(), rest].concat()
 }
 
 /// The six letters before the name of a font that holds some of a face's glyphs, from its contents

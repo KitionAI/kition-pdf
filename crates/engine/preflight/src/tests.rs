@@ -430,6 +430,57 @@ fn a_sign_with_two_advances_is_written_in_and_read_as_before() {
     }
 }
 
+/// What the document says a sign is stays, also where that is not what the font's own encoding says;
+/// only what it does not say is added. A map that cannot be read is not replaced: the font stays, and
+/// is named.
+#[test]
+fn a_map_the_document_has_for_signs_is_kept() {
+    use kition_pdf_fonts::{ProgramGlyph, StandIn, pdf::Metrics};
+    let doc = |map: &str| {
+        build(
+            &[
+                "<< /Type /Catalog /Pages 2 0 R >>",
+                "<< /Type /Pages /Kids [3 0 R] /Count 1 /MediaBox [0 0 200 200] >>",
+                "<< /Type /Page /Parent 2 0 R /Contents [4 0 R] /Resources << /Font << /F1 5 0 R >> >> >>",
+                "<< /Length 25 >>\nstream\nBT /F1 12 Tf (ab) Tj ET  \nendstream",
+                "<< /Type /Font /Subtype /Type1 /BaseFont /Symbol /FirstChar 97 /LastChar 98 /Widths [600 600] /ToUnicode 6 0 R >>",
+                map,
+            ],
+            "",
+        )
+    };
+    let glyph = |code: u8, name: &str| (code, ProgramGlyph { name: name.into(), width: 600.0, outline: Vec::new() });
+    let face =
+        |_: &[u8]| Some(StandIn { name: "Boxes".into(), symbolic: true, glyphs: vec![glyph(97, "alpha"), glyph(98, "beta")], ..StandIn::default() });
+    let font = |doc: &Document| doc.get(ObjRef::new(5, 0)).as_dict().unwrap().clone();
+    let stream = |data: &str| format!("<< /Length {} >>\nstream\n{data}\nendstream", data.len());
+
+    // It names both: the same object says so afterwards.
+    let mut whole = doc(&stream("1 begincodespacerange <00> <FF> endcodespacerange 1 beginbfrange <61> <62> <0058> endbfrange"));
+    assert_eq!(embed_fonts(&mut whole, face).unwrap(), 1);
+    assert_eq!(font(&whole).reference(b"ToUnicode"), Some(ObjRef::new(6, 0)));
+    assert_eq!(Metrics::from_dict(&whole, &font(&whole)).decode(b"ab"), "XY");
+
+    // It names one: every byte of it is there, and the other sign with it.
+    let own = ["1 begincodespacerange <00> <FF> endcodespacerange", " 1 beginbfchar <61> <00580059> endbfchar % kept"];
+    let mut part = doc(&stream(&own.concat()));
+    assert_eq!(embed_fonts(&mut part, face).unwrap(), 1);
+    let map = part.resolve(font(&part).get(b"ToUnicode").unwrap());
+    let kition_pdf_cos::Object::Stream(map) = &*map else { panic!("no map") };
+    let map = String::from_utf8(map.decoded().unwrap()).unwrap();
+    assert!(map.starts_with(own[0]) && map.ends_with(own[1]), "{map}");
+    assert_eq!(Metrics::from_dict(&part, &font(&part)).decode(b"ab"), "XYβ");
+
+    // It cannot be read: its object, or its data.
+    for map in ["<< /Length 2 /Key <48ZZ> >>\nstream\nhi\nendstream", "<< /Length 2 /Filter /FlateDecode >>\nstream\nhi\nendstream", "/Identity-H"] {
+        let mut unread = doc(map);
+        let before = font(&unread);
+        assert_eq!(embed_fonts(&mut unread, face).unwrap(), 0, "{map}");
+        assert_eq!(font(&unread), before, "{map}");
+        assert!(verify(&unread, Level::A2b).iter().any(|issue| issue.message == "The font Symbol isn't embedded"), "{map}");
+    }
+}
+
 #[test]
 fn embedded_files_differ_between_parts() {
     let doc = build(
