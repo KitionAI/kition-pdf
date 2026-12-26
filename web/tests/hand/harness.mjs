@@ -33,12 +33,13 @@ export async function openHand(script, which, { query = 'locale=en-US', autosave
   let shots = 0
   page.on('pageerror', (error) => errors.push(error.message))
   const evidence = new URL('../../test-results/hand/', import.meta.url).pathname
-  const step = async (name, ok, detail = '') => {
+  /** Prints a step's result; one that fails keeps a picture of `shown`, the page it looked at. */
+  const step = async (name, ok, detail = '', shown = page) => {
     if (!ok) {
       failures += 1
       mkdirSync(evidence, { recursive: true })
       shots += 1
-      await page.screenshot({ path: `${evidence}${script}-${which}-${shots}.png` }).catch(() => undefined)
+      await shown.screenshot({ path: `${evidence}${script}-${which}-${shots}.png` }).catch(() => undefined)
     }
     console.log(`${ok ? 'PASS' : 'FAIL'} ${name}${detail ? ` - ${detail}` : ''}`)
   }

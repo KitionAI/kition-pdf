@@ -163,7 +163,7 @@ try {
     const undo = kitZh.getByTestId('pdf-undo')
     await until(async () => ((await undo.getAttribute('aria-label')) ?? '').includes('填写'), 60)
     const label = (await undo.getAttribute('aria-label')) ?? ''
-    await step('the Undo of a fill names the field in Chinese', label.includes('填写“City”') && !label.includes('Fill in'), label)
+    await step('the Undo of a fill names the field in Chinese', label.includes('填写“City”') && !label.includes('Fill in'), label, zh)
     await zh.close()
   })
 } catch (error) {

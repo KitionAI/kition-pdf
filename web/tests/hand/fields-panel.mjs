@@ -5,7 +5,8 @@
 // value an undo takes back shows in its box. The parameters dialog names its fields as people
 // do, takes pages as 3 and 2-4 and starts on the current page; a value it cannot use is refused at
 // its field, and a command that fails keeps the dialog and what was typed, the error under the
-// field it names. In Chinese the Comments tab and the dialog's fields are Chinese.
+// field it names. In Chinese the Comments tab and the dialog's fields are Chinese; a click on that
+// tab chooses it while its commands are still on their way, and they come into it by themselves.
 // Real pointer and keys; a drop-down's option is picked with selectOption (a native list's popup is
 // the browser's own). Prints PASS or FAIL per step.
 import { COUNTRIES, PAGES, SIZES, handPdf } from './fixture.mjs'
@@ -20,6 +21,47 @@ const value = async (name) => (await fields()).find((item) => item.name === name
 /** The first line of page `n`'s text: its heading says which page it was. */
 const heading = async (n) => /Page (\d+) heading/.exec(JSON.stringify(await ask('text.extract', { pages: [n] })))?.[1] ?? null
 const dialog = () => kit.getByTestId('pdf-params-dialog')
+
+/**
+ * Runs in the editor's frame before it loads. The pages and their number come with the answer to
+ * the open; the list of commands is asked for after it, and the engine answers one request at a
+ * time (after waiting for fonts, if any are on their way): on a busy machine a tab can be chosen
+ * well before its commands are known. Here the list always comes late, when the test calls
+ * `letCommandsCome()`. `tabEvents` keeps what the pointer and the focus did and how the tabs
+ * changed, each with its time, for a step that fails.
+ */
+function holdCommands() {
+  const events = []
+  window.tabEvents = events
+  const note = (what) => events.push(`${Math.round(performance.now())} ms ${what}`)
+  const named = (node) => (node instanceof Element ? node.closest('[data-testid]')?.getAttribute('data-testid') ?? node.tagName : 'the window')
+  for (const type of ['pointerdown', 'pointerup', 'pointercancel', 'click', 'focusin']) window.addEventListener(type, (event) => note(`${type} on ${named(event.target)}`), true)
+  const holdsTabs = (node) => node instanceof Element && (node.matches('.kui-ribbon-tab') || node.querySelector('.kui-ribbon-tab') !== null)
+  new MutationObserver((changes) => {
+    for (const { type, target, attributeName, addedNodes, removedNodes } of changes) {
+      if (type === 'attributes') {
+        if (target.matches('.kui-ribbon-tab')) note(`${named(target)} ${attributeName}=${target.getAttribute(attributeName)}`)
+        continue
+      }
+      for (const node of removedNodes) if (holdsTabs(node)) note(`tabs taken off: ${named(node)}`)
+      for (const node of addedNodes) if (holdsTabs(node)) note(`tabs drawn: ${named(node)}`)
+    }
+  }).observe(document, { subtree: true, childList: true, attributes: true, attributeFilter: ['aria-selected', 'hidden'] })
+  const held = []
+  let holding = true
+  const OriginalWorker = window.Worker
+  window.Worker = class extends OriginalWorker {
+    postMessage(message, ...rest) {
+      if (holding && message?.request?.method === 'commands') held.push(() => super.postMessage(message, ...rest))
+      else super.postMessage(message, ...rest)
+    }
+  }
+  window.letCommandsCome = () => {
+    holding = false
+    note('the commands come')
+    for (const send of held.splice(0)) send()
+  }
+}
 
 try {
   await openFixture()
@@ -116,24 +158,35 @@ try {
   await part('Chinese labels', async () => {
     // The same file in Chinese, in a second tab of the same browser.
     const zh = await page.context().newPage()
+    await zh.addInitScript(holdCommands)
     await zh.goto(page.url().replace(/\?.*$/, '?locale=zh-CN'))
     await zh.waitForFunction(() => document.getElementById('status')?.textContent?.includes(' open in '), null, { timeout: 90_000 })
     await zh.setInputFiles('#file', { name: FILE, mimeType: 'application/pdf', buffer: handPdf() })
     await zh.waitForFunction((name) => document.getElementById('status')?.textContent?.includes(`${name} open in`), FILE, { timeout: 90_000 })
     const kitZh = zh.frameLocator('#kit')
     await kitZh.getByTestId('pdf-status').waitFor({ timeout: 30_000 })
-    await kitZh.getByTestId('ribbon-tab-comment').click()
+    const inFrame = (read) => zh.frames().find((frame) => frame !== zh.mainFrame()).evaluate(read)
+    const commandButtons = () => inFrame(() => document.querySelectorAll('[data-testid^="pdf-cmd-comment"]').length)
+    const tabEvents = async () => (await inFrame(() => window.tabEvents)).slice(-40).join('; ')
+    const chosen = kitZh.getByTestId('ribbon-tab-comment')
+    await chosen.click()
     await zh.waitForTimeout(500)
+    const selected = await chosen.getAttribute('aria-selected')
+    const early = await commandButtons()
+    await step('a click chooses the Comments tab before the commands are known', selected === 'true' && early === 0, selected === 'true' && early === 0 ? '' : `aria-selected ${selected}, ${early} commands; ${await tabEvents()}`, zh)
+    await inFrame(() => window.letCommandsCome())
+    const filled = await until(async () => (await commandButtons()) > 0)
+    await step('the commands come into the chosen tab by themselves', filled, filled ? '' : await tabEvents(), zh)
     const english = ['List comments', 'New Comment', 'Resolve a comment', "Set a comment's review state", 'Mark a comment with a checkmark', 'Lock a comment', 'Reply to a comment', 'Edit a comment', 'Delete a comment', 'Preview image signature layers']
-    const shown = await zh.frames().find((frame) => frame !== zh.mainFrame()).evaluate(() => [...document.querySelectorAll('[data-testid^="pdf-cmd-comment"]')].map((button) => `${button.getAttribute('aria-label') ?? ''} ${button.getAttribute('title') ?? ''} ${button.textContent ?? ''}`))
-    await step('the Comments tab\'s commands are Chinese', shown.length > 0 && !shown.some((text) => english.some((title) => text.includes(title))), JSON.stringify(shown.slice(0, 12)))
+    const shown = await inFrame(() => [...document.querySelectorAll('[data-testid^="pdf-cmd-comment"]')].map((button) => `${button.getAttribute('aria-label') ?? ''} ${button.getAttribute('title') ?? ''} ${button.textContent ?? ''}`))
+    await step('the Comments tab\'s commands are Chinese', shown.length > 0 && !shown.some((text) => english.some((title) => text.includes(title))), JSON.stringify(shown.slice(0, 12)), zh)
     await kitZh.getByTestId('ribbon-tab-home').click()
     // The parameters dialog of a sticky note is under the Comment group's More (Sticky Note is the note tool).
     await kitZh.getByTestId('pdf-comment-more').click()
     await kitZh.getByTestId('pdf-note-dialog').click()
     await kitZh.getByTestId('pdf-params-dialog').waitFor({ timeout: 10_000 })
     const labels = (await kitZh.getByTestId('pdf-params-dialog').locator('label').allTextContents()).map((text) => text.replace(/\s*\*$/, '').trim())
-    await step('the dialog\'s fields are named in Chinese, not by their parameters', labels.includes('位置') && labels.includes('内容') && labels.includes('页面') && !labels.some((text) => /^(at|body|page|type)$/.test(text)), JSON.stringify(labels))
+    await step('the dialog\'s fields are named in Chinese, not by their parameters', labels.includes('位置') && labels.includes('内容') && labels.includes('页面') && !labels.some((text) => /^(at|body|page|type)$/.test(text)), JSON.stringify(labels), zh)
     await zh.close()
   })
 } catch (error) {
