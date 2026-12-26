@@ -127,6 +127,9 @@ pub struct Document {
     /// The handler and `/Encrypt` object number that saves use, when encryption changed.
     out_security: Option<Arc<kition_pdf_crypt::SecurityHandler>>,
     out_encrypt_num: Option<u32>,
+    /// A rebuilt file has an object stream whose members could not all be listed: this object, and
+    /// why. A number the file seems not to have may be one of them ([`Document::load`]).
+    unlisted: Option<Box<CosError>>,
 }
 
 /// Same-source reuse is only constructed by a document that already owns its authenticated
@@ -151,6 +154,12 @@ impl ObjectReader {
 
     pub(crate) fn get(&mut self, reference: ObjRef) -> Arc<Object> {
         self.try_get(reference).unwrap_or_else(|_| Arc::new(Object::Null))
+    }
+
+    /// [`Document::read`] with this reader's caches.
+    pub(crate) fn read(&mut self, reference: ObjRef) -> Result<Arc<Object>, CosError> {
+        let read = self.try_get(reference);
+        self.document.lost_or_missing(reference, read)
     }
 
     pub(crate) fn try_get(&mut self, reference: ObjRef) -> Result<Arc<Object>, CosError> {
@@ -241,6 +250,7 @@ impl Document {
             full_save: false,
             out_security: None,
             out_encrypt_num: None,
+            unlisted: None,
         };
         let mut pages = Dict::new();
         pages.set(b"Type".to_vec(), Object::name("Pages"));
@@ -338,6 +348,7 @@ impl Document {
             full_save: false,
             out_security: None,
             out_encrypt_num: None,
+            unlisted: None,
         };
         let mut log = Vec::new();
         if headerless {
@@ -645,6 +656,65 @@ impl Document {
         }
     }
 
+    /// Object `r` for a caller that copies it or puts something in its place, which would lose
+    /// what the file holds if a failed read passed for nothing, as it does in [`Document::get`]:
+    /// null when the file has no such object, and [`CosError::UnreadableObject`] when it has one
+    /// that could not be read.
+    pub fn read(&self, r: ObjRef) -> Result<Arc<Object>, CosError> {
+        self.lost_or_missing(r, self.try_get(r.num))
+    }
+
+    /// [`Document::read`] of a value: a reference is followed, anything else is itself.
+    pub fn read_value(&self, o: &Object) -> Result<Arc<Object>, CosError> {
+        match o {
+            Object::Ref(r) => self.read(*r),
+            other => Ok(Arc::new(other.clone())),
+        }
+    }
+
+    /// The dictionary under `key` of `d`, for an edit that writes it anew with something changed:
+    /// empty when there is none, and the error of one that could not be read ([`Document::read`]).
+    pub fn read_dict(&self, d: &Dict, key: &[u8]) -> Result<Dict, CosError> {
+        let value = d.get(key).map(|v| self.read_value(v)).transpose()?;
+        Ok(value.and_then(|v| v.as_dict().cloned()).unwrap_or_default())
+    }
+
+    /// [`Document::read_dict`] for an array.
+    pub fn read_array(&self, d: &Dict, key: &[u8]) -> Result<Vec<Object>, CosError> {
+        let value = d.get(key).map(|v| self.read_value(v)).transpose()?;
+        Ok(value.and_then(|v| v.as_array().cloned()).unwrap_or_default())
+    }
+
+    /// What reading `r` came to, with a missing object told from one that could not be read. A
+    /// reference with a generation the file does not have is one to nothing (ISO 32000-2
+    /// §7.3.10), whatever is stored under its number.
+    pub(crate) fn lost_or_missing(&self, r: ObjRef, read: Result<Arc<Object>, CosError>) -> Result<Arc<Object>, CosError> {
+        match read {
+            Ok(o) => Ok(o),
+            Err(CosError::MissingObject(_)) => Ok(Arc::new(Object::Null)),
+            Err(e @ CosError::UnreadableObject { .. }) => Err(e),
+            Err(_) if !self.has_generation(r) => Ok(Arc::new(Object::Null)),
+            Err(e) => Err(CosError::UnreadableObject { num: r.num, why: e.to_string() }),
+        }
+    }
+
+    /// The file has object `r.num` with the generation `r` asks for: in its index, or in a header
+    /// anywhere in it (an index may state another generation than the object's own header).
+    fn has_generation(&self, r: ObjRef) -> bool {
+        if self.generation(r.num) == r.generation {
+            return true;
+        }
+        let header = format!("{} {} obj", r.num, r.generation);
+        let (data, mut from) = (&self.data, 0);
+        while let Some(at) = find(data, header.as_bytes(), from, data.len()) {
+            if at == 0 || data.get(at - 1).is_some_and(|b| !b.is_ascii_digit()) {
+                return true;
+            }
+            from = at + 1;
+        }
+        false
+    }
+
     /// Resolve and return a dictionary (a stream's dictionary counts).
     pub fn dict(&self, o: &Object) -> Option<Dict> {
         self.resolve(o).as_dict().cloned()
@@ -729,7 +799,8 @@ impl Document {
             return Err(CosError::Syntax { offset: 0, detail: "reference cycle while loading".into() });
         }
         match self.entries.get(&num) {
-            None | Some(XrefEntry::Free { .. }) => Ok(Object::Null),
+            None => self.unlisted.as_deref().map_or(Ok(Object::Null), |e| Err(e.clone())),
+            Some(XrefEntry::Free { .. }) => Ok(Object::Null),
             Some(XrefEntry::InFile { offset, .. }) => {
                 let resolve = |r: ObjRef| {
                     if let Some(known) = LENGTHS.with(|m| m.borrow().get(&r.num).copied()) {
@@ -751,14 +822,12 @@ impl Document {
                 };
                 // Offsets relative to a shifted header, or simply wrong: try both fixes.
                 let found = at(off).or_else(|| if self.header_offset == 0 { None } else { at(off.saturating_add(self.header_offset)) });
-                match found {
-                    Some(o) => Ok(o),
-                    None => match self.scan_for(num) {
-                        Ok((id, o)) => Ok(self.decrypted(id, o)),
-                        // An object the file holds and nothing here can read is not a missing one.
-                        Err(CosError::MissingObject(num)) => Err(unread.into_inner().unwrap_or(CosError::MissingObject(num))),
-                        Err(e) => Err(e),
-                    },
+                match (found, unread.into_inner()) {
+                    (Some(o), _) => Ok(o),
+                    // The object is where the file says, and nothing here can read it: that is the
+                    // answer, not a missing object, nor an older revision found by the scan.
+                    (None, Some(e)) => Err(e),
+                    (None, None) => self.scan_for(num).map(|(id, o)| self.decrypted(id, o)),
                 }
             }
             Some(XrefEntry::InStream { stream, index }) => {
@@ -780,23 +849,40 @@ impl Document {
             return Ok(s.clone());
         }
         let Object::Stream(s) = &*self.try_get(num)? else { return Err(CosError::MissingObject(num)) };
-        let n = s.dict.int(b"N").unwrap_or(0).clamp(0, 1_000_000) as usize;
-        let first = s.dict.int(b"First").unwrap_or(0).max(0) as usize;
+        // Without the two numbers nothing in the stream can be found: it is damaged, not empty.
+        let damaged = |what: &str| CosError::Syntax { offset: 0, detail: format!("object stream {num} {what}") };
+        let count = |key: &[u8]| s.dict.get(key).and_then(|v| self.resolve(v).as_int()).and_then(|n| usize::try_from(n).ok());
+        let n = count(b"N").ok_or_else(|| damaged("does not say how many objects it holds (/N)"))?;
+        let first = count(b"First").ok_or_else(|| damaged("does not say where its objects begin (/First)"))?;
         let data = s.decoded_within(self.stream_limit)?;
         let mut lx = Lexer::new(&data, 0);
-        let mut index = Vec::with_capacity(n);
-        for _ in 0..n {
+        let mut index = Vec::new();
+        for _ in 0..n.min(1_000_000) {
             let (Some(Object::Int(onum)), Some(Object::Int(off))) = (lx.object().ok(), lx.object().ok()) else { break };
-            index.push((onum.max(0) as u32, first + off.max(0) as usize));
+            // The index reaches past /First: read by it, an object would be read out of the index.
+            if lx.pos > first {
+                return Err(damaged("has an index that runs into its objects"));
+            }
+            let (Ok(onum), Ok(off)) = (u32::try_from(onum), usize::try_from(off)) else { break };
+            index.push((onum, first.saturating_add(off)));
         }
-        let stm = Arc::new(ObjStm { index_cut: index.len() < n, index, data: Arc::new(data) });
+        // Between a complete index and the objects there is nothing, or members /N does not count.
+        let mut more = false;
+        if index.len() == n {
+            lx.skip_ws();
+            more = lx.pos < first;
+            if more && (!matches!((lx.object(), lx.object()), (Ok(Object::Int(_)), Ok(Object::Int(_)))) || lx.pos > first) {
+                return Err(damaged("does not begin its objects where it says (/First)"));
+            }
+        }
+        let stm = Arc::new(ObjStm { index_cut: more || index.len() < n, index, data: Arc::new(data) });
         self.objstms.lock().map_err(|_| CosError::Poisoned)?.insert(num, stm.clone());
         Ok(stm)
     }
 
-    /// Last-resort lookup: scan the file for `num G obj`. [`CosError::MissingObject`] when the
-    /// file has no such header; the reader's own error when it has one and what follows it could
-    /// not be read.
+    /// Last-resort lookup: scan the file for `num G obj`. The newest one is the object, readable
+    /// or not: an older revision does not stand in for it. [`CosError::MissingObject`] when the
+    /// file has no such header.
     fn scan_for(&self, num: u32) -> Result<(ObjRef, Object), CosError> {
         let needle = format!("{num} ");
         let data = &self.data;
@@ -808,13 +894,20 @@ impl Document {
                 continue;
             }
             match parse_indirect_shared(data, p, &|_| None) {
-                // Keep the last (newest) definition.
                 Ok((id, o)) if id.num == num => found = Ok((id, o)),
-                Err(e) if found.is_err() && heads_object(data, p, num) => found = Err(e),
+                Err(e) if heads_object(data, p, num) => found = Err(e),
                 _ => {}
             }
         }
         found
+    }
+
+    /// Object `num`, which could not be read, says that it is an object stream.
+    fn heads_object_stream(&self, num: u32) -> bool {
+        let Some(XrefEntry::InFile { offset, .. }) = self.entries.get(&num) else { return false };
+        let from = usize::try_from(*offset).unwrap_or(usize::MAX);
+        let end = find(&self.data, b"endobj", from, from.saturating_add(1024)).unwrap_or(from.saturating_add(1024));
+        find(&self.data, b"/ObjStm", from, end).is_some()
     }
 
     // ── editing ─────────────────────────────────────────────────────────────────────────────
@@ -862,7 +955,7 @@ impl Document {
 
     /// Edit a dictionary (or stream dictionary) object in place.
     pub fn update_dict(&mut self, r: ObjRef, f: impl FnOnce(&mut Dict)) -> Result<(), CosError> {
-        let mut obj = (*self.get(r)).clone();
+        let mut obj = (*self.read(r)?).clone();
         let d = obj.as_dict_mut().ok_or(CosError::NotADictionary(r))?;
         f(d);
         self.set(r, obj);
@@ -1208,7 +1301,7 @@ impl Document {
         let data = self.data.clone();
         let mut entries: BTreeMap<u32, XrefEntry> = BTreeMap::new();
         let mut i = 0;
-        let mut objstms = Vec::new();
+        let mut headers = Vec::new();
         while i < data.len() {
             // Object headers start at a line start (or after whitespace).
             let at_start = i == 0 || is_whitespace(data[i - 1]) || data[i - 1] == b'>';
@@ -1222,7 +1315,7 @@ impl Document {
                     let generation = std::str::from_utf8(g).ok().and_then(|s| s.parse::<u16>().ok()).unwrap_or(0);
                     if let Some(num) = num {
                         entries.insert(num, XrefEntry::InFile { offset: i as u64, generation });
-                        objstms.push(num);
+                        headers.push(num);
                     }
                     i = lx.pos;
                     continue;
@@ -1235,30 +1328,45 @@ impl Document {
         }
         self.entries = Arc::new(entries.clone());
         self.cache.lock().map_err(|_| CosError::Poisoned)?.clear();
-        // Objects inside object streams.
-        for num in objstms {
-            if let Ok(o) = self.try_get(num)
-                && let Object::Stream(s) = &*o
-                && s.dict.name(b"Type") == Some(b"ObjStm")
-                && let Ok(stm) = self.objstm(num)
-            {
-                for (idx, (inner, _)) in stm.index.iter().enumerate() {
-                    entries.entry(*inner).or_insert(XrefEntry::InStream { stream: num, index: idx as u32 });
+        // Objects inside object streams. One that cannot be listed may hold any object the file
+        // refers to and has no header for.
+        let mut unlisted = None;
+        for num in headers {
+            let members = match self.try_get(num) {
+                Ok(o) if o.as_dict().is_some_and(|d| d.name(b"Type") == Some(b"ObjStm")) => self.objstm(num),
+                Err(e) if self.heads_object_stream(num) => Err(e),
+                _ => continue,
+            };
+            match members {
+                Ok(stm) => {
+                    for (idx, (inner, _)) in stm.index.iter().enumerate() {
+                        entries.entry(*inner).or_insert(XrefEntry::InStream { stream: num, index: idx as u32 });
+                    }
+                    if stm.index_cut {
+                        unlisted = Some((num, "its index ends before its objects do".to_string()));
+                    }
                 }
+                Err(e) => unlisted = Some((num, e.to_string())),
             }
         }
         self.entries = Arc::new(entries);
+        self.unlisted = unlisted.map(|(num, why)| Box::new(CosError::UnreadableObject { num, why }));
         self.cache.lock().map_err(|_| CosError::Poisoned)?.clear();
         // Trailer: the last `trailer` dictionary with a usable /Root, else the catalog itself.
         let mut trailer = None;
+        let mut unread = None;
         let mut from = 0;
         while let Some(p) = find(&data, b"trailer", from, data.len()) {
             from = p + 7;
             let mut lx = Lexer::new(&data, from);
             if let Ok(Object::Dict(d)) = lx.object()
-                && d.reference(b"Root").is_some_and(|r| matches!(self.try_get(r.num).as_deref(), Ok(Object::Dict(_))))
+                && let Some(root) = d.reference(b"Root")
             {
-                trailer = Some(d);
+                match self.read(root) {
+                    Ok(o) if matches!(*o, Object::Dict(_)) => trailer = Some(d),
+                    Ok(_) => {}
+                    Err(e) => unread = Some(e),
+                }
             }
         }
         let trailer = match trailer {
@@ -1269,7 +1377,9 @@ impl Document {
                     .keys()
                     .copied()
                     .find(|n| matches!(self.try_get(*n).as_deref(), Ok(Object::Dict(d)) if d.name(b"Type") == Some(b"Catalog")));
-                let Some(c) = catalog else { return Err(CosError::Syntax { offset: 0, detail: "no document catalog found".into() }) };
+                let Some(c) = catalog else {
+                    return Err(unread.unwrap_or_else(|| CosError::Syntax { offset: 0, detail: "no document catalog found".into() }));
+                };
                 let mut t = Dict::new();
                 t.set(b"Root".to_vec(), Object::Ref(ObjRef::new(c, self.generation(c))));
                 t

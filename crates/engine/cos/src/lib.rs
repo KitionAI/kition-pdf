@@ -27,7 +27,8 @@ pub use kition_pdf_crypt::{Algorithm, Auth, Method as CryptMethod, NewEncryption
 pub use object::{Dict, MAX_DECODED, Name, ObjRef, Object, PdfString, Stream};
 pub use parser::{Lexer, parse_indirect};
 pub use writer::{
-    OLD_DOC_ID_KEY, PRIVATE_COMMENT_KEYS, SaveOptions, check_write_capability, generated_file_id, pdf_date, serialize, write_full, write_incremental,
+    OLD_DOC_ID_KEY, PRIVATE_COMMENT_KEYS, SaveOptions, check_rewrite_keeps_objects, check_write_capability, generated_file_id, pdf_date, serialize,
+    write_full, write_incremental,
 };
 
 #[derive(Debug, thiserror::Error, Clone, PartialEq)]
@@ -39,8 +40,8 @@ pub enum CosError {
     #[error("object {0} is missing")]
     MissingObject(u32),
     /// The file holds the object, and what it holds could not be read: writing the whole file
-    /// again would leave it out.
-    #[error("object {num} is in the file but could not be read ({why}), and writing the whole file again would lose it")]
+    /// again, copying it or replacing it would leave it out.
+    #[error("object {num} is in the file but could not be read ({why}); what it holds would be lost")]
     UnreadableObject { num: u32, why: String },
     #[error("object {0} is not a dictionary")]
     NotADictionary(ObjRef),

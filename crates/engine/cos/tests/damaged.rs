@@ -4,7 +4,7 @@
 
 use std::sync::Arc;
 
-use kition_pdf_cos::{CosError, Dict, Document, ObjRef, Object, SaveOptions, write_full, write_incremental};
+use kition_pdf_cos::{CosError, Dict, Document, ObjRef, Object, SaveOptions, check_rewrite_keeps_objects, write_full, write_incremental};
 
 /// A file with the objects given, a classic cross-reference table and what the trailer says.
 fn file(objects: &[(u32, &str)], trailer: &str) -> Vec<u8> {
@@ -108,6 +108,13 @@ fn an_object_in_a_stream_that_cannot_be_read_is_not_lost_either() {
     for (what, dict, data) in [
         ("a filter no one knows", "/N 1 /First 4 /Filter /Nonesuch", "4 0 << /Token (kept) >>"),
         ("an index cut short", "/N 2 /First 4", "9 0 << /Token (kept) >>"),
+        ("no /N", "/First 4", "4 0 << /Token (kept) >>"),
+        ("an /N that is no count", "/N -1 /First 4", "4 0 << /Token (kept) >>"),
+        ("an /N that leaves a member out", "/N 1 /First 8", "9 0 4 2 1 << /Token (kept) >>"),
+        ("no /First", "/N 1", "4 0 << /Token (kept) >>"),
+        ("a /First inside the index", "/N 1 /First 2", "4 0 << /Token (kept) >>"),
+        ("a /First past the start of the objects", "/N 1 /First 16", "4 0 << /Token (kept) /Other 5 >>"),
+        ("a /First past the end", "/N 1 /First 400", "4 0 << /Token (kept) >>"),
         ("an object that reads wrong", "/N 1 /First 4", "4 0 << /Token (kept) /Key <48ZZ> >>"),
     ] {
         let doc = edited(&open(file_with_object_stream(dict, data)));
@@ -118,6 +125,88 @@ fn an_object_in_a_stream_that_cannot_be_read_is_not_lost_either() {
     // The stream lists other objects only: the file has no object 4, and nothing is lost.
     let doc = edited(&open(file_with_object_stream("/N 1 /First 4", "9 0 << /Token (kept) >>")));
     assert!(write_full(&doc, &options).is_ok());
+    // More members promised than there are: the ones the index lists are read as before.
+    let doc = edited(&open(file_with_object_stream("/N 2 /First 4", "4 0 << /Token (kept) >>")));
+    assert!(write_full(&doc, &options).unwrap().windows(6).any(|w| w == b"(kept)"));
+}
+
+#[test]
+fn a_rebuilt_file_says_which_object_stream_it_could_not_list() {
+    let options = SaveOptions { object_streams: false, ..SaveOptions::default() };
+    let member = "4 0 << /Token (kept) >>";
+    // Its members are found again, and a reference to nothing (90) is one still.
+    let doc = open(without_index(file_with_object_stream("/N 1 /First 4", member)));
+    assert!(doc.revisions().is_empty(), "the file was rebuilt");
+    assert!(write_full(&edited(&doc), &options).unwrap().windows(6).any(|w| w == b"(kept)"));
+    // Nothing says that object 4 was in a stream that cannot be listed: the stream is named.
+    let mut cut = file_with_object_stream("/N 1 /First 4", member);
+    cut.truncate(cut.windows(6).position(|w| w == b"(kept)").unwrap());
+    for (what, bytes) in [("no /N", without_index(file_with_object_stream("/First 4", member))), ("a file cut short in it", cut)] {
+        let doc = open(bytes);
+        assert!(doc.revisions().is_empty(), "{what}");
+        let refused = write_full(&edited(&doc), &options).unwrap_err();
+        assert!(matches!(refused, CosError::UnreadableObject { num: 3, .. }), "{what}: {refused:?}");
+    }
+}
+
+/// `bytes`, a file [`file`] made, saved again with a new object 4: its row says it is `shift` bytes
+/// after where it is.
+fn with_newer(bytes: &[u8], body: &str, shift: usize) -> Vec<u8> {
+    let prev = open(bytes.to_vec()).revisions().last().unwrap().xref_offset;
+    let mut out = bytes.to_vec();
+    let at = out.len() + shift;
+    out.extend(format!("4 0 obj\n{body}\nendobj\n").bytes());
+    let xref = out.len();
+    let trailer = format!("trailer\n<< /Root 1 0 R /Size 5 /Prev {prev} >>\nstartxref\n{xref}\n%%EOF\n");
+    out.extend(format!("xref\n4 1\n{at:010} 00000 n \n{trailer}").bytes());
+    out
+}
+
+#[test]
+fn an_older_revision_does_not_stand_in_for_an_object_that_cannot_be_read() {
+    let old = file(&[CATALOG, PAGES, (4, "<< /Token (old) >>")], "/Size 5");
+    for shift in [0, 4] {
+        // Readable, the newer object is the object, also where the index is off by some bytes.
+        let doc = open(with_newer(&old, "<< /Token (new) >>", shift));
+        assert!(
+            write_full(&edited(&doc), &SaveOptions { object_streams: false, ..SaveOptions::default() }).unwrap().windows(5).any(|w| w == b"(new)")
+        );
+        let bytes = with_newer(&old, "<< /Token (new) /Key <48ZZ> >>", shift);
+        for (what, bytes) in [("as it is", bytes.clone()), ("rebuilt", without_index(bytes))] {
+            let doc = open(bytes);
+            assert!(matches!(doc.read(ObjRef::new(4, 0)), Err(CosError::UnreadableObject { num: 4, .. })), "{what}, {shift}");
+            let refused = write_full(&edited(&doc), &SaveOptions::default()).unwrap_err();
+            assert!(matches!(refused, CosError::UnreadableObject { num: 4, .. }), "{what}, {shift}: {refused:?}");
+        }
+    }
+}
+
+#[test]
+fn a_reference_with_a_generation_the_file_does_not_have_is_one_to_nothing() {
+    // Object 4 has generation 1 and cannot be read. The catalog asks for generation 0 of it.
+    let text = String::from_utf8(without_index(file(&[CATALOG, PAGES, UNREADABLE], "/Size 5"))).unwrap().replace("4 0 obj", "4 1 obj");
+    let doc = open(text.clone().into_bytes());
+    assert!(matches!(*doc.read(ObjRef::new(4, 0)).unwrap(), Object::Null));
+    let saved = open(write_full(&edited(&doc), &SaveOptions::default()).unwrap());
+    let root = saved.get(saved.root().unwrap());
+    assert!(matches!(root.as_dict().unwrap().get(b"Extension"), None | Some(Object::Null)));
+    // Asked for the generation it has, it is an object that would be lost.
+    let doc = open(text.replace("4 0 R", "4 1 R").into_bytes());
+    let refused = write_full(&edited(&doc), &SaveOptions::default()).unwrap_err();
+    assert!(matches!(refused, CosError::UnreadableObject { num: 4, .. }), "{refused:?}");
+}
+
+#[test]
+fn whether_a_rewrite_keeps_every_object_is_known_before_the_edit() {
+    let unreadable = file(&[CATALOG, PAGES, UNREADABLE], "/Size 5");
+    // The file's own bytes stay when it is edited: nothing to say.
+    assert_eq!(check_rewrite_keeps_objects(&open(unreadable.clone())), Ok(()));
+    let refused = check_rewrite_keeps_objects(&open(without_index(unreadable))).unwrap_err();
+    assert!(matches!(refused, CosError::UnreadableObject { num: 4, .. }), "{refused:?}");
+    assert_eq!(check_rewrite_keeps_objects(&open(without_index(file(&[CATALOG, PAGES, READABLE], "/Size 5")))), Ok(()));
+    // One nothing refers to is not written, and not missed.
+    let unused = file(&[CATALOG, PAGES, READABLE, (6, "<< /Key <48ZZ> >>")], "/Size 7");
+    assert_eq!(check_rewrite_keeps_objects(&open(without_index(unused))), Ok(()));
 }
 
 /// Three new objects in `doc`, saved and opened again: none has a number the file uses, and the

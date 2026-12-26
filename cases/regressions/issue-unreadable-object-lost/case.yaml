@@ -19,6 +19,10 @@ steps:
   - cargo-test: { package: kition-pdf-cos, test: damaged, filter: a_full_rewrite_refuses_to_lose_an_object_it_cannot_read }
   - cargo-test: { package: kition-pdf-cos, test: damaged, filter: a_rebuilt_file_is_not_saved_without_the_object_that_could_not_be_read }
   - cargo-test: { package: kition-pdf-cos, test: damaged, filter: an_object_in_a_stream_that_cannot_be_read_is_not_lost_either }
+  - cargo-test: { package: kition-pdf-cos, test: damaged, filter: a_rebuilt_file_says_which_object_stream_it_could_not_list }
+  - cargo-test: { package: kition-pdf-cos, test: damaged, filter: an_older_revision_does_not_stand_in_for_an_object_that_cannot_be_read }
+  - cargo-test: { package: kition-pdf-cos, test: damaged, filter: a_reference_with_a_generation_the_file_does_not_have_is_one_to_nothing }
+  - cargo-test: { package: kition-pdf-cos, test: damaged, filter: whether_a_rewrite_keeps_every_object_is_known_before_the_edit }
   - cargo-test: { package: kition-pdf-engine, test: damaged_files, filter: an_edit_that_would_lose_an_unreadable_object_is_refused_with_its_number }
 expected:
   - actual: out:exit

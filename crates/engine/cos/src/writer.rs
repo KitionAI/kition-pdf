@@ -287,34 +287,7 @@ pub fn write_full(doc: &Document, opts: &SaveOptions) -> Result<Vec<u8>, CosErro
     let mut reader = doc.object_reader();
     stamp_info(&mut reader.document, opts);
     let trailer_in = reader.document.trailer().clone();
-    // Breadth-first walk from the trailer, assigning new numbers in visit order.
-    let mut map: HashMap<ObjRef, u32> = HashMap::new();
-    // Record the type while traversing so classifying packed objects needs no second parse.
-    let mut order: Vec<(ObjRef, bool)> = Vec::new();
-    let mut queue: VecDeque<ObjRef> = VecDeque::new();
-    let visit_refs = |o: &Object, queue: &mut VecDeque<ObjRef>| collect_refs(o, &mut |r| queue.push_back(r));
-    for key in [&b"Root"[..], b"Info", b"Encrypt"] {
-        if let Some(r) = trailer_in.reference(key) {
-            queue.push_back(r);
-        }
-    }
-    while let Some(r) = queue.pop_front() {
-        if map.contains_key(&r) {
-            continue;
-        }
-        let o = match reader.try_get(r) {
-            Ok(o) => o,
-            Err(CosError::MissingObject(_)) => continue, // the file has no such object: dangling
-            Err(_) if opts.leave_out_unreadable => continue,
-            Err(e) => return Err(CosError::UnreadableObject { num: r.num, why: e.to_string() }),
-        };
-        if matches!(*o, Object::Null) {
-            continue; // dangling reference: written as null by renumbering below
-        }
-        map.insert(r, output_number(order.len())?);
-        order.push((r, matches!(*o, Object::Stream(_))));
-        visit_refs(&o, &mut queue);
-    }
+    let Reachable { map, order } = reachable(&mut reader, opts.leave_out_unreadable)?;
     let version = reader.document.version().chars().take(3).collect::<String>();
     let version = if opts.object_streams && version.as_str() < "1.5" { "1.5".to_string() } else { version };
     let mut out = Vec::new();
@@ -400,6 +373,48 @@ pub fn write_full(doc: &Document, opts: &SaveOptions) -> Result<Vec<u8>, CosErro
     // kept as a document's working bytes for as long as it's open: drop the unused capacity.
     out.shrink_to_fit();
     Ok(out)
+}
+
+/// The objects a full rewrite writes, with their new numbers.
+struct Reachable {
+    map: HashMap<ObjRef, u32>,
+    /// In the order they are numbered, and whether each is a stream: classifying the packed ones
+    /// needs no second parse.
+    order: Vec<(ObjRef, bool)>,
+}
+
+/// Breadth-first walk from the trailer, assigning new numbers in visit order. An object that could
+/// not be read stops it ([`CosError::UnreadableObject`]), unless it is to be left out.
+fn reachable(reader: &mut ObjectReader, leave_out_unreadable: bool) -> Result<Reachable, CosError> {
+    let mut map: HashMap<ObjRef, u32> = HashMap::new();
+    let mut order: Vec<(ObjRef, bool)> = Vec::new();
+    let mut queue: VecDeque<ObjRef> = [&b"Root"[..], b"Info", b"Encrypt"].iter().filter_map(|key| reader.document.trailer().reference(key)).collect();
+    while let Some(r) = queue.pop_front() {
+        if map.contains_key(&r) {
+            continue;
+        }
+        let o = match reader.read(r) {
+            Err(CosError::UnreadableObject { .. }) if leave_out_unreadable => continue,
+            read => read?,
+        };
+        if matches!(*o, Object::Null) {
+            continue; // dangling reference: written as null by renumbering
+        }
+        map.insert(r, output_number(order.len())?);
+        order.push((r, matches!(*o, Object::Stream(_))));
+        collect_refs(&o, &mut |r| queue.push_back(r));
+    }
+    Ok(Reachable { map, order })
+}
+
+/// Whether a save can keep every object of a document that can only be saved by a full rewrite
+/// (one whose index had to be rebuilt): the error names the object that could not be read, which
+/// every save would refuse to lose. Any other document is answered without looking at it.
+pub fn check_rewrite_keeps_objects(doc: &Document) -> Result<(), CosError> {
+    if !requires_full_rewrite(doc) {
+        return Ok(());
+    }
+    reachable(&mut doc.object_reader(), false).map(drop)
 }
 
 /// Object `r` read again for writing. The traversal read it once and only kept its number, so
