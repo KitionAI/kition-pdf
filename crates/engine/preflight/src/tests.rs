@@ -113,6 +113,141 @@ fn a_font_written_in_the_resources_is_checked_too() {
     assert_eq!(fonts(page("BT /PCHelv2 12 Tf (Hi) Tj ET", "")), Vec::<String>::new(), "drawn with neither");
 }
 
+/// A file begins with its version and a comment of binary bytes (ISO 19005-2 §6.1.2). One without
+/// the comment is written anew by a conversion, for a save that appends would keep its first lines.
+#[test]
+fn the_first_lines_of_a_file_are_those_of_pdfa() {
+    let header = |doc: &Document| -> Vec<(String, bool)> {
+        verify(doc, Level::A2b).into_iter().filter(|issue| issue.clause == "6.1.2").map(|issue| (issue.message, issue.fixable)).collect()
+    };
+    let lacks = |fixable| vec![("The file's first line isn't followed by a comment of binary bytes".to_owned(), fixable)];
+    let plain =
+        ["<< /Type /Catalog /Pages 2 0 R >>", "<< /Type /Pages /Kids [3 0 R] /Count 1 /MediaBox [0 0 200 200] >>", "<< /Type /Page /Parent 2 0 R >>"];
+    let mut doc = build(&plain, "");
+    assert_eq!((header(&doc), rewrites_file(&doc)), (lacks(true), true));
+    let report = convert(&mut doc, Level::A2b).unwrap();
+    assert!(report.remaining.is_empty(), "{:#?}", report.remaining);
+    let bytes = kition_pdf_cos::write_incremental(&doc, &Default::default()).unwrap();
+    let back = Document::open(std::sync::Arc::new(bytes)).unwrap();
+    assert_eq!((header(&back), rewrites_file(&back)), (Vec::new(), false));
+
+    // A signed file keeps its bytes, and what they lack is said.
+    let signed = [plain[0], plain[1], plain[2], "<< /Type /Sig /ByteRange [0 1 2 3] /Contents <00> >>"];
+    let mut doc = build(&signed, "");
+    assert_eq!((header(&doc), rewrites_file(&doc)), (lacks(false), false));
+    convert(&mut doc, Level::A2b).unwrap();
+    assert!(!doc.full_save_required());
+}
+
+/// What draws the text of a font that is missing, for the tests: a box half an em wide for each of
+/// `codes`.
+fn boxes(codes: &'static [u8]) -> impl Fn(&[u8]) -> Option<kition_pdf_fonts::StandIn> {
+    use kition_pdf_fonts::{ProgramGlyph, Segment, StandIn};
+    let glyph = |code: &u8| {
+        let outline = vec![Segment::Move([50.0, 0.0]), Segment::Line([450.0, 0.0]), Segment::Line([450.0, 700.0]), Segment::Line([50.0, 700.0])];
+        (*code, ProgramGlyph { name: char::from(*code).to_string(), width: 500.0, outline })
+    };
+    move |_| Some(StandIn { name: "Boxes".into(), glyphs: codes.iter().map(glyph).collect(), ..StandIn::default() })
+}
+
+/// A page with "Hi" in a Helvetica written into its resources, and a text box whose appearance has
+/// "Hi" in the same one.
+fn two_uses() -> Document {
+    build(
+        &[
+            "<< /Type /Catalog /Pages 2 0 R >>",
+            "<< /Type /Pages /Kids [3 0 R] /Count 1 /MediaBox [0 0 200 200] >>",
+            "<< /Type /Page /Parent 2 0 R /Contents [4 0 R] /Resources << /Font << /PCHelv << /Type /Font /Subtype /Type1 /BaseFont /Helvetica >> >> >> /Annots [5 0 R] >>",
+            "<< /Length 31 >>\nstream\nBT /PCHelv 12 Tf (Hi) Tj ET    \nendstream",
+            "<< /Type /Annot /Subtype /FreeText /Rect [10 10 30 30] /P 3 0 R /F 4 /AP << /N 6 0 R >> >>",
+            "<< /Type /XObject /Subtype /Form /BBox [0 0 20 20] /Resources << /Font << /Helv << /Type /Font /Subtype /Type1 /BaseFont /Helvetica >> >> >> /Length 28 >>\nstream\nBT /Helv 9 Tf (Hi) Tj ET    \nendstream",
+        ],
+        "",
+    )
+}
+
+/// The object the font `name` is in the resources of `holder`.
+fn font_object(doc: &Document, holder: &Dict, name: &[u8]) -> ObjRef {
+    let resources = doc.resolve(holder.get(b"Resources").unwrap());
+    let fonts = doc.resolve(resources.as_dict().unwrap().get(b"Font").unwrap());
+    match fonts.as_dict().unwrap().get(name) {
+        Some(Object::Ref(r)) => *r,
+        other => panic!("{other:?} is no reference"),
+    }
+}
+
+/// A font the file does not hold is written into it with what draws its text: once for every place
+/// that has the same one, with its glyphs, their advances, and a name that says it is not all of
+/// the face.
+#[test]
+fn a_missing_font_is_written_in_with_what_draws_its_text() {
+    let mut doc = two_uses();
+    assert_eq!(embed_fonts(&mut doc, boxes(b"Hi")).unwrap(), 1);
+    let page = kition_pdf_model::pages(&doc).remove(0).dict;
+    let font = font_object(&doc, &page, b"PCHelv");
+    let Object::Stream(appearance) = &*doc.get(ObjRef::new(6, 0)) else { panic!("the appearance") };
+    assert_eq!(font_object(&doc, &appearance.dict, b"Helv"), font, "one font for both");
+
+    let font = doc.get(font).as_dict().unwrap().clone();
+    let name = String::from_utf8(font.name(b"BaseFont").unwrap().to_vec()).unwrap();
+    let (tag, face) = name.split_once('+').unwrap();
+    assert_eq!((tag.len(), tag.bytes().all(|b| b.is_ascii_uppercase()), face), (6, true, "Boxes"));
+    assert_eq!(
+        (font.name(b"Subtype"), font.get(b"FirstChar"), font.get(b"LastChar")),
+        (Some(&b"Type1"[..]), Some(&Object::Int(72)), Some(&Object::Int(105)))
+    );
+    let widths = font.get(b"Widths").unwrap().as_array().unwrap();
+    let half = |at: usize| matches!(widths[at], Object::Real(w) if w == 500.0);
+    assert_eq!((widths.len(), half(0), half(33)), (34, true, true));
+    let descriptor = doc.resolve(font.get(b"FontDescriptor").unwrap());
+    let descriptor = descriptor.as_dict().unwrap();
+    assert_eq!(descriptor.name(b"FontName"), Some(name.as_bytes()));
+    let program = doc.resolve(descriptor.get(b"FontFile3").unwrap());
+    let Object::Stream(program) = &*program else { panic!("a program") };
+    assert_eq!(program.dict.name(b"Subtype"), Some(&b"Type1C"[..]));
+
+    let report = convert(&mut doc, Level::A2b).unwrap();
+    assert!(report.remaining.is_empty(), "{:#?}", report.remaining);
+    let bytes = kition_pdf_cos::write_full(&doc, &Default::default()).unwrap();
+    let back = Document::open(std::sync::Arc::new(bytes)).unwrap();
+    assert!(verify(&back, Level::A2b).is_empty(), "{:#?}", verify(&back, Level::A2b));
+}
+
+/// Text that uses a character nothing here draws keeps its font as it is, and the font is still
+/// named, as one that cannot be fixed.
+#[test]
+fn a_font_with_a_character_nothing_draws_stays_and_is_named() {
+    let mut doc = two_uses();
+    let said = |doc: &Document, codes: &'static [u8]| -> Vec<(String, bool)> {
+        let fonts = verify_with(doc, Level::A2b, boxes(codes)).into_iter().filter(|issue| issue.clause == FONT_CLAUSE);
+        fonts.map(|issue| (issue.message, issue.fixable)).collect()
+    };
+    let named = |fixable| vec![("The font Helvetica isn't embedded".to_owned(), fixable)];
+    assert_eq!((said(&doc, b"Hi"), said(&doc, b"H")), (named(true), named(false)));
+    assert_eq!(embed_fonts(&mut doc, boxes(b"H")).unwrap(), 0);
+    let left: Vec<String> = convert(&mut doc, Level::A2b).unwrap().remaining.into_iter().map(|issue| issue.message).collect();
+    assert_eq!(left, ["The font Helvetica isn't embedded"]);
+}
+
+/// A composite font reads its text by a character map and is left alone.
+#[test]
+fn a_composite_font_stays_and_is_named() {
+    let mut doc = build(
+        &[
+            "<< /Type /Catalog /Pages 2 0 R >>",
+            "<< /Type /Pages /Kids [3 0 R] /Count 1 /MediaBox [0 0 200 200] >>",
+            "<< /Type /Page /Parent 2 0 R /Contents [4 0 R] /Resources << /Font << /F1 5 0 R >> >> >>",
+            "<< /Length 32 >>\nstream\nBT /F1 12 Tf <4F60597D> Tj ET   \nendstream",
+            "<< /Type /Font /Subtype /Type0 /BaseFont /SimSun /Encoding /UniGB-UCS2-H /DescendantFonts [6 0 R] >>",
+            "<< /Type /Font /Subtype /CIDFontType2 /BaseFont /SimSun /CIDSystemInfo << /Registry (Adobe) /Ordering (GB1) /Supplement 2 >> >>",
+        ],
+        "",
+    );
+    assert_eq!(embed_fonts(&mut doc, boxes(b"O`Y}")).unwrap(), 0);
+    let left: Vec<String> = convert(&mut doc, Level::A2b).unwrap().remaining.into_iter().map(|issue| issue.message).collect();
+    assert_eq!(left, ["The font SimSun isn't embedded"]);
+}
+
 #[test]
 fn embedded_files_differ_between_parts() {
     let doc = build(

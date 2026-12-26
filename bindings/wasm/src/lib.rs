@@ -1188,7 +1188,7 @@ kition_kit::export_comment_members!(__kition_kit_export::WebDocument as "PdfDocu
 /// hidden information), and adding or removing security renumber every object, so the KDM state
 /// records them as a rebase, which drops the overlay entries collaborators write against the old
 /// base meanwhile (`kdm-model`'s `validate`). `pdfa.convert` rewrites only an encrypted file (it
-/// removes the encryption).
+/// removes the encryption) and one whose first lines are not those of PDF/A.
 const REWRITES_IN_FULL: &[&str] = &["redaction.apply", "file.removeHidden", "file.protect", "file.unprotect"];
 
 /// The lease scope of the whole document (Kition platform rule M21).
@@ -1274,7 +1274,7 @@ impl PdfDocument {
         let rewrites = match tool_name(command) {
             "edit_undo" => doc.history_rewrites(true, self.auto.session().undo_scope()),
             "edit_redo" => doc.history_rewrites(false, self.auto.session().undo_scope()),
-            "pdfa.convert" => doc.info.encrypted,
+            "pdfa.convert" => doc.info.encrypted || doc.pdfa_rewrites(),
             name => REWRITES_IN_FULL.contains(&name),
         };
         if rewrites { WHOLE_DOCUMENT.to_owned() } else { String::new() }

@@ -1957,7 +1957,9 @@ version = "0.2.2026122601"
 name = "kition-pdf-preflight"
 version = "0.2.2026122601"
 dependencies = [
+ "kition-pdf-content",
  "kition-pdf-cos",
+ "kition-pdf-fonts",
  "kition-pdf-model",
 ]
 

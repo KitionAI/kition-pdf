@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- `pdfa.convert` (Save as PDF/A) writes the fonts a file names and does not hold into it, such as Helvetica of added text, text boxes and form fields, so such a file becomes PDF/A. The page looks and reads as before. A composite font the file does not hold, and a font with a character the kit has no shape for, stay as they are and are named.
+- `pdfa.verify` names a file whose first line no comment of binary bytes follows, which PDF/A asks for, and `pdfa.convert` writes such a file anew. It was called compliant.
+
 ## 0.2.2026122601
 
 - A PDF opens without the kit's Chinese font, four megabytes the editor read and kept twice for every file, unless the file names a Chinese font it does not embed or somebody writes Chinese into it. A page drawn before the font came is drawn again.

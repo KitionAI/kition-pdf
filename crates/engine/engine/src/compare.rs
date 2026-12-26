@@ -19,7 +19,13 @@ pub fn colour(kind: Kind) -> crate::Rgb {
 impl crate::Document {
     /// Standards ▸ Verify PDF/A: the rules the document breaks for `level`.
     pub fn pdfa_verify(&self, level: kition_pdf_preflight::Level) -> Vec<kition_pdf_preflight::Issue> {
-        self.editor.as_ref().map(|e| kition_pdf_preflight::verify(&e.cos, level)).unwrap_or_default()
+        self.editor.as_ref().map(|e| kition_pdf_preflight::verify_with(&e.cos, level, kition_pdf_render::stand_in)).unwrap_or_default()
+    }
+
+    /// Whether Save as PDF/A writes the whole file anew, which other people's edits made meanwhile
+    /// do not merge with.
+    pub fn pdfa_rewrites(&self) -> bool {
+        self.editor.as_ref().is_some_and(|e| kition_pdf_preflight::rewrites_file(&e.cos))
     }
 
     /// The standards the document declares (Standards panel).

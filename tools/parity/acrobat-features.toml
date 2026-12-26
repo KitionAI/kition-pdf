@@ -7135,7 +7135,7 @@ status = "partial"
 commands = ["standards.pdfa"]
 tools = ["pdfa.verify"]
 evidence = ["crates/engine/preflight/src/tests.rs::verify_reports_what_breaks_pdfa", "crates/engine/preflight/src/tests.rs::convert_fixes_all_but_fonts", "crates/engine/preflight/src/tests.rs::verify_reports_an_output_intent_that_does_not_match_device_colour", "crates/engine/automation/tests/automation.rs::pdfa_through_tools"]
-notes = "PDF/A-2b/3b structural rules: identification, encryption, output intent (present, and RGB/CMYK to match DeviceRGB/DeviceCMYK use), fonts embedded, annotations, actions, images, embedded files. Not yet: content-stream operator checks, transparency details, PDF/A-1 and -4, a veraPDF comparison."
+notes = "PDF/A-2b/3b structural rules: identification, encryption, output intent (present, and RGB/CMYK to match DeviceRGB/DeviceCMYK use), fonts embedded, the file header, annotations, actions, images, embedded files. web/tests/pdfa.mjs has veraPDF agree on 2b. Not yet: content-stream operator checks, transparency details, PDF/A-1 and -4."
 
 [[feature]]
 id = "optimize.pdfa-convert"
@@ -7146,7 +7146,7 @@ status = "partial"
 commands = ["standards.pdfa"]
 tools = ["pdfa.convert"]
 evidence = ["crates/engine/preflight/src/tests.rs::convert_fixes_all_but_fonts", "crates/engine/preflight/src/tests.rs::convert_does_not_give_cmyk_documents_an_srgb_output_intent", "crates/engine/automation/tests/automation.rs::pdfa_through_tools"]
-notes = "Fixes XMP, output intent (generated sRGB ICC profile, only for documents without DeviceCMYK; CMYK documents need a user-chosen CMYK output intent, not yet offered), forbidden actions, annotation flags, interpolation, encryption, AFRelationship. Not yet: embedding fonts, converting device CMYK, flattening transparency for PDF/A-1."
+notes = "Fixes simple fonts that aren't embedded (written in from what draws their text), the file header, XMP, output intent (generated sRGB ICC profile, only for documents without DeviceCMYK; CMYK documents need a user-chosen CMYK output intent, not yet offered), forbidden actions, annotation flags, interpolation, encryption, AFRelationship. Not yet: embedding composite fonts, converting device CMYK, flattening transparency for PDF/A-1."
 
 [[feature]]
 id = "optimize.pdfa-accessible-levels"

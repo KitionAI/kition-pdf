@@ -68,7 +68,7 @@ pub(crate) fn strip_subset_prefix(name: &str) -> &str {
 use crate::util::hash128;
 use hayro_cmap::{BfString, CMap, CMapName, CharacterCollection};
 pub use outline::OutlineFontData;
-pub use standard_font::StandardFont;
+pub use standard_font::{StandIn, StandInGlyph, StandardFont};
 
 /// A glyph that can be drawn.
 pub enum Glyph<'a> {

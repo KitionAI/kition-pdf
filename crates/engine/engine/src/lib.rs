@@ -1254,8 +1254,8 @@ pub enum Edit {
     MarkDecorative {
         figure: u32,
     },
-    /// Standards ▸ Save as PDF/A: fix what can be fixed for `level` (metadata, output intent,
-    /// forbidden actions, annotation flags, …).
+    /// Standards ▸ Save as PDF/A: fix what can be fixed for `level` (fonts that aren't embedded,
+    /// metadata, output intent, forbidden actions, annotation flags, …).
     ConvertPdfA {
         level: kition_pdf_preflight::Level,
     },
@@ -1877,6 +1877,7 @@ fn run_edit(doc: &mut kition_pdf_cos::Document, edit: &Edit, cx: &mut EditCtx) -
             kition_pdf_edit::replace_line(doc, *page, *line, text)?;
         }
         Edit::ConvertPdfA { level } => {
+            kition_pdf_preflight::embed_fonts(doc, kition_pdf_render::stand_in).map_err(|e| EditError::Invalid(e.to_string()))?;
             kition_pdf_preflight::convert(doc, *level).map_err(|e| EditError::Invalid(e.to_string()))?;
         }
         Edit::AddOcrText { page, words } => {

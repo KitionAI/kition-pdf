@@ -1,0 +1,36 @@
+format: 1
+id: regressions/issue-pdfa-embeds-fonts
+feature: pdf.pdfa
+intent: >-
+  pdfa.convert could not make a file PDF/A once its text was drawn in Helvetica, Times, Courier or
+  another font the file names and does not hold: text this kit adds to a page, a text box, a form
+  field. It writes the font into the file, from the shapes the page is drawn with, so the page looks
+  and reads as before. A font whose text uses a character nothing here draws, and a composite font
+  that is not in the file, stay as they are and are named. veraPDF, a checker that is not this kit's,
+  agrees on every file of web/tests/pdfa.mjs: those that conform, and the one that cannot. It also
+  found a file called compliant whose first line no comment of binary bytes follows; such a file is
+  written anew.
+layer: gate
+dimension: compat
+source:
+  kind: issue
+  from: found while checking a user's test report of 2026-12-25
+  license: owned
+input: []
+steps:
+  - cargo-test: { package: kition-pdf-preflight, filter: written_in_with_what_draws_its_text }
+  - cargo-test: { package: kition-pdf-preflight, filter: a_font_with_a_character_nothing_draws_stays_and_is_named }
+  - cargo-test: { package: kition-pdf-preflight, filter: a_composite_font_stays_and_is_named }
+  - cargo-test: { package: kition-pdf-preflight, filter: the_first_lines_of_a_file_are_those_of_pdfa }
+  - cargo-test: { package: kition-pdf-fonts, filter: a_written_program_reads_back }
+  - cargo-test: { package: kition-pdf-render, filter: stand_in }
+  - cargo-test: { package: kition-pdf-engine, test: pdfa_fonts }
+  - cargo-test: { package: kition-pdf-kit, test: state_replies, filter: a_font_that_cannot_be_written_in_is_no_pdfa_after_a_conversion }
+  - exec:
+      cmd: [pnpm, --dir, web, run, test:pdfa]
+expected:
+  - actual: out:exec
+    compare: exit
+    value: 0
+timeout_s: 600
+since: "2026-12-26"

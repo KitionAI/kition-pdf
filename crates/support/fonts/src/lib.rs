@@ -14,6 +14,7 @@ mod kition_fonts;
 mod outlined;
 pub mod package;
 pub mod pdf;
+mod program;
 mod script;
 mod type3;
 pub use arabic::{ShapedCluster, arabic_glyph, arabic_has, shape_arabic};
@@ -26,6 +27,7 @@ pub use kition_fonts::{
 };
 pub use outlined::{HostFont, Outlined, needs_shaping};
 pub use package::fonts_from_package;
+pub use program::{ProgramGlyph, Segment, StandIn, bounds, type1c};
 pub use script::{
     GlyphError, GlyphOutline, MAX_SIGNATURE_CHARS, ScriptOutline, japanese_face_has, japanese_glyph, japanese_glyph_from, script_outline,
 };

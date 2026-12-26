@@ -540,7 +540,7 @@ Defaults the engine states in its schemas (other defaults are named in the param
 
 - `pdfa.verify` (reads): Standards ▸ Verify PDF/A compliance: the PDF/A-2b or 3b rules the document breaks (ISO 19005 clause, message, page, whether Save as PDF/A can fix it), plus what it declares.
   - `level` string, one of `2b` | `3b`, Default 2b.
-- `pdfa.convert` (writes): Standards ▸ Save as PDF/A: fix what can be fixed for PDF/A-2b or 3b (XMP identification and metadata, an sRGB output intent, forbidden actions and JavaScript, annotation print flags, image interpolation, encryption). Returns what was fixed and what remains (e.g. fonts that aren't embedded). Undoable; save the document to keep it.
+- `pdfa.convert` (writes): Standards ▸ Save as PDF/A: fix what can be fixed for PDF/A-2b or 3b (fonts that aren't embedded, XMP identification and metadata, an sRGB output intent, forbidden actions and JavaScript, annotation print flags, image interpolation, encryption). Returns what remains (e.g. a font whose characters the kit has no shapes for). Undoable; save the document to keep it.
   - `level` string, one of `2b` | `3b`
 - `action.list` (reads): Action Wizard: the built-in actions (name, description, steps) and every step an action can use (id, label, whether it takes a text argument). No parameters.
 - `ocr.recognize` (writes): Scan & OCR ▸ Recognize text: render pages, read the words in them and add them as invisible text over the page image, so scanned pages become searchable and selectable (a searchable image; the image is not changed). Pages that already have text are skipped unless skipTextPages is false. Returns each page's recognised text, word count or why it was skipped. Needs the OCR models (ocr.status). Undoable as one step.
