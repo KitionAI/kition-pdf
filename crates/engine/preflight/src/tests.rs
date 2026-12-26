@@ -252,27 +252,42 @@ fn a_composite_font_stays_and_is_named() {
 /// its own, or that names no font, draws with those of the page, and a graphics state sets a font.
 #[test]
 fn a_font_is_written_in_only_with_every_character_drawn_with_it() {
-    let page = |content: &str, form: &str| {
+    let page_with = |font: &str, subtype: &str, content: &str, form: &str| {
         let content = format!("<< /Length {} >>\nstream\n{content}\nendstream", content.len());
-        let form = format!("<< /Type /XObject /Subtype /Form /BBox [0 0 99 99] /Length {} >>\nstream\n{form}\nendstream", form.len());
+        let form = format!("<< /Type /XObject /Subtype {subtype} /BBox [0 0 99 99] /Length {} >>\nstream\n{form}\nendstream", form.len());
+        let page = format!(
+            "<< /Type /Page /Parent 2 0 R /Contents [4 0 R] /Resources << /Font << /F1 {font} >> /XObject << /Fm 6 0 R >> /ExtGState << /GS 7 0 R >> >> >>"
+        );
         build(
             &[
                 "<< /Type /Catalog /Pages 2 0 R >>",
                 "<< /Type /Pages /Kids [3 0 R] /Count 1 /MediaBox [0 0 200 200] >>",
-                "<< /Type /Page /Parent 2 0 R /Contents [4 0 R] /Resources << /Font << /F1 5 0 R >> /XObject << /Fm 6 0 R >> /ExtGState << /GS 7 0 R >> >> >>",
+                &page,
                 &content,
                 "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
                 &form,
                 "<< /Type /ExtGState /LW 1 >>",
+                "/Form",
             ],
             "",
         )
     };
+    let page = |content: &str, form: &str| page_with("5 0 R", "/Form", content, form);
     let written = |doc: &Document, codes: &'static [u8]| embed_fonts(&mut doc.clone(), boxes(codes)).unwrap();
     let named = page("BT /F1 12 Tf (Hi) Tj ET /Fm Do", "BT /F1 9 Tf (X) Tj ET");
     assert_eq!((written(&named, b"Hi"), written(&named, b"HXi")), (0, 1), "the form's own font name, the page's font");
     let lent = page("BT /F1 12 Tf (Hi) Tj ET /Fm Do", "BT (X) Tj ET");
     assert_eq!((written(&lent, b"Hi"), written(&lent, b"HXi")), (0, 1), "the font the page had set");
+    let referred = page_with("5 0 R", "8 0 R", "BT /F1 12 Tf (Hi) Tj ET /Fm Do", "BT /F1 9 Tf (X) Tj ET");
+    assert_eq!((written(&referred, b"Hi"), written(&referred, b"HXi")), (0, 1), "a form that says so in another object");
+
+    // A font written into the page's resources that only the form draws with is used all the same.
+    let inner = page_with("<< /Type /Font /Subtype /Type1 /BaseFont /Courier >>", "/Form", "/Fm Do", "BT /F1 9 Tf (X) Tj ET");
+    let named = |doc: &Document| verify(doc, Level::A2b).iter().any(|issue| issue.message == "The font Courier isn't embedded");
+    assert!(named(&inner));
+    let mut whole = inner.clone();
+    assert_eq!((written(&inner, b"Hi"), embed_fonts(&mut whole, boxes(b"HXi")).unwrap()), (1, 2), "object 5, which nothing uses, is the other");
+    assert!(!named(&whole));
 
     let state = build(
         &[
@@ -292,7 +307,7 @@ fn a_font_is_written_in_only_with_every_character_drawn_with_it() {
 /// A descriptor that names a program the file lacks, or something that is none, holds no font.
 #[test]
 fn a_font_program_that_is_not_there_is_missing() {
-    for program in ["9 0 R", "4 0 R", "7 0 R"] {
+    for program in ["9 0 R", "4 0 R", "7 0 R", "10 0 R"] {
         let descriptor = format!("<< /Type /FontDescriptor /FontName /Arial /Flags 32 /FontFile2 {program} >>");
         let doc = |font: &str, text: &str| {
             let text = format!("<< /Length {} >>\nstream\nBT /F1 12 Tf {text} Tj ET\nendstream", text.len() + 19);
@@ -306,7 +321,8 @@ fn a_font_program_that_is_not_there_is_missing() {
                     &descriptor,
                     "<< /Length 0 >>\nstream\n\nendstream",
                     &text,
-                    // Nothing has number 9.
+                    "null",
+                    "<< /Filter /ASCIIHexDecode /Length 1 >>\nstream\n>\nendstream",
                 ],
                 "",
             )
@@ -364,6 +380,21 @@ fn a_glyph_that_gets_a_name_of_its_own_is_still_read_as_its_letter() {
         let font = doc.get(ObjRef::new(5, 0)).as_dict().unwrap().clone();
         assert!(font.contains(b"FontDescriptor") && font.contains(b"ToUnicode"));
     }
+    // What the map does not name is read by its glyph, not by the encoding of a font of symbols.
+    let some = "<< /Length 27 >>\nstream\n1 beginbfchar <42> <00B0>  \nendstream";
+    let mut symbols = build(
+        &[
+            "<< /Type /Catalog /Pages 2 0 R >>",
+            "<< /Type /Pages /Kids [3 0 R] /Count 1 /MediaBox [0 0 200 200] >>",
+            "<< /Type /Page /Parent 2 0 R /Contents [4 0 R] /Resources << /Font << /F1 5 0 R >> >> >>",
+            "<< /Length 25 >>\nstream\nBT /F1 12 Tf (AB) Tj ET  \nendstream",
+            "<< /Type /Font /Subtype /Type1 /BaseFont /Symbol /Encoding << /Differences [66 /degree] >> /FirstChar 65 /LastChar 66 /Widths [600 700] /ToUnicode 6 0 R >>",
+            some,
+        ],
+        "",
+    );
+    assert_eq!(embed_fonts(&mut symbols, face("degree")).unwrap(), 1);
+    assert_eq!(read(&symbols), "\u{b0}\u{b0}");
     // A name that says nothing cannot be told apart from another and stays as it is.
     assert_eq!(embed_fonts(&mut doc(""), face("odd.name")).unwrap(), 0);
 }

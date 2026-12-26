@@ -197,6 +197,12 @@ impl Unicode {
     /// otherwise the covering range, otherwise the encoding.
     #[inline]
     fn text(&self, code: u32) -> Option<Cow<'_, str>> {
+        self.mapped(code).or_else(|| self.encoding.get(&code).map(|t| Cow::Borrowed(t.as_str())))
+    }
+
+    /// What `ToUnicode` says of `code`, as [`Unicode::text`] finds it.
+    #[inline]
+    fn mapped(&self, code: u32) -> Option<Cow<'_, str>> {
         let range = self.covering(code);
         let explicit = if self.may_be_explicit(code) { self.explicit.get(&code) } else { None };
         if let Some((seq, text)) = explicit
@@ -204,10 +210,7 @@ impl Unicode {
         {
             return Some(Cow::Borrowed(text.as_str()));
         }
-        match range {
-            Some(r) => Some(Cow::Owned(r.text_at(code))),
-            None => self.encoding.get(&code).map(|t| Cow::Borrowed(t.as_str())),
-        }
+        range.map(|r| Cow::Owned(r.text_at(code)))
     }
 }
 
@@ -810,6 +813,11 @@ impl Metrics {
     #[inline]
     pub fn text_of(&self, code: u32) -> Option<Cow<'_, str>> {
         self.unicode.text(code)
+    }
+
+    /// The text of `code` where the font's `ToUnicode` map names it, and not only its encoding.
+    pub fn mapped_text_of(&self, code: u32) -> Option<Cow<'_, str>> {
+        self.unicode.mapped(code)
     }
 
     /// Whether the font has a glyph for `code` (subset fonts lack the glyphs they don't use).

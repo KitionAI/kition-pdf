@@ -359,14 +359,16 @@ pub fn verify(doc: &Document, level: Level) -> Vec<Issue> {
     }
     // Fonts written into the resources of what draws with them (the text this kit adds to a page, a
     // text box's appearance) are no objects of their own: the loop below does not meet them.
+    let borrowed = std::cell::LazyCell::new(|| fonts::borrowed(doc));
+    let lends = |name: &Vec<u8>| borrowed.contains(name);
     for p in &pages {
-        for font in resource_fonts(doc, &p.dict, || page_content(doc, &p.dict)) {
+        for font in resource_fonts(doc, &p.dict, || page_content(doc, &p.dict), lends) {
             check_font(doc, &font, &mut issue);
         }
     }
     for (_, o) in &objs {
         if let Object::Stream(s) = &**o {
-            for font in resource_fonts(doc, &s.dict, || s.decoded().unwrap_or_default()) {
+            for font in resource_fonts(doc, &s.dict, || s.decoded().unwrap_or_default(), lends) {
                 check_font(doc, &font, &mut issue);
             }
         }
@@ -481,8 +483,9 @@ fn page_content(doc: &Document, page: &Dict) -> Vec<u8> {
 }
 
 /// The fonts written into `holder`'s resources themselves (one that is an object of its own is
-/// left out) that its content draws with: PDF/A asks for the fonts that are used.
-fn resource_fonts(doc: &Document, holder: &Dict, content: impl FnOnce() -> Vec<u8>) -> Vec<Dict> {
+/// left out) that its content draws with, or that `lends` says content without a font of the name
+/// does: PDF/A asks for the fonts that are used.
+fn resource_fonts(doc: &Document, holder: &Dict, content: impl FnOnce() -> Vec<u8>, lends: impl Fn(&Vec<u8>) -> bool) -> Vec<Dict> {
     let part = |of: &Dict, key: &[u8]| of.get(key).map(|o| doc.resolve(o)).and_then(|o| o.as_dict().cloned());
     let Some(fonts) = part(holder, b"Resources").and_then(|resources| part(&resources, b"Font")) else { return Vec::new() };
     let written: Vec<(&Vec<u8>, &Dict)> = fonts.iter().filter_map(|(name, font)| Some((name, font.as_dict()?))).collect();
@@ -490,7 +493,7 @@ fn resource_fonts(doc: &Document, holder: &Dict, content: impl FnOnce() -> Vec<u
         return Vec::new();
     }
     let content = content();
-    written.into_iter().filter(|(name, _)| names(&content, name)).map(|(_, font)| font.clone()).collect()
+    written.into_iter().filter(|(name, _)| names(&content, name) || lends(name)).map(|(_, font)| font.clone()).collect()
 }
 
 /// Whether `content` names the resource `name`.
