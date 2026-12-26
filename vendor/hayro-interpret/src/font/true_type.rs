@@ -182,8 +182,8 @@ impl TrueTypeFont {
         }
     }
 
-    /// Kition PDF patch: see [`crate::font::Glyph::sign`]. A `TrueType` program does not name its
-    /// glyphs by code, so what the font in the file has under a code is what the standard one has.
+    /// Kition PDF patch: see [`crate::font::Glyph::sign`]. What the codes of a `TrueType` program in
+    /// the file mean is not known by the name of the font, only what its `Differences` name is.
     pub(crate) fn sign(&self, code: u32) -> Option<(StandardFont, &str)> {
         let font = match &self.kind {
             Kind::Embedded(e) => e.signs?,
@@ -195,11 +195,7 @@ impl TrueTypeFont {
         }
         let code = code as u8;
         let name = match &self.kind {
-            Kind::Embedded(e) => e
-                .differences
-                .get(&code)
-                .map(String::as_str)
-                .or_else(|| font.code_to_name(code)),
+            Kind::Embedded(e) => e.differences.get(&code).map(String::as_str),
             Kind::Standard(s) => s.code_to_ps_name(code),
         };
         Some((font, name?))

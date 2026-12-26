@@ -11,7 +11,8 @@ Today it holds what generated appearances need without a font program:
 - `win_ansi`: Unicode → WinAnsiEncoding bytes (`?` for characters it can't represent), and
   `literal` to write bytes as a PDF literal string.
 - `Signs`: what the codes and glyph names of Symbol and ZapfDingbats mean, the two standard fonts whose
-  encoding is their own.
+  encoding is their own. Where the file has a program for such a font, the program says which glyph a
+  code is.
 - `type3_font`: a Type 3 font drawn from a document face's glyph outlines, with a ToUnicode map,
   holding only the characters given (at most `TYPE3_GLYPHS`): how added page text and form-field
   appearances draw what the standard fonts can't (Chinese in a Helvetica field, say).

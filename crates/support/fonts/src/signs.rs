@@ -13,15 +13,19 @@ pub enum Signs {
 }
 
 impl Signs {
-    /// The font of signs that `base_font` names (a `/BaseFont`: `Symbol`, `ABCDEF+SymbolMT`,
-    /// `Symbol,Bold`). Another font with "symbol" in its name has letters where letters are.
+    /// The font of signs that `base_font` names (a `/BaseFont`, also a subset's: `ABCDEF+Symbol`), by
+    /// one of the names the two go by. Any other font with "symbol" or "dingbats" in its name has signs
+    /// of its own, or letters. The page is drawn by the same names (`select_standard_font` in
+    /// `vendor/hayro-interpret`).
+    ///
+    /// The name says what the codes mean only when the file has no program for the font.
     pub fn named(base_font: &[u8]) -> Option<Self> {
         let name = String::from_utf8_lossy(base_font).to_ascii_lowercase();
-        let name = name.split_once('+').filter(|(tag, _)| tag.len() == 6).map_or(name.as_str(), |(_, name)| name);
-        if name.contains("dingbats") {
-            return Some(Signs::ZapfDingbats);
+        match name.split_once('+').filter(|(tag, _)| tag.len() == 6).map_or(name.as_str(), |(_, name)| name) {
+            "symbol" | "symbolmt" => Some(Signs::Symbol),
+            "zapfdingbats" | "itczapfdingbats" | "zapfdingbatsitc" | "dingbats" => Some(Signs::ZapfDingbats),
+            _ => None,
         }
-        matches!(name.split([',', '-']).next(), Some("symbol" | "symbolmt")).then_some(Signs::Symbol)
     }
 
     /// What `code` means in the font's own encoding.
@@ -92,13 +96,13 @@ mod tests {
 
     #[test]
     fn the_fonts_of_signs_are_known_by_their_names() {
-        for name in ["Symbol", "SymbolMT", "ABCDEF+Symbol", "ABCDEF+SymbolMT", "Symbol,Bold", "SymbolMT-Italic"] {
+        for name in ["Symbol", "SymbolMT", "ABCDEF+Symbol", "ABCDEF+SymbolMT"] {
             assert_eq!(Signs::named(name.as_bytes()), Some(Signs::Symbol), "{name}");
         }
-        for name in ["ZapfDingbats", "ABCDEF+ZapfDingbats", "ITCZapfDingbats"] {
+        for name in ["ZapfDingbats", "ABCDEF+ZapfDingbats", "ITCZapfDingbats", "ZapfDingbatsITC", "Dingbats"] {
             assert_eq!(Signs::named(name.as_bytes()), Some(Signs::ZapfDingbats), "{name}");
         }
-        for name in ["SegoeUISymbol", "AppleSymbols", "Helvetica", "Symbolist", ""] {
+        for name in ["SegoeUISymbol", "AppleSymbols", "Symbol-Xyz", "FooDingbats", "ZapfDingbatsPlus", "Helvetica", "Symbolist", ""] {
             assert_eq!(Signs::named(name.as_bytes()), None, "{name}");
         }
     }

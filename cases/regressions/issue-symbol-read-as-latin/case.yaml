@@ -4,10 +4,12 @@ feature: pdf.text
 intent: >-
   Symbol and ZapfDingbats have an encoding of their own that no file writes out. Without a map to
   Unicode, an alpha of Symbol was read as "a" (page editing, headings, and copying and searching when
-  the font is in the file or goes by another name such as SymbolMT), and a check mark of ZapfDingbats
-  as nothing. Both are read by their own encodings and by the names of their glyphs, the page's text
-  and the text for editing agree about every one of them, search finds the Greek letters by the signs
-  a keyboard has for them, and Save As PDF/A keeps the text.
+  the font goes by another name such as SymbolMT), and a check mark of ZapfDingbats as nothing. Both
+  are read by their own encodings and by the names of their glyphs, the page's text and the text for
+  editing agree about every one of them, and search finds the Greek letters by the signs a keyboard has
+  for them. The names of the two fonts count, not every name with one of them in it, and a program in
+  the file says itself what its codes are. Save As PDF/A keeps the text, and a map the document has:
+  one that names only some signs gets the others added, and one that cannot be read is not replaced.
 layer: gate
 source:
   kind: issue

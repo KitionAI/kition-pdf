@@ -13,6 +13,7 @@ use hayro_cmap::{CMap, CMapName, load_embedded};
 use kition_pdf_cos::{Dict, Document, Object};
 
 use crate::Signs;
+use crate::program::built_in_names;
 
 /// How the bytes of a string map to codes.
 #[derive(Clone, Debug, PartialEq)]
@@ -1094,6 +1095,16 @@ pub fn glyph_unicode(name: &str) -> Option<char> {
     u32::from_str_radix(hex, 16).ok().and_then(char::from_u32)
 }
 
+/// The program of a simple font the file holds, decoded; `None` for one it only names.
+fn font_program(doc: &Document, font: &Dict) -> Option<Vec<u8>> {
+    let descriptor = dict(doc, font.get(b"FontDescriptor"))?;
+    let program = [&b"FontFile"[..], b"FontFile2", b"FontFile3"].iter().find_map(|key| descriptor.get(key))?;
+    match &*doc.resolve(program) {
+        Object::Stream(program) => program.decoded().ok().filter(|data| !data.is_empty()),
+        _ => None,
+    }
+}
+
 /// Code → Unicode for a font: its ToUnicode CMap, else (simple fonts) its encoding.
 fn unicode_map(doc: &Document, font: &Dict, composite: bool) -> Unicode {
     let mut out = Unicode::default();
@@ -1104,18 +1115,25 @@ fn unicode_map(doc: &Document, font: &Dict, composite: bool) -> Unicode {
             Some(Object::Dict(d)) => d.name(b"BaseEncoding").map(<[u8]>::to_vec),
             _ => None,
         };
-        // A font of signs has no letters to be in a Latin encoding, whatever the file says.
         let signs = font.name(b"BaseFont").and_then(Signs::named);
+        let named = |name: &str| signs.map_or_else(|| glyph_unicode(name), |signs| signs.glyph_unicode(name));
         let table: &[u32; 256] = match base_name.as_deref() {
             Some(b"WinAnsiEncoding") => &crate::encodings::WIN_ANSI,
             Some(b"MacRomanEncoding") => &crate::encodings::MAC_ROMAN,
             _ => &crate::encodings::STANDARD,
         };
-        for (code, u) in (0..=u8::MAX).zip(table) {
-            let c = match signs {
-                Some(signs) => signs.unicode(code),
-                None => char::from_u32(*u).filter(|_| *u != 0),
-            };
+        let latin = || (0..=u8::MAX).zip(table).map(|(code, u)| (code, char::from_u32(*u).filter(|_| *u != 0))).collect();
+        let meanings: Vec<(u8, Option<char>)> = match (signs, signs.and_then(|_| font_program(doc, font))) {
+            // What such a font is drawn with has no letters, whatever encoding the file says.
+            (Some(signs), None) => (0..=u8::MAX).map(|code| (code, signs.unicode(code))).collect(),
+            // The program in the file decides what is drawn, and a name is no evidence against it.
+            (Some(_), Some(program)) if base_name.is_none() => {
+                let names = built_in_names(&program);
+                if names.is_empty() { latin() } else { names.iter().map(|(code, name)| (*code, named(name))).collect() }
+            }
+            _ => latin(),
+        };
+        for (code, c) in meanings {
             if let Some(c) = c {
                 out.encoding.insert(u32::from(code), c.to_string());
             }
@@ -1130,7 +1148,7 @@ fn unicode_map(doc: &Document, font: &Dict, composite: bool) -> Unicode {
                     Object::Int(n) => code = u32::try_from((*n).max(0)).unwrap_or(u32::MAX),
                     Object::Name(n) => {
                         let name = String::from_utf8_lossy(n);
-                        match signs.map_or_else(|| glyph_unicode(&name), |signs| signs.glyph_unicode(&name)) {
+                        match named(&name) {
                             Some(c) => out.encoding.insert(code, c.to_string()),
                             None => out.encoding.remove(&code),
                         };
@@ -1154,6 +1172,7 @@ mod tests {
     use kition_pdf_cos::{Dict, Document, Object, Stream};
 
     use super::*;
+    use crate::{ProgramGlyph, Segment, type1c};
 
     /// A font whose ranges cover a few low codes keeps tables that size, not a fixed 64k-entry one.
     #[test]
@@ -1355,7 +1374,7 @@ mod tests {
             Some(Object::Dict(encoding))
         };
         for (name, encoding) in
-            [("Symbol", None), ("ABCDEF+SymbolMT", None), ("Symbol,Bold", Some("WinAnsiEncoding")), ("Symbol", Some("StandardEncoding"))]
+            [("Symbol", None), ("ABCDEF+SymbolMT", None), ("SymbolMT", Some("WinAnsiEncoding")), ("Symbol", Some("StandardEncoding"))]
         {
             let m = signs(name, encoding.map(Object::name));
             assert_eq!(m.decode(b"abc \xB3 D"), "αβχ ≥ Δ", "{name} {encoding:?}");
@@ -1368,6 +1387,57 @@ mod tests {
         assert_eq!(signs("ZapfDingbats", differences(&["a20", "a71"])).decode(b"abc"), "✔●❃");
         // The names of Symbol's glyphs say the same in every font; those of ZapfDingbats do not.
         assert_eq!(signs("SegoeUISymbol", differences(&["alpha", "summation", "a20"])).decode(b"abcd"), "α∑d");
+        assert_eq!(signs("FooDingbats", None).decode(b"4 l"), "4 l", "not every name with the word in it");
+    }
+
+    /// A program with the glyphs `names` under the codes from `a` on, by an encoding of its own.
+    fn program(names: &[&str]) -> Vec<u8> {
+        let outline = vec![Segment::Move([0.0, 0.0]), Segment::Line([500.0, 0.0])];
+        let glyphs: Vec<ProgramGlyph> =
+            names.iter().map(|name| ProgramGlyph { name: (*name).into(), width: 500.0, outline: outline.clone() }).collect();
+        let mut out = type1c("ABCDEF+Held", &glyphs);
+        // The box around the glyphs ([0 0 500 0]), which a font may leave out, makes room for where the
+        // encoding is.
+        let place = out.windows(6).position(|w| w == [139, 139, 248, 136, 139, 5]).unwrap();
+        let at = u32::try_from(out.len()).unwrap().to_be_bytes();
+        out[place..place + 6].copy_from_slice(&[29, at[0], at[1], at[2], at[3], 16]);
+        out.extend([0, u8::try_from(names.len()).unwrap()]);
+        out.extend((b'a'..).take(names.len()));
+        out
+    }
+
+    /// A font whose program is in the file is what the program is: its name makes no signs of letters,
+    /// and no letters of its signs.
+    #[test]
+    fn a_program_in_the_file_says_what_its_signs_are() {
+        let mut doc = Document::new_empty();
+        let mut read = |name: &str, key: &[u8], data: &[u8], encoding: Option<Object>| {
+            let mut descriptor = Dict::new();
+            descriptor.set(key.to_vec(), Object::Ref(doc.add(Object::Stream(Stream::from_raw(Dict::new(), data.to_vec())))));
+            let entries = vec![("Subtype", Object::name("Type1")), ("BaseFont", Object::name(name)), ("FontDescriptor", Object::Dict(descriptor))];
+            let f = font(&mut doc, entries.into_iter().chain(encoding.map(|encoding| ("Encoding", encoding))).collect());
+            Metrics::from_dict(&doc, &f)
+        };
+        let latin = || Some(Object::name("WinAnsiEncoding"));
+        let beta = || {
+            let mut encoding = Dict::new();
+            encoding.set(b"Differences".to_vec(), Object::Array(vec![Object::Int(97), Object::name("beta")]));
+            Some(Object::Dict(encoding))
+        };
+        let signs = program(&["alpha", "Delta", "a"]);
+        assert_eq!(read("ABCDEF+Symbol", b"FontFile3", &signs, None).decode(b"abc"), "αΔa");
+        assert_eq!(read("ABCDEF+Symbol", b"FontFile3", &signs, beta()).decode(b"abc"), "βΔa");
+        assert_eq!(read("ABCDEF+ZapfDingbats", b"FontFile3", &program(&["a20", "a71"]), None).decode(b"ab"), "✔●");
+        // A Latin encoding picks the glyphs by the names of letters.
+        let letters = read("ABCDEF+Symbol", b"FontFile3", &program(&["c", "b", "a"]), latin());
+        assert_eq!((letters.decode(b"abc").as_str(), letters.encode("α")), ("abc", None));
+        // A TrueType program names no glyph by its code.
+        for encoding in [None, latin()] {
+            assert_eq!(read("ABCDEF+SymbolMT", b"FontFile2", b"\0\x01\0\0", encoding).decode(b"abc"), "abc");
+        }
+        assert_eq!(read("ABCDEF+SymbolMT", b"FontFile2", b"\0\x01\0\0", beta()).decode(b"abc"), "βbc");
+        // No program is there: the page is drawn with the standard font.
+        assert_eq!(read("ABCDEF+SymbolMT", b"FontFile2", b"", latin()).decode(b"abc"), "αβχ");
     }
 
     fn composite(encoding: &str, w: Vec<Object>, w2: Option<Vec<Object>>) -> Metrics {

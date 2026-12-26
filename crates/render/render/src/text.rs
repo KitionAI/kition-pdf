@@ -974,7 +974,8 @@ mod tests {
     }
 
     /// Symbol and ZapfDingbats need no map to be read, found and copied by: what they mean is in the
-    /// standard. So it is for the fonts under other names, with a Latin encoding, and in the file.
+    /// standard. So it is for the fonts under other names and with a Latin encoding, unless the file
+    /// has a program for them.
     #[test]
     fn signs_are_read_as_what_they_show() {
         use lopdf::{Dictionary, Document, Object, Stream, dictionary};
@@ -1017,21 +1018,32 @@ mod tests {
         for subtype in ["Type1", "TrueType"] {
             let font = dictionary! { "Type" => "Font", "Subtype" => subtype, "BaseFont" => "SymbolMT", "Encoding" => "WinAnsiEncoding" };
             assert_eq!(page(font, None, b"abc").plain_text(), "αβχ", "{subtype}");
+            // What the encoding names is drawn, and read.
+            let named = dictionary! { "BaseEncoding" => "WinAnsiEncoding", "Differences" => vec![Object::Integer(97), "beta".into()] };
+            let font = dictionary! { "Type" => "Font", "Subtype" => subtype, "BaseFont" => "SymbolMT", "Encoding" => named };
+            assert_eq!(page(font, None, b"abc").plain_text(), "ββχ", "{subtype}");
         }
-        // A TrueType program does not say what its glyphs are.
-        let widths = vec![Object::Integer(1000), Object::Integer(1000)];
-        let held = dictionary! { "Type" => "Font", "Subtype" => "TrueType", "BaseFont" => "ABCDEF+SymbolMT", "FirstChar" => 65, "LastChar" => 66, "Widths" => widths };
-        assert_eq!(page(held, Some(programs::opentype(None)), b"AB").plain_text(), "\u{391}\u{392}");
+        // The name says nothing about a program in the file: this one has the letters A and B.
+        let named = dictionary! { "Differences" => vec![Object::Integer(66), "Delta".into()] };
+        for (encoding, text) in [(None, "AB"), (Some("WinAnsiEncoding".into()), "AB"), (Some(Object::Dictionary(named)), "A\u{394}")] {
+            let widths = vec![Object::Integer(1000), Object::Integer(1000)];
+            let mut held = dictionary! { "Type" => "Font", "Subtype" => "TrueType", "BaseFont" => "ABCDEF+SymbolMT", "FirstChar" => 65, "LastChar" => 66, "Widths" => widths };
+            if let Some(encoding) = encoding {
+                held.set("Encoding", encoding);
+            }
+            assert_eq!(page(held, Some(programs::opentype(None)), b"AB").plain_text(), text);
+        }
     }
 
     /// The renderer picks a glyph of Symbol or ZapfDingbats by its name and this kit reads its code: the
     /// two agree about every one, in every name a font of signs goes by.
     #[test]
     fn a_sign_means_what_the_glyph_drawn_for_it_is_named() {
-        for name in ["Symbol", "SymbolMT", "Symbol,Bold", "ZapfDingbats", "ITCZapfDingbats", "SegoeUISymbol", "Helvetica"] {
+        let known = ["Symbol", "SymbolMT", "ABCDEF+SymbolMT", "ZapfDingbats", "ITCZapfDingbats", "ZapfDingbatsITC", "Dingbats"];
+        for name in known.into_iter().chain(["Symbol-Xyz", "SegoeUISymbol", "FooDingbats", "Helvetica"]) {
             let face = crate::stand_in::stand_in(format!("<< /Type /Font /Subtype /Type1 /BaseFont /{name} >>").as_bytes()).unwrap();
             let signs = Signs::named(name.as_bytes());
-            assert_eq!(face.symbolic, signs.is_some(), "{name}");
+            assert_eq!((face.symbolic, signs.is_some()), (known.contains(&name), known.contains(&name)), "{name}");
             let Some(signs) = signs else { continue };
             assert!(face.glyphs.len() > 150, "{name}: {}", face.glyphs.len());
             for (code, glyph) in &face.glyphs {

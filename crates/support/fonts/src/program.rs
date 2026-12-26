@@ -1,13 +1,31 @@
 //! A font program written from glyph outlines: what a simple font that the document names and does
-//! not hold is drawn with, so that the document can hold it (PDF/A asks for that).
+//! not hold is drawn with, so that the document can hold it (PDF/A asks for that). And what a program
+//! that is in the document names its glyphs ([`built_in_names`]).
 //!
-//! The program is a bare CFF font (Adobe Technical Note #5176, `/FontFile3` with `/Subtype
+//! The program written is a bare CFF font (Adobe Technical Note #5176, `/FontFile3` with `/Subtype
 //! /Type1C`): one outline and one advance per glyph, named as the font's encoding names them, without
 //! subroutines or hints.
 
 use std::collections::HashMap;
 
+use skrifa::raw::ps::cff::CffFontRef;
 use skrifa::raw::ps::string::STANDARD_STRINGS;
+use skrifa::raw::ps::type1::Type1Font;
+
+/// The names of the glyphs a program draws for the codes of a simple font, when the font names no
+/// encoding: those of a Type 1 program, or of its compact form. A TrueType program has none, and one
+/// that cannot be read says none.
+pub(crate) fn built_in_names(program: &[u8]) -> Vec<(u8, String)> {
+    let codes = 0..=u8::MAX;
+    if let Ok(font) = CffFontRef::new(program, 0, None) {
+        let (Some(charset), Some(encoding)) = (font.charset(), font.encoding()) else { return Vec::new() };
+        let name = |code: u8| font.string(charset.string_id(encoding.map(code)?).ok()?).map(|name| String::from_utf8_lossy(name).into_owned());
+        return codes.filter_map(|code| Some((code, name(code)?))).collect();
+    }
+    let Ok(font) = Type1Font::new(program) else { return Vec::new() };
+    let Some(encoding) = font.encoding() else { return Vec::new() };
+    codes.filter_map(|code| Some((code, encoding.glyph_name(code)?.to_owned()))).collect()
+}
 
 /// A step of an outline, in thousandths of an em (y up). A contour is closed by the next `Move` or
 /// the end.

@@ -242,10 +242,14 @@ pub(crate) fn select_standard_font(
     // keywords that appear in the name.
     let lower = name.to_ascii_lowercase();
 
-    // Kition PDF patch: Symbol by its other names and in its made-up styles (`Symbol,Bold`) was
-    // drawn and read as letters.
-    if matches!(lower.split([',', '-']).next(), Some("symbol" | "symbolmt")) {
-        return Some((StandardFont::Symbol, false));
+    // Kition PDF patch: the other names of the two fonts of signs, and no other name with one of
+    // them in it. Text is read by the same names (`kition_pdf_fonts::Signs::named`).
+    match lower.as_str() {
+        "symbol" | "symbolmt" => return Some((StandardFont::Symbol, false)),
+        "zapfdingbats" | "itczapfdingbats" | "zapfdingbatsitc" | "dingbats" => {
+            return Some((StandardFont::ZapfDingBats, false));
+        }
+        _ => {}
     }
 
     let is_bold = descriptor.get::<u32>(FONT_WEIGHT).is_some_and(|w| w >= 700)
@@ -269,8 +273,6 @@ pub(crate) fn select_standard_font(
         (Some(StandardFontFamily::Times), true)
     } else if lower.contains("serif") {
         (Some(StandardFontFamily::Times), false)
-    } else if lower.contains("zapfdingbats") || lower.contains("dingbats") {
-        return Some((StandardFont::ZapfDingBats, false));
     } else {
         (None, false)
     };
