@@ -5,7 +5,8 @@ intent: >-
   The steps of a batch act on what their ids named when the batch began. A page, a link or an added
   text is numbered by its place, so after a step that deleted the first of two, the second id named
   the one behind it and the wrong page was deleted. The same holds for several links deleted by one
-  call.
+  call. A picture is told by its own drawing, not by how it looks: one moved exactly onto another is
+  not taken for it. An item that can no longer be told from another refuses the batch.
 layer: gate
 dimension: data-safety
 tags: [guard]

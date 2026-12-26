@@ -77,3 +77,57 @@ fn added_text_is_told_by_its_place_when_the_batch_began() {
     doc.execute_for_agent("edit.batch", json!({ "steps": steps })).unwrap();
     assert_eq!(texts(&mut doc), ["Changed", "Third", "Last"]);
 }
+
+/// A page of 200 × 200 pt with two pictures of one size: a red one named `Red` at the left and a
+/// blue one named `Blue` at the right.
+fn two_pictures() -> PdfDocument {
+    let picture = |rgb: &str| {
+        format!(
+            "<< /Type /XObject /Subtype /Image /Width 1 /Height 1 /BitsPerComponent 8 /ColorSpace /DeviceRGB /Filter /ASCIIHexDecode /Length 7 >>\nstream\n{rgb}>\nendstream"
+        )
+    };
+    let drawing = "q 50 0 0 50 10 100 cm /Red Do Q q 50 0 0 50 110 100 cm /Blue Do Q";
+    let objects = [
+        "<< /Type /Catalog /Pages 2 0 R >>".to_owned(),
+        "<< /Type /Pages /Kids [3 0 R] /Count 1 >>".to_owned(),
+        "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 200] /Contents 4 0 R /Resources << /XObject << /Red 5 0 R /Blue 6 0 R >> >> >>".to_owned(),
+        format!("<< /Length {} >>\nstream\n{drawing}\nendstream", drawing.len()),
+        picture("FF0000"),
+        picture("0000FF"),
+    ];
+    let mut bytes = b"%PDF-1.7\n".to_vec();
+    let mut offsets = Vec::new();
+    for (at, object) in objects.iter().enumerate() {
+        offsets.push(bytes.len());
+        bytes.extend_from_slice(format!("{} 0 obj\n{object}\nendobj\n", at + 1).as_bytes());
+    }
+    let xref = bytes.len();
+    bytes.extend_from_slice(b"xref\n0 7\n0000000000 65535 f \n");
+    for offset in offsets {
+        bytes.extend_from_slice(format!("{offset:010} 00000 n \n").as_bytes());
+    }
+    bytes.extend_from_slice(format!("trailer\n<< /Size 7 /Root 1 0 R >>\nstartxref\n{xref}\n%%EOF\n").as_bytes());
+    PdfDocument::open("Pictures.pdf", &bytes).unwrap()
+}
+
+#[test]
+fn a_picture_is_told_by_its_own_drawing_wherever_a_step_moved_another() {
+    let images = |doc: &mut PdfDocument| -> Vec<(String, String, Value)> {
+        let page = pages(doc)[0].clone();
+        let answer = doc.execute_for_agent("page.listImages", json!({ "page": page })).unwrap();
+        let word = |value: &Value| value.as_str().unwrap_or_default().to_owned();
+        answer["images"].as_array().unwrap().iter().map(|image| (word(&image["id"]), word(&image["name"]), image["frame"].clone())).collect()
+    };
+    let before = images(&mut two_pictures());
+    let named = |name: &str| before.iter().find(|(_, own, _)| own == name).unwrap().clone();
+    let (red, blue) = (named("Red"), named("Blue"));
+    // The red one goes exactly where the blue one is; the blue one, named by its id, is deleted.
+    for moved in [step("image.edit", json!({ "id": red.0, "frame": blue.2 })), step("object.move", json!({ "ids": [red.0], "offset": [100, 0] }))] {
+        let mut doc = two_pictures();
+        let steps = json!([moved, step("image.delete", json!({ "id": blue.0 }))]);
+        doc.execute_for_agent("edit.batch", json!({ "steps": steps })).unwrap();
+        let mut saved = PdfDocument::open("Pictures.pdf", &doc.save(Some("Pictures.pdf")).unwrap()).unwrap();
+        let left: Vec<(String, Value)> = images(&mut saved).into_iter().map(|(_, name, frame)| (name, frame)).collect();
+        assert_eq!(left, [("Red".to_owned(), blue.2.clone())]);
+    }
+}

@@ -14,8 +14,8 @@ use serde_json::{Value, json};
 
 use crate::agent::{self, CONTENT, IMAGE, LINE, PARAGRAPH};
 
-/// Commands that change things where they are, or add beside them: every page number, link place
-/// and bookmark path holds after them.
+/// Commands that change things where they are, or add beside them, and leave what the pages draw:
+/// every page number, link place, bookmark path and item number holds after them.
 const MOVE_NOTHING: &[&str] = &[
     "comment.add",
     "comment.edit",
@@ -23,23 +23,54 @@ const MOVE_NOTHING: &[&str] = &[
     "comment.reply",
     "comment.resolve",
     "comment.setReviewState",
-    "content.set",
     "fillSign.add",
     "form.fill",
     "form.reset",
     "form.setProps",
-    "image.edit",
     "link.add",
     "link.edit",
-    "object.move",
-    "page.addText",
-    "page.rotate",
     "redaction.mark",
-    "text.edit",
 ];
 
-/// The items of one kind on a page: each one's number, and what tells it from the others.
+/// Commands that change what the one page they name draws: every page number, link place and
+/// bookmark path holds after them, an item's number may not.
+const DRAW: &[&str] = &["content.delete", "content.set", "image.delete", "image.edit", "object.move", "page.addText", "text.edit"];
+
+/// The items of one kind on a page in the order the page draws them: each one's number, and what a
+/// list says of it.
 type Items = Vec<(u64, Value)>;
+
+/// The items of one kind on a page, followed through the steps.
+struct Tracked {
+    /// The number each has now, by its number at the start: `None` when it went, or can't be told
+    /// from another any more.
+    numbers: HashMap<u64, Option<u64>>,
+    now: Items,
+    /// The last step that names one of them.
+    last: usize,
+}
+
+/// What a step does to the items of one kind on a page.
+#[derive(Debug, PartialEq)]
+enum Change {
+    /// The item of this number went.
+    Gone(u64),
+    /// Items were written anew where they stand in the order of drawing.
+    InPlace(Rewritten),
+    /// One was drawn after all of them.
+    Added,
+    /// Anything else.
+    Other,
+}
+
+/// The items that may look otherwise after a step.
+#[derive(Debug, PartialEq)]
+enum Rewritten {
+    These(Vec<u64>),
+    /// One, whichever.
+    One,
+    Any,
+}
 
 pub(crate) struct Steps {
     /// Each step's command and the parameters the agent gave.
@@ -47,8 +78,10 @@ pub(crate) struct Steps {
     /// The document's objects when the batch began, and now.
     start: Projection,
     now: Projection,
-    /// The items of page content the steps name, by kind and page id, as they were at the start.
-    items: HashMap<(String, String), Items>,
+    /// The items of page content the steps name, by kind and page id.
+    items: HashMap<(String, String), Tracked>,
+    /// The step that ran last: its command and the parameters its tool took.
+    ran: Option<(String, Value)>,
     /// A step before wrote the whole file anew: ids taken from object numbers mean nothing now.
     rewritten: bool,
 }
@@ -64,17 +97,21 @@ impl Steps {
             .flatten()
             .map(|step| (step["command"].as_str().unwrap_or_default().to_owned(), step.get("params").cloned().unwrap_or(Value::Null)))
             .collect();
-        let mut items = HashMap::new();
+        let mut items: HashMap<(String, String), Tracked> = HashMap::new();
         if asked.len() > 1 {
-            for (kind, page, _) in asked.iter().flat_map(|(_, params)| ids(params)).filter_map(|id| item(&id)) {
-                if let std::collections::hash_map::Entry::Vacant(entry) = items.entry((kind.clone(), page.clone()))
-                    && let Some(at) = start.pages.iter().position(|view| view.id == page)
-                {
-                    entry.insert(list(auto, doc, &kind, at));
+            for (step, (_, params)) in asked.iter().enumerate() {
+                for (kind, page, _) in ids(params).iter().filter_map(|id| item(id)) {
+                    if let Some(at) = start.pages.iter().position(|view| view.id == page) {
+                        let tracked = items.entry((kind, page)).or_insert_with_key(|(kind, _)| {
+                            let now = list(auto, doc, kind, at);
+                            Tracked { numbers: now.iter().map(|(n, _)| (*n, Some(*n))).collect(), now, last: step }
+                        });
+                        tracked.last = step;
+                    }
                 }
             }
         }
-        Self { asked, now: start.clone(), start, items, rewritten: false }
+        Self { asked, now: start.clone(), start, items, ran: None, rewritten: false }
     }
 
     /// The parameters the tool takes for the step at `index`, now that the steps before have run.
@@ -82,21 +119,40 @@ impl Steps {
         let (command, mut params) = self.asked.get(index).cloned().ok_or("the batch has no such step")?;
         if let Some((before, _)) = index.checked_sub(1).and_then(|before| self.asked.get(before)) {
             self.rewritten |= crate::REWRITES_IN_FULL.contains(&before.as_str());
-            if !MOVE_NOTHING.contains(&before.as_str()) {
-                self.now = auto.session().docs().iter().find(|d| d.id.0 == doc).and_then(|d| d.projection()).unwrap_or_default();
-            }
+            self.follow(auto, doc, index);
             for id in ids(&params) {
                 self.same(&id)?;
             }
             let mut moved: HashMap<String, String> = HashMap::new();
             for id in ids(&params) {
                 if let Some((kind, page, n)) = item(&id) {
-                    moved.insert(id.clone(), self.place(auto, doc, &kind, &page, n).ok_or_else(|| lost(&id))?);
+                    moved.insert(id.clone(), self.place(&kind, &page, n).ok_or_else(|| lost(&id))?);
                 }
             }
             rename(&mut params, &moved);
         }
-        agent::params(&command, params, &self.now)
+        let params = agent::params(&command, params, &self.now)?;
+        self.ran = Some((command, params.clone()));
+        Ok(params)
+    }
+
+    /// Follows the objects, and the items the step at `index` and later ones name, through the step
+    /// that has just run.
+    fn follow(&mut self, auto: &mut Automation, doc: u64, index: usize) {
+        let Some((command, params)) = self.ran.take() else { return };
+        if MOVE_NOTHING.contains(&command.as_str()) {
+            return;
+        }
+        let draws = DRAW.contains(&command.as_str());
+        if !draws {
+            self.now = auto.session().docs().iter().find(|d| d.id.0 == doc).and_then(|d| d.projection()).unwrap_or_default();
+        }
+        for ((kind, page), tracked) in self.items.iter_mut().filter(|(_, tracked)| tracked.last >= index) {
+            let Some(at) = self.now.pages.iter().position(|view| view.id == *page) else { continue };
+            if !draws || params["page"].as_u64() == Some(at as u64 + 1) {
+                tracked.follow(list(auto, doc, kind, at), &change(&command, &params, kind));
+            }
+        }
     }
 
     /// Refuses `id` when it is no longer sure to name what it named at the start. An id that names
@@ -134,15 +190,41 @@ impl Steps {
     }
 
     /// The id now of the item of page content that was number `n` at the start.
-    fn place(&self, auto: &mut Automation, doc: u64, kind: &str, page: &str, n: u64) -> Option<String> {
-        let before = self.items.get(&(kind.to_owned(), page.to_owned()))?;
+    fn place(&self, kind: &str, page: &str, n: u64) -> Option<String> {
         // A page or a number that is not there is the command's own refusal.
-        let as_named = || Some(format!("{kind}:{page}/{n}"));
-        let Some(at) = self.now.pages.iter().position(|view| view.id == page) else { return as_named() };
-        if !before.iter().any(|(number, _)| *number == n) {
-            return as_named();
+        let number = self.items.get(&(kind.to_owned(), page.to_owned())).and_then(|tracked| tracked.numbers.get(&n)).copied().unwrap_or(Some(n));
+        number.map(|n| format!("{kind}:{page}/{n}"))
+    }
+}
+
+impl Tracked {
+    /// The items are `after` now, once a step did `change`.
+    fn follow(&mut self, after: Items, change: &Change) {
+        let moved = numbers_after(&self.now, &after, change);
+        for number in self.numbers.values_mut() {
+            *number = number.and_then(|n| moved.get(&n).copied());
         }
-        number_now(before, &list(auto, doc, kind, at), n).map(|n| format!("{kind}:{page}/{n}"))
+        self.now = after;
+    }
+}
+
+/// What the step `command`, run with `params`, did to the items of `kind` on its page. Images and
+/// added items keep their places in the order of drawing whatever else is written anew.
+fn change(command: &str, params: &Value, kind: &str) -> Change {
+    let number = |key: &str| params[key].as_u64();
+    match command {
+        "image.delete" if kind == IMAGE => number("image").map_or(Change::Other, Change::Gone),
+        "content.delete" if kind == CONTENT => number("index").map_or(Change::Other, Change::Gone),
+        "page.rotate" | "page.setBox" | "image.edit" | "image.delete" => Change::InPlace(Rewritten::Any),
+        "page.addText" => Change::Added,
+        "content.set" | "object.move" | "text.edit" if matches!(kind, IMAGE | CONTENT) => Change::InPlace(Rewritten::Any),
+        "object.move" if kind == PARAGRAPH => {
+            let moved = params["objects"].as_array().into_iter().flatten().filter(|item| item["kind"] == "text");
+            Change::InPlace(Rewritten::These(moved.filter_map(|item| item["index"].as_u64()).collect()))
+        }
+        "object.move" => Change::InPlace(Rewritten::Any),
+        "text.edit" => Change::InPlace(number(kind).map_or(Rewritten::One, |n| Rewritten::These(vec![n]))),
+        _ => Change::Other,
     }
 }
 
@@ -150,49 +232,71 @@ fn lost(id: &str) -> String {
     format!("{id:?} can't be told apart any more after the steps before it: put the steps on it in a batch of their own, with the ids read again")
 }
 
-/// The number now of the item that was number `n` in `before`: the one that reads the same, else
-/// the changed one in the same order. `None` when items went and it may be one of them.
-fn number_now(before: &Items, now: &Items, n: u64) -> Option<u64> {
-    let mut taken = vec![false; now.len()];
-    let mut changed = Vec::new();
-    for (number, looks) in before {
-        match now.iter().zip(&taken).position(|((_, other), taken)| !taken && other == looks) {
-            Some(at) => {
-                if let Some(taken) = taken.get_mut(at) {
-                    *taken = true;
-                }
-                if *number == n {
-                    return now.get(at).map(|(number, _)| *number);
-                }
+/// The numbers in `after` of the items of `before`, by their numbers there, once a step did
+/// `change`: by their places where the step keeps them, else each by what the list says of it, when
+/// there are as many that read so as before. An item left out went, or may be one of several.
+fn numbers_after(before: &Items, after: &Items, change: &Change) -> HashMap<u64, u64> {
+    let in_order = |gone: Option<u64>| -> HashMap<u64, u64> {
+        before.iter().filter(|(n, _)| Some(*n) != gone).zip(after).map(|((was, _), (now, _))| (*was, *now)).collect()
+    };
+    match change {
+        Change::Gone(n) if after.len() + 1 == before.len() => return in_order(Some(*n)),
+        Change::Added if after.len() >= before.len() && before.iter().zip(after).all(|((_, was), (_, now))| was == now) => return in_order(None),
+        Change::InPlace(rewritten) if after.len() == before.len() => {
+            let mut otherwise = before.iter().zip(after).filter(|((_, was), (_, now))| was != now).map(|((n, _), _)| n);
+            let kept = match rewritten {
+                Rewritten::These(these) => otherwise.all(|n| these.contains(n)),
+                Rewritten::One => otherwise.count() <= 1,
+                Rewritten::Any => true,
+            };
+            if kept {
+                return in_order(None);
             }
-            None => changed.push(*number),
         }
+        _ => {}
     }
-    let left: Vec<u64> = now.iter().zip(&taken).filter(|(_, taken)| !**taken).map(|((number, _), _)| *number).collect();
-    if left.len() < changed.len() {
-        return None;
+    let rewritten: &[u64] = if let Change::InPlace(Rewritten::These(these)) = change { these } else { &[] };
+    let mut alike: HashMap<String, (Vec<u64>, Vec<u64>)> = HashMap::new();
+    for (n, looks) in before.iter().filter(|(n, _)| !rewritten.contains(n)) {
+        alike.entry(looks.to_string()).or_default().0.push(*n);
     }
-    changed.iter().position(|number| *number == n).and_then(|at| left.get(at).copied())
+    for (n, looks) in after {
+        alike.entry(looks.to_string()).or_default().1.push(*n);
+    }
+    let mut numbers: HashMap<u64, u64> =
+        alike.into_values().filter(|(was, now)| was.len() == now.len()).flat_map(|(was, now)| was.into_iter().zip(now)).collect();
+    // The one item rewritten, which may be several now, is the first that is none of the others.
+    if let [one] = rewritten
+        && numbers.len() + 1 == before.len()
+        && let Some((first, _)) = after.iter().find(|(n, _)| !numbers.values().any(|taken| taken == n))
+    {
+        numbers.insert(*one, *first);
+    }
+    numbers
 }
 
 /// The items of `kind` on the page at `at` (from 0).
 fn list(auto: &mut Automation, doc: u64, kind: &str, at: usize) -> Items {
-    let (command, key, number, held) = match kind {
-        LINE => ("text.listLines", "lines", "line", None),
-        PARAGRAPH => ("object.list", "objects", "index", Some("text")),
-        IMAGE => ("object.list", "objects", "index", Some("image")),
-        _ => ("object.list", "objects", "index", Some("added")),
+    let page = at as u64 + 1;
+    let (command, params, key, number) = match kind {
+        LINE => ("text.listLines", json!({ "doc": doc, "page": page }), "lines", "line"),
+        PARAGRAPH => ("text.listParagraphs", json!({ "doc": doc, "page": page }), "paragraphs", "paragraph"),
+        IMAGE => ("page.listImages", json!({ "doc": doc, "page": page }), "images", "image"),
+        _ => ("content.list", json!({ "doc": doc }), "items", "index"),
     };
-    let Ok(answer) = auto.call(command, &json!({ "doc": doc, "page": at + 1 })) else { return Items::new() };
+    let Ok(answer) = auto.call(command, &params) else { return Items::new() };
     let listed = answer.into_iter().find_map(|content| if let Content::Json(value) = content { Some(value) } else { None }).unwrap_or_default();
     listed[key]
         .as_array()
         .into_iter()
         .flatten()
-        .filter(|item| held.is_none_or(|kind| item["kind"] == kind))
+        .filter(|item| item.get("page").is_none_or(|on| on.as_u64() == Some(page)))
         .filter_map(|item| {
             let mut looks = item.as_object()?.clone();
             let n = looks.remove(number)?.as_u64()?;
+            // The numbers of a paragraph's lines, and of an added item's page, say where it is.
+            looks.remove("lines");
+            looks.remove("page");
             Some((n, Value::Object(looks)))
         })
         .collect()
@@ -253,11 +357,27 @@ mod tests {
     #[test]
     fn an_item_keeps_its_number_through_the_changes_around_it() {
         let before = items(&[(1, "a"), (2, "b"), (3, "c")]);
-        assert_eq!(number_now(&before, &items(&[(1, "b"), (2, "c")]), 2), Some(1), "the first went");
-        assert_eq!(number_now(&before, &items(&[(1, "b"), (2, "c")]), 1), None, "it went itself");
-        assert_eq!(number_now(&before, &items(&[(1, "A"), (2, "b"), (3, "c")]), 1), Some(1), "it was changed");
-        assert_eq!(number_now(&before, &items(&[(1, "b"), (2, "A"), (3, "c")]), 1), Some(2), "it was moved below the second");
-        assert_eq!(number_now(&before, &items(&[(1, "A"), (2, "and more"), (3, "b"), (4, "c")]), 3), Some(4), "the first became two");
-        assert_eq!(number_now(&items(&[(1, "a"), (2, "a")]), &items(&[(1, "a"), (2, "a")]), 2), Some(2), "two alike");
+        let after = |now: &[(u64, &str)], change: Change| {
+            let numbers = numbers_after(&before, &items(now), &change);
+            [1, 2, 3].map(|n| numbers.get(&n).copied())
+        };
+        let edited = |n: u64| Change::InPlace(Rewritten::These(vec![n]));
+        assert_eq!(after(&[(1, "b"), (2, "c")], Change::Gone(1)), [None, Some(1), Some(2)], "the first went");
+        assert_eq!(after(&[(1, "b"), (2, "b"), (3, "c")], edited(1)), [Some(1), Some(2), Some(3)], "the first looks as the second does");
+        assert_eq!(after(&[(1, "x"), (2, "y"), (3, "z")], Change::InPlace(Rewritten::Any)), [Some(1), Some(2), Some(3)], "all are drawn anew");
+        assert_eq!(after(&[(1, "A"), (2, "and more"), (3, "b"), (4, "c")], edited(1)), [Some(1), Some(3), Some(4)], "the first became two");
+        assert_eq!(after(&[(1, "A"), (2, "b"), (3, "b"), (4, "c")], edited(1)), [None, None, Some(4)], "one of two may be the second");
+        assert_eq!(after(&[(1, "a"), (2, "b"), (3, "c"), (4, "a")], Change::Added), [Some(1), Some(2), Some(3)], "one more like the first");
+        assert_eq!(after(&[(1, "new"), (2, "a"), (3, "c")], Change::Other), [Some(2), None, Some(3)], "nobody knows where the second went");
+    }
+
+    #[test]
+    fn a_step_says_what_it_does_to_the_items_of_its_page() {
+        let moved = json!({ "page": 1, "objects": [{ "kind": "image", "index": 1 }, { "kind": "text", "index": 2 }] });
+        assert_eq!(change("object.move", &moved, IMAGE), Change::InPlace(Rewritten::Any));
+        assert_eq!(change("object.move", &moved, PARAGRAPH), Change::InPlace(Rewritten::These(vec![2])));
+        assert_eq!(change("image.delete", &json!({ "page": 1, "image": 2 }), IMAGE), Change::Gone(2));
+        assert_eq!(change("text.edit", &json!({ "page": 1, "line": 3 }), PARAGRAPH), Change::InPlace(Rewritten::One));
+        assert_eq!(change("file.flatten", &json!({}), IMAGE), Change::Other);
     }
 }
