@@ -17,6 +17,8 @@ testing = []
 [dependencies]
 kition-pdf-cos = { workspace = true }
 kition-fontbook = { workspace = true }
+# The predefined CMaps: which glyph a code of a font that names one is (already in the tree through hayro).
+hayro-cmap = { workspace = true }
 # Glyph outlines of the bundled script font (typed signatures).
 skrifa = "0.44"
 # Arabic shaping for text written into PDFs, on the same read-fonts as skrifa.

@@ -5,7 +5,9 @@
 //! the CTM stack, the text state (font, size, spacing, scaling, rise, leading) and the text
 //! matrices. In apply mode it rewrites the operators:
 //! - text: glyphs whose boxes overlap a region are cut out of `Tj`/`TJ`/`'`/`"`, replaced by a
-//!   `TJ` displacement of the same width so the remaining text stays exactly where it was;
+//!   `TJ` displacement of the same width so the remaining text stays exactly where it was. Where
+//!   the file does not say how wide a glyph is, the place of what follows it on its line is not
+//!   known: a region on that line is refused ([`Scope::unmeasured`]);
 //! - images: fully covered → the `Do` is removed; partly covered → the covered pixels are
 //!   cleared in a copy of the image (or the image is removed when it can't be decoded);
 //!   inline images under a region are removed;
@@ -78,6 +80,9 @@ pub(crate) struct Scope<'a> {
     pub layer_blocks: usize,
     /// What the rewritten content used and no longer does.
     pub gone: Gone,
+    /// The font of a line of text a region lies on, when nobody can say which of its glyphs that
+    /// covers: the redaction must be refused.
+    pub unmeasured: Option<String>,
     fonts: HashMap<Vec<u8>, Rc<Metrics>>,
     used_names: Vec<Vec<u8>>,
     depth: usize,
@@ -93,6 +98,7 @@ impl<'a> Scope<'a> {
             hidden_layers: Vec::new(),
             layer_blocks: 0,
             gone: Gone::default(),
+            unmeasured: None,
             fonts: HashMap::new(),
             used_names: Vec::new(),
             depth: 0,
@@ -152,6 +158,27 @@ impl<'a> Scope<'a> {
             ox > mx && oy > my
         })
     }
+
+    /// Does a region lie on the line of text that goes on from here, however far it goes? `space`:
+    /// the space of the next glyph, per unit of font size.
+    fn line_hit(&self, space: &Matrix, font: &Metrics) -> bool {
+        let Some(inverse) = space.invert() else {
+            let (x, y) = space.apply(0.0, 0.0);
+            return self.glyph_hit([x, y, x, y], (x, y));
+        };
+        // As much of the line has to lie under a region as of a glyph (see `glyph_hit`).
+        let [a, b, c, d, ..] = space.0;
+        let under = |low: f64, high: f64, point: f64| high - low > 0.2_f64.min(1.0 / point.max(1e-6));
+        self.rects.iter().any(|r| {
+            // A region that only touches the place where the glyph begins ends before it.
+            let r = inverse.bbox(*r);
+            if font.vertical {
+                r[1] < font.ascent - 0.02 && under(r[0].max(0.0), r[2].min(1.0), a.hypot(b))
+            } else {
+                r[2] > 0.02 && under(r[1].max(font.descent), r[3].min(font.ascent), c.hypot(d))
+            }
+        })
+    }
 }
 
 fn res_dict(doc: &Document, res: &Dict, key: &[u8]) -> Dict {
@@ -209,6 +236,8 @@ pub(crate) fn process(doc: &mut Document, scope: &mut Scope<'_>, streams: &[Vec<
         Gs { ctm, font: fallback.clone(), size: 0.0, char_spacing: 0.0, word_spacing: 0.0, render_mode: 0, scale: 1.0, leading: 0.0, rise: 0.0 };
     let mut stack: Vec<Gs> = Vec::new();
     let (mut tm, mut tlm) = (Matrix::IDENTITY, Matrix::IDENTITY);
+    // The font of a glyph of unknown width before this place on the line.
+    let mut unmeasured: Option<String> = None;
     let fonts_res = res_dict(doc, resources, b"Font");
     let mut xobjects = res_dict(doc, resources, b"XObject");
     // The current path: its operators, its bounding box in user space, and whether it clips.
@@ -388,6 +417,10 @@ pub(crate) fn process(doc: &mut Document, scope: &mut Scope<'_>, streams: &[Vec<
                 path_box = None;
                 clip = false;
             }
+            // These begin at a place of their own.
+            if matches!(o, b"BT" | b"Td" | b"TD" | b"Tm" | b"T*" | b"'" | b"\"") {
+                unmeasured = None;
+            }
             match o {
                 b"BDC" => marked.push(Some((at, ops.len()))),
                 b"BMC" => marked.push(None),
@@ -464,7 +497,7 @@ pub(crate) fn process(doc: &mut Document, scope: &mut Scope<'_>, streams: &[Vec<
                         b"TJ" => op.operands.first().and_then(Object::as_array).cloned().unwrap_or_default(),
                         _ => op.operands.last().cloned().into_iter().collect(),
                     };
-                    let (new_items, removed) = show(scope, &gs, &mut tm, &items);
+                    let (new_items, removed) = show(scope, &gs, &mut tm, &mut unmeasured, &items);
                     if removed == 0 {
                         ops.push(op);
                         continue;
@@ -584,7 +617,8 @@ fn is_direct(o: &Object) -> bool {
 
 /// Lay out a shown string (or `TJ` array) glyph by glyph, advancing `tm`. Returns the `TJ`
 /// items with the glyphs under a region replaced by displacements, and how many were removed.
-fn show(scope: &Scope<'_>, gs: &Gs, tm: &mut Matrix, items: &[Object]) -> (Vec<Object>, usize) {
+/// `unmeasured`: the font of a glyph of unknown width before this place on the line.
+fn show(scope: &mut Scope<'_>, gs: &Gs, tm: &mut Matrix, unmeasured: &mut Option<String>, items: &[Object]) -> (Vec<Object>, usize) {
     let f = &gs.font;
     let size = gs.size;
     let mut out: Vec<Object> = Vec::new();
@@ -608,6 +642,10 @@ fn show(scope: &Scope<'_>, gs: &Gs, tm: &mut Matrix, items: &[Object]) -> (Vec<O
                 let mut glyphs = Vec::new();
                 let mut pos = 0;
                 for (code, len) in f.codes(bytes) {
+                    let known = scope.hidden_text.is_some() || f.knows_width(code);
+                    if !known && unmeasured.is_none() {
+                        *unmeasured = Some(f.base_font.clone());
+                    }
                     let w0 = f.width(code);
                     let spacing = gs.char_spacing + if f.is_space(code, len) { gs.word_spacing } else { 0.0 };
                     let down = f.vertical(code);
@@ -616,7 +654,14 @@ fn show(scope: &Scope<'_>, gs: &Gs, tm: &mut Matrix, items: &[Object]) -> (Vec<O
                     let trm = down.map_or(trm, |v| Matrix::translate(-v.origin.0, -v.origin.1).then(&trm));
                     let b = trm.bbox([0.0, f.descent, w0, f.ascent]);
                     let origin = trm.apply(0.0, 0.0);
-                    let advance = down.map_or(w0, |v| v.advance) * size + spacing;
+                    // What follows a glyph of unknown width stands at least as far along as if it had none.
+                    let advance = if known { down.map_or(w0, |v| v.advance) * size } else { 0.0 } + spacing;
+                    if let Some(font) = unmeasured.as_ref()
+                        && scope.unmeasured.is_none()
+                        && scope.line_hit(&trm, f)
+                    {
+                        scope.unmeasured = Some(font.clone());
+                    }
                     let hit = match scope.hidden_text {
                         // Invisible (Tr 3) and clip-only (Tr 7) text, or text wholly off the page.
                         Some(page) => {

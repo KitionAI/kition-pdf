@@ -44,6 +44,10 @@ pub enum RedactError {
     Unreadable(usize),
     #[error("redaction could not be verified: {0} item(s) were still found under the marks, so nothing was changed")]
     Residue(usize),
+    #[error(
+        "page {page} has text in the font \"{font}\" on the line of a mark, and the file does not say how wide its characters are, so which of them the mark covers can't be told and nothing was changed; mark the page's other parts only (redaction.clear takes away the marks there are)"
+    )]
+    Unmeasured { page: usize, font: String },
     #[error("no font here can draw \"{0}\" (U+{code:04X}) of a redaction mark's overlay text, so nothing was changed; use other overlay text (redaction.clear takes away the marks there are)", code = u32::from(*.0))]
     Overlay(char),
     #[error(transparent)]
@@ -321,6 +325,9 @@ pub fn apply(doc: &mut Document, pages: Option<&[usize]>) -> Result<Report, Reda
         let (out, mut page_gone) = {
             let mut scope = Scope::new(&rects, Mode::Apply, &mut report);
             let out = process(doc, &mut scope, &data, &resources, kition_pdf_content::Matrix::IDENTITY);
+            if let Some(font) = scope.unmeasured {
+                return Err(RedactError::Unmeasured { page: pi + 1, font });
+            }
             (out, scope.gone)
         };
         let (mut changed_ids, mut empty_ids) = Default::default();

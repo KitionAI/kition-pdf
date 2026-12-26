@@ -7,13 +7,16 @@
 
 use std::borrow::Cow;
 use std::collections::{BinaryHeap, HashMap, HashSet};
+use std::sync::Arc;
 
+use hayro_cmap::{CMap, CMapName, load_embedded};
 use kition_pdf_cos::{Dict, Document, Object};
 
 /// How the bytes of a string map to codes.
 #[derive(Clone, Debug, PartialEq)]
 enum Codes {
     One,
+    /// Two bytes a code, unless a CMap that is named says otherwise ([`NamedMap::len`]).
     Two,
     /// Codespace ranges `(length, low, high)` from an embedded CMap.
     Ranges(Vec<(usize, Vec<u8>, Vec<u8>)>),
@@ -87,8 +90,13 @@ pub struct Metrics {
     cid_ranges: Vec<(u32, u32, f64)>,
     /// Code → CID for embedded non-identity CMaps (`cidrange` / `cidchar`).
     cid_map: CidRanges,
+    /// The CMap the font names instead of holding one, or the one its own CMap goes on from.
+    named: Option<NamedMap>,
     default: f64,
     std14: Option<Std14>,
+    /// The font gives no widths and is none of the standard fonts, whose widths are known: it is
+    /// measured as one of them for want of better.
+    guessed: bool,
     /// Text runs down the page (a CMap of writing mode 1).
     pub vertical: bool,
     /// `/DW2`: the y of the vertical origin and the displacement; and `/W2` by CID ranges: the
@@ -408,6 +416,21 @@ fn number(t: &Tok) -> Option<u32> {
     }
 }
 
+/// The CMap an embedded one goes on from (`/Name usecmap`), and its writing mode (`/WMode`).
+fn cmap_base_and_mode(data: &[u8]) -> (Option<&[u8]>, Option<i64>) {
+    let (mut base, mut mode, mut name) = (None, None, None);
+    let mut toks = Lexer::new(data);
+    while let Some(t) = toks.next() {
+        match t {
+            Tok::Word(b"/WMode") => mode = toks.next().as_ref().and_then(number).map(i64::from).or(mode),
+            Tok::Word([b'/', n @ ..]) => name = Some(n),
+            Tok::Word(b"usecmap") => base = name.or(base),
+            _ => {}
+        }
+    }
+    (base, mode)
+}
+
 /// Codespace ranges and CID mappings from an embedded CMap stream, at most
 /// [`MAX_CMAP_RANGES`] of each (every glyph searches them).
 #[allow(clippy::type_complexity)]
@@ -486,43 +509,48 @@ type CodeSpaces = Vec<(usize, Vec<u8>, Vec<u8>)>;
 /// Codes and the CIDs they stand for: the first and last code, and the first one's CID.
 type CidRanges = Vec<(u32, u32, u32)>;
 
-/// The predefined CMaps that mix one- and two-byte codes (ISO 32000-1 table 118; the others
-/// take two bytes a character): their codespaces, and the CIDs of the one-byte codes, which are
-/// the ones that are not a full em wide.
-fn mixed_cmap(name: &[u8]) -> Option<(CodeSpaces, CidRanges)> {
-    let name = std::str::from_utf8(name).ok()?;
-    let name = name.strip_suffix("-H").or_else(|| name.strip_suffix("-V"))?;
-    let one = |lo: u8, hi: u8| (1, vec![lo], vec![hi]);
-    let two = |lo: u8, hi: u8, second: u8| (2, vec![lo, second], vec![hi, 0xFE]);
-    let ascii = |cid: u32| vec![(0x20, 0x7E, cid)];
-    Some(match name {
-        "GB-EUC" => (vec![one(0, 0x80), two(0xA1, 0xFE, 0xA1)], ascii(814)),
-        "GBpc-EUC" | "GBKp-EUC" => (vec![one(0, 0x80), two(0x81, 0xFE, 0x40)], ascii(1)),
-        "GBK-EUC" => (vec![one(0, 0x80), two(0x81, 0xFE, 0x40)], ascii(814)),
-        "GBK2K" => {
-            let four = (4, vec![0x81, 0x30, 0x81, 0x30], vec![0xFE, 0x39, 0xFE, 0x39]);
-            (vec![one(0, 0x7F), four, two(0x81, 0xFE, 0x40)], ascii(1))
-        }
-        "B5pc" | "ETenms-B5" | "HKscs-B5" => (vec![one(0, 0x80), two(0x81, 0xFE, 0x40)], ascii(1)),
-        "ETen-B5" => (vec![one(0, 0x80), two(0xA1, 0xFE, 0x40)], ascii(13_648)),
-        "CNS-EUC" => {
-            let four = (4, vec![0x8E, 0xA1, 0xA1, 0xA1], vec![0x8E, 0xA7, 0xFE, 0xFE]);
-            (vec![one(0, 0x80), four, two(0xA1, 0xFE, 0xA1)], ascii(1))
-        }
-        "KSC-EUC" => (vec![one(0, 0x80), two(0xA1, 0xFE, 0xA1)], ascii(8094)),
-        "KSCms-UHC-HW" => (vec![one(0, 0x80), two(0x81, 0xFE, 0x41)], ascii(8094)),
-        "KSCms-UHC" | "KSCpc-EUC" => (vec![one(0, 0x80), two(0x81, 0xFE, 0x41)], ascii(1)),
-        "EUC" => {
-            let kana = (2, vec![0x8E, 0xA0], vec![0x8E, 0xDF]);
-            (vec![one(0, 0x80), kana, two(0xA1, 0xFE, 0xA1)], vec![(0x20, 0x7E, 231), (0x8EA0, 0x8EDF, 326)])
-        }
-        "83pv-RKSJ" | "90pv-RKSJ" | "90msp-RKSJ" | "90ms-RKSJ" | "Add-RKSJ" | "Ext-RKSJ" => {
-            let latin = if matches!(name, "83pv-RKSJ" | "90pv-RKSJ" | "90msp-RKSJ") { 1 } else { 231 };
-            let spaces = vec![one(0, 0x80), one(0xA0, 0xDF), two(0x81, 0x9F, 0x40), two(0xE0, 0xFC, 0x40)];
-            (spaces, vec![(0x20, 0x7E, latin), (0xA0, 0xDF, 326)])
-        }
-        _ => return None,
-    })
+/// A CMap known by its name: one of the predefined ones (ISO 32000-1 table 118).
+#[derive(Clone, Debug)]
+struct NamedMap {
+    name: Vec<u8>,
+    /// Nothing for a name that is none of theirs.
+    map: Option<Arc<CMap>>,
+}
+
+impl PartialEq for NamedMap {
+    fn eq(&self, other: &Self) -> bool {
+        self.name == other.name
+    }
+}
+
+impl NamedMap {
+    fn new(name: &[u8]) -> Self {
+        let map = load_embedded(CMapName::from_bytes(name)).and_then(|data| CMap::parse(data, load_embedded));
+        NamedMap { name: name.to_vec(), map: map.map(Arc::new) }
+    }
+
+    /// The CID of `code`, and how many bytes the code takes. Nothing for a code the map does not
+    /// have: that is no code for CID 0.
+    fn find(&self, code: u32) -> Option<(u32, usize)> {
+        let map = self.map.as_ref()?;
+        (1..=4u8).find_map(|len| Some((map.lookup_cid_code(code, len)?, usize::from(len))))
+    }
+
+    /// How many bytes the code takes that `bytes` begin with, when the map has it.
+    fn len(&self, bytes: &[u8]) -> Option<usize> {
+        let map = self.map.as_ref()?;
+        (1..=4u8).zip(1..=bytes.len()).find(|(len, n)| map.lookup_cid_code(be(&bytes[..*n]), *len).is_some()).map(|(_, n)| n)
+    }
+}
+
+/// Whether a font of this name is one of the 14 standard ones or one of the same measures (Arial
+/// is as wide as Helvetica, but Arial Narrow is not).
+fn has_standard_widths(base_font: &[u8]) -> bool {
+    let mut family: String = String::from_utf8_lossy(base_font).to_ascii_lowercase().chars().filter(char::is_ascii_alphanumeric).collect();
+    for style in ["bold", "italic", "oblique", "roman", "regular", "psmt", "ps", "mt", "new"] {
+        family = family.replace(style, "");
+    }
+    matches!(family.as_str(), "helvetica" | "arial" | "times" | "courier" | "symbol" | "zapfdingbats")
 }
 
 impl Metrics {
@@ -535,8 +563,10 @@ impl Metrics {
             cid_widths: HashMap::new(),
             cid_ranges: Vec::new(),
             cid_map: Vec::new(),
+            named: None,
             default: 500.0,
             std14: Some(Std14::Latin(0)),
+            guessed: false,
             vertical: false,
             vertical_default: (880.0, -1000.0),
             vertical_ranges: Vec::new(),
@@ -590,21 +620,22 @@ impl Metrics {
             m.codes = Codes::Two;
             match font.get(b"Encoding").map(|e| doc.resolve(e)).as_deref() {
                 Some(Object::Stream(s)) => {
-                    m.vertical = s.dict.int(b"WMode") == Some(1);
-                    if let Ok(data) = s.decoded() {
-                        let (spaces, cids) = parse_cmap(&data);
-                        if !spaces.is_empty() {
-                            m.codes = Codes::Ranges(spaces);
-                        }
-                        m.cid_map = cids;
+                    let data = s.decoded();
+                    let (spaces, cids) = data.as_deref().map(parse_cmap).unwrap_or_default();
+                    let (base, mode) = data.as_deref().map(cmap_base_and_mode).unwrap_or_default();
+                    m.vertical = s.dict.int(b"WMode").or(mode) == Some(1);
+                    if !spaces.is_empty() {
+                        m.codes = Codes::Ranges(spaces);
                     }
+                    m.cid_map = cids;
+                    // A map that can't be read, that names no glyph or that goes on from another one
+                    // in the file leaves the codes it does not name unknown.
+                    let unread = m.cid_map.is_empty() || s.dict.contains(b"UseCMap");
+                    m.named = base.or(s.dict.name(b"UseCMap")).or(unread.then_some(&b""[..])).map(NamedMap::new);
                 }
                 Some(Object::Name(n)) => {
                     m.vertical = n.as_slice() == b"V" || n.ends_with(b"-V");
-                    if let Some((spaces, cids)) = mixed_cmap(n) {
-                        m.codes = Codes::Ranges(spaces);
-                        m.cid_map = cids;
-                    }
+                    m.named = Some(n).filter(|n| !matches!(n.as_slice(), b"Identity-H" | b"Identity-V")).map(|n| NamedMap::new(n));
                 }
                 _ => {}
             }
@@ -661,7 +692,10 @@ impl Metrics {
                     }
                 }
             } else if m.widths.is_empty() {
-                m.std14 = Some(Std14::named(font.name(b"BaseFont").unwrap_or(b"")));
+                let name = font.name(b"BaseFont").unwrap_or(b"");
+                m.std14 = Some(Std14::named(name));
+                let embedded = descriptor.as_ref().is_some_and(|d| [&b"FontFile"[..], b"FontFile2", b"FontFile3"].iter().any(|k| d.contains(k)));
+                m.guessed = embedded || !has_standard_widths(name);
             }
         }
         if let Some(d) = descriptor {
@@ -691,13 +725,16 @@ impl Metrics {
         let mut out = Vec::with_capacity(s.len());
         let mut i = 0;
         while i < s.len() {
+            let named = || self.named.as_ref().and_then(|map| map.len(&s[i..]));
             let len = match &self.codes {
                 Codes::One => 1,
-                Codes::Two => 2,
+                Codes::Two => named().unwrap_or(2),
                 Codes::Ranges(r) => r
                     .iter()
                     .find(|(len, lo, hi)| s.get(i..i + len).is_some_and(|b| b.iter().zip(lo.iter().zip(hi)).all(|(x, (l, h))| x >= l && x <= h)))
-                    .map_or(r.first().map_or(1, |x| x.0), |x| x.0),
+                    .map(|x| x.0)
+                    .or_else(named)
+                    .unwrap_or_else(|| r.first().map_or(1, |x| x.0)),
             };
             let len = len.min(s.len() - i).max(1);
             out.push((be(&s[i..i + len]), len));
@@ -706,11 +743,26 @@ impl Metrics {
         out
     }
 
-    fn cid(&self, code: u32) -> u32 {
-        if self.cid_map.is_empty() {
-            return code;
+    /// The CID of `code`, or nothing when the font's CMap is not known or does not have the code.
+    fn known_cid(&self, code: u32) -> Option<u32> {
+        let own = self.cid_map.iter().find(|(lo, hi, _)| code >= *lo && code <= *hi).map(|(lo, _, c)| c.saturating_add(code - lo));
+        match &self.named {
+            Some(map) => own.or_else(|| map.find(code).map(|(cid, _)| cid)),
+            None if self.cid_map.is_empty() => Some(code),
+            // The whole map is in the file: what it leaves out is CID 0 (ISO 32000-1 9.7.6.3).
+            None => Some(own.unwrap_or(0)),
         }
-        self.cid_map.iter().find(|(lo, hi, _)| code >= *lo && code <= *hi).map_or(0, |(lo, _, c)| c.saturating_add(code - lo))
+    }
+
+    fn cid(&self, code: u32) -> u32 {
+        self.known_cid(code).unwrap_or(code)
+    }
+
+    /// Whether [`Self::width`] (and [`Self::vertical`]) of `code` is what the file says. It is a
+    /// guess where the font's CMap is unknown or does not have the code, and where a font that is
+    /// not a standard one gives no widths.
+    pub fn knows_width(&self, code: u32) -> bool {
+        if self.composite { self.known_cid(code).is_some() } else { !self.guessed }
     }
 
     /// The advance of `code` in text space per unit of font size.
@@ -811,7 +863,8 @@ impl Metrics {
         for ch in text.chars() {
             let code = *reverse.get(&ch)?;
             let bytes = code.to_be_bytes();
-            out.extend_from_slice(&bytes[4 - self.code_len.clamp(1, 4)..]);
+            let len = self.named.as_ref().and_then(|map| map.find(code)).map_or(self.code_len, |(_, len)| len);
+            out.extend_from_slice(&bytes[4 - len.clamp(1, 4)..]);
         }
         Some(out)
     }
@@ -1299,6 +1352,81 @@ mod tests {
         // Every other predefined CMap, and Identity, takes two.
         assert_eq!(composite("UniGB-UCS2-H", half(1), None).codes(&text).len(), 2);
         assert_eq!(composite("Identity-H", half(1), None).codes(&text).len(), 2);
+    }
+
+    /// The widths a font gives are those of CIDs. The predefined CMaps say which CID a code is; a
+    /// code they do not have is no CID 0, and its width is not known.
+    #[test]
+    fn predefined_maps_name_the_glyph_of_every_code() {
+        let wide = |cid: i64| vec![Object::Int(cid), Object::Array(vec![Object::Int(2000)])];
+        // U+5F20 is CID 4454 of the collection, D5C5 in GBK.
+        let m = composite("GBK-EUC-H", wide(0), None);
+        assert_eq!([m.width(0xD5C5), m.width(0x41)], [1.0, 1.0], "neither is CID 0");
+        assert!(m.knows_width(0xD5C5) && m.knows_width(0x41));
+        assert_eq!(composite("GBK-EUC-H", wide(4454), None).width(0xD5C5), 2.0);
+        assert_eq!(composite("GBK-EUC-V", wide(4454), None).width(0xD5C5), 2.0, "the map for vertical writing goes on from the other");
+        let m = composite("UniGB-UCS2-H", wide(4454), None);
+        assert_eq!([m.width(0x5F20), m.width(0x4E00)], [2.0, 1.0]);
+        // Hangul is not in the collection, FEFE is no GBK, and nobody knows the third map.
+        assert!(m.knows_width(0x5F20) && !m.knows_width(0xC562));
+        let m = composite("GBK-EUC-H", wide(0), None);
+        assert!(!m.knows_width(0xFEFE));
+        assert_eq!(m.codes(&[0xFE, 0xFE, b'A']), [(0xFEFE, 2), (0x41, 1)]);
+        assert!(!composite("Unheard-H", wide(0), None).knows_width(0x41));
+        assert!(composite("Identity-H", wide(0), None).knows_width(0xFEFE));
+    }
+
+    /// A CMap in the file may go on from a predefined one, and names the codes it adds itself.
+    #[test]
+    fn a_map_in_the_file_goes_on_from_the_one_it_names() {
+        let mut doc = Document::new_empty();
+        let map = b"/90ms-RKSJ-H usecmap /WMode 0 def 1 begincidrange <F040> <F041> 9000 endcidrange";
+        let encoding = doc.add(Object::Stream(Stream::from_raw(Dict::new(), map.to_vec())));
+        let mut desc = Dict::new();
+        desc.set(b"W".to_vec(), Object::Array(vec![Object::Int(231), Object::Int(632), Object::Int(500)]));
+        let descendants = Object::Array(vec![Object::Dict(desc)]);
+        let entries = vec![("Subtype", Object::name("Type0")), ("Encoding", Object::Ref(encoding)), ("DescendantFonts", descendants)];
+        let f = font(&mut doc, entries);
+        let m = Metrics::from_dict(&doc, &f);
+        assert_eq!(m.codes(&[b'A', 0xF0, 0x41, 0x93, 0xFA]), [(0x41, 1), (0xF041, 2), (0x93FA, 2)]);
+        assert_eq!([m.width(0x41), m.width(0xF041), m.width(0x93FA)], [0.5, 1.0, 1.0]);
+        assert_eq!([0x41, 0xF041, 0x93FA, 0xF042].map(|code| m.knows_width(code)), [true, true, true, false]);
+    }
+
+    /// A simple font without widths is a standard one, or nobody can say how wide its letters are.
+    #[test]
+    fn a_font_without_widths_is_a_standard_one_or_unknown() {
+        let mut doc = Document::new_empty();
+        let mut known = |name: &str, more: Vec<(&str, Object)>| {
+            let f = font(&mut doc, [vec![("Subtype", Object::name("TrueType")), ("BaseFont", Object::name(name))], more].concat());
+            Metrics::from_dict(&doc, &f).knows_width(0x41)
+        };
+        assert!(known("Helvetica-Bold", vec![]) && known("ArialMT", vec![]) && known("TimesNewRomanPSMT", vec![]));
+        assert!(!known("CorporateSans", vec![]) && !known("ArialNarrow", vec![]));
+        assert!(known("CorporateSans", vec![("Widths", Object::Array(vec![Object::Int(500)]))]));
+        let mut descriptor = Dict::new();
+        descriptor.set(b"FontFile2".to_vec(), Object::Null);
+        assert!(!known("ABCDEF+Arial", vec![("FontDescriptor", Object::Dict(descriptor))]), "the font in the file has widths of its own");
+    }
+
+    /// Text written into such a font takes the bytes its map gives each code.
+    #[test]
+    fn text_is_written_in_codes_of_one_and_two_bytes() {
+        let mut doc = Document::new_empty();
+        let to_unicode = b"2 beginbfchar <41> <0041> <D5C5> <5F20> endbfchar";
+        let to_unicode = doc.add(Object::Stream(Stream::from_raw(Dict::new(), to_unicode.to_vec())));
+        let entries = vec![
+            ("Subtype", Object::name("Type0")),
+            ("BaseFont", Object::name("STSong-Light")),
+            ("Encoding", Object::name("GBK-EUC-H")),
+            ("DescendantFonts", Object::Array(vec![Object::Dict(Dict::new())])),
+            ("ToUnicode", Object::Ref(to_unicode)),
+        ];
+        let f = font(&mut doc, entries);
+        let m = Metrics::from_dict(&doc, &f);
+        let text = [b'A', 0xD5, 0xC5, b'A'];
+        assert_eq!(m.decode(&text), "A\u{5F20}A");
+        assert_eq!(m.encode("A\u{5F20}A").as_deref(), Some(&text[..]));
     }
 
     /// Vertical writing goes down by an em unless the font says otherwise, from over the glyph's middle.

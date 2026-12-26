@@ -1854,6 +1854,7 @@ name = "kition-pdf-fonts"
 version = "0.2.2026122601"
 dependencies = [
  "harfrust",
+ "hayro-cmap",
  "kition-fontbook",
  "kition-pdf-cos",
  "skrifa 0.44.0",

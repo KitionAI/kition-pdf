@@ -203,6 +203,59 @@ fn rotated_text_and_composite_fonts() {
     assert!(c.contains("[<0001> -750 <0004>] TJ") || c.contains("[(\\000\\001) -750 (\\000\\004)] TJ"), "{c}");
 }
 
+/// One page that shows `text` (hex) 10 pt high from x 40, y 100, in a font that names the CMap
+/// `encoding`: a glyph is as wide as it is high, but CID 0 twice as wide.
+fn page_in(encoding: &str, text: &str) -> Document {
+    pdf(vec![
+        b"<< /Type /Catalog /Pages 2 0 R >>".to_vec(),
+        b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>".to_vec(),
+        b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 300 300] /Contents 4 0 R /Resources << /Font << /F1 5 0 R >> >> >>".to_vec(),
+        stream("", format!("BT /F1 10 Tf 40 100 Td <{text}> Tj 0 -50 Td <{text}> Tj ET").as_bytes()),
+        format!("<< /Type /Font /Subtype /Type0 /BaseFont /STSong-Light /Encoding /{encoding} /DescendantFonts [6 0 R] >>").into_bytes(),
+        b"<< /Type /Font /Subtype /CIDFontType0 /BaseFont /STSong-Light /DW 1000 /W [0 [2000]] >>".to_vec(),
+    ])
+}
+
+/// The strings the first page shows, in order.
+fn shown(doc: &Document) -> Vec<Vec<u8>> {
+    let p = kition_pdf_model::pages(doc).swap_remove(0);
+    let (_, data) = page_streams(doc, &p.dict, 0).unwrap();
+    let mut out = Vec::new();
+    for op in kition_pdf_content::parse(&data.join(&b'\n')).ops.iter().filter(|op| op.is("Tj") || op.is("TJ")) {
+        for item in op.operands.iter().flat_map(|o| o.as_array().map_or_else(|| vec![o.clone()], Clone::clone)) {
+            out.extend(item.as_string().map(|s| s.bytes.to_vec()));
+        }
+    }
+    out
+}
+
+#[test]
+fn the_character_under_the_mark_goes_in_a_font_that_names_a_cmap() {
+    // Two characters, x 40-50 and 50-60, the second under the mark. No code here is CID 0.
+    for (encoding, text) in [("GBK-EUC-H", "D5C5B9FA"), ("UniGB-UCS2-H", "5F2056FD")] {
+        let mut doc = page_in(encoding, text);
+        mark(&mut doc, 0, &[[50.0, 95.0, 60.0, 112.0]], "");
+        assert_eq!(apply(&mut doc, None).unwrap().glyphs, 1, "{encoding}");
+        let whole: Vec<u8> = (0..8).step_by(2).map(|i| u8::from_str_radix(&text[i..i + 2], 16).unwrap()).collect();
+        assert_eq!(shown(&doc), [whole[..2].to_vec(), whole], "{encoding}: the first character stays, the second is gone");
+    }
+}
+
+#[test]
+fn a_mark_on_a_line_nobody_can_measure_is_refused() {
+    // FEFE is no code of GBK: how far the characters after it move along is not known.
+    let refused = |encoding: &str, rect: [f64; 4]| {
+        let mut doc = page_in(encoding, "D5C5FEFEB9FA");
+        mark(&mut doc, 0, &[rect], "");
+        apply(&mut doc, None).map(|r| r.glyphs)
+    };
+    let unmeasured = Err(RedactError::Unmeasured { page: 1, font: "STSong-Light".into() });
+    assert_eq!(refused("GBK-EUC-H", [70.0, 95.0, 80.0, 112.0]), unmeasured);
+    assert_eq!(refused("GBK-EUC-H", [40.0, 95.0, 50.0, 112.0]), Ok(1), "the character before it stands where it stands");
+    assert_eq!(refused("GBK-EUC-H", [40.0, 120.0, 80.0, 140.0]), Ok(0), "nothing under the mark is in that font");
+    assert_eq!(refused("Unheard-H", [40.0, 95.0, 50.0, 112.0]), unmeasured, "a CMap nobody knows");
+}
+
 #[test]
 fn images_are_removed_or_have_their_pixels_cleared() {
     // Image 1 is fully covered; image 2 (4×1 gray, all white) is half covered.
