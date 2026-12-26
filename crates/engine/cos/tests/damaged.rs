@@ -79,6 +79,11 @@ fn a_rebuilt_file_is_not_saved_without_the_object_that_could_not_be_read() {
 
 /// A file whose object 4 is in object stream 3, written with `dict` and `data`.
 fn file_with_object_stream(dict: &str, data: &str) -> Vec<u8> {
+    file_with_object_stream_and(dict, data, None)
+}
+
+/// The same file, whose cross-reference stream also numbers `last`: an object, or a free entry.
+fn file_with_object_stream_and(dict: &str, data: &str, last: Option<(u32, Option<&str>)>) -> Vec<u8> {
     let mut out = b"%PDF-1.7\n".to_vec();
     let mut rows: Vec<[u8; 4]> = vec![[0, 0, 0, 255]];
     let stream = format!("<< /Type /ObjStm {dict} /Length {} >>\nstream\n{data}\nendstream", data.len());
@@ -88,11 +93,21 @@ fn file_with_object_stream(dict: &str, data: &str) -> Vec<u8> {
         out.extend(format!("{num} 0 obj\n{body}\nendobj\n").bytes());
     }
     rows.push([2, 0, 3, 0]);
+    let at_last = out.len();
+    if let Some((num, Some(body))) = last {
+        out.extend(format!("{num} 0 obj\n{body}\nendobj\n").bytes());
+    }
     let xref = out.len();
     let [high, low] = u16::try_from(xref).unwrap().to_be_bytes();
     rows.push([1, high, low, 0]);
+    let mut index = "0 6".to_string();
+    if let Some((num, body)) = last {
+        let [high, low] = u16::try_from(at_last).unwrap().to_be_bytes();
+        rows.push(if body.is_some() { [1, high, low, 0] } else { [0, 0, 0, 0] });
+        index.push_str(&format!(" {num} 1"));
+    }
     let rows = rows.concat();
-    out.extend(format!("5 0 obj\n<< /Type /XRef /Root 1 0 R /Size 6 /W [1 2 1] /Length {} >>\nstream\n", rows.len()).bytes());
+    out.extend(format!("5 0 obj\n<< /Type /XRef /Root 1 0 R /Size 6 /W [1 2 1] /Index [{index}] /Length {} >>\nstream\n", rows.len()).bytes());
     out.extend(rows);
     out.extend(format!("\nendstream\nendobj\nstartxref\n{xref}\n%%EOF\n").bytes());
     out
@@ -240,9 +255,12 @@ fn a_size_no_file_can_have_numbers_nothing() {
         assert_eq!(doc.check_numbers_left(), Ok(()), "/Size {size}");
         assert_eq!(takes_new_objects(&doc, &[1, 2, 4], &format!("/Size {size}")), [5, 6, 7], "/Size {size}");
     }
-    // One that can be true is honoured: the numbers below it are the file's.
-    let doc = open(file(&[CATALOG, PAGES, READABLE], "/Size 40"));
-    assert_eq!(takes_new_objects(&doc, &[1, 2, 4], "/Size 40"), [40, 41, 42]);
+    // One that leaves numbers above it is honoured, however high: the numbers below it are the
+    // file's, and what refers to one of them refers to nothing still.
+    for size in [40_u32, 2_140_000_000, 2_147_418_112] {
+        let doc = open(file(&[CATALOG, PAGES, READABLE], &format!("/Size {size}")));
+        assert_eq!(takes_new_objects(&doc, &[1, 2, 4], &format!("/Size {size}")), [size, size + 1, size + 2]);
+    }
 }
 
 #[test]
@@ -251,7 +269,36 @@ fn a_file_numbered_to_the_limit_has_no_room_and_loses_nothing() {
         let doc = open(file(&[CATALOG, PAGES, READABLE, (highest, "<< /Last true >>")], "/Size 5"));
         assert_eq!(doc.check_numbers_left(), Err(CosError::NoNumbersLeft(highest)));
         takes_new_objects(&doc, &[1, 2, 4, highest], &format!("object {highest}"));
+        // The same with a cross-reference stream, which is an object that needs a number too.
+        let last = Some((highest, Some("<< /Last true >>")));
+        let doc = open(file_with_object_stream_and("/N 1 /First 4", "4 0 << /Token (kept) >>", last));
+        assert!(doc.repair_log().is_empty(), "{:?}", doc.repair_log());
+        assert_eq!(doc.check_numbers_left(), Err(CosError::NoNumbersLeft(highest)));
+        let mut new = edited(&doc);
+        new.add(Dict::new());
+        let saved = open(write_incremental(&new, &SaveOptions::default()).unwrap());
+        assert_eq!(saved.get(ObjRef::new(highest, 0)).as_dict().unwrap().get(b"Last"), Some(&Object::Bool(true)));
+        takes_new_objects(&doc, &[1, 2, 3, 4, 5, highest], &format!("object {highest} in a stream"));
     }
-    let doc = open(file(&[CATALOG, PAGES, READABLE, (2_000_000_000, "<< /Last true >>")], "/Size 5"));
-    assert_eq!(doc.check_numbers_left(), Ok(()));
+    // One that leaves numbers for an edit and its save is edited like any other.
+    for highest in [2_140_000_000, 2_147_418_111] {
+        let doc = open(file(&[CATALOG, PAGES, READABLE, (highest, "<< /Last true >>")], "/Size 5"));
+        assert_eq!(doc.check_numbers_left(), Ok(()));
+        assert_eq!(takes_new_objects(&doc, &[1, 2, 4, highest], &format!("object {highest}")), [highest + 1, highest + 2, highest + 3]);
+    }
+}
+
+#[test]
+fn a_free_entry_with_a_number_at_the_limit_takes_no_room() {
+    for free in [2_147_483_647, 4_294_967_295] {
+        let text = String::from_utf8(file(&[CATALOG, PAGES, READABLE], "/Size 5")).unwrap();
+        let table = text.replace("trailer\n", &format!("{free} 1\n0000000000 00001 f \ntrailer\n")).into_bytes();
+        let stream = file_with_object_stream_and("/N 1 /First 4", "4 0 << /Token (kept) >>", Some((free, None)));
+        for (what, bytes, next) in [("a table", table, 5), ("a stream", stream, 6)] {
+            let doc = open(bytes);
+            assert!(doc.repair_log().is_empty(), "{what}: {:?}", doc.repair_log());
+            assert_eq!(doc.check_numbers_left(), Ok(()), "{what}");
+            assert_eq!(takes_new_objects(&doc, &[1, 2, 4], &format!("free {free} in {what}")), [next, next + 1, next + 2]);
+        }
+    }
 }

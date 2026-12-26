@@ -88,3 +88,35 @@ fn a_file_at_the_limit_of_object_numbers_keeps_its_objects() {
     assert!(refused.contains("leaves no numbers for new objects"), "{refused}");
     assert_eq!(session.save_bytes(id).unwrap(), bytes);
 }
+
+/// `file` with a revision after it that adds object `num`.
+fn with_revision(file: &[u8], num: u32) -> Arc<Vec<u8>> {
+    let mark = b"startxref\n";
+    let last = file.windows(mark.len()).rposition(|w| w == mark).unwrap() + mark.len();
+    let prev = std::str::from_utf8(&file[last..]).unwrap().lines().next().unwrap();
+    let mut out = file.to_vec();
+    let at = out.len();
+    out.extend(format!("{num} 0 obj\n<< /Token (later) >>\nendobj\n").bytes());
+    let xref = out.len();
+    let trailer = format!("trailer\n<< /Root 1 0 R /Size {} /Prev {prev} >>\nstartxref\n{xref}\n%%EOF\n", num + 1);
+    out.extend(format!("xref\n0 1\n0000000000 65535 f \n{num} 1\n{at:010} 00000 n \n{trailer}").bytes());
+    Arc::new(out)
+}
+
+/// A file another program saved while it was open here joins the session, but not one that can
+/// only be read: opened again, it says why.
+#[test]
+fn a_file_changed_to_one_that_cannot_be_edited_does_not_join_the_session() {
+    for (num, joins) in [(50, true), (2_147_483_600, false)] {
+        let (mut session, id) = open(&file(&[], "5", true));
+        session.version(id).unwrap();
+        session.apply(id, mark()).unwrap();
+        let saved = session.save_bytes(id).unwrap();
+        session.mark_saved(id, saved.clone(), None).unwrap();
+        let changed = with_revision(&saved, num);
+        assert_eq!(session.reconcile_file(id, changed.clone()).unwrap(), joins, "object {num}");
+        assert_eq!(session.save_bytes(id).unwrap(), if joins { changed.clone() } else { saved });
+        let (again, id) = open(&changed);
+        assert_eq!(again.get(id).unwrap().editable(), joins, "object {num}");
+    }
+}

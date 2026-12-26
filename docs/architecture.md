@@ -230,8 +230,8 @@ and the file stays as it is. A reference to an object that is nowhere in the fil
 and after. A signed document is never rewritten in full.
 
 A new object takes the number after the highest the file defines, or after what its `/Size` counts;
-a `/Size` larger than any file can have is not believed. A file with an object numbered so high that
-nothing fits above it opens read-only and says so (`Document::check_numbers_left`).
+a `/Size` that leaves no room for new objects is not believed. A file with an object numbered so high
+that nothing fits above it opens read-only and says so (`Document::check_numbers_left`).
 
 ### Encrypted PDFs on Kition One
 

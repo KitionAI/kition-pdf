@@ -11,7 +11,7 @@ use std::collections::{BTreeMap, HashMap, VecDeque};
 use std::io::Write;
 
 use crate::CosError;
-use crate::document::{Document, ObjectReader};
+use crate::document::{Document, HIGHEST_NUMBER, ObjectReader};
 use crate::object::{Dict, ObjRef, Object, PdfString, Stream};
 
 /// Serialize one object. Deterministic: same object → same bytes.
@@ -220,13 +220,11 @@ pub fn write_incremental(doc: &Document, opts: &SaveOptions) -> Result<Vec<u8>, 
     // not the allocator's high-water mark: numbers an undone edit took are in neither.
     let size = doc.defined_size();
     if as_stream {
-        // The section is an object of its own and takes the number after the last: with none left
-        // it would take the place of one of the file's.
-        if size == u32::MAX {
-            return Err(CosError::NoNumbersLeft(size));
-        }
+        // The section is an object of its own: it takes the number after the last, or with none
+        // left there one nothing uses.
+        let num = if size <= HIGHEST_NUMBER { size } else { doc.unused_number() };
         let rows = offsets.iter().map(|(n, (o, g, used))| (*n, if *used { Row::InFile(*o, *g) } else { Row::Free(*g) })).collect();
-        write_xref_stream(&mut out, base, &mut trailer, rows, size);
+        write_xref_stream(&mut out, base, &mut trailer, rows, num, size.max(num.saturating_add(1)));
     } else {
         trailer.set(b"Size".to_vec(), Object::Int(size as i64));
         let xref_at = base + out.len() as u64;
@@ -358,7 +356,7 @@ pub fn write_full(doc: &Document, opts: &SaveOptions) -> Result<Vec<u8>, CosErro
         ensure_id(&mut trailer, opts, reader.document.bytes());
     }
     if opts.object_streams {
-        write_xref_stream(&mut out, 0, &mut trailer, rows, next);
+        write_xref_stream(&mut out, 0, &mut trailer, rows, next, next.saturating_add(1));
     } else {
         trailer.set(b"Size".to_vec(), Object::Int(next as i64));
         let offsets: BTreeMap<u32, (u64, u16, bool)> =
@@ -506,10 +504,11 @@ fn write_xref_table(out: &mut Vec<u8>, offsets: &BTreeMap<u32, (u64, u16, bool)>
     }
 }
 
-/// A cross-reference stream section (§7.5.8) that takes object number `num`, ending the file.
+/// A cross-reference stream section (§7.5.8) that takes object number `num`, ending the file, with
+/// `/Size` `size`.
 /// `out` holds the file from byte offset `base` on. Rows are Flate-compressed with the PNG Up
 /// predictor, and field widths fit the largest value.
-fn write_xref_stream(out: &mut Vec<u8>, base: u64, trailer: &mut Dict, mut rows: BTreeMap<u32, Row>, num: u32) {
+fn write_xref_stream(out: &mut Vec<u8>, base: u64, trailer: &mut Dict, mut rows: BTreeMap<u32, Row>, num: u32, size: u32) {
     let xref_at = base + out.len() as u64;
     rows.insert(num, Row::InFile(xref_at, 0));
     if trailer.get(b"Prev").is_none() {
@@ -554,7 +553,7 @@ fn write_xref_stream(out: &mut Vec<u8>, base: u64, trailer: &mut Dict, mut rows:
     }
     let mut d = trailer.clone();
     d.set(b"Type".to_vec(), Object::name("XRef"));
-    d.set(b"Size".to_vec(), Object::Int(num as i64 + 1));
+    d.set(b"Size".to_vec(), Object::Int(i64::from(size)));
     d.set(b"W".to_vec(), Object::Array(vec![Object::Int(1), Object::Int(w2 as i64), Object::Int(w3 as i64)]));
     d.set(b"Index".to_vec(), Object::Array(index));
     let mut stream = Stream::flate(d, &data);
@@ -564,7 +563,7 @@ fn write_xref_stream(out: &mut Vec<u8>, base: u64, trailer: &mut Dict, mut rows:
     stream.dict.set(b"DecodeParms".to_vec(), Object::Dict(parms));
     write_indirect(num, 0, &Object::Stream(stream), out);
     let _ = write!(out, "startxref\n{xref_at}\n%%EOF\n");
-    trailer.set(b"Size".to_vec(), Object::Int(num as i64 + 1));
+    trailer.set(b"Size".to_vec(), Object::Int(i64::from(size)));
 }
 
 /// The private keys of a comment annotation in which Kition keeps, while a document is open, its
@@ -830,7 +829,7 @@ mod tests {
                     }
                     let rows = BTreeMap::from([(1, Row::InFile(offset, 32768)), (2, Row::Free(65535)), (4, Row::InStream(65536, index))]);
                     let mut bytes = Vec::new();
-                    write_xref_stream(&mut bytes, 0, &mut trailer, rows, 5);
+                    write_xref_stream(&mut bytes, 0, &mut trailer, rows, 5, 6);
                     let (_, object) = crate::parser::parse_indirect(&bytes, 0, &|_| None).unwrap();
                     let Object::Stream(stream) = object else { panic!("xref stream") };
                     let widths: Vec<_> = stream.dict.get(b"W").unwrap().as_array().unwrap().iter().map(|o| o.as_int().unwrap() as usize).collect();

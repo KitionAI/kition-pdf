@@ -4,9 +4,11 @@ feature: pdf.document
 intent: >-
   A new object takes the number after the highest of the file. A file whose trailer says /Size
   4294967295 or more, or that numbers an object as high, made the count start again at 0, so the
-  first comment took the place of the catalog or a page and the save wrote it. A /Size no file can
-  have numbers nothing now, and a file whose own object leaves no numbers above it opens to be read,
-  not edited, and says why. No new object ever takes a number the file uses.
+  first comment took the place of the catalog or a page and the save wrote it. A /Size that leaves no
+  room for new objects numbers nothing now; any other still keeps its numbers, so that a reference to
+  an object that is not there does not come to name a new one. A file whose own object leaves no
+  numbers above it opens to be read, not edited, and says why, also when it became one while it was
+  open; an entry that is free takes no room. No new object ever takes a number the file uses.
 layer: gate
 tags: [data-safety]
 source:
@@ -17,7 +19,9 @@ input: []
 steps:
   - cargo-test: { package: kition-pdf-cos, test: damaged, filter: a_size_no_file_can_have_numbers_nothing }
   - cargo-test: { package: kition-pdf-cos, test: damaged, filter: a_file_numbered_to_the_limit_has_no_room_and_loses_nothing }
+  - cargo-test: { package: kition-pdf-cos, test: damaged, filter: a_free_entry_with_a_number_at_the_limit_takes_no_room }
   - cargo-test: { package: kition-pdf-engine, test: damaged_files, filter: a_file_at_the_limit_of_object_numbers_keeps_its_objects }
+  - cargo-test: { package: kition-pdf-engine, test: damaged_files, filter: a_file_changed_to_one_that_cannot_be_edited_does_not_join_the_session }
 expected:
   - actual: out:exit
     compare: exit

@@ -738,7 +738,8 @@ impl Session {
             // The bytes of a revision that ends inside another are no file of their own.
             current.revisions().starts_with(opened.revisions())
         };
-        if opened.security().is_some() || !continues {
+        // A file that can only be read is opened again, which says why.
+        if opened.security().is_some() || !continues || opened.check_numbers_left().is_err() {
             return Ok(false);
         }
         // The histories still name the objects the earlier revision lacks: their numbers stay theirs.

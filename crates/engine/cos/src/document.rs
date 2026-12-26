@@ -387,8 +387,7 @@ impl Document {
         {
             doc.authenticate(&enc, authentication)?;
         }
-        let max = doc.entries.keys().next_back().copied().unwrap_or(0);
-        doc.next_num = max.saturating_add(1).max(doc.stated_size()).max(1);
+        doc.next_num = doc.highest_number().saturating_add(1).max(doc.stated_size()).max(1);
         Ok(doc)
     }
 
@@ -935,17 +934,18 @@ impl Document {
 
     /// Add a new indirect object and return its reference.
     pub fn add(&mut self, obj: impl Into<Object>) -> ObjRef {
-        let num = match self.next_num {
-            // None is left above the numbers in use ([`Document::check_numbers_left`] says so
-            // before a document is edited): one nothing uses, never one something does.
-            u32::MAX => (1..u32::MAX).rev().find(|n| !self.entries.contains_key(n) && !self.overlay.contains_key(n)).unwrap_or(u32::MAX),
-            next => next,
-        };
+        // With none left above the numbers in use, one nothing uses, never one something does.
+        let num = if self.next_num <= HIGHEST_NUMBER { self.next_num } else { self.unused_number() };
         let r = ObjRef::new(num, 0);
         self.next_num = self.next_num.saturating_add(1);
         let obj = self.adopt(obj.into());
         self.overlay.insert(r.num, Slot::Set(0, Arc::new(obj)));
         r
+    }
+
+    /// The highest number nothing uses, in the file or in the edits.
+    pub(crate) fn unused_number(&self) -> u32 {
+        (1..=HIGHEST_NUMBER).rev().find(|n| !self.entries.contains_key(n) && !self.overlay.contains_key(n)).unwrap_or(u32::MAX)
     }
 
     /// Delete an object (its number becomes free with the next generation).
@@ -1036,22 +1036,29 @@ impl Document {
         freed
     }
 
-    /// The document has numbers left for the objects an edit adds, which go above the highest it
-    /// uses. A file may number an object as high as the format's integers go; one that does has no
-    /// room, and is shown, not edited.
+    /// The document has numbers left for the objects an edit and its save add, which go above the
+    /// highest it uses. A file may number an object as high as the format's integers go; one that
+    /// does has no room, and is shown, not edited.
     pub fn check_numbers_left(&self) -> Result<(), CosError> {
-        let highest = self.entries.keys().next_back().copied().unwrap_or(0);
+        let highest = self.highest_number();
         if highest > HIGHEST_WITH_ROOM { Err(CosError::NoNumbersLeft(highest)) } else { Ok(()) }
     }
 
-    /// The trailer's `/Size`, 0 when it says none or one that cannot be: more objects than a
-    /// document has numbers for is a damaged count, and nothing is numbered by it.
+    /// The highest number of the file's index that counts for numbering new objects: an object's,
+    /// or that of a free entry that leaves room. A free entry above that holds nothing.
+    fn highest_number(&self) -> u32 {
+        let counts = |(num, entry): &(&u32, &XrefEntry)| **num <= HIGHEST_WITH_ROOM || !matches!(entry, XrefEntry::Free { .. });
+        self.entries.iter().rev().find(counts).map_or(0, |(num, _)| *num)
+    }
+
+    /// The trailer's `/Size`, which keeps the numbers below it for the file: 0 when it says none,
+    /// or one that leaves no numbers for new objects, which is a damaged count.
     fn stated_size(&self) -> u32 {
-        self.trailer.int(b"Size").and_then(|size| u32::try_from(size).ok()).filter(|size| *size <= HIGHEST_WITH_ROOM).unwrap_or(0)
+        self.trailer.int(b"Size").and_then(|size| u32::try_from(size).ok()).filter(|size| *size <= HIGHEST_WITH_ROOM + 1).unwrap_or(0)
     }
 
     /// The number the next [`Document::add`] takes. Freshly opened, it is one past the highest
-    /// number the file uses (cross-reference entries or a `/Size` that can be true).
+    /// number the file uses (cross-reference entries or a `/Size` that leaves numbers above it).
     pub fn next_num(&self) -> u32 {
         self.next_num
     }
@@ -1061,7 +1068,7 @@ impl Document {
     /// freed). What an incremental save writes as `/Size` (ISO 32000-1 §7.5.5), which never counts
     /// numbers [`Document::next_num`] passed without anything taking them.
     pub fn defined_size(&self) -> u32 {
-        let file = self.entries.keys().next_back().map_or(0, |num| num.saturating_add(1));
+        let file = self.entries.first_key_value().map_or(0, |_| self.highest_number().saturating_add(1));
         let edits = self.overlay.keys().next_back().map_or(0, |num| num.saturating_add(1));
         file.max(edits).max(self.stated_size())
     }
@@ -1434,10 +1441,14 @@ fn valid_xref_range(start: i64, count: i64) -> bool {
 /// 32000-1 Annex C): it bounds how much data a cross-reference stream can hold.
 const MAX_XREF_OBJECTS: usize = 8_388_607;
 
-/// The highest object number that leaves room above it for as many new objects as a document can
-/// have ([`MAX_XREF_OBJECTS`]), counted to where a signed 32-bit integer ends: the renderer, and
-/// other readers, hold an object number in one.
-const HIGHEST_WITH_ROOM: u32 = i32::MAX as u32 - MAX_XREF_OBJECTS as u32;
+/// The highest number an object can have: the renderer, and other readers, hold one in a signed
+/// 32-bit integer.
+pub(crate) const HIGHEST_NUMBER: u32 = i32::MAX as u32;
+
+/// The highest object number that leaves room above it for what an edit and its save add (new
+/// objects, the document information, a cross-reference stream). Edits that need more than that
+/// take numbers nothing uses below ([`Document::unused_number`]).
+const HIGHEST_WITH_ROOM: u32 = HIGHEST_NUMBER - 0x1_0000;
 
 /// The header of object `num` (`num G obj`) is at `offset`, whatever follows it.
 fn heads_object(data: &[u8], offset: usize, num: u32) -> bool {
