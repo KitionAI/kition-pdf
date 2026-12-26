@@ -226,6 +226,21 @@ impl Stream {
         kition_pdf_filters::decode_tolerant(&chain, &self.raw, max.min(MAX_DECODED)).map(|(v, _)| v).map_err(|e| CosError::Filter(e.to_string()))
     }
 
+    /// Whether [`Stream::decoded`] gives any data at all. Decoding stops at the first byte past one, so this
+    /// can be asked of a large stream many times.
+    pub fn has_data(&self) -> bool {
+        let chain = self.filters();
+        match chain.as_slice() {
+            [] => !self.raw.is_empty(),
+            [_] => match kition_pdf_filters::decode_tolerant(&chain, &self.raw, 1) {
+                Ok((bytes, _)) => !bytes.is_empty(),
+                Err(error) => matches!(error, kition_pdf_filters::FilterError::LimitExceeded(_)),
+            },
+            // What the first filter gives says nothing about what the last one does.
+            _ => self.decoded().is_ok_and(|bytes| !bytes.is_empty()),
+        }
+    }
+
     /// Decoded data, bounded by [`MAX_DECODED`]; any corruption is an error.
     pub fn decoded_strict(&self) -> Result<Vec<u8>, CosError> {
         let chain = self.filters();
@@ -412,6 +427,33 @@ mod tests {
     #[test]
     fn pdfdoc_encoding_high_range() {
         assert_eq!(PdfString::literal(vec![0x84, 0x92, 0xA0, b'A']).to_text(), "—™€A");
+    }
+
+    #[test]
+    fn a_stream_has_data_when_decoding_it_gives_any() {
+        let filtered = |filter: &str, raw: &[u8]| {
+            let mut dict = Dict::new();
+            dict.set(b"Filter".to_vec(), Object::Array(filter.split(' ').map(Object::name).collect()));
+            Stream { dict, raw: raw.to_vec().into() }
+        };
+        let flate = |data: &[u8]| Stream::flate(Dict::new(), data);
+        for (stream, has) in [
+            (Stream { dict: Dict::new(), raw: b"x".to_vec().into() }, true),
+            (Stream { dict: Dict::new(), raw: Vec::new().into() }, false),
+            (flate(b"x"), true),
+            (flate(&[7; 3 << 20]), true),
+            (flate(b""), false),
+            (filtered("ASCIIHexDecode", b">"), false),
+            (filtered("ASCIIHexDecode", b"41 42 43>"), true),
+            // An image's codec is not one a font program has.
+            (filtered("DCTDecode", b"\xff\xd8"), false),
+            // The first filter gives bytes, the second none.
+            (filtered("ASCIIHexDecode ASCIIHexDecode", b"3E>"), false),
+            (filtered("ASCIIHexDecode ASCIIHexDecode", b"34 31 3E>"), true),
+        ] {
+            assert_eq!(stream.has_data(), has, "{:?}", stream.dict);
+            assert_eq!(stream.decoded().is_ok_and(|bytes| !bytes.is_empty()), has, "{:?}", stream.dict);
+        }
     }
 
     #[test]

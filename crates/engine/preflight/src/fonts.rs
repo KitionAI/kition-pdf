@@ -48,7 +48,7 @@ fn kind(doc: &Document, dict: &Dict) -> Option<Vec<u8>> {
 /// Whether the descriptor of `d`, a font or a descendant font, has a font program: one that is there
 /// and can be read, not a reference to nothing or a stream of nothing.
 pub(crate) fn has_program(doc: &Document, d: &Dict) -> bool {
-    let program = |o: &Object| matches!(&*doc.resolve(o), Object::Stream(program) if program.decoded().is_ok_and(|bytes| !bytes.is_empty()));
+    let program = |o: &Object| matches!(&*doc.resolve(o), Object::Stream(program) if program.has_data());
     part(doc, d, b"FontDescriptor")
         .is_some_and(|fd| [&b"FontFile"[..], b"FontFile2", b"FontFile3"].into_iter().any(|key| fd.get(key).is_some_and(program)))
 }
