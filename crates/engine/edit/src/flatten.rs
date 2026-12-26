@@ -202,8 +202,8 @@ fn flatten_which(doc: &mut Document, pages: &[usize], which: Which) -> Result<us
             .collect();
         if !content.is_empty() {
             // The page's own resources, with the appearances as XObjects.
-            let mut res = page.dict.get(b"Resources").map(|r| doc.resolve(r)).and_then(|r| r.as_dict().cloned()).unwrap_or_default();
-            let mut xo = res.get(b"XObject").map(|x| doc.resolve(x)).and_then(|x| x.as_dict().cloned()).unwrap_or_default();
+            let mut res = doc.read_dict(&page.dict, b"Resources")?;
+            let mut xo = doc.read_dict(&res, b"XObject")?;
             for (k, v) in xobjects.iter() {
                 xo.set(k.clone(), v.clone());
             }

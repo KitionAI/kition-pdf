@@ -158,8 +158,8 @@ fn picture(src: &MarkSource, page: (f64, f64), scale: f64, rotation: f64, offset
 /// Register a mark picture in the page's own resources (`/PCPic<num>`).
 fn add_picture_resource(doc: &mut Document, page: &kition_pdf_model::Page, src: &MarkSource) -> Result<(), EditError> {
     let p = doc.get(page.obj).as_dict().cloned().unwrap_or_default();
-    let mut res = p.get(b"Resources").map(|r| doc.resolve(r)).and_then(|r| r.as_dict().cloned()).unwrap_or_default();
-    let mut xo = res.get(b"XObject").map(|x| doc.resolve(x)).and_then(|x| x.as_dict().cloned()).unwrap_or_default();
+    let mut res = doc.read_dict(&p, b"Resources")?;
+    let mut xo = doc.read_dict(&res, b"XObject")?;
     xo.set(format!("PCPic{}", src.xobject.num).into_bytes(), Object::Ref(src.xobject));
     res.set(b"XObject".to_vec(), Object::Dict(xo));
     doc.update_dict(page.obj, |d| d.set(b"Resources".to_vec(), Object::Dict(res)))?;
@@ -280,8 +280,8 @@ fn add_resources(
     content: Option<&[u8]>,
     outlined: &Dict,
 ) -> Result<(), EditError> {
-    let mut res = page.dict.get(b"Resources").map(|r| doc.resolve(r)).and_then(|r| r.as_dict().cloned()).unwrap_or_default();
-    let mut fonts = res.get(b"Font").map(|f| doc.resolve(f)).and_then(|f| f.as_dict().cloned()).unwrap_or_default();
+    let mut res = doc.read_dict(&page.dict, b"Resources")?;
+    let mut fonts = doc.read_dict(&res, b"Font")?;
     for (name, base) in [(&b"PCHelv"[..], "Helvetica"), (b"PCTimes", "Times-Roman"), (b"PCCour", "Courier")] {
         // Text marks (no content given) draw in Helvetica; other content gets what it names.
         let wanted = match content {
@@ -305,7 +305,7 @@ fn add_resources(
     }
     res.set(b"Font".to_vec(), Object::Dict(fonts));
     if let Some(o) = opacity {
-        let mut gs = res.get(b"ExtGState").map(|g| doc.resolve(g)).and_then(|g| g.as_dict().cloned()).unwrap_or_default();
+        let mut gs = doc.read_dict(&res, b"ExtGState")?;
         let mut s = Dict::new();
         s.set(b"Type".to_vec(), Object::name("ExtGState"));
         s.set(b"CA".to_vec(), Object::Real(o));

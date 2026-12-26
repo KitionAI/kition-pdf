@@ -1,0 +1,26 @@
+format: 1
+id: regressions/issue-replaced-before-it-was-read
+feature: pdf.document
+intent: >-
+  An edit that adds to a list or a dictionary of the file writes it anew with something more in it. One
+  that could not be read was taken for an empty one, so a comment put on a page dropped the comments it
+  had, a watermark or a redaction the page's fonts and pictures, and Reduce a link whose destination it
+  could not read. Such an edit is refused now, naming the object. Setting a password also dropped the
+  private data another program keeps for a page (/PieceInfo) where the page only refers to it; the
+  kit's own entry goes beside it.
+layer: gate
+tags: [data-safety]
+source:
+  kind: issue
+  from: code review before launch, 2026-12
+  license: owned
+input: []
+steps:
+  - cargo-test: { package: kition-pdf-engine, test: damaged_files, filter: an_edit_does_not_replace_what_it_could_not_read }
+  - cargo-test: { package: kition-pdf-engine, test: damaged_files, filter: protecting_a_file_keeps_the_private_data_of_other_programs }
+  - cargo-test: { package: kition-pdf-optimize, test: optimize, filter: a_link_whose_destination_cannot_be_read_is_not_dropped }
+expected:
+  - actual: out:exit
+    compare: exit
+    value: 0
+since: "2026-12-26"

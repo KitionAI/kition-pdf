@@ -153,7 +153,10 @@ fn content_pass(doc: &mut Document, text: bool, layers: bool, write: bool, gone:
             }
             continue;
         };
-        let resources = page.dict.get(b"Resources").and_then(|r| doc.resolve(r).as_dict().cloned()).unwrap_or_default();
+        let resources = match doc.read_dict(&page.dict, b"Resources") {
+            Err(e) if write => return Err(e.into()),
+            read => read.unwrap_or_default(),
+        };
         let mut report = Report::default();
         let mode = if write { Mode::Apply } else { Mode::Verify };
         let mut scope = Scope::new(&[], mode, &mut report);
@@ -184,7 +187,7 @@ fn content_pass(doc: &mut Document, text: bool, layers: bool, write: bool, gone:
         if changed || !out.xobjects.is_empty() {
             let mut res = resources;
             if !out.xobjects.is_empty() {
-                let mut xo = res.get(b"XObject").and_then(|x| doc.resolve(x).as_dict().cloned()).unwrap_or_default();
+                let mut xo = doc.read_dict(&res, b"XObject")?;
                 for (n, r) in &out.xobjects {
                     xo.set(n.clone(), Object::Ref(*r));
                 }

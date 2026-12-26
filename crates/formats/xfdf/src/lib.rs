@@ -670,13 +670,7 @@ fn annot_from_xml(node: roxmltree::Node, subtype: &str, page_ref: ObjRef) -> Opt
 /// reference.
 fn place(doc: &mut Document, page_ref: ObjRef, d: Dict) -> Result<ObjRef, DataError> {
     let nm = d.get(b"NM").and_then(|n| n.as_string().map(|s| s.to_text()));
-    let annots: Vec<Object> = doc
-        .get(page_ref)
-        .as_dict()
-        .and_then(|p| p.get(b"Annots").cloned())
-        .map(|a| doc.resolve(&a))
-        .and_then(|a| a.as_array().cloned())
-        .unwrap_or_default();
+    let annots = doc.read_array(&doc.get(page_ref).as_dict().cloned().unwrap_or_default(), b"Annots")?;
     let mut kept = Vec::new();
     let mut removed: Vec<ObjRef> = Vec::new();
     for a in annots {

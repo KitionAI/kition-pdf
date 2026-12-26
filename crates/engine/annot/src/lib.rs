@@ -698,11 +698,12 @@ fn annots(doc: &Document, page: ObjRef) -> Vec<Object> {
     doc.resolve(a).as_array().cloned().unwrap_or_default()
 }
 
-/// Replace a page's `/Annots`, writing into the shared array object when it is indirect.
+/// Replace a page's `/Annots`, writing into the shared array object when it is indirect. One that
+/// cannot be read is not replaced: `list` is without what it holds.
 fn set_annots(doc: &mut Document, page: ObjRef, list: Vec<Object>) -> Result<(), AnnotError> {
     let existing = doc.get(page).as_dict().and_then(|d| d.reference(b"Annots"));
     match existing {
-        Some(r) if doc.get(r).as_array().is_some() => doc.set(r, Object::Array(list)),
+        Some(r) if doc.read(r)?.as_array().is_some() => doc.set(r, Object::Array(list)),
         _ => doc.update_dict(page, |d| {
             if list.is_empty() {
                 d.remove(b"Annots");

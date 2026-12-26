@@ -1471,30 +1471,20 @@ fn sign_inner(
             let wr = doc.add(Object::Dict(w));
             // Page /Annots (indirect arrays are updated in place).
             let pd = doc.get(page).as_dict().cloned().unwrap_or_default();
-            match pd.get(b"Annots") {
-                Some(Object::Ref(ar)) => {
-                    let mut a = doc.get(*ar).as_array().cloned().unwrap_or_default();
-                    a.push(Object::Ref(wr));
-                    doc.set(*ar, Object::Array(a));
-                }
-                other => {
-                    let mut a = other.and_then(|o| o.as_array().cloned()).unwrap_or_default();
-                    a.push(Object::Ref(wr));
-                    doc.update_dict(page, |d| d.set(b"Annots".to_vec(), Object::Array(a)))?;
-                }
+            let mut a = doc.read_array(&pd, b"Annots")?;
+            a.push(Object::Ref(wr));
+            match pd.reference(b"Annots") {
+                Some(ar) => doc.set(ar, Object::Array(a)),
+                None => doc.update_dict(page, |d| d.set(b"Annots".to_vec(), Object::Array(a)))?,
             }
             // AcroForm /Fields and /SigFlags (signatures exist, append only).
             let catalog = doc.get(root).as_dict().cloned().unwrap_or_default();
             let (af_ref, mut af) = match catalog.get(b"AcroForm") {
-                Some(Object::Ref(r)) => (Some(*r), doc.get(*r).as_dict().cloned().unwrap_or_default()),
+                Some(Object::Ref(r)) => (Some(*r), doc.read(*r)?.as_dict().cloned().unwrap_or_default()),
                 Some(Object::Dict(d)) => (None, d.clone()),
                 _ => (None, Dict::new()),
             };
-            let mut fields = match af.get(b"Fields") {
-                Some(Object::Ref(r)) => doc.get(*r).as_array().cloned().unwrap_or_default(),
-                Some(Object::Array(a)) => a.clone(),
-                _ => Vec::new(),
-            };
+            let mut fields = doc.read_array(&af, b"Fields")?;
             fields.push(Object::Ref(wr));
             af.set(b"Fields".to_vec(), Object::Array(fields));
             af.set(b"SigFlags".to_vec(), Object::Int(3));

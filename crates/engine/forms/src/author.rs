@@ -125,7 +125,7 @@ pub(crate) fn ensure_form(doc: &mut Document) -> Result<ObjRef, FormError> {
     let root = doc.root().ok_or(FormError::NoForm)?;
     let existing = doc.get(root).as_dict().and_then(|d| d.get(b"AcroForm").cloned());
     let r = match existing {
-        Some(Object::Ref(r)) if doc.get(r).as_dict().is_some() => r,
+        Some(Object::Ref(r)) if doc.read(r)?.as_dict().is_some() => r,
         other => {
             let d = other.and_then(|o| o.as_dict().cloned()).unwrap_or_default();
             let r = doc.add(Object::Dict(d));
@@ -467,25 +467,19 @@ fn da_string(font: FieldFont, size: f64, c: [f64; 3]) -> String {
 }
 
 fn add_to_page(doc: &mut Document, page: ObjRef, widget: ObjRef) -> Result<(), FormError> {
-    let existing = doc.get(page).as_dict().and_then(|d| d.get(b"Annots").cloned());
-    match existing.as_ref().and_then(|o| o.as_ref()).filter(|r| doc.get(*r).as_array().is_some()) {
-        Some(r) => {
-            let mut a = doc.get(r).as_array().cloned().unwrap_or_default();
-            a.push(Object::Ref(widget));
-            doc.set(r, Object::Array(a));
-        }
-        None => {
-            let mut a = existing.and_then(|o| o.as_array().cloned()).unwrap_or_default();
-            a.push(Object::Ref(widget));
-            doc.update_dict(page, |d| d.set(b"Annots".to_vec(), Object::Array(a)))?;
-        }
+    let existing = doc.get(page).as_dict().cloned().unwrap_or_default();
+    let mut a = doc.read_array(&existing, b"Annots")?;
+    a.push(Object::Ref(widget));
+    match existing.reference(b"Annots").filter(|r| doc.get(*r).as_array().is_some()) {
+        Some(r) => doc.set(r, Object::Array(a)),
+        None => doc.update_dict(page, |d| d.set(b"Annots".to_vec(), Object::Array(a)))?,
     }
     Ok(())
 }
 
 fn add_to_fields(doc: &mut Document, af: ObjRef, field: ObjRef) -> Result<(), FormError> {
-    let mut d = doc.get(af).as_dict().cloned().unwrap_or_default();
-    let mut list = d.get(b"Fields").map(|o| doc.resolve(o)).and_then(|o| o.as_array().cloned()).unwrap_or_default();
+    let mut d = doc.read(af)?.as_dict().cloned().unwrap_or_default();
+    let mut list = doc.read_array(&d, b"Fields")?;
     list.push(Object::Ref(field));
     d.set(b"Fields".to_vec(), Object::Array(list));
     doc.set(af, Object::Dict(d));
@@ -1341,19 +1335,7 @@ pub fn duplicate_field(doc: &mut Document, name: &str, pages: &[usize]) -> Resul
         w.set(b"Parent".to_vec(), Object::Ref(f.obj));
         w.remove(b"StructParent");
         let wr = doc.add(Object::Dict(w));
-        let annots = doc.get(pr).as_dict().and_then(|d| d.get(b"Annots").cloned());
-        match annots {
-            Some(Object::Ref(ar)) => {
-                let mut a = doc.get(ar).as_array().cloned().unwrap_or_default();
-                a.push(Object::Ref(wr));
-                doc.set(ar, Object::Array(a));
-            }
-            other => {
-                let mut a = other.and_then(|o| o.as_array().cloned()).unwrap_or_default();
-                a.push(Object::Ref(wr));
-                doc.update_dict(pr, |d| d.set(b"Annots".to_vec(), Object::Array(a)))?;
-            }
-        }
+        add_to_page(doc, pr, wr)?;
         added.push(wr);
     }
     doc.update_dict(f.obj, |d| {

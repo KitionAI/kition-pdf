@@ -336,7 +336,7 @@ pub fn apply(doc: &mut Document, pages: Option<&[usize]>) -> Result<Report, Reda
 
         // 1. Content.
         let (list, data) = page_streams(doc, &page.dict, pi)?;
-        let resources = page.dict.get(b"Resources").and_then(|r| doc.resolve(r).as_dict().cloned()).unwrap_or_default();
+        let resources = doc.read_dict(&page.dict, b"Resources")?;
         let lists = resources.get(b"Properties").and_then(|p| doc.resolve(p).as_dict().cloned()).unwrap_or_default();
         let (out, mut page_gone) = {
             let mut scope = Scope::new(&rects, Mode::Apply, &mut report);
@@ -368,7 +368,7 @@ pub fn apply(doc: &mut Document, pages: Option<&[usize]>) -> Result<Report, Reda
         if changed || !out.xobjects.is_empty() {
             let mut res = resources;
             if !out.xobjects.is_empty() {
-                let mut xo = res.get(b"XObject").and_then(|x| doc.resolve(x).as_dict().cloned()).unwrap_or_default();
+                let mut xo = doc.read_dict(&res, b"XObject")?;
                 for (n, r) in &out.xobjects {
                     xo.set(n.clone(), Object::Ref(*r));
                 }

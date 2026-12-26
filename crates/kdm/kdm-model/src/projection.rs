@@ -50,7 +50,7 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::LazyLock;
 
 use kition_kit::kdm::{ObjectId, Tx};
-use kition_pdf_cos::{Dict, Document, ObjRef, Object, PdfString};
+use kition_pdf_cos::{CosError, Dict, Document, ObjRef, Object, PdfString};
 use serde_json::{Map, Value, json};
 
 use crate::{KdmResult, root_id};
@@ -1160,7 +1160,7 @@ pub fn stamp(doc: &mut Document, before: &Document, all: bool, key: &dyn Fn(u32)
         let new = !had.contains(&page.obj.num);
         if !page.stored && (new || all) {
             let id = if new { fresh_id() } else { page.id.clone() };
-            let _ = doc.update_dict(page.obj, |dict| set_page_id(dict, &id));
+            let _ = set_page_id(doc, page.obj, &id);
         }
         for link in page.links.iter().filter(|link| !link.stored) {
             let Some(obj) = link.obj else { continue };
@@ -1192,24 +1192,28 @@ pub fn stamp(doc: &mut Document, before: &Document, all: bool, key: &dyn Fn(u32)
     }
 }
 
-/// Puts `id` into a page dictionary's private data (`/PieceInfo /KitionPDF`). The data
-/// dictionary's `/LastModified` (required) is a fixed date: the entry is an identity, never
-/// content that changes.
-fn set_page_id(page: &mut Dict, id: &str) {
+/// Puts `id` into a page's private data (`/PieceInfo /KitionPDF`). The data dictionary's
+/// `/LastModified` (required) is a fixed date: the entry is an identity, never content that
+/// changes. What other programs keep in `/PieceInfo` stays, also where the page only refers to it
+/// (several pages may share one, and an id is one page's, so the page gets a dictionary of its
+/// own); one that cannot be read is left as it is, and the page without an id.
+fn set_page_id(doc: &mut Document, page: ObjRef, id: &str) -> Result<(), CosError> {
+    let mut piece = match doc.get(page).as_dict() {
+        Some(dict) => doc.read_dict(dict, b"PieceInfo")?,
+        None => return Err(CosError::NotADictionary(page)),
+    };
     let mut private = Dict::new();
     private.set(PAGE_ID_KEY.to_vec(), PdfString::text(id));
     let mut data = Dict::new();
     data.set(b"LastModified".to_vec(), PdfString::literal(b"D:20260101000000Z".to_vec()));
     data.set(b"Private".to_vec(), Object::Dict(private));
-    let mut piece = match page.get(b"PieceInfo") {
-        Some(Object::Dict(d)) => d.clone(),
-        _ => Dict::new(),
-    };
     piece.set(PIECE.to_vec(), Object::Dict(data));
-    page.set(b"PieceInfo".to_vec(), Object::Dict(piece));
-    if !page.contains(b"LastModified") {
-        page.set(b"LastModified".to_vec(), PdfString::literal(b"D:20260101000000Z".to_vec()));
-    }
+    doc.update_dict(page, |page| {
+        page.set(b"PieceInfo".to_vec(), Object::Dict(piece));
+        if !page.contains(b"LastModified") {
+            page.set(b"LastModified".to_vec(), PdfString::literal(b"D:20260101000000Z".to_vec()));
+        }
+    })
 }
 
 /// The register fields and the text fields of a type, as `model/schema.json` declares them.

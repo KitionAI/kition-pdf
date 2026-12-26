@@ -299,6 +299,33 @@ fn invalid_links_and_unreferenced_destinations_go() {
     assert_eq!(optimize(&mut again, &off).unwrap().invalid_links, 0);
 }
 
+/// A link whose destination cannot be read is not one that goes nowhere.
+#[test]
+fn a_link_whose_destination_cannot_be_read_is_not_dropped() {
+    let mut doc = Document::new_empty();
+    let p = page(&mut doc, &[], "BT ET");
+    let mut go = Dict::new();
+    go.set(b"D".to_vec(), Object::Array(vec![Object::Ref(p), Object::name("Fit")]));
+    let dest = doc.add(Object::Dict(go));
+    let mut link = Dict::new();
+    link.set(b"Type".to_vec(), Object::name("Annot"));
+    link.set(b"Subtype".to_vec(), Object::name("Link"));
+    link.set(b"Rect".to_vec(), Object::Array(vec![0.into(), 0.into(), 10.into(), 10.into()]));
+    link.set(b"Dest".to_vec(), Object::Ref(dest));
+    let link = doc.add(Object::Dict(link));
+    doc.update_dict(p, |d| d.set(b"Annots".to_vec(), Object::Array(vec![Object::Ref(link)]))).unwrap();
+    let mut bytes = write_full(&doc, &SaveOptions { object_streams: false, ..SaveOptions::default() }).unwrap();
+    let saved = Document::open(Arc::new(bytes.clone())).unwrap();
+    let dest = (1..saved.next_num()).find(|n| saved.get(ObjRef::new(*n, 0)).as_dict().is_some_and(|d| d.contains(b"D"))).unwrap();
+    // The dictionary starts with a hexadecimal string that has a letter for a digit.
+    let header = format!("\n{dest} 0 obj\n<");
+    let at = bytes.windows(header.len()).position(|w| w == header.as_bytes()).unwrap() + header.len();
+    bytes[at] = b'Z';
+    let mut damaged = Document::open(Arc::new(bytes)).unwrap();
+    let stopped = optimize(&mut damaged, &Settings::default()).unwrap_err().to_string();
+    assert!(stopped.contains(&format!("object {dest} is in the file but could not be read")), "{stopped}");
+}
+
 #[test]
 fn progress_is_reported_per_image_and_a_refusal_cancels() {
     use kition_pdf_optimize::{OptimizeError, Stage, optimize_with_progress};

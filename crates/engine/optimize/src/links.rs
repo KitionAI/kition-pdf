@@ -3,30 +3,25 @@
 
 use std::collections::{HashSet, VecDeque};
 
-use kition_pdf_cos::{Dict, Document, ObjRef, Object, PdfString};
+use kition_pdf_cos::{CosError, Dict, Document, ObjRef, Object, PdfString};
 
 /// Named destinations: the `/Names /Dests` tree (entries) and the old `/Dests` dictionary.
-fn named_dests(doc: &Document) -> HashSet<Vec<u8>> {
+fn named_dests(doc: &Document) -> Result<HashSet<Vec<u8>>, CosError> {
     let mut out = HashSet::new();
-    let Some(cat) = doc.root().and_then(|r| doc.get(r).as_dict().cloned()) else { return out };
-    if let Some(d) = cat.get(b"Dests").map(|d| doc.resolve(d)).and_then(|d| d.as_dict().cloned()) {
-        out.extend(d.iter().map(|(k, _)| k.clone()));
+    let Some(cat) = doc.root().and_then(|r| doc.get(r).as_dict().cloned()) else { return Ok(out) };
+    out.extend(doc.read_dict(&cat, b"Dests")?.iter().map(|(k, _)| k.clone()));
+    if let Some(tree) = names_tree(doc, &cat)? {
+        out.extend(tree_entries(doc, &tree)?.into_iter().map(|(k, _)| k));
     }
-    if let Some(tree) = names_tree(doc, &cat) {
-        for (k, _) in tree_entries(doc, &tree) {
-            out.insert(k);
-        }
-    }
-    out
+    Ok(out)
 }
 
-fn names_tree(doc: &Document, cat: &Dict) -> Option<Object> {
-    let names = cat.get(b"Names").map(|n| doc.resolve(n)).and_then(|n| n.as_dict().cloned())?;
-    names.get(b"Dests").cloned()
+fn names_tree(doc: &Document, cat: &Dict) -> Result<Option<Object>, CosError> {
+    Ok(doc.read_dict(cat, b"Names")?.get(b"Dests").cloned())
 }
 
 /// A name tree's entries (key bytes, value), flattened.
-fn tree_entries(doc: &Document, node: &Object) -> Vec<(Vec<u8>, Object)> {
+fn tree_entries(doc: &Document, node: &Object) -> Result<Vec<(Vec<u8>, Object)>, CosError> {
     let mut out = Vec::new();
     let mut queue = VecDeque::from([(node.clone(), 0usize)]);
     let mut seen = HashSet::new();
@@ -39,30 +34,28 @@ fn tree_entries(doc: &Document, node: &Object) -> Vec<(Vec<u8>, Object)> {
         {
             continue;
         }
-        let Some(d) = doc.resolve(&n).as_dict().cloned() else { continue };
-        if let Some(a) = d.get(b"Names").map(|x| doc.resolve(x)).and_then(|x| x.as_array().cloned()) {
-            for pair in a.chunks(2) {
-                if let [k, v] = pair
-                    && let Some(s) = doc.resolve(k).as_string()
-                {
-                    out.push((s.bytes.clone(), v.clone()));
-                }
+        let Some(d) = doc.read_value(&n)?.as_dict().cloned() else { continue };
+        for pair in doc.read_array(&d, b"Names")?.chunks(2) {
+            if let [k, v] = pair
+                && let Some(s) = doc.read_value(k)?.as_string()
+            {
+                out.push((s.bytes.clone(), v.clone()));
             }
         }
-        if let Some(kids) = d.get(b"Kids").map(|x| doc.resolve(x)).and_then(|x| x.as_array().cloned()) {
-            queue.extend(kids.into_iter().map(|k| (k, depth + 1)));
-        }
+        queue.extend(doc.read_array(&d, b"Kids")?.into_iter().map(|k| (k, depth + 1)));
     }
-    out
+    Ok(out)
 }
 
-/// The destination of a link, bookmark or action dictionary: `/Dest`, or a GoTo's `/D`.
-fn destination(doc: &Document, d: &Dict) -> Option<Object> {
-    if let Some(dest) = d.get(b"Dest") {
-        return Some(doc.resolve(dest).as_ref().clone());
+/// The destination of a link, bookmark or action dictionary: `/Dest`, or a GoTo's `/D`. One that
+/// could not be read is an error: it is not one that goes nowhere.
+fn destination(doc: &Document, d: &Dict) -> Result<Option<Object>, CosError> {
+    let followed = |d: &Dict, key: &[u8]| Ok::<_, CosError>(d.get(key).map(|v| doc.read_value(v)).transpose()?.map(|v| v.as_ref().clone()));
+    if d.contains(b"Dest") {
+        return followed(d, b"Dest");
     }
-    let a = d.get(b"A").map(|a| doc.resolve(a)).and_then(|a| a.as_dict().cloned())?;
-    (a.name(b"S") == Some(b"GoTo")).then(|| a.get(b"D").map(|x| doc.resolve(x).as_ref().clone())).flatten()
+    let action = doc.read_dict(d, b"A")?;
+    if action.name(b"S") == Some(b"GoTo") { followed(&action, b"D") } else { Ok(None) }
 }
 
 /// The name a destination refers to, if it is a named one.
@@ -87,24 +80,21 @@ fn valid(o: &Object, pages: &HashSet<ObjRef>, count: usize, names: &HashSet<Vec<
 
 /// Remove links whose destination is missing, and clear the destination of such bookmarks
 /// (they stay, so their children do too). Returns (links, bookmarks).
-pub(crate) fn remove_invalid(doc: &mut Document, pages: &[ObjRef]) -> Result<(usize, usize), kition_pdf_cos::CosError> {
+pub(crate) fn remove_invalid(doc: &mut Document, pages: &[ObjRef]) -> Result<(usize, usize), CosError> {
     let set: HashSet<ObjRef> = pages.iter().copied().collect();
-    let names = named_dests(doc);
+    let names = named_dests(doc)?;
     let mut links = 0;
     for p in pages {
         let Some(pd) = doc.get(*p).as_dict().cloned() else { continue };
         let Some(annots) = pd.get(b"Annots").map(|a| doc.resolve(a)).and_then(|a| a.as_array().cloned()) else { continue };
-        let keep: Vec<Object> = annots
-            .iter()
-            .filter(|x| {
-                let d = doc.resolve(x).as_dict().cloned().unwrap_or_default();
-                if d.name(b"Subtype") != Some(b"Link") {
-                    return true;
-                }
-                destination(doc, &d).is_none_or(|dest| valid(&dest, &set, pages.len(), &names))
-            })
-            .cloned()
-            .collect();
+        let mut keep: Vec<Object> = Vec::with_capacity(annots.len());
+        for annot in &annots {
+            let d = doc.resolve(annot).as_dict().cloned().unwrap_or_default();
+            let link = d.name(b"Subtype") == Some(b"Link");
+            if !link || destination(doc, &d)?.is_none_or(|dest| valid(&dest, &set, pages.len(), &names)) {
+                keep.push(annot.clone());
+            }
+        }
         if keep.len() != annots.len() {
             links += annots.len() - keep.len();
             doc.update_dict(*p, |d| d.set(b"Annots".to_vec(), Object::Array(keep)))?;
@@ -129,7 +119,7 @@ pub(crate) fn remove_invalid(doc: &mut Document, pages: &[ObjRef]) -> Result<(us
         if let Some(f) = d.reference(b"First") {
             stack.push(f);
         }
-        if let Some(dest) = destination(doc, &d)
+        if let Some(dest) = destination(doc, &d)?
             && !valid(&dest, &set, pages.len(), &names)
         {
             doc.update_dict(r, |d| {
@@ -176,13 +166,13 @@ fn referenced_names(doc: &Document) -> HashSet<Vec<u8>> {
 }
 
 /// Remove named destinations nothing refers to. Returns how many went.
-pub(crate) fn remove_unreferenced_dests(doc: &mut Document) -> Result<usize, kition_pdf_cos::CosError> {
+pub(crate) fn remove_unreferenced_dests(doc: &mut Document) -> Result<usize, CosError> {
     let Some(root) = doc.root() else { return Ok(0) };
     let cat = doc.get(root).as_dict().cloned().unwrap_or_default();
     let used = referenced_names(doc);
     let mut removed = 0;
-    if let Some(tree) = names_tree(doc, &cat) {
-        let entries = tree_entries(doc, &tree);
+    if let Some(tree) = names_tree(doc, &cat)? {
+        let entries = tree_entries(doc, &tree)?;
         let keep: Vec<(Vec<u8>, Object)> = entries.iter().filter(|(k, _)| used.contains(k)).cloned().collect();
         if keep.len() != entries.len() {
             removed += entries.len() - keep.len();

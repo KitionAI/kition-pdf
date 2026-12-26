@@ -280,8 +280,8 @@ pub fn change_image(doc: &mut Document, page: usize, index: usize, change: &Imag
                 ));
             }
             let name = format!("PCImg{}", r.num);
-            let mut res = p.dict.get(b"Resources").map(|x| doc.resolve(x)).and_then(|x| x.as_dict().cloned()).unwrap_or_default();
-            let mut xo = res.get(b"XObject").map(|x| doc.resolve(x)).and_then(|x| x.as_dict().cloned()).unwrap_or_default();
+            let mut res = doc.read_dict(&p.dict, b"Resources")?;
+            let mut xo = doc.read_dict(&res, b"XObject")?;
             xo.set(name.clone().into_bytes(), Object::Ref(*r));
             res.set(b"XObject".to_vec(), Object::Dict(xo));
             resources = Some(res);

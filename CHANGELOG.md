@@ -20,6 +20,8 @@
 - The font SymbolMT, where the file does not hold it, is drawn with Symbol's signs. It was drawn as Latin letters.
 - An object of a damaged file that can't be read is no longer dropped without a word when the file is written anew. The edit is refused, naming the object, and the file stays as it is. A file every save would write anew opens read-only and says which object it is; its pages can still be extracted.
 - Extracting, splitting, combining, inserting and duplicating pages stop at an object of the file that can't be read and name it. The page came out blank, or was missing, and nothing was said.
+- A comment, a form field, a signature, a watermark, an edit or a redaction on a page whose list of comments or of fonts and pictures can't be read is refused. The list was replaced by a new one.
+- Setting a password keeps the private data another program stores for a page (`/PieceInfo`). It was dropped where the page only refers to it.
 - A PDF whose trailer counts more objects than a file can have takes comments without losing its own pages. A new object could take the place of the document's catalog or a page. A file that numbers its own objects that high opens read-only and says why.
 - Ctrl+C copies the selected text in a browser built on WebKit on Linux while the pages have the keyboard. Only the Copy button did.
 - `pdfa.verify` names a file whose first line no comment of binary bytes follows, which PDF/A asks for, and `pdfa.convert` writes such a file anew. It was called compliant.
