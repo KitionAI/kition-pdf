@@ -4,7 +4,8 @@ feature: pdf.fill-sign
 intent: >-
   In the editor, today's date in Fill & Sign and the date and time on a dynamic stamp are those of
   the person's time zone, which the browser gives. Before, the engine in the page took UTC for local
-  time: a date filled in on a Shanghai morning was yesterday's. The headless kit answers UTC.
+  time: a date filled in on a Shanghai morning was yesterday's. The headless kit answers UTC, and a
+  stamp says so.
 layer: gate
 dimension: function
 source:
@@ -14,6 +15,7 @@ source:
 input: []
 steps:
   - exec: { cmd: [pnpm, --dir, web, run, test:clock] }
+  - cargo-test: { package: kition-pdf-engine, filter: a_stamp_says_utc_where_no_zone_is_known }
 expected:
   - actual: out:exec
     compare: exit

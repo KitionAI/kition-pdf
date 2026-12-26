@@ -3005,3 +3005,11 @@ fn pages_imported_from_a_file_bring_no_user_id_its_comments_hold() {
     assert_eq!(s.get(id).unwrap().info.annotations.len(), 2);
     holds_no_file_user_id(&s, id);
 }
+
+/// regressions/issue-today-is-utc-in-the-editor: the line stays in the page, so where no time zone is
+/// known (the headless kit) it says that its time is UTC.
+#[test]
+fn a_stamp_says_utc_where_no_zone_is_known() {
+    assert!(Session::new().stamp_by_line("Ada").ends_with(" UTC"));
+    assert_eq!(Session::new().with_clock(|| 1_700_000_000).stamp_by_line("Ada"), "By Ada at 10:13 pm, Nov 14, 2023");
+}

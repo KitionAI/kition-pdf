@@ -2453,10 +2453,16 @@ impl Session {
         self.now().unwrap_or(0)
     }
 
-    /// Seconds to add to UTC for the person's local time: the browser's time zone in a page, 0 in
-    /// the headless kit (the SDK's clock, platform E24) and with an injected clock (a test's).
-    fn local_offset(&self) -> i64 {
-        if self.clock.is_some() { 0 } else { i64::from(kition_kit::clock::local_offset(kition_kit::clock::now())) * 60 }
+    /// Seconds to add to the UTC time `at` for the person's local time: the browser's time zone in a
+    /// page, 0 in the headless kit (the SDK's clock, platform E24) and with an injected clock (a
+    /// test's).
+    fn local_offset(&self, at: i64) -> i64 {
+        if self.clock.is_some() { 0 } else { i64::from(kition_kit::clock::local_offset(at.saturating_mul(1000))) * 60 }
+    }
+
+    /// Now in local time, in the seconds [`Self::now`] counts.
+    fn local_now(&self) -> Option<i64> {
+        self.now().map(|t| t + self.local_offset(t))
     }
 
     /// The seed new ids (a comment's `/NM`) are counted from, so the same steps mint the same
@@ -2480,21 +2486,24 @@ impl Session {
         Some(self.clock.map_or_else(|| kition_kit::clock::now().div_euclid(1000), |clock| clock()))
     }
 
-    /// A dynamic stamp's second line: "By Ada at 2:14 pm, Oct 02, 2026" (local time).
+    /// A dynamic stamp's second line: "By Ada at 2:14 pm, Oct 02, 2026", in local time. The headless
+    /// kit knows no time zone but UTC, and says so ("… 2026 UTC"): the line stays in the page, where
+    /// a reader would take it for the time of the place.
     pub fn stamp_by_line(&self, author: &str) -> String {
-        let d = self.now().map(|t| kition_pdf_cos::pdf_date(t + self.local_offset())).unwrap_or_default();
+        let d = self.local_now().map(kition_pdf_cos::pdf_date).unwrap_or_default();
         let num = |a: usize, b: usize| d.get(a..b).and_then(|s| s.parse::<u32>().ok()).unwrap_or(0);
         let (y, mo, day, hh, mm) = (num(2, 6), num(6, 8), num(8, 10), num(10, 12), num(12, 14));
         const MONTHS: [&str; 12] = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
         let h12 = if hh % 12 == 0 { 12 } else { hh % 12 };
         let who = if author.trim().is_empty() { String::new() } else { format!("By {} ", author.trim()) };
-        format!("{who}at {h12}:{mm:02} {}, {} {day:02}, {y}", if hh < 12 { "am" } else { "pm" }, MONTHS[(mo.clamp(1, 12) - 1) as usize])
+        let zone = if cfg!(target_arch = "wasm32") || self.clock.is_some() { "" } else { " UTC" };
+        format!("{who}at {h12}:{mm:02} {}, {} {day:02}, {y}{zone}", if hh < 12 { "am" } else { "pm" }, MONTHS[(mo.clamp(1, 12) - 1) as usize])
     }
 
     /// Today's date in local time: (year, month, day). With an injected clock (tests) the clock
     /// is taken as local time.
     pub fn today(&self) -> (i64, u32, u32) {
-        self.now().map(|t| kition_pdf_cos::pdf_date(t + self.local_offset())).as_deref().and_then(parse_ymd).unwrap_or((1970, 1, 1))
+        self.local_now().map(kition_pdf_cos::pdf_date).as_deref().and_then(parse_ymd).unwrap_or((1970, 1, 1))
     }
 
     /// Open a document from bytes. Rendering starts lazily when pages are requested.
@@ -3693,8 +3702,9 @@ impl Session {
 
     /// The signing time as a PDF date in local time with its offset (`D:…+02'00'`).
     pub fn signing_date(&self) -> String {
-        let offset = self.local_offset();
-        let local = kition_pdf_cos::pdf_date(self.now().unwrap_or(0) + offset);
+        let now = self.now().unwrap_or(0);
+        let offset = self.local_offset(now);
+        let local = kition_pdf_cos::pdf_date(now + offset);
         let stamp = local.trim_end_matches('Z');
         if offset == 0 {
             return format!("{stamp}Z");
