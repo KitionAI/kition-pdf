@@ -6,10 +6,11 @@ intent: >-
   another font the file names and does not hold: text this kit adds to a page, a text box, a form
   field. It writes the font into the file, from the shapes the page is drawn with, so the page looks
   and reads as before. A font whose text uses a character nothing here draws, and a composite font
-  that is not in the file, stay as they are and are named. veraPDF, a checker that is not this kit's,
-  agrees on every file of web/tests/pdfa.mjs: those that conform, and the one that cannot. It also
-  found a file called compliant whose first line no comment of binary bytes follows; such a file is
-  written anew.
+  that is not in the file, stay as they are and are named. So does a font a graphics state sets, when
+  the kit has no shape for one of its codes: what is drawn with it is not followed. veraPDF, a checker
+  that is not this kit's, agrees on every file of web/tests/pdfa.mjs: those that conform, and the one
+  that cannot. It also found a file called compliant whose first line no comment of binary bytes
+  follows; such a file is written anew.
 layer: gate
 dimension: compat
 source:
@@ -21,6 +22,9 @@ steps:
   - cargo-test: { package: kition-pdf-preflight, filter: written_in_with_what_draws_its_text }
   - cargo-test: { package: kition-pdf-preflight, filter: a_font_with_a_character_nothing_draws_stays_and_is_named }
   - cargo-test: { package: kition-pdf-preflight, filter: a_composite_font_stays_and_is_named }
+  - cargo-test: { package: kition-pdf-preflight, filter: a_font_is_written_in_only_with_every_character_drawn_with_it }
+  - cargo-test: { package: kition-pdf-preflight, filter: a_font_program_that_is_not_there_is_missing }
+  - cargo-test: { package: kition-pdf-preflight, filter: a_glyph_that_gets_a_name_of_its_own_is_still_read_as_its_letter }
   - cargo-test: { package: kition-pdf-preflight, filter: the_first_lines_of_a_file_are_those_of_pdfa }
   - cargo-test: { package: kition-pdf-fonts, filter: a_written_program_reads_back }
   - cargo-test: { package: kition-pdf-render, filter: stand_in }
