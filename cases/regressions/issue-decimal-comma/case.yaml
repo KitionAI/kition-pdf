@@ -3,7 +3,8 @@ id: regressions/issue-decimal-comma
 feature: pdf.forms.fill
 intent: >-
   A number typed into a field is read in the field's own separators: `12,50` is 12.5 where decimals
-  follow a comma, and it is refused elsewhere. The comma was dropped and the form held 1250.
+  follow a comma, and it is refused elsewhere. The comma was dropped and the form held 1250. A point
+  parts thousands only where the field groups them so: elsewhere `1.234` is one and a bit.
 layer: gate
 dimension: data-safety
 tags: [guard]

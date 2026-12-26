@@ -30,6 +30,8 @@ test('a number is read in the field\'s own separators, and never as another numb
   assert.equal(typedText(euro), '1234,5', 'it is edited with the mark it is typed with')
   assert.equal(typedValue(euro, typedText(euro)), 1234.5)
   assert.equal(typedNumber('1234,56', { separator: 3 }), 1234.56)
+  assert.equal(typedNumber('1.234', { separator: 3 }), 1.234, 'a field that groups nothing has no thousands to read')
+  assert.equal(typedNumber('1.234,5', { separator: 3 }), 1234.5, 'unless a comma follows')
   assert.equal(typedNumber("1'234.56", { separator: 4 }), 1234.56)
   assert.equal(typedNumber('1,234,567.5'), 1234567.5)
   assert.equal(typedNumber('-0.5'), -0.5)

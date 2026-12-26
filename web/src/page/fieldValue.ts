@@ -47,9 +47,11 @@ const decimalComma = (format: FieldFormat | null | undefined) => format?.separat
 export function typedNumber(text: string, format?: FieldFormat | null): number | null {
   const comma = decimalComma(format)
   const plain = text.replace(/\s/g, '')
-  const grouped = comma ? /^[+-]?\d{1,3}(\.\d{3})+(,\d*)?$/ : /^[+-]?\d{1,3}(([,'’])\d{3})(\2\d{3})*(\.\d*)?$/
+  // A field that groups nothing (3) has points between thousands only where a comma follows them.
+  const points = format?.separator === 2 ? /^[+-]?\d{1,3}(\.\d{3})+(,\d*)?$/ : /^[+-]?\d{1,3}(\.\d{3})+,\d*$/
+  const grouped = comma ? points : /^[+-]?\d{1,3}(([,'’])\d{3})(\2\d{3})*(\.\d*)?$/
   const digits = grouped.test(plain) ? plain.replace(comma ? /\./g : /[,'’]/g, '') : plain
-  // A lone point in a comma field is a decimal point typed from habit: `12.5` groups nothing.
+  // A point left in a comma field is a decimal point typed from habit: `12.5` groups nothing.
   const pointed = comma ? digits.replace(',', '.') : digits
   return /^[+-]?(\d+(\.\d*)?|\.\d+)$/.test(pointed) ? Number(pointed) : null
 }
