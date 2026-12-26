@@ -11,6 +11,7 @@
 mod inspect;
 mod pixels;
 mod raster;
+mod stand_in;
 mod structure;
 pub mod text;
 
@@ -23,6 +24,7 @@ pub use raster::{
     MAX_PIXELS, MAX_SIDE, PageRenderer, RenderConfig, RenderPool, RenderRequest, RenderStats, RenderWarning, RenderedPage, RequestKind, Retiring,
     Tile, add_cjk_font, device_pixels, effective_scale, want_stand_ins,
 };
+pub use stand_in::stand_in;
 pub use text::{PageText, TextGlyph};
 
 /// Errors surfaced to the user when a document cannot be opened.

@@ -13,3 +13,5 @@ workspace = true
 [dependencies]
 kition-pdf-cos = { workspace = true }
 kition-pdf-model = { workspace = true }
+kition-pdf-content = { workspace = true }
+kition-pdf-fonts = { workspace = true }

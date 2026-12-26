@@ -3,7 +3,7 @@ use crate::font::blob::{CffFontBlob, OpenTypeFontBlob};
 use crate::font::generated::{glyph_names, metrics, standard, symbol, zapf_dings};
 use crate::font::true_type::{Width, read_encoding, read_widths};
 use crate::font::{
-    Encoding, FontData, FontQuery, glyph_name_to_unicode, normalized_glyph_name, stretch_glyph,
+    Encoding, FallbackFontQuery, FontData, FontQuery, glyph_name_to_unicode, normalized_glyph_name, stretch_glyph,
     strip_subset_prefix,
 };
 use hayro_syntax::object::Dict;
@@ -493,5 +493,57 @@ impl StandardKind {
 
     pub(crate) fn is_monospace(&self) -> bool {
         self.base_font.is_monospace()
+    }
+}
+
+/// Kition PDF patch: a glyph a stand-in draws for a character code.
+#[derive(Clone, Debug)]
+pub struct StandInGlyph {
+    /// The character code.
+    pub code: u8,
+    /// The glyph name the font's encoding gives the code.
+    pub name: String,
+    /// The outline drawn, in 1000 units per em, stretched as [`OutlineGlyph::outline`] gives it.
+    ///
+    /// [`OutlineGlyph::outline`]: crate::font::OutlineGlyph::outline
+    pub outline: BezPath,
+    /// The advance after it, in 1000 units per em.
+    pub width: f32,
+}
+
+/// Kition PDF patch: what the text of a simple font that the file does not embed is drawn with,
+/// for a program that embeds it.
+#[derive(Clone, Debug)]
+pub struct StandIn {
+    /// The standard font that stands in.
+    pub font: StandardFont,
+    /// The glyph of each code the font has one for, in code order.
+    pub glyphs: Vec<StandInGlyph>,
+}
+
+impl StandIn {
+    /// The stand-in for the simple font `dict` (Type1, MMType1 or TrueType), chosen as text is
+    /// drawn: by its name, then by its descriptor.
+    pub fn new(dict: &Dict<'_>, resolver: &FontResolverFn) -> Option<Self> {
+        let kind = StandardKind::new(dict, resolver).or_else(|| {
+            let font = FallbackFontQuery::new(dict).pick_standard_font();
+            StandardKind::new_with_standard(dict, font, true, resolver)
+        })?;
+        let glyphs = (0..=u8::MAX)
+            .filter_map(|code| {
+                let name = kind.code_to_ps_name(code)?.to_string();
+                let glyph = kind.map_code(code);
+                (glyph != GlyphId::NOTDEF).then(|| StandInGlyph {
+                    code,
+                    name,
+                    outline: kind.outline_glyph(glyph),
+                    width: kind.glyph_width(code).unwrap_or(0.0),
+                })
+            })
+            .collect();
+        Some(Self {
+            font: kind.base_font,
+            glyphs,
+        })
     }
 }

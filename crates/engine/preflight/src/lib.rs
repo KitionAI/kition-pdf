@@ -5,7 +5,7 @@
 //!
 //! - identification: XMP metadata with `pdfaid:part` and `pdfaid:conformance`, consistent with
 //!   the document information dictionary;
-//! - no encryption; no LZW; no external streams;
+//! - the file header; no encryption; no LZW; no external streams;
 //! - an output intent (`GTS_PDFA1`) with an ICC profile when device colour is used;
 //! - every font embedded;
 //! - annotations: allowed types, printable, not hidden, with appearance streams;
@@ -16,13 +16,17 @@
 //! - embedded files: PDF/A-2 only allows embedded PDF/A files; PDF/A-3 needs `AFRelationship`.
 //!
 //! [`convert`] fixes what can be fixed without changing how pages look (XMP, the sRGB output
-//! intent, forbidden actions, annotation flags, Interpolate, NeedAppearances, encryption) and
-//! returns what remains. Fonts that aren't embedded can't be fixed here.
+//! intent, forbidden actions, annotation flags, Interpolate, NeedAppearances, encryption, the file
+//! header) and returns what remains. Fonts that aren't embedded need what draws their text, which
+//! this crate does not have: [`embed_fonts`] writes them in with it, before [`convert`].
 
 #![deny(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::unimplemented, clippy::todo, clippy::unreachable)]
 
+mod fonts;
 pub mod icc;
 mod xmp;
+
+pub use fonts::embed as embed_fonts;
 
 use kition_pdf_cos::{Dict, Document, ObjRef, Object, PdfString, Stream};
 
@@ -227,6 +231,47 @@ fn uses_device_colour(doc: &Document, objs: &[(ObjRef, std::sync::Arc<Object>)])
     used
 }
 
+/// Whether the saved file begins as PDF/A asks: its first line, then a comment of at least four bytes
+/// no text has. A save that writes the whole file begins it so; one that appends keeps what is there.
+fn header_stays_fit(doc: &Document) -> bool {
+    if doc.revisions().is_empty() || doc.encryption_changed() || doc.full_save_required() {
+        return true;
+    }
+    let Some(line) = doc.bytes().strip_prefix(b"%PDF-1.").and_then(|rest| rest.get(1..)) else { return false };
+    let next = line.strip_prefix(b"\r\n").or_else(|| line.strip_prefix(b"\n")).or_else(|| line.strip_prefix(b"\r"));
+    next.and_then(|next| next.strip_prefix(b"%")).and_then(|comment| comment.get(..4)).is_some_and(|bytes| bytes.iter().all(|byte| *byte > 127))
+}
+
+/// Whether the file can be written anew: not one that is signed, whose signatures hold for its bytes.
+fn can_rewrite(doc: &Document, objs: &[(ObjRef, std::sync::Arc<Object>)]) -> bool {
+    kition_pdf_cos::check_write_capability(doc, true).is_ok() && !objs.iter().any(|(_, o)| o.as_dict().is_some_and(|d| d.contains(b"ByteRange")))
+}
+
+/// Whether [`convert`] writes the whole file anew: an encrypted one, and one whose first lines are not
+/// those of PDF/A.
+pub fn rewrites_file(doc: &Document) -> bool {
+    doc.trailer().get(b"Encrypt").is_some() || (!header_stays_fit(doc) && can_rewrite(doc, &objects(doc)))
+}
+
+/// [`verify`], where a font that [`embed_fonts`] can write in with the same `stand_in` is fixable.
+pub fn verify_with(doc: &Document, level: Level, stand_in: impl Fn(&[u8]) -> Option<kition_pdf_fonts::StandIn>) -> Vec<Issue> {
+    let mut issues = verify(doc, level);
+    if issues.iter().any(|issue| issue.clause == FONT_CLAUSE) {
+        let can: Vec<String> = fonts::embeddable(doc, stand_in).iter().map(|name| not_embedded(name)).collect();
+        for issue in &mut issues {
+            issue.fixable |= can.contains(&issue.message);
+        }
+    }
+    issues
+}
+
+/// The clause that asks for every font's program.
+const FONT_CLAUSE: &str = "6.2.11.4";
+
+fn not_embedded(name: &str) -> String {
+    format!("The font {name} isn't embedded")
+}
+
 /// Check `doc` against `level`.
 pub fn verify(doc: &Document, level: Level) -> Vec<Issue> {
     let mut out = Vec::new();
@@ -248,12 +293,19 @@ pub fn verify(doc: &Document, level: Level) -> Vec<Issue> {
             }
         }
     }
+    let objs = objects(doc);
+    // 6.1.2: the file header.
+    if !matches!(doc.version().as_bytes(), [b'1', b'.', b'0'..=b'7']) {
+        issue("6.1.2", format!("The file is PDF {}; this part of PDF/A ends at PDF 1.7", doc.version()), None, false);
+    }
+    if !header_stays_fit(doc) {
+        issue("6.1.2", "The file's first line isn't followed by a comment of binary bytes".into(), None, can_rewrite(doc, &objs));
+    }
     // 6.1.3: encryption.
     if doc.trailer().get(b"Encrypt").is_some() {
         issue("6.1.3", "The document is encrypted".into(), None, true);
     }
     // 6.2.2: output intent when device colour is used.
-    let objs = objects(doc);
     let used = uses_device_colour(doc, &objs);
     match pdfa_intent_profile(doc) {
         None if used.any() => {
@@ -449,27 +501,25 @@ fn names(content: &[u8], name: &[u8]) -> bool {
         .any(|rest| rest.strip_prefix(name).is_some_and(|after| after.first().is_none_or(|b| b.is_ascii_whitespace() || b"()<>[]{}%".contains(b))))
 }
 
+/// The name a font has in messages.
+fn font_name(d: &Dict) -> String {
+    d.name(b"BaseFont").map(|n| String::from_utf8_lossy(n).into_owned()).unwrap_or_else(|| "a font".into())
+}
+
 fn check_font(doc: &Document, d: &Dict, issue: &mut impl FnMut(&'static str, String, Option<usize>, bool)) {
-    let sub = d.name(b"Subtype");
-    if sub == Some(b"Type3") {
-        return;
-    }
-    let name = d.name(b"BaseFont").map(|n| String::from_utf8_lossy(n).into_owned()).unwrap_or_else(|| "a font".into());
-    let descriptor = if sub == Some(b"Type0") {
-        d.get(b"DescendantFonts")
+    let embedded = match d.name(b"Subtype") {
+        // Its glyphs are content streams of the document.
+        Some(b"Type3") => true,
+        Some(b"Type0") => d
+            .get(b"DescendantFonts")
             .map(|x| doc.resolve(x))
             .and_then(|a| a.as_array().and_then(|a| a.first().cloned()))
             .map(|f| doc.resolve(&f))
-            .and_then(|f| f.as_dict().and_then(|fd| fd.get(b"FontDescriptor").cloned()))
-    } else {
-        d.get(b"FontDescriptor").cloned()
+            .is_some_and(|f| f.as_dict().is_some_and(|f| fonts::has_program(doc, f))),
+        _ => fonts::has_program(doc, d),
     };
-    let embedded = descriptor
-        .map(|fd| doc.resolve(&fd))
-        .and_then(|fd| fd.as_dict().cloned())
-        .is_some_and(|fd| fd.get(b"FontFile").is_some() || fd.get(b"FontFile2").is_some() || fd.get(b"FontFile3").is_some());
     if !embedded {
-        issue("6.2.11.4", format!("The font {name} isn't embedded"), None, false);
+        issue(FONT_CLAUSE, not_embedded(&font_name(d)), None, false);
     }
 }
 
@@ -518,6 +568,10 @@ pub fn convert(doc: &mut Document, level: Level) -> Result<Report, kition_pdf_co
     if doc.trailer().get(b"Encrypt").is_some() {
         doc.remove_encryption();
         fixed.push("Removed encryption".into());
+    }
+    if !header_stays_fit(doc) && can_rewrite(doc, &objects(doc)) {
+        doc.require_full_save();
+        fixed.push("Wrote the file's first lines as PDF/A has them".into());
     }
     let root = doc.root().ok_or(kition_pdf_cos::CosError::Syntax { offset: 0, detail: "no catalog".into() })?;
     // Catalog: actions, JavaScript, NeedAppearances, output intent, metadata.

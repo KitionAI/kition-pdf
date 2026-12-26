@@ -32,6 +32,7 @@
     "test:search": "node tests/ci.mjs search",
     "test:selection": "node tests/ci.mjs selection",
     "test:save": "node tests/ci.mjs save",
+    "test:pdfa": "node tests/pdfa.mjs",
     "test:save-sdk": "node tests/ci.mjs save-sdk",
     "test:hairline": "node tests/ci.mjs hairline",
     "test:hairline-unit": "node --test tests/hairline-support.test.mjs tests/hairline-shared.test.mjs",

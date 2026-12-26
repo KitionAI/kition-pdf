@@ -15,6 +15,8 @@
 - A number typed as `12,50` is 12.5 in a field that writes its decimals after a comma, and is refused in one that does not. It became 1250.
 - A Word document or web page exported from a scanned PDF holds scans stored as fax, JBIG2 or JPEG 2000 pictures. They were left out. A page whose text or pictures can't be read is named and the export refused, where the file lacked them and said nothing.
 - The undo history of a large file takes less memory.
+- `pdfa.convert` (Save as PDF/A) writes the fonts a file names and does not hold into it, such as Helvetica of added text, text boxes and form fields, so such a file becomes PDF/A. The page looks and reads as before. A composite font the file does not hold, and a font with a character the kit has no shape for, stay as they are and are named.
+- `pdfa.verify` names a file whose first line no comment of binary bytes follows, which PDF/A asks for, and `pdfa.convert` writes such a file anew. It was called compliant.
 
 ## 0.2.2026122601
 

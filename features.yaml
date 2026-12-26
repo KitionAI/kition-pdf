@@ -668,6 +668,7 @@ features:
     priority: P1
     status: partial
     commands: [pdfa.verify, pdfa.convert]
+    cases: [regressions/issue-pdfa-embeds-fonts]
     paths: [bindings/wasm/src/lib.rs]
     target: "Adobe Acrobat"
     gap: "The engine has these commands; no case yet shows the area working end to end in the editor and surviving save and reopen."
