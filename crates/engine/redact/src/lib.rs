@@ -7,7 +7,8 @@
 //! - content inside form XObjects (rewritten as new objects, so pages sharing them keep theirs);
 //! - what stands in for removed content: replacement text of marked content and of tags;
 //! - comments, links and form fields whose rectangle overlaps a mark, with replies and pop-ups;
-//! - an XFA form's XML, which repeats the form and its values (the pages and fields stay);
+//! - an XFA form's XML when a mark lies on the form: it repeats the form and its values, and what of
+//!   it stands for one place can't be told (the pages and the other fields stay);
 //! - the marks themselves, replaced by boxes in their fill colour (with their overlay text)
 //!   drawn into the page.
 //!
@@ -48,6 +49,10 @@ pub enum RedactError {
         "page {page} has text in the font \"{font}\" on the line of a mark, and the file does not say how wide its characters are, so which of them the mark covers can't be told and nothing was changed; mark the page's other parts only (redaction.clear takes away the marks there are)"
     )]
     Unmeasured { page: usize, font: String },
+    #[error(
+        "this is an XFA form whose layout could not be worked out, so what a mark on one of its fields covers can't be taken out of the form's own data and nothing was changed; marks that lie on no field can be applied"
+    )]
+    UnreadXfa,
     #[error("no font here can draw \"{0}\" (U+{code:04X}) of a redaction mark's overlay text, so nothing was changed; use other overlay text (redaction.clear takes away the marks there are)", code = u32::from(*.0))]
     Overlay(char),
     #[error(transparent)]
@@ -120,8 +125,15 @@ pub struct Report {
     pub fields: usize,
     /// Structure elements that lost alternate/actual text or emptied marked content.
     pub tags: usize,
-    /// The document was an XFA form too: its XML is gone.
+    /// The document was an XFA form too and a mark lay on the form: its XML is gone.
     pub xfa: bool,
+}
+
+impl Report {
+    /// How many things of pages' content went, or lost a part.
+    fn content(&self) -> usize {
+        self.glyphs + self.images_removed + self.images_cleared + self.paths_removed + self.paths_clipped + self.forms_rewritten + self.forms_removed
+    }
 }
 
 fn rect_of(doc: &Document, o: Option<&Object>) -> Option<[f64; 4]> {
@@ -312,6 +324,10 @@ pub fn apply(doc: &mut Document, pages: Option<&[usize]>) -> Result<Report, Reda
     let widget_owner: Vec<(ObjRef, ObjRef)> =
         kition_pdf_forms::fields(doc).into_iter().flat_map(|f| f.widgets.iter().map(|w| (w.obj, f.obj)).collect::<Vec<_>>()).collect();
     let mut gone = leftovers::Gone::default();
+    // A mark lies on the form when it covers a field, or something of a page that was laid out from
+    // the form's XML: other programs draw such a page from the XML again.
+    let (laid_out, unread) = (kition_pdf_xfa::existing_layout(doc).is_some(), xfa_is_unread(doc));
+    let mut on_form = false;
 
     for &pi in &by_page {
         let page = kition_pdf_model::pages(doc).swap_remove(pi);
@@ -330,6 +346,7 @@ pub fn apply(doc: &mut Document, pages: Option<&[usize]>) -> Result<Report, Reda
             }
             (out, scope.gone)
         };
+        on_form |= laid_out && report.content() > 0;
         let (mut changed_ids, mut empty_ids) = Default::default();
         let mut new_list = list.clone();
         let mut changed = false;
@@ -391,6 +408,7 @@ pub fn apply(doc: &mut Document, pages: Option<&[usize]>) -> Result<Report, Reda
             if rect_of(doc, d.get(b"Rect")).is_some_and(|b| rects.iter().any(|x| kition_pdf_content::overlaps(*x, b, 0.0))) {
                 removed.push(r);
                 if subtype == b"Widget" {
+                    on_form = true;
                     if let Some((_, field)) = widget_owner.iter().find(|(w, _)| *w == r)
                         && !doomed_fields.contains(field)
                     {
@@ -443,7 +461,12 @@ pub fn apply(doc: &mut Document, pages: Option<&[usize]>) -> Result<Report, Reda
             report.fields += 1;
         }
     }
-    report.xfa = drop_xfa(doc)?;
+    if on_form {
+        report.xfa = drop_xfa(doc)?;
+        if report.xfa && unread {
+            return Err(RedactError::UnreadXfa);
+        }
+    }
     gone.take_out(doc);
 
     // 4. The boxes.
@@ -480,6 +503,17 @@ pub fn apply(doc: &mut Document, pages: Option<&[usize]>) -> Result<Report, Reda
     // The previous revision still holds the removed content: the next save must rewrite.
     doc.require_full_save();
     Ok(report)
+}
+
+/// Whether the document is an XFA form whose pages only stand for the form: it is still to be laid
+/// out from its XML, or that failed, and nobody saw what the XML holds.
+fn xfa_is_unread(doc: &Document) -> bool {
+    kition_pdf_xfa::existing_layout(doc).is_none()
+        && match kition_pdf_xfa::read_packets(doc) {
+            Ok(None) => false,
+            Ok(Some(packets)) => packets.needs_rendering || !packets.has_fields,
+            Err(_) => true,
+        }
 }
 
 /// Takes an XFA form's XML out: it holds the form's texts and values a second time, and what of it

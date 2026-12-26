@@ -2147,6 +2147,26 @@ fn redacting_through_tools() {
     assert!(matches!(a.call("redaction.mark", &json!({ "doc": doc })), Err(ToolError::InvalidArgs(_))));
 }
 
+/// An XFA form keeps its XFA data until a mark lies on the form, and the answer says when it goes.
+#[test]
+fn redacting_an_xfa_form_says_when_its_data_goes() {
+    let dir = workdir("redact-xfa");
+    let form = "<form1><page1><name>Ada</name><agree>1</agree></page1></form1>";
+    std::fs::write(dir.join("form.pdf"), kition_pdf_xfa::fixtures::static_shell(form)).unwrap();
+    let mut a = auto(&dir);
+    let doc = ok(&mut a, "doc_open", json!({ "path": "form.pdf" }))["doc"].as_u64().unwrap();
+    let mut redact = |frame: Value| {
+        ok(&mut a, "redaction.mark", json!({ "doc": doc, "page": 1, "frame": frame }));
+        let answer = ok(&mut a, "redaction.apply", json!({ "doc": doc }));
+        (answer["warnings"].clone(), ok(&mut a, "file.inspect", json!({ "doc": doc }))["xfa"].clone())
+    };
+    assert_eq!(redact(json!({ "x": 400, "y": 500, "width": 50, "height": 50 })), (Value::Null, json!("static")), "nothing of the form");
+    // The field for the name: 72-300 across, 72-92 down.
+    let (warnings, xfa) = redact(json!({ "x": 70, "y": 70, "width": 240, "height": 30 }));
+    assert!(warnings[0].as_str().is_some_and(|w| w.contains("XFA data was removed")), "{warnings}");
+    assert_eq!(xfa, Value::Null);
+}
+
 #[test]
 fn redacting_selected_text_through_quads() {
     let dir = workdir("redact-quads");

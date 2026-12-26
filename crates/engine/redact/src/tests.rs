@@ -800,6 +800,50 @@ fn an_xfa_form_loses_its_second_copy() {
     assert_eq!(left, ["form1[0].page1[0].agree[0]"], "the other field is still a field");
 }
 
+/// The XML of an XFA form, as the document holds it.
+fn xml(doc: &Document) -> Option<String> {
+    kition_pdf_xfa::read_packets(doc).unwrap().map(|p| p.xdp)
+}
+
+#[test]
+fn an_xfa_form_no_mark_lies_on_stays_as_it_is() {
+    let form = "<form1><page1><name>Ada</name><agree>1</agree></page1><history>unseen</history></form1>";
+    let bytes = Arc::new(kition_pdf_xfa::fixtures::static_shell(form));
+    let mut doc = Document::open(bytes.clone()).unwrap();
+    let before = xml(&doc).expect("an XFA form");
+    mark(&mut doc, 0, &[[400.0, 100.0, 500.0, 200.0]], "");
+    let r = apply(&mut doc, None).unwrap();
+    assert!(!r.xfa && r.fields == 0, "{r:?}");
+    assert_eq!(xml(&reopen_full(&doc)), Some(before.clone()), "the form's data, bound to a field or not");
+
+    // The same file, saying that its pages only stand for a form nobody laid out.
+    let mut doc = Document::open(bytes).unwrap();
+    let root = doc.root().unwrap();
+    doc.update_dict(root, |c| c.set(b"NeedsRendering".to_vec(), Object::Bool(true))).unwrap();
+    let mut elsewhere = doc.clone();
+    mark(&mut elsewhere, 0, &[[400.0, 100.0, 500.0, 200.0]], "");
+    assert!(apply(&mut elsewhere, None).is_ok_and(|r| !r.xfa));
+    assert_eq!(xml(&elsewhere), Some(before));
+    mark(&mut doc, 0, &[[70.0, 690.0, 310.0, 730.0]], "");
+    assert_eq!(apply(&mut doc, None), Err(RedactError::UnreadXfa));
+}
+
+#[test]
+fn a_page_laid_out_from_an_xfa_form_is_the_form() {
+    // The title of the form, which no field covers: a program that reads XFA draws it from the XML.
+    let mut doc = Document::open(Arc::new(kition_pdf_xfa::fixtures::shell(&kition_pdf_xfa::fixtures::template(1)))).unwrap();
+    kition_pdf_xfa::render_into(&mut doc).unwrap();
+    let mut beside = doc.clone();
+    mark(&mut doc, 0, &[[200.0, 742.0, 412.0, 758.0]], "");
+    let r = apply(&mut doc, None).unwrap();
+    assert!(r.xfa && r.glyphs > 0 && r.fields == 0, "{r:?}");
+    assert!(!in_file(&doc, b"Sample Form"));
+    // Nothing of the form stands in the margin.
+    mark(&mut beside, 0, &[[2.0, 2.0, 20.0, 20.0]], "");
+    let r = apply(&mut beside, None).unwrap();
+    assert!(!r.xfa && in_file(&beside, b"Sample Form"), "{r:?}");
+}
+
 #[test]
 fn a_field_under_a_mark_goes_and_not_its_namesake() {
     // Two pages with a field of one name each, as a page copied with its form has.

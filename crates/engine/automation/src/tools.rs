@@ -608,7 +608,7 @@ pub fn tools() -> Vec<ToolDef> {
         t(
             "redaction.apply",
             "Apply redactions",
-            "Apply the redaction marks (all, or those on pages): text, images, vectors, comments and form fields under them are removed for good and boxes are drawn in their place. A verification pass fails the operation if anything readable remains. Undoable until saved; the saved file no longer contains the content.",
+            "Apply the redaction marks (all, or those on pages): text, images, vectors, comments and form fields under them are removed for good and boxes are drawn in their place. A verification pass fails the operation if anything readable remains, and so does a mark on a line of text whose widths the file does not give. In an XFA form (`xfa` of file.inspect), a mark on the form also removes the form's XFA data from the whole file, which the answer says in `warnings`: the document becomes an ordinary PDF form. Undoable until saved; the saved file no longer contains the content.",
         )
         .destructive()
         .with(schema(json!({ "doc": doc(), "pages": pages("whose marks to apply (default: all)") }), &["doc"])),

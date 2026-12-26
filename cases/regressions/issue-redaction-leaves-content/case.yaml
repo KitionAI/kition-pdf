@@ -5,12 +5,13 @@ intent: >-
   What a redaction covers leaves the file. A picture partly under a mark lost its drawing on the
   page while the whole original stayed in the resources, for every kind of picture, and so did what
   stands in for the text (/ActualText, alternative text and property lists), the XFA copy of a
-  form's values, a reply to a removed comment, the coordinates of an outline partly under the mark,
-  and thumbnails of the page. Text in a standard font without widths, in Identity-V or in a
-  character map of one and two bytes was measured wrong, so other glyphs were cut and the last
-  letters of a name stayed. A part is cut out of the picture and the outline, the originals are gone
-  from the saved file, and the page is read again with the renderer: a redaction that would leave
-  text or picture under a mark is refused and nothing changes.
+  form's values when a mark lies on the form, a reply to a removed comment, the coordinates of an
+  outline partly under the mark, and thumbnails of the page. Text in a standard font without widths,
+  in Identity-V or in a character map the file names was measured wrong, so other glyphs were cut
+  and the last letters of a name stayed. A part is cut out of the picture and the outline, the
+  originals are gone from the saved file, and the page is read again with the renderer: a redaction
+  that would leave text or picture under a mark, or whose line of text nobody can measure, is
+  refused and nothing changes.
 layer: gate
 dimension: data-safety
 tags: [guard]

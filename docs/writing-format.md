@@ -380,7 +380,7 @@ Defaults the engine states in its schemas (other defaults are named in the param
   - `quads` array[], (maxItems 4096, minItems 1)
   - `wholePages` boolean
   - `words` string[], (maxItems 1000, minItems 1)
-- `redaction.apply` (writes): Apply the redaction marks (all, or those on pages): text, images, vectors, comments and form fields under them are removed for good and boxes are drawn in their place. A verification pass fails the operation if anything readable remains. Undoable until saved; the saved file no longer contains the content.
+- `redaction.apply` (writes): Apply the redaction marks (all, or those on pages): text, images, vectors, comments and form fields under them are removed for good and boxes are drawn in their place. A verification pass fails the operation if anything readable remains, and so does a mark on a line of text whose widths the file does not give. In an XFA form (`xfa` of file.inspect), a mark on the form also removes the form's XFA data from the whole file, which the answer says in `warnings`: the document becomes an ordinary PDF form. Undoable until saved; the saved file no longer contains the content.
   - `pages` string[], The pages whose marks to apply (default: all). (minItems 1): page ids ("page:…"), as pdf_inspect lists the pages.
 
 ### Links

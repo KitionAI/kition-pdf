@@ -9,6 +9,9 @@ use serde_json::{Value, json};
 
 use crate::{Args, Automation, Result, ToolError, failed};
 
+/// What `redaction.apply` answers when the document stopped being an XFA form.
+const XFA_GONE: &str = "a mark lay on this XFA form, so the form's XFA data was removed from the whole file: it repeats what the mark covers. The document is an ordinary PDF form now; its pages and other fields stay";
+
 /// The most quads one `redaction.mark` with `quads` takes (a selection of that many lines).
 const MAX_QUADS: usize = 4096;
 
@@ -168,7 +171,11 @@ impl Automation {
         if before == 0 {
             return Err(failed("there are no redaction marks to apply (see redaction.mark)"));
         }
+        let xfa = self.doc(a)?.info.xfa.is_some();
         let mut out = self.apply(a, Edit::ApplyRedactions { pages })?;
+        if xfa && self.doc(a)?.info.xfa.is_none() {
+            out["warnings"] = json!([XFA_GONE]);
+        }
         let after = self.doc(a)?.redaction_marks();
         out["applied"] = json!(before - after);
         out["marksPending"] = json!(after);

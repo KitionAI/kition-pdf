@@ -2075,15 +2075,23 @@ export function App({ host, phrase }: { host: HostConnection; phrase: Phrases })
     if (!confirm) return
     const listed = await pageQuery<unknown>('comment.list', {})
     const marks = (listed == null ? objects.comments : commentItems(listed)).filter((item) => item.kind === 'redaction').length
+    const message = marks === 1 ? t('applyRedactionsOne') : t('applyRedactionsMany', { count: String(marks) })
+    // An XFA form can lose its XFA data by this: said before, and again once it did.
+    const facts = await pageQuery<{ xfa?: string | null }>('file.properties', {})
+    const apply = async () => {
+      const done = await editor.run('redaction.apply', params)
+      if (done != null && (JSON.parse(done) as { warnings?: unknown[] }).warnings?.length) toast('info', t('xfaRemoved'))
+      return done
+    }
     void confirm({
       title: t('applyRedactionsTitle'),
-      message: marks === 1 ? t('applyRedactionsOne') : t('applyRedactionsMany', { count: String(marks) }),
+      message: facts?.xfa ? `${message} ${t('applyRedactionsXfa')}` : message,
       confirmLabel: t('applyRedactionsRun'),
       cancelLabel: t('cancel'),
       variant: 'danger',
       testId: 'pdf-apply-redactions',
     }).then((yes) => {
-      if (yes) void runLeased('redaction.apply', () => editor.run('redaction.apply', params)).finally(returnKeyboardLater)
+      if (yes) void runLeased('redaction.apply', apply).finally(returnKeyboardLater)
       else returnKeyboardLater()
     })
   }
