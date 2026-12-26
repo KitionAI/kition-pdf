@@ -656,6 +656,20 @@ fn a_mark_on_a_scan_clears_only_what_it_covers() {
     assert!(!in_file(&doc, &fax));
 }
 
+#[test]
+fn a_narrow_picture_of_countless_rows_is_removed_whole() {
+    // One bit a row is under the limit, the byte each row takes is not: two gigabytes, asked for
+    // by the picture's height, which its few encoded rows say nothing of.
+    let fax = stream(
+        "/Type /XObject /Subtype /Image /Width 1 /Height 2147483647 /ColorSpace /DeviceGray /BitsPerComponent 1 /Filter /CCITTFaxDecode /DecodeParms << /K -1 /Columns 1 /Rows 2 >>",
+        b"\xF0\x01\x00\x10",
+    );
+    let mut doc = one_page(b"q 80 0 0 20 0 0 cm /Im1 Do Q", "/XObject << /Im1 7 0 R >>", vec![fax]);
+    mark(&mut doc, 0, &[[-1.0, -1.0, 81.0, 10.0]], "");
+    let r = apply(&mut doc, None).unwrap();
+    assert_eq!((r.images_removed, r.images_cleared), (1, 0), "{r:?}");
+}
+
 fn image_crate_jpeg(out: &mut Vec<u8>, samples: &[u8], w: u32, h: u32) {
     let mut e = ::image::codecs::jpeg::JpegEncoder::new_with_quality(out, 95);
     e.encode(samples, w, h, ::image::ExtendedColorType::L8).unwrap();

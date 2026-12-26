@@ -67,9 +67,12 @@ impl Samples {
     }
 }
 
+/// Whether samples of this size may be held: every row is padded to a whole byte
+/// ([`Samples::row`]), which for a narrow picture is most of what it takes.
 fn fits(width: usize, height: usize, components: usize, bits: usize) -> bool {
-    let bytes = (width as u64).saturating_mul(height as u64).saturating_mul((components * bits) as u64) / 8;
-    width > 0 && height > 0 && bytes <= MAX_BYTES
+    let row = (width as u64).checked_mul(components as u64).and_then(|n| n.checked_mul(bits as u64)).map(|n| n.div_ceil(8));
+    let bytes = row.and_then(|row| row.checked_mul(height as u64));
+    width > 0 && height > 0 && bytes.is_some_and(|bytes| bytes <= MAX_BYTES)
 }
 
 fn filters(doc: &Document, s: &Stream) -> Option<Vec<Vec<u8>>> {
