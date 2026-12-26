@@ -383,9 +383,15 @@ pub fn apply(doc: &mut Document, pages: Option<&[usize]>) -> Result<Report, Reda
             let (_, new_data) = page_streams(doc, &after, pi)?;
             (changed_ids, empty_ids) = tags::touched(doc, &data.join(&b'\n'), &new_data.join(&b'\n'), &lists);
         }
-        // Copies of what the page showed: its small picture, and other programs' own data.
+        // Copies of what the page showed: its small picture, and programs' own data, but the id.
         if leftovers::SOURCE_KEYS.iter().any(|k| page.dict.contains(k)) {
-            doc.update_dict(page.obj, |d| leftovers::SOURCE_KEYS.iter().for_each(|k| drop(d.remove(k))))?;
+            let id = leftovers::page_id(doc, &page.dict);
+            doc.update_dict(page.obj, |d| {
+                leftovers::SOURCE_KEYS.iter().for_each(|k| drop(d.remove(k)));
+                if let Some(id) = id {
+                    d.set(b"PieceInfo".to_vec(), id);
+                }
+            })?;
         }
 
         // 2. Annotations: the marks, and whatever lies under them (with their pop-ups).

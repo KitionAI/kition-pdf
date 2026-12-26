@@ -15,6 +15,25 @@ use crate::page_streams;
 /// Keys of pages, forms and pictures that hold a copy or a source of what they show.
 pub(crate) const SOURCE_KEYS: [&[u8]; 7] = [b"PieceInfo", b"Metadata", b"PCAdded", b"OPI", b"Alternates", b"AF", b"Thumb"];
 
+/// The page's id, which Kition keeps in the page's private data (`/PieceInfo /KitionPDF /Private
+/// /Id`, as the KDM model's projection reads it): it says which page this is and nothing of what the
+/// page shows, so it stays when the rest of that data goes.
+pub(crate) fn page_id(doc: &Document, page: &Dict) -> Option<Object> {
+    let inside = |dict: &Dict, key: &[u8]| dict.get(key).map(|o| doc.resolve(o)).and_then(|o| o.as_dict().cloned());
+    let own = inside(&inside(page, b"PieceInfo")?, b"KitionPDF")?;
+    let id = inside(&own, b"Private")?.get(b"Id").map(|id| (*doc.resolve(id)).clone()).filter(|id| matches!(id, Object::String(_)))?;
+    let mut private = Dict::new();
+    private.set(b"Id".to_vec(), id);
+    let mut data = Dict::new();
+    if let Some(date) = own.get(b"LastModified") {
+        data.set(b"LastModified".to_vec(), (*doc.resolve(date)).clone());
+    }
+    data.set(b"Private".to_vec(), Object::Dict(private));
+    let mut piece = Dict::new();
+    piece.set(b"KitionPDF".to_vec(), Object::Dict(data));
+    Some(Object::Dict(piece))
+}
+
 /// How deep forms without resources of their own are followed.
 const MAX_DEPTH: usize = 12;
 

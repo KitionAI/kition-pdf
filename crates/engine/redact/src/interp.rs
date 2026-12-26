@@ -198,12 +198,14 @@ fn fresh_name(scope: &mut Scope<'_>, xobjects: &Dict) -> Vec<u8> {
 }
 
 /// The clip that hides everything inside each region: one even-odd clip per region (a big
-/// rectangle with the region cut out), in the current user space. Returns `None` when the CTM
-/// can't be inverted (nothing is painted then anyway).
+/// rectangle with the region cut out), in the current user space. The big one is around every
+/// region too, so none of its corners lies in one. Returns `None` when the CTM can't be inverted
+/// (nothing is painted then anyway).
 fn clip_out(rects: &[[f64; 4]], ctm: &Matrix, around: [f64; 4]) -> Option<Vec<Op>> {
     let inv = ctm.invert()?;
     let mut ops = Vec::new();
-    let big = [around[0] - 10.0, around[1] - 10.0, around[2] + 10.0, around[3] + 10.0];
+    let all = rects.iter().fold(around, |b, r| [b[0].min(r[0]), b[1].min(r[1]), b[2].max(r[2]), b[3].max(r[3])]);
+    let big = [all[0] - 10.0, all[1] - 10.0, all[2] + 10.0, all[3] + 10.0];
     for r in rects.iter().filter(|r| overlaps(**r, around, 0.0)) {
         let outer = [(big[0], big[1]), (big[2], big[1]), (big[2], big[3]), (big[0], big[3])];
         let inner = [(r[0], r[1]), (r[0], r[3]), (r[2], r[3]), (r[2], r[1])];

@@ -788,6 +788,28 @@ fn outlines_under_a_mark_leave_no_coordinates() {
 }
 
 #[test]
+fn a_mark_over_the_corner_of_a_shape_cuts_the_corner_out() {
+    // The clip around the shape turns outside every mark, also the ones it does not touch.
+    let mut doc = one_page(b"50 50 50 50 re f", "", vec![]);
+    let area = [[30.0, 30.0, 70.0, 70.0], [104.0, 104.0, 120.0, 120.0]];
+    mark(&mut doc, 0, &area, "");
+    let r = apply(&mut doc, None).unwrap();
+    assert_eq!((r.paths_removed, r.paths_clipped), (0, 1), "{r:?}");
+    assert_eq!(under(&mut doc, 0, &area), 0, "{}", content(&doc, 0));
+}
+
+#[test]
+fn a_page_keeps_its_id_and_loses_what_programs_kept_of_it() {
+    let data = b"<< /App << /Private (SECRET) >> /KitionPDF << /LastModified (D:20260101000000Z) /Private << /Id (page-7) /Other (SECRET) >> >> >>";
+    let mut doc = one_page(b"BT /F1 10 Tf 10 100 Td (AB) Tj ET", "", vec![data.to_vec()]);
+    let page = kition_pdf_model::pages(&doc)[0].obj;
+    doc.update_dict(page, |d| d.set(b"PieceInfo".to_vec(), Object::Ref(ObjRef::new(7, 0)))).unwrap();
+    mark(&mut doc, 0, &[[5.0, 95.0, 12.0, 112.0]], "");
+    apply(&mut doc, None).unwrap();
+    assert!(in_file(&doc, b"page-7") && !in_file(&doc, b"SECRET") && !in_file(&doc, b"/App"));
+}
+
+#[test]
 fn an_xfa_form_loses_its_second_copy() {
     let bytes = kition_pdf_xfa::fixtures::static_shell("<form1><page1><name>SECRET</name><agree>1</agree></page1></form1>");
     let mut doc = Document::open(Arc::new(bytes)).unwrap();

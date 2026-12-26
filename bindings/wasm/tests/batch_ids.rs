@@ -44,6 +44,22 @@ fn a_batch_deletes_the_pages_it_names() {
 }
 
 #[test]
+fn a_page_keeps_its_id_when_marks_on_it_are_applied() {
+    // An inserted page has an id of its own in the file; applying marks takes the rest of what
+    // programs keep there.
+    let mut doc = four_pages();
+    let before = pages(&doc);
+    doc.execute_for_agent("page.addText", json!({ "page": before[1], "text": "SECRET", "at": [20, 20] })).unwrap();
+    let frame = json!({ "x": 10, "y": 10, "width": 200, "height": 60 });
+    doc.execute_for_agent("redaction.mark", json!({ "page": before[1], "frame": frame })).unwrap();
+    let steps = json!([step("redaction.apply", json!({})), step("page.rotate", json!({ "pages": [before[1]], "degrees": 90 }))]);
+    doc.execute_for_agent("edit.batch", json!({ "steps": steps })).unwrap();
+    assert_eq!(pages(&doc), before);
+    let turned: Vec<Value> = doc.objects().pages.iter().map(|page| page.fields["rotation"].clone()).collect();
+    assert_eq!(turned, [0, 90, 0, 0]);
+}
+
+#[test]
 fn several_links_deleted_at_once_are_the_ones_named() {
     let mut doc = four_pages();
     for (at, url) in ["https://one.example/", "https://two.example/", "https://three.example/"].iter().enumerate() {
