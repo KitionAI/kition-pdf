@@ -1,0 +1,90 @@
+//! What an edit does to a damaged file: a file with an object that cannot be read is not saved
+//! without it, and a file that numbers its objects to the limit keeps them all.
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
+
+use std::sync::Arc;
+
+use kition_pdf_cos::{Document, ObjRef};
+use kition_pdf_engine::{DocId, Edit, FillMark, NewAnnotation, Session, Shape, Style};
+
+const CONTENT: &str = "1 0 0 rg 20 20 60 60 re f";
+
+/// A page with a red square, and `more` objects. The trailer says `size`, and `startxref` is where
+/// the cross-reference table is, or nowhere.
+fn file(more: &[(u32, &str)], size: &str, indexed: bool) -> Arc<Vec<u8>> {
+    let content = format!("<< /Length {} >>\nstream\n{CONTENT}\nendstream", CONTENT.len());
+    let mut objects = vec![
+        (1, "<< /Type /Catalog /Pages 2 0 R /Extension 5 0 R >>"),
+        (2, "<< /Type /Pages /Kids [3 0 R] /Count 1 >>"),
+        (3, "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 200] /Resources << >> /Contents 4 0 R >>"),
+        (4, content.as_str()),
+    ];
+    objects.extend(more);
+    let mut out = b"%PDF-1.7\n".to_vec();
+    let mut rows = String::from("xref\n0 1\n0000000000 65535 f \n");
+    for (num, body) in objects {
+        rows.push_str(&format!("{num} 1\n{:010} 00000 n \n", out.len()));
+        out.extend(format!("{num} 0 obj\n{body}\nendobj\n").bytes());
+    }
+    let xref = if indexed { out.len() } else { 0 };
+    out.extend(format!("{rows}trailer\n<< /Root 1 0 R /Size {size} >>\nstartxref\n{xref}\n%%EOF\n").bytes());
+    Arc::new(out)
+}
+
+fn mark() -> Edit {
+    let shape = Shape::Mark { rect: [20.0, 40.0, 40.0, 60.0], mark: FillMark::Check };
+    let style = Style::default_for(&shape);
+    Edit::AddAnnotation(NewAnnotation { page: 0, shape, style, contents: String::new(), author: "Test".into() })
+}
+
+fn open(bytes: &Arc<Vec<u8>>) -> (Session, DocId) {
+    let mut session = Session::new();
+    let id = session.open("damaged.pdf", None, bytes.clone(), None).unwrap();
+    (session, id)
+}
+
+#[test]
+fn an_edit_that_would_lose_an_unreadable_object_is_refused_with_its_number() {
+    let bytes = file(&[(5, "<< /Token (kept) /Key <48ZZ> >>")], "6", false);
+    let (mut session, id) = open(&bytes);
+    assert_eq!(session.get(id).unwrap().info.pages.len(), 1, "the document is shown");
+    let refused = session.apply(id, mark()).unwrap_err().to_string();
+    assert!(refused.contains("object 5 is in the file but could not be read"), "{refused}");
+    let doc = session.get(id).unwrap();
+    assert!(!doc.dirty && doc.can_undo().is_none(), "nothing was changed");
+    assert_eq!(session.save_bytes(id).unwrap(), bytes);
+
+    // The same file with the object readable takes the edit, and is saved with the object.
+    let (mut session, id) = open(&file(&[(5, "<< /Token (kept) >>")], "6", false));
+    session.apply(id, mark()).unwrap();
+    let saved = Document::open(session.save_bytes(id).unwrap()).unwrap();
+    let root = saved.get(saved.root().unwrap());
+    let kept = saved.resolve(root.as_dict().unwrap().get(b"Extension").unwrap());
+    assert!(kept.as_dict().unwrap().contains(b"Token"));
+}
+
+#[test]
+fn a_file_at_the_limit_of_object_numbers_keeps_its_objects() {
+    // Only the trailer says so: the document is edited like any other.
+    let (mut session, id) = open(&file(&[(5, "<< /Token (kept) >>")], "4294967295", true));
+    assert_eq!(session.get(id).unwrap().read_only_reason, None);
+    for _ in 0..3 {
+        session.apply(id, mark()).unwrap();
+    }
+    let saved = Document::open(session.save_bytes(id).unwrap()).unwrap();
+    for (num, kind) in [(1, "Catalog"), (2, "Pages"), (3, "Page")] {
+        assert_eq!(saved.get(ObjRef::new(num, 0)).as_dict().unwrap().name(b"Type"), Some(kind.as_bytes()), "object {num}");
+    }
+    let page = saved.get(ObjRef::new(3, 0));
+    assert_eq!(saved.resolve(page.as_dict().unwrap().get(b"Annots").unwrap()).as_array().unwrap().len(), 3);
+
+    // An object really has such a number: shown, not edited, and the reason is said.
+    let bytes = file(&[(5, "<< /Token (kept) >>"), (2_147_483_600, "<< /Token (last) >>")], "2147483601", true);
+    let (mut session, id) = open(&bytes);
+    let doc = session.get(id).unwrap();
+    assert_eq!(doc.info.pages.len(), 1);
+    assert_eq!(doc.read_only_reason.as_deref(), Some("it numbers an object 2147483600, which leaves no numbers for new objects"));
+    let refused = session.apply(id, mark()).unwrap_err().to_string();
+    assert!(refused.contains("leaves no numbers for new objects"), "{refused}");
+    assert_eq!(session.save_bytes(id).unwrap(), bytes);
+}

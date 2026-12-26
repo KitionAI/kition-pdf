@@ -1,0 +1,27 @@
+format: 1
+id: regressions/issue-unreadable-object-lost
+feature: pdf.document
+intent: >-
+  Writing a file anew (after a redaction, with a password, or because the file came damaged) takes
+  every object the document names. One the file holds and the kit cannot read, which another program
+  may read well, was written as null and the save said nothing. The write is refused now, naming the
+  object, so the first edit of such a damaged file is refused and the file stays as it is; a
+  reference to an object that is nowhere in the file is still null, a save that only appends goes
+  on, and a print or a comparison shows what could be read.
+layer: gate
+tags: [data-safety]
+source:
+  kind: issue
+  from: code review before launch, 2026-12
+  license: owned
+input: []
+steps:
+  - cargo-test: { package: kition-pdf-cos, test: damaged, filter: a_full_rewrite_refuses_to_lose_an_object_it_cannot_read }
+  - cargo-test: { package: kition-pdf-cos, test: damaged, filter: a_rebuilt_file_is_not_saved_without_the_object_that_could_not_be_read }
+  - cargo-test: { package: kition-pdf-cos, test: damaged, filter: an_object_in_a_stream_that_cannot_be_read_is_not_lost_either }
+  - cargo-test: { package: kition-pdf-engine, test: damaged_files, filter: an_edit_that_would_lose_an_unreadable_object_is_refused_with_its_number }
+expected:
+  - actual: out:exit
+    compare: exit
+    value: 0
+since: "2026-12-26"

@@ -38,8 +38,14 @@ pub enum CosError {
     Syntax { offset: usize, detail: String },
     #[error("object {0} is missing")]
     MissingObject(u32),
+    /// The file holds the object, and what it holds could not be read: writing the whole file
+    /// again would leave it out.
+    #[error("object {num} is in the file but could not be read ({why}), and writing the whole file again would lose it")]
+    UnreadableObject { num: u32, why: String },
     #[error("object {0} is not a dictionary")]
     NotADictionary(ObjRef),
+    #[error("it numbers an object {0}, which leaves no numbers for new objects")]
+    NoNumbersLeft(u32),
     #[error("stream data could not be decoded: {0}")]
     Filter(String),
     #[error("the document is protected by a password")]

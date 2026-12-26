@@ -1,0 +1,25 @@
+format: 1
+id: regressions/issue-object-number-limit
+feature: pdf.document
+intent: >-
+  A new object takes the number after the highest of the file. A file whose trailer says /Size
+  4294967295 or more, or that numbers an object as high, made the count start again at 0, so the
+  first comment took the place of the catalog or a page and the save wrote it. A /Size no file can
+  have numbers nothing now, and a file whose own object leaves no numbers above it opens to be read,
+  not edited, and says why. No new object ever takes a number the file uses.
+layer: gate
+tags: [data-safety]
+source:
+  kind: issue
+  from: code review before launch, 2026-12
+  license: owned
+input: []
+steps:
+  - cargo-test: { package: kition-pdf-cos, test: damaged, filter: a_size_no_file_can_have_numbers_nothing }
+  - cargo-test: { package: kition-pdf-cos, test: damaged, filter: a_file_numbered_to_the_limit_has_no_room_and_loses_nothing }
+  - cargo-test: { package: kition-pdf-engine, test: damaged_files, filter: a_file_at_the_limit_of_object_numbers_keeps_its_objects }
+expected:
+  - actual: out:exit
+    compare: exit
+    value: 0
+since: "2026-12-26"

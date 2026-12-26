@@ -74,6 +74,8 @@ pub struct Revision {
 struct ObjStm {
     /// (object number, byte offset within `data`).
     index: Vec<(u32, usize)>,
+    /// The index says less than the stream's `/N` promises: the rest of it could not be read.
+    index_cut: bool,
     data: Arc<Vec<u8>>,
 }
 
@@ -375,8 +377,7 @@ impl Document {
             doc.authenticate(&enc, authentication)?;
         }
         let max = doc.entries.keys().next_back().copied().unwrap_or(0);
-        let size = doc.trailer.int(b"Size").unwrap_or(0).max(0) as u32;
-        doc.next_num = max.max(size.saturating_sub(1)) + 1;
+        doc.next_num = max.saturating_add(1).max(doc.stated_size()).max(1);
         Ok(doc)
     }
 
@@ -739,27 +740,37 @@ impl Document {
                     length
                 };
                 let off = *offset as usize;
+                let unread = std::cell::RefCell::new(None);
                 let at = |off: usize| match parse_indirect_shared(&self.data, off, &resolve) {
                     Ok((id, o)) if id.num == num => Some(self.decrypted(id, o)),
+                    Err(e) if heads_object(&self.data, off, num) => {
+                        unread.replace(Some(e));
+                        None
+                    }
                     _ => None,
                 };
                 // Offsets relative to a shifted header, or simply wrong: try both fixes.
-                at(off)
-                    .or_else(|| if self.header_offset == 0 { None } else { at(off.saturating_add(self.header_offset)) })
-                    .or_else(|| self.scan_for(num).map(|(id, o)| self.decrypted(id, o)))
-                    .ok_or(CosError::MissingObject(num))
+                let found = at(off).or_else(|| if self.header_offset == 0 { None } else { at(off.saturating_add(self.header_offset)) });
+                match found {
+                    Some(o) => Ok(o),
+                    None => match self.scan_for(num) {
+                        Ok((id, o)) => Ok(self.decrypted(id, o)),
+                        // An object the file holds and nothing here can read is not a missing one.
+                        Err(CosError::MissingObject(num)) => Err(unread.into_inner().unwrap_or(CosError::MissingObject(num))),
+                        Err(e) => Err(e),
+                    },
+                }
             }
             Some(XrefEntry::InStream { stream, index }) => {
                 let stm = self.objstm(*stream)?;
-                let (n, off) = stm
-                    .index
-                    .get(*index as usize)
-                    .copied()
-                    .or_else(|| stm.index.iter().find(|(n, _)| *n == num).copied())
-                    .ok_or(CosError::MissingObject(num))?;
-                let off =
-                    if n == num { off } else { stm.index.iter().find(|(n, _)| *n == num).map(|(_, o)| *o).ok_or(CosError::MissingObject(num))? };
-                Lexer::new(&stm.data, off).object()
+                let at_index = stm.index.get(*index as usize).filter(|(n, _)| *n == num);
+                match at_index.or_else(|| stm.index.iter().find(|(n, _)| *n == num)) {
+                    Some((_, off)) => Lexer::new(&stm.data, *off).object(),
+                    None if stm.index_cut => {
+                        Err(CosError::Syntax { offset: 0, detail: format!("the index of object stream {stream} ends before object {num}") })
+                    }
+                    None => Err(CosError::MissingObject(num)),
+                }
             }
         }
     }
@@ -778,26 +789,29 @@ impl Document {
             let (Some(Object::Int(onum)), Some(Object::Int(off))) = (lx.object().ok(), lx.object().ok()) else { break };
             index.push((onum.max(0) as u32, first + off.max(0) as usize));
         }
-        let stm = Arc::new(ObjStm { index, data: Arc::new(data) });
+        let stm = Arc::new(ObjStm { index_cut: index.len() < n, index, data: Arc::new(data) });
         self.objstms.lock().map_err(|_| CosError::Poisoned)?.insert(num, stm.clone());
         Ok(stm)
     }
 
-    /// Last-resort lookup: scan the file for `num G obj`.
-    fn scan_for(&self, num: u32) -> Option<(ObjRef, Object)> {
+    /// Last-resort lookup: scan the file for `num G obj`. [`CosError::MissingObject`] when the
+    /// file has no such header; the reader's own error when it has one and what follows it could
+    /// not be read.
+    fn scan_for(&self, num: u32) -> Result<(ObjRef, Object), CosError> {
         let needle = format!("{num} ");
         let data = &self.data;
-        let mut found = None;
+        let mut found = Err(CosError::MissingObject(num));
         let mut i = 0;
         while let Some(p) = find(data, needle.as_bytes(), i, data.len()) {
             i = p + 1;
             if p > 0 && !is_whitespace(data[p - 1]) {
                 continue;
             }
-            if let Ok((id, o)) = parse_indirect_shared(data, p, &|_| None)
-                && id.num == num
-            {
-                found = Some((id, o)); // keep the last (newest) definition
+            match parse_indirect_shared(data, p, &|_| None) {
+                // Keep the last (newest) definition.
+                Ok((id, o)) if id.num == num => found = Ok((id, o)),
+                Err(e) if found.is_err() && heads_object(data, p, num) => found = Err(e),
+                _ => {}
             }
         }
         found
@@ -822,14 +836,20 @@ impl Document {
         let obj = self.adopt(obj.into());
         self.overlay.insert(r.num, Slot::Set(r.generation, Arc::new(obj)));
         if r.num >= self.next_num {
-            self.next_num = r.num + 1;
+            self.next_num = r.num.saturating_add(1);
         }
     }
 
     /// Add a new indirect object and return its reference.
     pub fn add(&mut self, obj: impl Into<Object>) -> ObjRef {
-        let r = ObjRef::new(self.next_num, 0);
-        self.next_num += 1;
+        let num = match self.next_num {
+            // None is left above the numbers in use ([`Document::check_numbers_left`] says so
+            // before a document is edited): one nothing uses, never one something does.
+            u32::MAX => (1..u32::MAX).rev().find(|n| !self.entries.contains_key(n) && !self.overlay.contains_key(n)).unwrap_or(u32::MAX),
+            next => next,
+        };
+        let r = ObjRef::new(num, 0);
+        self.next_num = self.next_num.saturating_add(1);
         let obj = self.adopt(obj.into());
         self.overlay.insert(r.num, Slot::Set(0, Arc::new(obj)));
         r
@@ -923,8 +943,22 @@ impl Document {
         freed
     }
 
+    /// The document has numbers left for the objects an edit adds, which go above the highest it
+    /// uses. A file may number an object as high as the format's integers go; one that does has no
+    /// room, and is shown, not edited.
+    pub fn check_numbers_left(&self) -> Result<(), CosError> {
+        let highest = self.entries.keys().next_back().copied().unwrap_or(0);
+        if highest > HIGHEST_WITH_ROOM { Err(CosError::NoNumbersLeft(highest)) } else { Ok(()) }
+    }
+
+    /// The trailer's `/Size`, 0 when it says none or one that cannot be: more objects than a
+    /// document has numbers for is a damaged count, and nothing is numbered by it.
+    fn stated_size(&self) -> u32 {
+        self.trailer.int(b"Size").and_then(|size| u32::try_from(size).ok()).filter(|size| *size <= HIGHEST_WITH_ROOM).unwrap_or(0)
+    }
+
     /// The number the next [`Document::add`] takes. Freshly opened, it is one past the highest
-    /// number the file uses (cross-reference entries or `/Size`).
+    /// number the file uses (cross-reference entries or a `/Size` that can be true).
     pub fn next_num(&self) -> u32 {
         self.next_num
     }
@@ -936,8 +970,7 @@ impl Document {
     pub fn defined_size(&self) -> u32 {
         let file = self.entries.keys().next_back().map_or(0, |num| num.saturating_add(1));
         let edits = self.overlay.keys().next_back().map_or(0, |num| num.saturating_add(1));
-        let stated = u32::try_from(self.trailer.int(b"Size").unwrap_or(0).max(0)).unwrap_or(u32::MAX);
-        file.max(edits).max(stated)
+        file.max(edits).max(self.stated_size())
     }
 
     /// Makes [`Document::add`] take numbers from `next` on, when that is higher than the number
@@ -1290,6 +1323,21 @@ fn valid_xref_range(start: i64, count: i64) -> bool {
 /// The most indirect objects a document can have (the classic implementation limit, ISO
 /// 32000-1 Annex C): it bounds how much data a cross-reference stream can hold.
 const MAX_XREF_OBJECTS: usize = 8_388_607;
+
+/// The highest object number that leaves room above it for as many new objects as a document can
+/// have ([`MAX_XREF_OBJECTS`]), counted to where a signed 32-bit integer ends: the renderer, and
+/// other readers, hold an object number in one.
+const HIGHEST_WITH_ROOM: u32 = i32::MAX as u32 - MAX_XREF_OBJECTS as u32;
+
+/// The header of object `num` (`num G obj`) is at `offset`, whatever follows it.
+fn heads_object(data: &[u8], offset: usize, num: u32) -> bool {
+    let mut lx = Lexer::new(data, offset);
+    lx.skip_ws();
+    let stated = std::str::from_utf8(lx.token()).ok().and_then(|t| t.parse::<u32>().ok());
+    lx.skip_ws();
+    let generation = lx.token();
+    stated == Some(num) && !generation.is_empty() && generation.iter().all(u8::is_ascii_digit) && lx.eat_keyword(b"obj")
+}
 
 #[path = "document/exact_source.rs"]
 mod exact_source;

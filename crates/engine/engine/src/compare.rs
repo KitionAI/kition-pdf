@@ -298,7 +298,8 @@ fn draw_images(cos: &kition_pdf_cos::Document, images: &[ObjRef], password: Opti
     catalog.set(b"Type".to_vec(), Object::name("Catalog"));
     catalog.set(b"Pages".to_vec(), Object::Ref(tree));
     copy.set(root, Object::Dict(catalog));
-    let bytes = crate::guard(|| write_full(&copy, &SaveOptions::default()))?.map_err(|e| e.to_string())?;
+    let opts = SaveOptions { leave_out_unreadable: true, ..SaveOptions::default() };
+    let bytes = crate::guard(|| write_full(&copy, &opts))?.map_err(|e| e.to_string())?;
     let config = kition_pdf_render::RenderConfig { password: password.map(Arc::from), ..Default::default() };
     let mut renderer = kition_pdf_render::PageRenderer::new(Arc::new(bytes), config);
     let mut out = Vec::new();

@@ -223,8 +223,15 @@ optimization, and saving a damaged file whose cross-reference chain had to be re
 rewrite writes only the objects reachable from the trailer's `/Root`, `/Info` and `/Encrypt`,
 renumbered, so it drops unreachable objects and every earlier revision (which is what redaction and
 sanitizing are for). It refuses, rather than guesses, when the trailer holds keys other than
-`/Size`, `/Root`, `/Info`, `/Encrypt` and `/ID` (a `/DocChecksum`, for example). A signed document
-is never rewritten in full.
+`/Size`, `/Root`, `/Info`, `/Encrypt` and `/ID` (a `/DocChecksum`, for example), and when an object
+the document names is in the file and could not be read: the error names it, and nothing is written
+(`CosError::UnreadableObject`). So the first edit of a damaged file with such an object is refused,
+and the file stays as it is. A reference to an object that is nowhere in the file is `null` before
+and after. A signed document is never rewritten in full.
+
+A new object takes the number after the highest the file defines, or after what its `/Size` counts;
+a `/Size` larger than any file can have is not believed. A file with an object numbered so high that
+nothing fits above it opens read-only and says so (`Document::check_numbers_left`).
 
 ### Encrypted PDFs on Kition One
 

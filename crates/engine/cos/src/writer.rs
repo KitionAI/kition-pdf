@@ -146,11 +146,15 @@ pub struct SaveOptions {
     /// Full saves: pack non-stream objects into compressed object streams with a cross-reference
     /// stream (PDF 1.5+, §7.5.7–7.5.8). Off writes a classic table that any reader accepts.
     pub object_streams: bool,
+    /// Full saves: write `null` for an object the file holds that could not be read, instead of
+    /// refusing. Only for a copy made to be printed or drawn, which shows what could be read; a
+    /// document written this way would lose the object without a word.
+    pub leave_out_unreadable: bool,
 }
 
 impl Default for SaveOptions {
     fn default() -> Self {
-        Self { mod_date: None, id_seed: 0x5052_494E_5443_5241, object_streams: true }
+        Self { mod_date: None, id_seed: 0x5052_494E_5443_5241, object_streams: true, leave_out_unreadable: false }
     }
 }
 
@@ -216,6 +220,11 @@ pub fn write_incremental(doc: &Document, opts: &SaveOptions) -> Result<Vec<u8>, 
     // not the allocator's high-water mark: numbers an undone edit took are in neither.
     let size = doc.defined_size();
     if as_stream {
+        // The section is an object of its own and takes the number after the last: with none left
+        // it would take the place of one of the file's.
+        if size == u32::MAX {
+            return Err(CosError::NoNumbersLeft(size));
+        }
         let rows = offsets.iter().map(|(n, (o, g, used))| (*n, if *used { Row::InFile(*o, *g) } else { Row::Free(*g) })).collect();
         write_xref_stream(&mut out, base, &mut trailer, rows, size);
     } else {
@@ -268,6 +277,9 @@ pub fn check_write_capability(doc: &Document, full: bool) -> Result<(), CosError
 }
 
 /// Write only reachable objects, renumbered from 1, with a table or cross-reference stream.
+///
+/// A reachable object the file holds and this reader could not read fails the save
+/// ([`CosError::UnreadableObject`]): another reader may read it, and here it would be lost.
 pub fn write_full(doc: &Document, opts: &SaveOptions) -> Result<Vec<u8>, CosError> {
     check_write_capability(doc, true)?;
     // A full traversal must not fill the editor's shared caches (which undo snapshots also
@@ -290,7 +302,12 @@ pub fn write_full(doc: &Document, opts: &SaveOptions) -> Result<Vec<u8>, CosErro
         if map.contains_key(&r) {
             continue;
         }
-        let o = reader.get(r);
+        let o = match reader.try_get(r) {
+            Ok(o) => o,
+            Err(CosError::MissingObject(_)) => continue, // the file has no such object: dangling
+            Err(_) if opts.leave_out_unreadable => continue,
+            Err(e) => return Err(CosError::UnreadableObject { num: r.num, why: e.to_string() }),
+        };
         if matches!(*o, Object::Null) {
             continue; // dangling reference: written as null by renumbering below
         }

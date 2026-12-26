@@ -2630,7 +2630,7 @@ impl Session {
         xfa: Option<XfaLayout>,
     ) -> Result<DocId, OpenError> {
         let config = RenderConfig { password: render_password.as_deref().map(Arc::from), ..Default::default() };
-        let (mut editor, read_only_reason) = match cos {
+        let (mut editor, read_only_reason) = match cos.map(|cos| cos.and_then(|cos| cos.check_numbers_left().map(|()| cos))) {
             Ok(Ok(cos)) => {
                 let keys = Keys { render: render_password.clone(), reopen: password.map(str::to_owned), protection_pending: false };
                 (Some(Editor::new(cos, keys)), None)

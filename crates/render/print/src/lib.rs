@@ -618,7 +618,8 @@ pub fn impose(src: &Document, settings: &Settings) -> Result<Vec<u8>, PrintError
     if doc.trailer().contains(b"Encrypt") {
         doc.remove_encryption();
     }
-    Ok(write_full(&doc, &SaveOptions::default())?)
+    // A sheet shows what could be read of the document, as the page view does.
+    Ok(write_full(&doc, &SaveOptions { leave_out_unreadable: true, ..SaveOptions::default() })?)
 }
 
 /// Which source pages land on each sheet (for previews and the sheet count).
