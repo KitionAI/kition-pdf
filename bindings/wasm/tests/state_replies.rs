@@ -75,7 +75,8 @@ fn a_state_leaves_the_file_fit_for_pdfa() {
     }
 }
 
-/// Text added to a page and a text box draw in Helvetica, which the file names and does not hold.
+/// Text added to a page and a text box draw in Helvetica, which the file names and does not hold: no
+/// PDF/A as it is, and one after a conversion, which writes the font in.
 #[test]
 fn a_font_the_file_does_not_hold_is_no_pdfa() {
     for (command, params) in [
@@ -87,9 +88,44 @@ fn a_font_the_file_does_not_hold_is_no_pdfa() {
     ] {
         let mut doc = PdfDocument::create("Fonts.pdf", 612, 792).unwrap();
         doc.execute(command, params).unwrap_or_else(|error| panic!("{command}: {error}"));
-        let answer = doc.execute("pdfa.convert", json!({ "level": "2b" })).unwrap();
+        let answer = doc.execute("pdfa.verify", json!({ "level": "2b" })).unwrap();
         assert_eq!(answer["compliant"], json!(false), "{command}");
-        let messages: Vec<&str> = answer["issues"].as_array().unwrap().iter().filter_map(|issue| issue["message"].as_str()).collect();
-        assert_eq!(messages, ["The font Helvetica isn't embedded"], "{command}");
+        assert_eq!(fonts_named(&answer), [("The font Helvetica isn't embedded", true)], "{command}");
+        let answer = doc.execute("pdfa.convert", json!({ "level": "2b" })).unwrap();
+        assert_eq!((&answer["compliant"], &answer["issues"]), (&json!(true), &json!([])), "{command}");
+        let mut saved = PdfDocument::open("Fonts.pdf", &doc.save(None).unwrap()).unwrap();
+        assert_eq!(saved.execute("pdfa.verify", json!({ "level": "2b" })).unwrap()["compliant"], json!(true), "{command}, saved");
     }
+}
+
+/// The findings about fonts, each with whether a conversion writes the font in.
+fn fonts_named(answer: &Value) -> Vec<(&str, bool)> {
+    let issues = answer["issues"].as_array().unwrap().iter();
+    issues.filter_map(|issue| Some((issue["message"].as_str().filter(|said| said.starts_with("The font"))?, issue["fixable"] == true))).collect()
+}
+
+/// A font nothing here can write in is still named after a conversion, and the file is not called
+/// compliant.
+#[test]
+fn a_font_that_cannot_be_written_in_is_no_pdfa_after_a_conversion() {
+    let objects = [
+        "<< /Type /Catalog /Pages 2 0 R >>",
+        "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+        "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 4 0 R /Resources << /Font << /F1 5 0 R >> >> >>",
+        "<< /Length 40 >>\nstream\nBT /F1 18 Tf 20 700 Td <4F60597D> Tj ET \nendstream",
+        "<< /Type /Font /Subtype /Type0 /BaseFont /SimSun /Encoding /UniGB-UCS2-H /DescendantFonts [6 0 R] >>",
+        "<< /Type /Font /Subtype /CIDFontType2 /BaseFont /SimSun /CIDSystemInfo << /Registry (Adobe) /Ordering (GB1) /Supplement 2 >> >>",
+    ];
+    let mut file = "%PDF-1.7\n".to_owned();
+    let mut table = format!("xref\n0 {}\n0000000000 65535 f \n", objects.len() + 1);
+    for (at, object) in objects.iter().enumerate() {
+        table.push_str(&format!("{:010} 00000 n \n", file.len()));
+        file.push_str(&format!("{} 0 obj\n{object}\nendobj\n", at + 1));
+    }
+    let end = file.len();
+    file.push_str(&format!("{table}trailer\n<< /Size {} /Root 1 0 R >>\nstartxref\n{end}\n%%EOF\n", objects.len() + 1));
+    let mut doc = PdfDocument::open("Chinese.pdf", file.as_bytes()).unwrap();
+    let answer = doc.execute("pdfa.convert", json!({ "level": "2b" })).unwrap();
+    assert_eq!((&answer["compliant"], fonts_named(&answer)), (&json!(false), vec![("The font SimSun isn't embedded", false)]));
+    assert_eq!(answer["issues"].as_array().unwrap().len(), 1, "{answer}");
 }
