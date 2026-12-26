@@ -81,6 +81,11 @@ fn exact_source_indirect_lengths_do_not_use_recovered_cached_values() {
     let broken = append(&original, ObjRef::new(4, 0), "4 0 obj\n]7\nendobj\n");
     assert!(broken.try_get(4).is_err(), "an older length is no answer for the newest one");
     assert!(broken.try_get(3).is_ok(), "ordinary stream loading can recover the length");
+    let recovered = broken.try_get(3).unwrap();
+    let Object::Stream(stream) = &*recovered else { panic!("recovered stream") };
+    assert_eq!(&*stream.raw, b"payload", "and with it the data");
+    // Whatever a recovery left in the cache is not the source.
+    broken.cache.lock().unwrap().insert(4, Arc::new(Object::Int(7)));
     assert!(broken.try_get_original_at_xref(ObjRef::new(3, 0)).is_err());
     let wrong_generation = base(&["<< /Length 4 1 R >>\nstream\npayload\nendstream", "7"]);
     assert!(wrong_generation.try_get_original_at_xref(ObjRef::new(3, 0)).is_err());
