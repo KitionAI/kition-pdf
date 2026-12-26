@@ -76,7 +76,10 @@ Every sample is built with PDF's own commands. [See all of them](https://github.
 
 | Opens | Creates | Exports |
 | --- | --- | --- |
-| `.pdf` (edits and saves it) | `.pdf` | — |
+| `.pdf` (edits and saves it) | `.pdf` | `.docx`, `.html`, `.txt`, `.png`, `.jpg` |
+
+A `.docx` export holds the document's paragraphs and pictures, `.txt` its words in reading order,
+and `.png` and `.jpg` are pictures of its pages.
 
 ## Quick start
 
