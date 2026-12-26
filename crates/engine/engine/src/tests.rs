@@ -2246,6 +2246,24 @@ fn exporting_office_files_keeps_scans() {
     assert!(refused.contains("page 1"), "{refused}");
 }
 
+/// An RTF file holds the text of the pages and no pictures, so one that can't be drawn is no
+/// reason to refuse it; a Word document without the picture would look whole and not be.
+#[test]
+fn exporting_office_files_keeps_the_text_of_a_page_whose_picture_is_broken() {
+    let content = "BT /F1 12 Tf 10 40 Td (Beside the picture) Tj ET q 20 0 0 20 0 0 cm /Im Do Q";
+    let pdf = format!(
+        "%PDF-1.7\n1 0 obj << /Type /Catalog /Pages 2 0 R >> endobj\n2 0 obj << /Type /Pages /Kids [3 0 R] /Count 1 >> endobj\n3 0 obj << /Type /Page /Parent 2 0 R /MediaBox [0 0 200 64] /Contents 4 0 R /Resources << /Font << /F1 6 0 R >> /XObject << /Im 5 0 R >> >> >> endobj\n4 0 obj << /Length {} >>\nstream\n{content}\nendstream endobj\n5 0 obj << /Type /XObject /Subtype /Image /Width 16 /Height 2 /ColorSpace /DeviceGray /BitsPerComponent 8 /Filter /JPXDecode /Length 13 >>\nstream\nnot a picture\nendstream endobj\n6 0 obj << /Type /Font /Subtype /Type1 /BaseFont /Helvetica >> endobj\ntrailer << /Root 1 0 R /Size 7 >>\n%%EOF\n",
+        content.len()
+    );
+    let mut s = Session::new();
+    let id = s.open("mixed.pdf", None, Arc::new(pdf.into_bytes()), None).unwrap();
+    let d = s.get(id).unwrap();
+    for rtf in [d.export_office(compare::OfficeFormat::Rtf), d.export_office_of(compare::OfficeFormat::Rtf, &[0])] {
+        assert!(String::from_utf8(rtf.unwrap()).unwrap().contains("Beside the picture"));
+    }
+    assert!(d.export_office(compare::OfficeFormat::Docx).unwrap_err().contains("page 1"));
+}
+
 #[test]
 fn exporting_office_files_keeps_images() {
     let mut s = Session::new();

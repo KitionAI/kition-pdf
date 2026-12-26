@@ -157,17 +157,24 @@ impl OfficeFormat {
 }
 
 impl crate::Document {
-    /// The pages `pages` (0-based; `None`: all) as paragraphs and images (for Word, HTML and RTF
+    /// The pages `pages` (0-based; `None`: all) as paragraphs and images (for Word and HTML
     /// export), including what form XObjects draw. An `Err` names the pages that can't be read or
     /// whose pictures can't be had: a file without them would look whole and not be.
     pub fn export_pages(&self, pages: Option<&[usize]>) -> Result<Vec<kition_pdf_export::Page>, String> {
+        self.pages_read(pages, true)
+    }
+
+    /// [`Self::export_pages`], without the images (and whatever is wrong with them) when `pictures`
+    /// is false: an RTF file holds the text alone.
+    fn pages_read(&self, pages: Option<&[usize]>, pictures: bool) -> Result<Vec<kition_pdf_export::Page>, String> {
         let editor = self.editor.as_ref().ok_or_else(|| self.read_only_reason.clone().unwrap_or_else(|| "the document can't be read".into()))?;
         let cos = &editor.cos;
         let all: Vec<usize> = (0..self.info.pages.len()).collect();
         let mut unread = Vec::new();
         let mut read = Vec::new();
         for &i in pages.unwrap_or(&all) {
-            match (self.info.pages.get(i), kition_pdf_edit::reading_blocks(cos, i), kition_pdf_edit::reading_images(cos, i)) {
+            let images = if pictures { kition_pdf_edit::reading_images(cos, i) } else { Ok(Vec::new()) };
+            match (self.info.pages.get(i), kition_pdf_edit::reading_blocks(cos, i), images) {
                 (Some(info), Ok(blocks), Ok(images)) => read.push((i, info, blocks, images)),
                 _ => unread.push(i),
             }
@@ -223,12 +230,12 @@ impl crate::Document {
 
     /// The document as a Word, HTML or RTF file ([`Self::export_pages`]).
     pub fn export_office(&self, format: OfficeFormat) -> Result<Vec<u8>, String> {
-        Ok(self.office_file(format, self.export_pages(None)?))
+        Ok(self.office_file(format, self.pages_read(None, format != OfficeFormat::Rtf)?))
     }
 
     /// The pages `pages` (0-based, in that order) as a Word, HTML or RTF file.
     pub fn export_office_of(&self, format: OfficeFormat, pages: &[usize]) -> Result<Vec<u8>, String> {
-        Ok(self.office_file(format, self.export_pages(Some(pages))?))
+        Ok(self.office_file(format, self.pages_read(Some(pages), format != OfficeFormat::Rtf)?))
     }
 
     fn office_file(&self, format: OfficeFormat, pages: Vec<kition_pdf_export::Page>) -> Vec<u8> {

@@ -4,7 +4,8 @@ feature: pdf.export
 intent: >-
   A Word document or web page exported from a scanned PDF holds its pages: pictures in CCITT, JBIG2
   and JPEG 2000, which neither format takes as they are, are written as PNG. They were left out and
-  the export was an empty file that said it had worked.
+  the export was an empty file that said it had worked. A page with a picture that can't be drawn is
+  refused by name; an RTF file holds the text alone, so such a picture does not stop it.
 layer: gate
 dimension: data-safety
 tags: [guard]
