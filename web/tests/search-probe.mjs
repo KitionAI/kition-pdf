@@ -1,32 +1,29 @@
 /** Observe the real editor. Delay only selected synthetic search replies after worker completion. */
 export async function installSearchProbe() {
-  const moduleUrl = (file) => performance.getEntriesByType('resource').map(entry => entry.name).find(name => new RegExp(`/engine/${file}\\.ts(?:\\?|$)`).test(name))
-  const engineUrl = moduleUrl('kitEngine'), viewportUrl = moduleUrl('rasterViewport')
-  if (!engineUrl || !viewportUrl) throw new Error('Live editor modules are unavailable')
-  const [{ KitEngine }, { RasterViewport }] = await Promise.all([import(engineUrl), import(viewportUrl)])
+  const [{ KitEngine }, { canvasHandle }] = await Promise.all([import('/tests/sdk-editor.mjs'), import('/tests/canvas-handle.mjs')])
   const probe = window.__pdfSearch = {
-    calls: [], held: [], holdQuery: null, viewport: null, engine: null,
+    calls: [], held: [], holdQuery: null, engine: null,
+    /** The canvas as the editor holds it: the view it draws, `zoomTo` and `panTo`; null before it is placed. */
+    get viewport() {
+      const handle = canvasHandle(), view = handle?.view()
+      return view ? { view, zoomTo: handle.zoomTo, panTo: handle.panTo } : null
+    },
     release() { const held = this.held.splice(0); this.holdQuery = null; for (const resolve of held) resolve() },
   }
   const execute = KitEngine.prototype.execute
-  KitEngine.prototype.execute = async function (command, params = {}) {
+  KitEngine.prototype.execute = async function (command, params = {}, ...how) {
     probe.engine = this
     // The find bar (the editor frame's) finds with `edit.find`, the text in `text`.
-    if (command !== 'edit.find') return execute.call(this, command, params)
+    if (command !== 'edit.find') return execute.call(this, command, params, ...how)
     const call = { query: params.text, started: performance.now(), status: 'pending' }
     probe.calls.push(call)
     try {
-      const result = await execute.call(this, command, params)
+      const result = await execute.call(this, command, params, ...how)
       call.workerCompleted = performance.now()
       if (probe.holdQuery === params.text) await new Promise(resolve => probe.held.push(resolve))
       call.status = 'returned'
       return result
     } catch (error) { call.status = 'failed'; throw error }
-  }
-  const zoom = RasterViewport.prototype.zoomTo
-  RasterViewport.prototype.zoomTo = function (...args) {
-    probe.viewport = this
-    return zoom.apply(this, args)
   }
 }
 

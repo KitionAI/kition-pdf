@@ -37,7 +37,7 @@ const report = {
   scope: 'Original fixture pointer selection, native selected text, overlay geometry, and copy lifecycle',
   engine: { isolatedOverride: Boolean(options['engine-dir']), provenance: process.env.KITION_ENGINE_REVISION ?? 'unknown; hashes alone do not prove source revision', profile: process.env.KITION_ENGINE_PROFILE ?? 'unspecified', served: {} },
   configuration: { zooms: [0.5, 1, 2], deviceScaleFactors: [1, 2], cssTolerance: 0.75 },
-  limitations: ['All pointer drags use real browser mouse events; exact view positioning calls the real editor viewport.', 'Original Type3 fixture only; optional screenshots show this original fixture with attributed Inter UI text, never private corpus content.', 'Canvas samples cover only visible authored rectangle centers, not whole-page fidelity.', 'Native clipboard event payload is checked in both browsers; actual system clipboard reads are separately classified when unavailable.', 'Document replacement through the development host remounts the iframe; in-place replacement is not claimed.', 'Delayed replies retain real worker output in a page-only probe; the probe does not alter engine output or shared SDK source.'],
+  limitations: ['All pointer drags use real browser mouse events; exact view positioning goes through the handle of the editor canvas.', 'Original Type3 fixture only; optional screenshots show this original fixture with attributed Inter UI text, never private corpus content.', 'Canvas samples cover only visible authored rectangle centers, not whole-page fidelity.', 'Native clipboard event payload is checked in both browsers; actual system clipboard reads are separately classified when unavailable.', 'Document replacement through the development host remounts the iframe; in-place replacement is not claimed.', 'Delayed replies retain real worker output in a page-only probe; the probe does not alter engine output or shared SDK source.'],
   cases: [], errors: [],
 }
 let server, browser
@@ -51,7 +51,7 @@ try {
   assert.equal(hash(bytes), manifest.sha256)
   report.fixtureSha256 = manifest.sha256
   report.harness = {}
-  for (const name of ['selection.mjs', 'selection-probe.mjs', 'selection-support.mjs', 'selection-lifecycle.mjs', 'search-probe.mjs', 'engine-override.mjs']) report.harness[name] = hash(await readFile(resolve(root, 'tests', name)))
+  for (const name of ['selection.mjs', 'selection-probe.mjs', 'selection-support.mjs', 'selection-lifecycle.mjs', 'search-probe.mjs', 'canvas-handle.mjs', 'engine-override.mjs']) report.harness[name] = hash(await readFile(resolve(root, 'tests', name)))
   const engine = await engineOverride(options['engine-dir'], resolve(root, 'public/engine'))
   Object.assign(report.engine, engine.hashes, { served: engine.served })
   server = await createServer({ root, configFile: resolve(root, 'vite.config.ts'), plugins: [engine.plugin], server: { host: '127.0.0.1', port: 0 }, logLevel: 'error' })
@@ -101,6 +101,16 @@ try {
       }
       const drag = async spec => {
         const start = await point(spec.page, spec.anchor), end = await point(spec.endPage ?? spec.page, spec.focus)
+        // The bar beside the last selection may lie over where this drag begins (on a page turned
+        // upside down it does): Escape puts both away first, as a person would.
+        const box = await canvas.boundingBox()
+        const covered = await frame.evaluate(([x, y]) => {
+          const bar = document.querySelector('[data-testid="pdf-selection-bar"]')?.getBoundingClientRect()
+          const surface = document.querySelector('[data-testid="kit-canvas-surface"]').getBoundingClientRect()
+          const [left, top] = [surface.left + x, surface.top + y]
+          return !!bar && left >= bar.left && left <= bar.right && top >= bar.top && top <= bar.bottom
+        }, [start.x - box.x, start.y - box.y])
+        if (covered) { await page.keyboard.press('Escape'); await none() }
         if (spec.mode === 'column') await page.keyboard.down('Alt')
         try { await page.mouse.move(start.x, start.y); await page.mouse.down(); await page.mouse.move(end.x, end.y, { steps: 4 }); await page.mouse.up() }
         finally { if (spec.mode === 'column') await page.keyboard.up('Alt') }

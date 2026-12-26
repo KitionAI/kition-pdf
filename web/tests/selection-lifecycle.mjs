@@ -35,7 +35,9 @@ export async function selectionLifecycle(harness) {
     const actual = await frame.evaluate(async expectedText => {
       try {
         if (!navigator.clipboard?.readText) return { available: false }
-        return { available: true, matches: await navigator.clipboard.readText() === expectedText }
+        // A browser may wait for the person's leave to paste, which no one gives here.
+        const unanswered = new Promise((_, refuse) => setTimeout(() => refuse(new Error('No answer')), 3000))
+        return { available: true, matches: await Promise.race([navigator.clipboard.readText(), unanswered]) === expectedText }
       } catch { return { available: false } }
     }, expected)
     if (actual.available) assert.equal(actual.matches, true, 'Native clipboard differs from selected plain text')
@@ -147,7 +149,8 @@ export async function selectionLifecycle(harness) {
       if (modifier === 'Space') { await kit.locator('.pdf-pages').focus(); await page.keyboard.down('Space') }
       try {
         await page.mouse.move(from.x, from.y); await page.mouse.down({ button: modifier === 'middle' ? 'middle' : 'left' })
-        await page.mouse.move(from.x + 30, from.y + 20, { steps: 4 }); await page.mouse.up({ button: modifier === 'middle' ? 'middle' : 'left' })
+        // Up: the pages stop at the first one's top, and there is more below.
+        await page.mouse.move(from.x + 30, from.y - 20, { steps: 4 }); await page.mouse.up({ button: modifier === 'middle' ? 'middle' : 'left' })
       } finally { if (modifier === 'Space') await page.keyboard.up('Space') }
       await settle()
       const after = await snap()
@@ -190,6 +193,8 @@ export async function selectionLifecycle(harness) {
     await page.keyboard.press('Escape')
     await kit.getByTestId('pdf-find-bar').waitFor({ state: 'hidden' }); await settle()
   })
+  // Cmd+G put the second match, on the next page, a third down the view.
+  await place(1, 1, 1)
   await run(12, async () => {
     await select()
     await kit.getByTestId('pdf-save').click()

@@ -1,6 +1,6 @@
 // Contributor-original geometric PDFs are generated in a temporary directory; no corpus assets.
 import assert from 'node:assert/strict'
-import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { dirname, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -11,6 +11,7 @@ import { chromium, webkit } from 'playwright'
 const root = fileURLToPath(new URL('..', import.meta.url))
 const out = process.argv[2]
 if (!out) throw new Error('Usage: node tests/thumbnails.mjs <report.json>')
+await mkdir(dirname(resolve(out)), { recursive: true })
 const temporary = await mkdtemp(resolve(tmpdir(), 'kition-pdf-thumbnails-'))
 const report = { status: 'failed', scope: 'Virtual thumbnails, synthetic PDFs, injected failure/retry', engineProvenance: process.env.KITION_ENGINE_REVISION ?? 'unknown: binary fingerprint does not prove source revision', cases: [] }
 

@@ -1,8 +1,6 @@
 /** Called after installSearchProbe; observes actual text.select replies and the live engine. */
 export async function installSelectionProbe() {
-  const url = performance.getEntriesByType('resource').map(entry => entry.name).find(name => /\/engine\/kitEngine\.ts(?:\?|$)/.test(name))
-  if (!url) throw new Error('Live engine module is unavailable')
-  const { KitEngine } = await import(url)
+  const { KitEngine } = await import('/tests/sdk-editor.mjs')
   const probe = window.__pdfSelection = {
     calls: [], active: 0, maxActive: 0, held: [], holdNext: false, pointerId: null, trustedCopyCount: 0, trustedCopy: null,
     release() { this.holdNext = false; for (const finish of this.held.splice(0)) finish() },
@@ -19,14 +17,14 @@ export async function installSelectionProbe() {
     KitEngine.prototype[name] = function (...args) { window.__pdfSearch.engine = this; return original.apply(this, args) }
   }
   const execute = KitEngine.prototype.execute
-  KitEngine.prototype.execute = async function (command, params = {}) {
-    if (command !== 'text.select') return execute.call(this, command, params)
+  KitEngine.prototype.execute = async function (command, params = {}, ...how) {
+    if (command !== 'text.select') return execute.call(this, command, params, ...how)
     const call = { params: { ...params }, status: 'pending' }
     probe.calls.push(call); probe.active++; probe.maxActive = Math.max(probe.maxActive, probe.active)
     const hold = probe.holdNext
     if (hold) probe.holdNext = false
     try {
-      const raw = await execute.call(this, command, params)
+      const raw = await execute.call(this, command, params, ...how)
       call.result = JSON.parse(raw)
       if (hold) await new Promise(resolve => probe.held.push(resolve))
       call.status = 'returned'

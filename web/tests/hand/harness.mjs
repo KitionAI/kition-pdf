@@ -6,6 +6,7 @@
 import { mkdirSync } from 'node:fs'
 import { chromium, webkit } from 'playwright'
 import { createServer } from 'vite'
+import { canvasHandle } from '../canvas-handle.mjs'
 import { handPdf } from './fixture.mjs'
 
 export const FILE = 'hand.pdf'
@@ -91,16 +92,7 @@ export async function openHand(script, which, { query = 'locale=en-US', autosave
   }, [command, params])
   const pages = async () => (await inspect()).pages
   /** The canvas's view (zoom, the document point at its top-left, its size in CSS pixels), read through the canvas's handle. */
-  const view = () => frame().evaluate(() => {
-    const element = document.querySelector('[data-testid="kit-canvas"]')
-    if (!element) return null
-    const key = Object.keys(element).find((name) => name.startsWith('__reactFiber'))
-    for (let fiber = element[key], i = 0; fiber && i < 80; fiber = fiber.return, i += 1) {
-      const handle = fiber.memoizedProps?.ref?.current ?? fiber.memoizedProps?.canvas?.current
-      if (handle && typeof handle.view === 'function') return handle.view()
-    }
-    return null
-  })
+  const view = () => frame().evaluate(`(${canvasHandle})()?.view() ?? null`)
   /** Where the keyboard is in the editor's page: `body`, `pages`, or a test id or tag. */
   const focused = () => frame().evaluate(() => {
     const active = document.activeElement
