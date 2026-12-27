@@ -20,6 +20,7 @@ steps:
   - cargo-test: { package: kition-pdf-cos, test: encryption, filter: a_rebuilt_file_keeps_its_protection }
   - cargo-test: { package: kition-pdf-cos, test: encryption, filter: protection_that_cannot_be_read_is_not_taken_for_none }
   - cargo-test: { package: kition-pdf-cos, test: encryption, filter: a_protected_file_is_known_however_it_writes_the_name }
+  - cargo-test: { package: kition-pdf-kit, test: open_password, filter: escaped_encrypt_and_redacted_credentials }
 expected:
   - { actual: "out:steps", compare: exit, value: 0 }
 since: "2026-12-27"

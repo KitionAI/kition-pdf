@@ -151,7 +151,7 @@ pub struct DocId(pub u64);
 const MAX_UNDO: usize = 100;
 
 /// The passwords that go with one state of a document (protection can change them).
-#[derive(Clone, Debug, Default, PartialEq)]
+#[derive(Clone, Default, PartialEq)]
 struct Keys {
     /// What the renderer and inspector open the working file with (the user password).
     render: Option<String>,
@@ -161,6 +161,17 @@ struct Keys {
     /// once (so the KDM state shares it, [`kdm_bridge`]); Document Properties still says the
     /// change is pending until it is saved.
     protection_pending: bool,
+}
+
+/// Which passwords there are, never what they are.
+impl std::fmt::Debug for Keys {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Keys")
+            .field("render", &self.render.is_some())
+            .field("reopen", &self.reopen.is_some())
+            .field("protection_pending", &self.protection_pending)
+            .finish()
+    }
 }
 
 /// What an edit can change, and so what the view data must be rebuilt from.

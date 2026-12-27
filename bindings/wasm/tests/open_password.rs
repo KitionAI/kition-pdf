@@ -124,3 +124,18 @@ fn a_stored_state_opens_no_encrypted_file() {
     assert!(PdfDocument::open_with_kdm_state(NAME, &file, &snapshot, &blobs).is_err());
     assert!(PdfDocument::open_with_kdm_state(NAME, &[], &snapshot, &blobs).is_err());
 }
+
+/// A name in a PDF may be written with its letters as numbers (`#63` is `c`): the file is protected all the same. And what
+/// the engine writes of its own settings, for a log or a report, says that there is a password and not what it is.
+#[test]
+fn escaped_encrypt_and_redacted_credentials() {
+    let file = protected(json!({ "openPassword": PASSWORD, "permissionsPassword": OWNER }));
+    let at = file.windows(8).rposition(|part| part == b"/Encrypt").unwrap();
+    let escaped = [&file[..at], b"/En#63rypt", &file[at + 8..]].concat();
+    let doc = stays_locked(&escaped);
+    assert!(doc.encrypted());
+
+    let config = kition_pdf_render::RenderConfig { password: Some(PASSWORD.into()), ..Default::default() };
+    let said = format!("{config:?}");
+    assert!(said.contains("password: true") && !said.contains(PASSWORD), "{said}");
+}

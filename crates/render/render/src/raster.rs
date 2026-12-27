@@ -50,7 +50,7 @@ impl Stopwatch {
 }
 
 /// Per-document rendering configuration.
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Default)]
 pub struct RenderConfig {
     /// User or owner password for encrypted documents.
     pub password: Option<Arc<str>>,
@@ -61,6 +61,18 @@ pub struct RenderConfig {
     /// Refuse a whole-page raster that would be reduced by the renderer's hard size caps.
     /// Tiled requests remain available for pages that exceed those caps.
     pub reject_oversize: bool,
+}
+
+/// Whether there is a password, never what it is.
+impl std::fmt::Debug for RenderConfig {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("RenderConfig")
+            .field("password", &self.password.is_some())
+            .field("layers", &self.layers)
+            .field("hide_comments", &self.hide_comments)
+            .field("reject_oversize", &self.reject_oversize)
+            .finish()
+    }
 }
 
 impl RenderConfig {
