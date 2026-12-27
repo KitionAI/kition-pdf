@@ -1,0 +1,22 @@
+format: 1
+id: regressions/issue-unsaved-after-undo
+feature: pdf.agent.recover
+intent: >-
+  A PDF whose edits were all taken back is saved again, also when the person's step was undone under
+  an agent's and then the agent's own: it counted as changed then, and a host that takes a failed
+  run back read the file again, which lost the undo steps of the calls before. A document whose last
+  save the host did not answer for stays unsaved, since nobody knows what the file holds, and one
+  whose save did not reach the file is compared with what the file held before.
+layer: gate
+dimension: [data-safety, ai]
+source:
+  kind: synthetic
+  from: >-
+    kition-sdk docs/platform/kits/engine.md E4, KHP A53
+  license: owned
+input: []
+steps:
+  - cargo-test: { package: kition-pdf-kit, test: undo_to_the_save }
+expected:
+  - { actual: "out:steps", compare: exit, value: 0 }
+since: "2026-12-26"

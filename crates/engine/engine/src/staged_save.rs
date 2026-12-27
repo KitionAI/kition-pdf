@@ -133,6 +133,7 @@ impl Session {
             doc.link.pushed(steps, editor.undo.len());
         }
         doc.link.saved(&editor.cos, extends, password.as_deref());
+        doc.link.at_file();
         editor.saved = Some(editor.state);
         editor.file = Some(editor.cos.clone());
         doc.editor = Some(editor);

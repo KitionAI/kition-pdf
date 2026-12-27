@@ -386,6 +386,9 @@ pub struct PdfDocument {
     saved: RefCell<Option<Arc<Vec<u8>>>>,
     /// Only the prepared revision may become clean when the host acknowledges its write.
     saved_revision: Cell<Option<u64>>,
+    /// The last save gave unsaved changes, and the host has not said whether they reached the file: it may hold them, so
+    /// an undo to what it held before leaves the document unsaved.
+    unanswered: Cell<bool>,
     /// The canvas around the pages (an editor's canvas color).
     pasteboard: [u8; 4],
     /// The object model's scratch KDM state (`modelDescribe`, `modelBatch`), caught up with the
@@ -522,6 +525,7 @@ impl PdfDocument {
             renderer: RefCell::new(None),
             saved: RefCell::new(None),
             saved_revision: Cell::new(None),
+            unanswered: Cell::new(false),
             pasteboard: PASTEBOARD,
             exchange: Default::default(),
             paints: Default::default(),
@@ -532,6 +536,13 @@ impl PdfDocument {
             view_turns: 0,
             layout: Default::default(),
         })
+    }
+
+    /// What the last save gave was answered for, or is of no use any more.
+    fn forget_preparation(&self) {
+        self.saved.borrow_mut().take();
+        self.saved_revision.set(None);
+        self.unanswered.set(false);
     }
 
     /// Takes the time from `clock` (seconds since the Unix epoch) instead of the system clock:
@@ -852,8 +863,7 @@ impl KitDocument for PdfDocument {
             *self = Self { pasteboard: self.pasteboard, view_turns: self.view_turns, layout: self.layout, ..afresh };
             return Ok(true);
         }
-        self.saved.borrow_mut().take();
-        self.saved_revision.set(None);
+        self.forget_preparation();
         Ok(true)
     }
 
@@ -926,7 +936,7 @@ impl KitDocument for PdfDocument {
     }
 
     fn dirty(&self) -> bool {
-        self.doc().is_some_and(|doc| doc.dirty)
+        self.doc().is_some_and(|doc| doc.dirty) || self.unanswered.get()
     }
 
     /// Kition PDF renders vectors and text at any scale: drawn at the zoom at 1:1 and above;
@@ -1020,6 +1030,7 @@ impl KitDocument for PdfDocument {
     /// Callers serialize save/acknowledgement pairs: the shared acknowledgement has no save ID.
     fn save(&self, _name: Option<&str>) -> Result<Vec<u8>, String> {
         let bytes = self.auto.session().save_bytes(self.id).map_err(|error| error.to_string())?;
+        self.unanswered.set(self.dirty());
         *self.saved.borrow_mut() = Some(bytes.clone());
         self.saved_revision.set(Some(self.edits()));
         Ok(bytes.to_vec())
@@ -1034,8 +1045,7 @@ impl KitDocument for PdfDocument {
         // Reopening that older preparation would discard the newer working state.
         // Without a matching preparation, no bytes are known to have reached storage.
         if prepared_revision != Some(self.edits()) {
-            self.saved.borrow_mut().take();
-            self.saved_revision.set(None);
+            self.forget_preparation();
             // The older bytes may be in storage now: no undo gets back to what the file holds.
             if prepared_revision.is_some() {
                 let _ = self.auto.session_mut().forget_saved(self.id);
@@ -1043,9 +1053,13 @@ impl KitDocument for PdfDocument {
             return;
         }
         if self.auto.session_mut().mark_saved(self.id, bytes, None).is_ok() {
-            self.saved.borrow_mut().take();
-            self.saved_revision.set(None);
+            self.forget_preparation();
         }
+    }
+
+    /// The bytes the last save gave are not in the file, which is as it was.
+    fn save_dropped(&mut self) {
+        self.forget_preparation();
     }
 }
 

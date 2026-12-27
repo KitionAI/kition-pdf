@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- A PDF whose edits were all taken back has nothing unsaved, also when a person and an agent took theirs back in another order than they made them, and it is saved as the file it was, byte for byte. While nobody has said whether the last save reached the file, the document stays unsaved.
 - A PDF protected with an open password opens again: the editor asks for the password, once more after a wrong one, and tells a wrong password from a damaged file. The document stays under its password over edits, saves and a file read again, until the protection is removed. A file whose password only restricts printing, copying or changes opens without asking.
 - What a redaction covers leaves the saved file. The whole of a picture partly under a mark stayed in the file though the page no longer showed it, as did the text that stands in for redacted text, replies to a removed comment, the coordinates of an outline partly under the mark, and page thumbnails. The covered part is cut out of the picture and the outline; a picture that can't be read, or is too large to clear, goes whole.
 - A redaction takes the letters under its mark in every font: those of the standard fonts without widths of their own, in vertical writing, and in fonts that name a character map (as many Chinese, Japanese and Korean files do) instead of holding one. The last letters of a name could stay, or its neighbour go in its place. The page is read again afterwards, and a redaction that would leave something under a mark is refused.

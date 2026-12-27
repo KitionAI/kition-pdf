@@ -37,7 +37,7 @@ use std::sync::Arc;
 
 use kdm_model::PdfSession;
 use kdm_model::kition_kit::kdm::{DocId as KdmDocId, Origin, OriginKind, UndoScope, Version};
-use kdm_model::kition_kit::session::{Damage, MemoryBlobs};
+use kdm_model::kition_kit::session::{Damage, MemoryBlobs, SavedState};
 use kition_pdf_cos::{SaveOptions, write_full};
 use kition_pdf_render::inspect;
 
@@ -67,7 +67,7 @@ pub(crate) fn rewritten(
 }
 
 /// One document's bridge state.
-#[derive(Debug, Default)]
+#[derive(Default)]
 pub struct Link {
     /// The KDM state, made lazily; `None` again after a reset.
     pub(crate) kdm: Option<PdfSession>,
@@ -81,6 +81,9 @@ pub struct Link {
     pub(crate) undo_steps: Vec<u32>,
     /// The same for the redo steps (beside `Editor::redo`).
     pub(crate) redo_steps: Vec<u32>,
+    /// What the KDM state holds when the document is its file, to tell an undo or redo that comes back to it by another
+    /// way than the history counts ([`Document::back_at_file`]). Nothing before there is a KDM state and after a reset.
+    saved: SavedState,
     /// The document id when there is no KDM state: the one the KDM state had before a reset (a KDM
     /// state made again keeps it). A file carries none (document-data A1).
     pub(crate) identity: Option<KdmDocId>,
@@ -120,6 +123,18 @@ impl Link {
             kdm.set_password(password.map(str::to_owned));
         }
         self.kdm.as_mut()
+    }
+
+    /// The document is what its file holds, and so is the KDM state.
+    pub(crate) fn at_file(&mut self) {
+        self.saved = self.kdm.as_ref().map_or_else(SavedState::default, |kdm| SavedState::opened(kdm.kdm_state()));
+    }
+
+    /// Whether the KDM state, just stepped, holds what the file holds.
+    fn stepped_to_file(&mut self) -> bool {
+        let Some(kdm) = self.kdm.as_ref() else { return false };
+        self.saved.stepped(kdm.kdm_state());
+        !self.saved.unsaved()
     }
 
     /// Writes ids into the pages `next` made and, with `all`, into every page and comment
@@ -223,6 +238,7 @@ impl Link {
             self.identity = Some(kdm.doc_id());
         }
         self.resets = self.resets.saturating_add(1);
+        self.saved = SavedState::default();
         self.synced = Some(current.clone());
         self.undo_steps.iter_mut().chain(self.redo_steps.iter_mut()).for_each(|s| *s = 0);
     }
@@ -360,6 +376,26 @@ impl Document {
         self.editor.as_ref().and_then(|e| e.keys.reopen.clone().or_else(|| e.keys.render.clone())).or_else(|| self.password.clone())
     }
 
+    /// Makes the KDM state now if there is none, before an edit is written to it: of what the file holds when nothing is
+    /// unsaved.
+    pub(crate) fn start_kdm(&mut self, password: Option<&str>) {
+        if self.link.kdm.is_none() && self.link.ensure(password).is_some() && !self.dirty {
+            self.link.at_file();
+        }
+    }
+
+    /// The file, opened as it was last saved, and which state of this history it is, when an undo or redo came back to
+    /// what it holds by another way than that state: the person took back a step under an agent's, and then the agent its
+    /// own. A protected file is left out: its passwords are another state's.
+    pub(crate) fn back_at_file(&mut self) -> Option<(kition_pdf_cos::Document, u64)> {
+        let editor = self.editor.as_ref()?;
+        let (file, state) = (editor.file.as_ref().filter(|file| file.security().is_none())?, editor.saved?);
+        if !self.link.stepped_to_file() {
+            return None;
+        }
+        self.link.back_at(file).map(|held| (held, state))
+    }
+
     /// After an import: the editor's document follows the KDM state. The import is the change
     /// that made the content, applied `now` (the session clock's): its time is the `/ModDate` a
     /// save stamps.
@@ -441,6 +477,7 @@ impl Session {
         let doc = self.doc_mut(id)?;
         doc.check_editable()?;
         let password = doc.strongest_password();
+        doc.start_kdm(password.as_deref());
         doc.link.ensure(password.as_deref()).ok_or_else(|| kdm_state_error("the document has no KDM state and none could be made"))
     }
 
@@ -590,6 +627,7 @@ impl Session {
         let doc = self.doc_mut(id)?;
         doc.link.synced = doc.editor.as_ref().map(|e| e.cos.clone());
         doc.link.kdm = Some(kdm);
+        doc.link.at_file();
         Ok(id)
     }
 
@@ -677,6 +715,7 @@ impl Session {
         }
         doc.link.synced = doc.editor.as_ref().map(|e| e.cos.clone());
         doc.link.kdm = Some(kdm);
+        doc.link.at_file();
         Ok(id)
     }
 
@@ -756,6 +795,7 @@ impl Session {
             kdm.adopt_local(opened.clone());
         }
         doc.link.synced = Some(opened.clone());
+        doc.link.at_file();
         if let Some(editor) = doc.editor.as_mut() {
             editor.file = Some(opened.clone());
             editor.cos = opened;
