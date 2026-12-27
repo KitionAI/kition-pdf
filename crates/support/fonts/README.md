@@ -20,6 +20,8 @@ Today it holds what generated appearances need without a font program:
   document face for each, shows the text in runs (the host font's, and Type 3 fonts of those
   glyphs) and writes the Type 3 fonts; form-field and text-box (FreeText comment) appearances
   share it.
+- `undrawn`: what is drawn as `?` because no font here has it. Whoever draws a text notes it
+  (`note`), whoever runs an edit takes it (`during`) and tells it (`name`). It is in no file.
 
 The faces that draw Chinese, Japanese and Arabic come from
 [kition-resources](https://github.com/KitionAI/kition-resources) and are compiled into nothing. In a page and in
