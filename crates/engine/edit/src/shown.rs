@@ -1,5 +1,5 @@
-//! What an appearance shows: the text of its content in the order it is drawn, and which characters of
-//! the text it stands for it shows as `?`.
+//! What an appearance shows: whether anything, the text of its content in the order it is drawn, and
+//! which characters of the text it stands for it shows as `?`.
 
 use std::collections::{BTreeSet, HashMap};
 
@@ -16,6 +16,35 @@ pub(crate) fn text(doc: &Document, form: ObjRef) -> String {
     let mut out = String::new();
     read(doc, form, 0, &mut out);
     out
+}
+
+/// Whether the form `form` puts anything on the page: it paints a path, a shading, a picture or text, or
+/// a form that does. One that cannot be read, or whose content is empty, does not.
+pub(crate) fn has_ink(doc: &Document, form: ObjRef) -> bool {
+    inked(doc, form, 0)
+}
+
+fn inked(doc: &Document, form: ObjRef, depth: usize) -> bool {
+    let object = doc.get(form);
+    let Object::Stream(stream) = &*object else { return false };
+    let Ok(data) = stream.decoded() else { return false };
+    let resources = stream.dict.get(b"Resources").and_then(|r| doc.resolve(r).as_dict().cloned()).unwrap_or_default();
+    let xobjects = resources.get(b"XObject").and_then(|x| doc.resolve(x).as_dict().cloned()).unwrap_or_default();
+    let shows = |operand: &Object| match operand {
+        Object::String(s) => !s.bytes.is_empty(),
+        Object::Array(parts) => parts.iter().filter_map(Object::as_string).any(|s| !s.bytes.is_empty()),
+        _ => false,
+    };
+    parse(&data).ops.iter().any(|op| match op.op.as_slice() {
+        b"S" | b"s" | b"f" | b"F" | b"f*" | b"B" | b"B*" | b"b" | b"b*" | b"sh" | b"BI" => true,
+        b"Tj" | b"TJ" | b"'" | b"\"" => op.operands.iter().any(shows),
+        b"Do" => op.name(0).and_then(|name| xobjects.get(name)).and_then(Object::as_ref).is_some_and(|inner| match &*doc.get(inner) {
+            Object::Stream(drawn) if drawn.dict.name(b"Subtype") == Some(b"Form") => depth < MAX_DEPTH && inked(doc, inner, depth + 1),
+            Object::Stream(_) => true,
+            _ => false,
+        }),
+        _ => false,
+    })
 }
 
 /// How the codes of a font are read as text.

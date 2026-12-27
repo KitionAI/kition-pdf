@@ -7,7 +7,8 @@
 //! annotations are left alone; links are kept (they have no ink and stay clickable). Flattened
 //! comments take their pop-ups and replies with them; flattened widgets are removed from the
 //! form's field tree. A comment of which nothing can be drawn (a sound, a movie, a stamp of another
-//! program without its appearance) stays a comment: removed, it would be gone without a trace.
+//! program without its appearance, or with one that is empty or cannot be read) stays a comment with
+//! its whole thread: removed, it would be gone without a trace.
 //!
 //! What is merged is all that is left of the text of a field, a text box or a stamp. An appearance
 //! that shows `?` for some of it (no font had the character when it was drawn) is drawn again with the
@@ -55,6 +56,62 @@ fn placement(doc: &Document, form: &Dict, rect: [f64; 4]) -> Option<[f64; 6]> {
     }
     let (sx, sy) = ((rect[2] - rect[0]) / (x1 - x0), (rect[3] - rect[1]) / (y1 - y0));
     Some([sx, 0.0, 0.0, sy, rect[0] - x0 * sx, rect[1] - y0 * sy])
+}
+
+/// The annotations a page lists, with the object of each that is one of its own.
+fn annotations_of(doc: &Document, list: &[Object]) -> Vec<(Option<ObjRef>, Dict)> {
+    list.iter().map(|entry| (entry.as_ref(), doc.resolve(entry).as_dict().cloned().unwrap_or_default())).collect()
+}
+
+fn hidden(doc: &Document, d: &Dict) -> bool {
+    d.get(b"F").and_then(|f| doc.resolve(f).as_int()).unwrap_or(0) & (HIDDEN | NO_VIEW) != 0
+}
+
+/// An annotation's rectangle, its corners in order.
+fn rect_of(doc: &Document, d: &Dict) -> Option<[f64; 4]> {
+    let r = nums(doc, d.get(b"Rect")).filter(|r| r.len() == 4)?;
+    Some([r[0].min(r[2]), r[1].min(r[3]), r[0].max(r[2]), r[1].max(r[3])])
+}
+
+/// Something of the comment `d` shows once its appearance is merged into the page.
+fn draws(doc: &Document, d: &Dict) -> bool {
+    let Some((form, rect)) = appearance(doc, d).zip(rect_of(doc, d)) else { return false };
+    let bbox = doc.get(form).as_dict().and_then(|form| placement(doc, form, rect));
+    bbox.is_some_and(|m| m[0].abs() > 1e-9 && m[3].abs() > 1e-9) && shown::has_ink(doc, form)
+}
+
+/// The first comment of each one's thread, both by their places among `annotations` (a page's list): the
+/// one it answers (`/IRT`), or the one that answers in turn. One that answers none `of` them is the first
+/// of its own.
+fn thread_roots(annotations: &[(Option<ObjRef>, Dict)], of: impl Fn(&Dict) -> bool) -> Vec<usize> {
+    let places: HashMap<ObjRef, usize> =
+        annotations.iter().enumerate().filter(|(_, (_, d))| of(d)).filter_map(|(k, (r, _))| Some(((*r)?, k))).collect();
+    let answers = |k: usize| annotations.get(k).and_then(|(_, d)| places.get(&d.reference(b"IRT")?)).copied();
+    let mut roots: Vec<Option<usize>> = vec![None; annotations.len()];
+    for start in 0..annotations.len() {
+        let mut path = Vec::new();
+        let mut at = start;
+        let root = loop {
+            if let Some(known) = roots.get(at).copied().flatten() {
+                break known;
+            }
+            // A damaged file's comments may answer each other in a ring: one of them stands for it.
+            if let Some(ring) = path.iter().position(|k| *k == at) {
+                break path.iter().skip(ring).copied().min().unwrap_or(at);
+            }
+            path.push(at);
+            match answers(at) {
+                Some(to) => at = to,
+                None => break at,
+            }
+        };
+        for k in path {
+            if let Some(slot) = roots.get_mut(k) {
+                *slot = Some(root);
+            }
+        }
+    }
+    roots.into_iter().enumerate().map(|(k, root)| root.unwrap_or(k)).collect()
 }
 
 /// The exact placement command emitted when flattening a normal appearance.
@@ -187,19 +244,26 @@ fn flatten_which(doc: &mut Document, pages: &[usize], which: Which) -> Result<us
             if subtype == b"Widget" || !selected(doc, &d, which) {
                 continue;
             }
-            let flags = d.get(b"F").and_then(|f| doc.resolve(f).as_int()).unwrap_or(0);
-            if flags & (HIDDEN | NO_VIEW) != 0 || appearance(doc, &d).is_some() {
+            if hidden(doc, &d) || appearance(doc, &d).is_some() {
                 continue;
             }
             // A subtype this build cannot draw only fails here, and stays below.
             let _ = kition_pdf_annot::set_appearance(doc, r);
         }
-        for entry in &list {
+        // What goes: a form field, which may show nothing (a check box that is off), and a comment whose
+        // thread begins with one that can be drawn. A thread is not parted, whatever is in it.
+        let annotations = annotations_of(doc, &list);
+        let concerned = |d: &Dict| selected(doc, d, which) && !hidden(doc, d);
+        let widget = |d: &Dict| d.name(b"Subtype") == Some(b"Widget");
+        // Fill & Sign takes marks one by one: what they answer is no concern of it.
+        let roots = thread_roots(&annotations, |d| match which {
+            Which::Comments { .. } => selected(doc, d, which) && !widget(d),
+            Which::FillSign => concerned(d),
+        });
+        let drawn_at = |k: usize| annotations.get(k).is_some_and(|(_, d)| concerned(d) && draws(doc, d));
+        let goes: Vec<bool> = annotations.iter().zip(&roots).map(|((_, d), root)| concerned(d) && (widget(d) || drawn_at(*root))).collect();
+        for (entry, _) in list.iter().zip(&goes).filter(|(_, goes)| **goes) {
             let d = doc.resolve(entry).as_dict().cloned().unwrap_or_default();
-            let flags = d.get(b"F").and_then(|f| doc.resolve(f).as_int()).unwrap_or(0);
-            if !selected(doc, &d, which) || flags & (HIDDEN | NO_VIEW) != 0 {
-                continue;
-            }
             let r = entry.as_ref();
             let mut lost = undrawn(doc, r, &d, &fields);
             if lost.is_empty() {
@@ -220,33 +284,18 @@ fn flatten_which(doc: &mut Document, pages: &[usize], which: Which) -> Result<us
                 return Err(EditError::Undrawn { page: i + 1, characters: kition_pdf_fonts::undrawn::name(&lost) });
             }
         }
-        for (k, entry) in list.iter().enumerate() {
+        for (k, entry) in list.iter().enumerate().filter(|(k, _)| goes.get(*k) == Some(&true)) {
             let obj = doc.resolve(entry);
             let Some(d) = obj.as_dict() else { continue };
-            let subtype = d.name(b"Subtype").unwrap_or_default();
-            let widget = subtype == b"Widget";
-            if !selected(doc, d, which) {
-                continue;
-            }
-            let flags = d.get(b"F").and_then(|f| doc.resolve(f).as_int()).unwrap_or(0);
-            if flags & (HIDDEN | NO_VIEW) != 0 {
-                continue;
-            }
-            let rect = nums(doc, d.get(b"Rect")).filter(|r| r.len() == 4).map(|r| [r[0].min(r[2]), r[1].min(r[3]), r[0].max(r[2]), r[1].max(r[3])]);
-            // A field's widget may show nothing (a check box that is off); a comment that does stays.
-            let mut goes = widget;
-            if let (Some(ap), Some(rect)) = (appearance(doc, d), rect) {
+            let widget = widget(d);
+            if let Some((ap, rect)) = appearance(doc, d).zip(rect_of(doc, d)).filter(|_| widget || draws(doc, d)) {
                 let form = doc.get(ap).as_dict().cloned().unwrap_or_default();
                 if let Some(placement) = appearance_placement(doc, &form, rect) {
                     let name = xobject_name(&existing_xo, &xobjects, &mut name_n);
                     content.push_str(&format!("{placement} /{name} Do Q\n"));
                     xobjects.set(name.into_bytes(), Object::Ref(ap));
                     drawn += 1;
-                    goes = true;
                 }
-            }
-            if !goes {
-                continue;
             }
             match entry.as_ref() {
                 Some(r) => {
@@ -322,14 +371,11 @@ pub fn unflattened(doc: &Document) -> Vec<usize> {
     let mut left = Vec::new();
     for (i, page) in page_list(doc).iter().enumerate() {
         let list = page.dict.get(b"Annots").map(|a| doc.resolve(a)).and_then(|a| a.as_array().cloned()).unwrap_or_default();
-        for entry in &list {
-            let entry = doc.resolve(entry);
-            let Some(d) = entry.as_dict() else { continue };
-            let flags = d.get(b"F").and_then(|f| doc.resolve(f).as_int()).unwrap_or(0);
-            if selected(doc, d, Which::Comments { comments: true, fields: false }) && flags & (HIDDEN | NO_VIEW) == 0 && !d.contains(b"IRT") {
-                left.push(i);
-            }
-        }
+        let comment = |d: &Dict| selected(doc, d, Which::Comments { comments: true, fields: false });
+        let annotations = annotations_of(doc, &list);
+        let roots = thread_roots(&annotations, comment);
+        let first = annotations.iter().zip(roots).enumerate().filter(|(k, (_, root))| k == root).map(|(_, ((_, d), _))| d);
+        left.extend(first.filter(|d| comment(d) && !hidden(doc, d)).map(|_| i));
     }
     left
 }

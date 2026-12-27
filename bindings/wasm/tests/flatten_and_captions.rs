@@ -67,6 +67,11 @@ fn commented() -> PdfDocument {
         "<< /Type /Annot /Subtype /Sound /Rect [100 100 120 120] /Sound 8 0 R /NM (d) /Contents (Listen) >>",
         "<< /Type /Sound /R 8000 /Length 2 >>\nstream\nab\nendstream",
     ];
+    file(&objects)
+}
+
+/// A document of `objects`, numbered from 1; the first is its catalog.
+fn file(objects: &[&str]) -> PdfDocument {
     let mut bytes = b"%PDF-1.7\n".to_vec();
     let mut table = format!("xref\n0 {}\n0000000000 65535 f \n", objects.len() + 1);
     for (at, object) in objects.iter().enumerate() {
@@ -96,6 +101,43 @@ fn a_comment_nothing_can_be_drawn_of_stays_when_the_others_are_flattened() {
 
     // One that is drawn is no reason to warn.
     assert!(run(&mut form(), "file.flatten", json!({})).get("warnings").is_none());
+}
+
+/// A picture that shows nothing (an empty one, one that cannot be read, one put on a rectangle without a width) is
+/// none, and a thread is not parted: the replies to a comment that stays, stay with it, with a picture or without.
+// regressions/issue-flatten-drops-comment
+#[test]
+fn an_empty_picture_keeps_the_comment_and_its_replies() {
+    let ink = "<< /Type /XObject /Subtype /Form /BBox [0 0 10 10] /Length 14 >>\nstream\n0 0 10 10 re f\nendstream";
+    let objects = [
+        "<< /Type /Catalog /Pages 2 0 R >>",
+        "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+        "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 200] /Resources << >> /Annots [6 0 R 5 0 R 4 0 R 7 0 R 8 0 R 9 0 R] >>",
+        "<< /Type /Annot /Subtype /Sound /Rect [100 100 120 120] /Sound 13 0 R /NM (a) /Contents (Listen) /AP << /N 10 0 R >> >>",
+        "<< /Type /Annot /Subtype /Text /Rect [10 10 30 30] /IRT 4 0 R /NM (b) /Contents (Where) /AP << /N 12 0 R >> >>",
+        "<< /Type /Annot /Subtype /Text /Rect [10 10 30 30] /IRT 5 0 R /NM (c) /Contents (There) /AP << /N 12 0 R >> >>",
+        "<< /Type /Annot /Subtype /Stamp /Rect [100 140 120 160] /NM (d) /Contents (Damaged) /AP << /N 11 0 R >> >>",
+        "<< /Type /Annot /Subtype /Stamp /Rect [60 60 60 80] /NM (e) /Contents (Thin) /AP << /N 12 0 R >> >>",
+        "<< /Type /Annot /Subtype /Stamp /Rect [20 60 40 80] /NM (f) /Contents (Seen) /AP << /N 12 0 R >> >>",
+        "<< /Type /XObject /Subtype /Form /BBox [0 0 10 10] /Length 3 >>\nstream\nq Q\nendstream",
+        "<< /Type /XObject /Subtype /Form /BBox [0 0 10 10] /Filter /Nonesuch /Length 14 >>\nstream\n0 0 10 10 re f\nendstream",
+        ink,
+        "<< /Type /Sound /R 8000 /Length 2 >>\nstream\nab\nendstream",
+    ];
+    let mut doc = file(&objects);
+    let answer = run(&mut doc, "file.flatten", json!({ "comments": "flatten" }));
+    assert!(answer["warnings"][0].as_str().unwrap().starts_with("3 comments on page 1 stay comments"), "{answer}");
+    let saved = doc.save(None).unwrap();
+    let mut again = PdfDocument::open("commented.pdf", &saved).unwrap();
+    for doc in [&mut doc, &mut again] {
+        let left = run(doc, "comment.list", json!({}));
+        let mut said: Vec<Vec<&str>> = (left["threads"].as_array().unwrap().iter())
+            .map(|thread| thread["comments"].as_array().unwrap().iter().map(|c| c["body"].as_str().unwrap()).collect())
+            .collect();
+        said.iter_mut().for_each(|thread| thread.sort_unstable());
+        said.sort();
+        assert_eq!(said, [vec!["Damaged"], vec!["Listen", "There", "Where"], vec!["Thin"]], "{left}");
+    }
 }
 
 /// The page's pixels (RGBA) and its width.
