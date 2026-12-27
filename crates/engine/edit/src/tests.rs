@@ -2101,8 +2101,11 @@ fn what_an_edit_leaves_alone_keeps_its_own_codes() {
     let mut style = page();
     text::rewrite_block(&mut style, 0, 0, None, &text::BlockStyle { size: Some(8.0), ..Default::default() }).unwrap();
     assert_eq!(shown(&style), [b"\x02A\x03C B\x01".to_vec()]);
-    // A ligature that is cut is spelled out when the font can, and here it can't.
-    assert_eq!(text::replace_line(&mut page(), 0, 0, "•Af B•").unwrap().substituted.as_deref(), Some("Helvetica"));
+    // A ligature that is cut is spelled out when the font can, and here it can't: another font takes the line,
+    // unless a sign only this one has would be lost with it.
+    assert!(matches!(text::replace_line(&mut page(), 0, 0, "•Af B•"), Err(EditError::Invalid(why)) if why.contains("no meaning")));
+    let mut without = signs_page("BT /F1 10 Tf 20 100 Td <024143204201> Tj ET");
+    assert_eq!(text::replace_line(&mut without, 0, 0, "•Af B•").unwrap().substituted.as_deref(), Some("Helvetica"));
     // New text at both ends and between leaves the rest alone.
     let mut grown = page();
     text::replace_line(&mut grown, 0, 0, "B •AfiA B• A").unwrap();
