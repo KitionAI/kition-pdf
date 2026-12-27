@@ -127,9 +127,19 @@ pub struct Document {
     /// The handler and `/Encrypt` object number that saves use, when encryption changed.
     out_security: Option<Arc<kition_pdf_crypt::SecurityHandler>>,
     out_encrypt_num: Option<u32>,
-    /// A rebuilt file has an object stream whose members could not all be listed: this object, and
-    /// why. A number the file seems not to have may be one of them ([`Document::load`]).
-    unlisted: Option<Box<CosError>>,
+    /// What the file holds and no index says.
+    unlisted: Option<Box<Unlisted>>,
+}
+
+/// Objects of the file that could not be listed: the members of an object stream in a rebuilt file, or
+/// what only an older index says that cannot be read.
+#[derive(Clone)]
+struct Unlisted {
+    /// Why. A number the file seems not to have may be one of them ([`Document::load`]).
+    why: CosError,
+    /// Where the revision of the file with the object stream begins: an object from before it may have
+    /// its newer definition in the stream.
+    since: u64,
 }
 
 /// Same-source reuse is only constructed by a document that already owns its authenticated
@@ -365,10 +375,11 @@ impl Document {
         let parsed = doc.read_xref_chain(&mut log);
         let mut authenticated = false;
         let ok = match parsed {
-            Ok((entries, trailer, revisions)) => {
+            Ok((entries, trailer, revisions, unread)) => {
                 doc.entries = Arc::new(entries);
                 doc.trailer = trailer;
                 doc.revisions = Arc::new(revisions);
+                doc.unlisted = unread.map(|why| Box::new(Unlisted { why, since: 0 }));
                 // Authenticate before checking the catalog: it may sit in an encrypted object
                 // stream, which reads as garbage until the key is known.
                 if let Some(enc) = doc.trailer.get(b"Encrypt").cloned() {
@@ -835,7 +846,7 @@ impl Document {
             return Err(CosError::Syntax { offset: 0, detail: "reference cycle while loading".into() });
         }
         match self.entries.get(&num) {
-            None => self.unlisted.as_deref().map_or(Ok(Object::Null), |e| Err(e.clone())),
+            None => self.unlisted.as_deref().map_or(Ok(Object::Null), |unlisted| Err(unlisted.why.clone())),
             Some(XrefEntry::Free { .. }) => Ok(Object::Null),
             Some(XrefEntry::InFile { offset, .. }) => {
                 let resolve = |r: ObjRef| self.stream_length(r);
@@ -870,6 +881,20 @@ impl Document {
                     None => Err(CosError::MissingObject(num)),
                 }
             }
+        }
+    }
+
+    /// Whether object `num` as it is read is the file's newest: an object stream of a later revision that
+    /// could not be listed may hold another one, and a file written anew would lose it.
+    pub(crate) fn check_newest(&self, num: u32) -> Result<(), CosError> {
+        let Some(unlisted) = self.unlisted.as_deref() else { return Ok(()) };
+        let place = match self.entries.get(&num) {
+            Some(XrefEntry::InStream { stream, .. }) => self.entries.get(stream),
+            entry => entry,
+        };
+        match place {
+            Some(XrefEntry::InFile { offset, .. }) if *offset < unlisted.since => Err(unlisted.why.clone()),
+            _ => Ok(()),
         }
     }
 
@@ -1153,8 +1178,10 @@ impl Document {
         matches!(self.try_get(r.num).as_deref(), Ok(Object::Dict(d)) if d.name(b"Type") == Some(b"Catalog") || d.contains(b"Pages"))
     }
 
+    /// The entries of every section of the index, the trailer, the revisions, and why a section that
+    /// is there could not be read.
     #[allow(clippy::type_complexity)]
-    fn read_xref_chain(&self, log: &mut Vec<String>) -> Result<(BTreeMap<u32, XrefEntry>, Dict, Vec<Revision>), CosError> {
+    fn read_xref_chain(&self, log: &mut Vec<String>) -> Result<(BTreeMap<u32, XrefEntry>, Dict, Vec<Revision>, Option<CosError>), CosError> {
         let data = &self.data;
         let tail_start = data.len().saturating_sub(4096);
         let sx = rfind(data, b"startxref", tail_start).ok_or(CosError::Syntax { offset: data.len(), detail: "no startxref".into() })?;
@@ -1167,6 +1194,8 @@ impl Document {
         let mut trailer: Option<(Dict, bool)> = None;
         let mut revisions = Vec::new();
         let mut visited = HashSet::new();
+        let mut unread = None;
+        let lost = |at: u64| Some(CosError::Syntax { offset: at as usize, detail: "a part of the file's index cannot be read".into() });
         let mut next = Some(first);
         while let Some(off) = next.take() {
             if !visited.insert(off) || visited.len() > 10_000 {
@@ -1187,6 +1216,7 @@ impl Document {
                         return Err(e);
                     }
                     log.push(format!("older cross-reference section at {off} is unreadable: {e}"));
+                    unread = lost(off);
                     break;
                 }
             };
@@ -1203,13 +1233,17 @@ impl Document {
                             }
                         }
                     }
-                    Err(e) => log.push(format!("hybrid /XRefStm at {x} unreadable: {e}")),
+                    Err(e) => {
+                        log.push(format!("hybrid /XRefStm at {x} unreadable: {e}"));
+                        unread = lost(x as u64);
+                    }
                 }
             }
             for (num, e) in sect {
                 entries.entry(num).or_insert(e);
             }
-            next = sect_trailer.int(b"Prev").filter(|p| *p >= 0).map(|p| p as u64);
+            // No section can be at 0, where the file's header is: some programs write it for "none".
+            next = sect_trailer.int(b"Prev").filter(|p| *p > 0).map(|p| p as u64);
             if trailer.is_none() {
                 trailer = Some((sect_trailer, is_stream));
             }
@@ -1227,7 +1261,7 @@ impl Document {
                 trailer.remove(k);
             }
         }
-        Ok((entries, trailer, revisions))
+        Ok((entries, trailer, revisions, unread))
     }
 
     /// Read one section at `off`, adding entries not already known (newer sections win).
@@ -1372,7 +1406,12 @@ impl Document {
             Some(XrefEntry::InFile { offset, .. }) => *offset,
             _ => 0,
         };
-        let mut unlisted = None;
+        let mut unlisted: Option<(u32, String)> = None;
+        let mut unlist = |num: u32, why: String| {
+            if unlisted.as_ref().is_none_or(|(known, _)| place(*known) <= place(num)) {
+                unlisted = Some((num, why));
+            }
+        };
         for num in headers {
             let members = match self.try_get(num) {
                 Ok(o) if o.as_dict().is_some_and(|d| d.name(b"Type") == Some(b"ObjStm")) => self.objstm(num),
@@ -1389,14 +1428,19 @@ impl Document {
                         }
                     }
                     if stm.index_cut {
-                        unlisted = Some((num, "its index ends before its objects do".to_string()));
+                        unlist(num, "its index ends before its objects do".to_string());
                     }
                 }
-                Err(e) => unlisted = Some((num, e.to_string())),
+                Err(e) => unlist(num, e.to_string()),
             }
         }
         self.entries = Arc::new(entries);
-        self.unlisted = unlisted.map(|(num, why)| Box::new(CosError::UnreadableObject { num, why }));
+        self.unlisted = unlisted.map(|(num, why)| {
+            // Each revision ends with `startxref`: what is before the last one is older than the stream.
+            let at = usize::try_from(place(num)).unwrap_or(0).min(data.len());
+            let since = rfind(&data[..at], b"startxref", 0).map_or(0, |end| end as u64);
+            Box::new(Unlisted { why: CosError::UnreadableObject { num, why }, since })
+        });
         self.cache.lock().map_err(|_| CosError::Poisoned)?.clear();
         // Trailer: the last `trailer` dictionary with a usable /Root, else the catalog itself.
         let mut trailer = None;

@@ -386,7 +386,8 @@ struct Reachable {
 }
 
 /// Breadth-first walk from the trailer, assigning new numbers in visit order. An object that could
-/// not be read stops it ([`CosError::UnreadableObject`]), unless it is to be left out.
+/// not be read stops it ([`CosError::UnreadableObject`]), unless it is to be left out, and so does one
+/// whose newer definition could not be.
 fn reachable(reader: &mut ObjectReader, leave_out_unreadable: bool) -> Result<Reachable, CosError> {
     let mut map: HashMap<ObjRef, u32> = HashMap::new();
     let mut order: Vec<(ObjRef, bool)> = Vec::new();
@@ -401,6 +402,9 @@ fn reachable(reader: &mut ObjectReader, leave_out_unreadable: bool) -> Result<Re
         };
         if matches!(*o, Object::Null) {
             continue; // dangling reference: written as null by renumbering
+        }
+        if !leave_out_unreadable {
+            reader.document.check_newest(r.num)?;
         }
         map.insert(r, output_number(order.len())?);
         order.push((r, matches!(*o, Object::Stream(_))));

@@ -1,0 +1,24 @@
+format: 1
+id: regressions/issue-damaged-file-loses-newer-objects
+feature: pdf.document
+intent: >-
+  In a file whose index had to be rebuilt, the objects a later save put into an object stream that
+  cannot be listed were shown as they were before it, and the next save wrote the older ones for
+  good. Such a file is shown and not edited, naming the object. Where only an older part of the
+  index cannot be read, the objects it lists counted as missing, and a save that writes the whole
+  file anew, as after a redaction, left them out without a word; it is refused now, while a save
+  that adds to the file goes on. An index said to be at 0 is none.
+layer: gate
+dimension: [function]
+source:
+  kind: synthetic
+  from: >-
+    review of the PDF kit
+  license: owned
+input: []
+steps:
+  - cargo-test: { package: kition-pdf-cos, test: damaged, filter: a_rebuilt_file_is_not_written_with_what_may_be_an_older_object }
+  - cargo-test: { package: kition-pdf-cos, test: damaged, filter: what_an_unreadable_older_index_lists_is_not_missing }
+expected:
+  - { actual: "out:steps", compare: exit, value: 0 }
+since: "2026-12-26"

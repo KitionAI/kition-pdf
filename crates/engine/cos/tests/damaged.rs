@@ -401,3 +401,79 @@ fn a_free_entry_with_a_number_at_the_limit_takes_no_room() {
         }
     }
 }
+
+/// `bytes`, whose index is lost, with a later save after them: an object stream (3) written with `dict`
+/// that holds a newer object 4, and no index either.
+fn with_newer_stream(mut bytes: Vec<u8>, dict: &str) -> Vec<u8> {
+    let member = "4 0 << /Token (new) >>";
+    let stream = format!("<< /Type /ObjStm {dict} /First 4 /Length {} >>\nstream\n{member}\nendstream", member.len());
+    bytes.extend(format!("3 0 obj\n{stream}\nendobj\ntrailer\n<< /Root 1 0 R /Size 5 >>\nstartxref\n0\n%%EOF\n").bytes());
+    bytes
+}
+
+/// A rebuilt file with an object stream that cannot be listed shows the objects it can find, and is not
+/// written anew when a newer one of them may be in the stream.
+#[test]
+fn a_rebuilt_file_is_not_written_with_what_may_be_an_older_object() {
+    let options = SaveOptions { object_streams: false, ..SaveOptions::default() };
+    let catalog = (1, "<< /Type /Catalog /Pages 2 0 R /Extension 4 0 R >>");
+    let old = without_index(file(&[catalog, PAGES, (4, "<< /Token (old) >>")], "/Size 5"));
+    let doc = open(with_newer_stream(old.clone(), "/N 1"));
+    assert!(doc.revisions().is_empty(), "the file was rebuilt");
+    assert_eq!(token(&doc.read(ObjRef::new(4, 0)).unwrap()), b"new");
+    assert!(check_rewrite_keeps_objects(&doc).is_ok() && write_full(&edited(&doc), &options).is_ok());
+
+    let doc = open(with_newer_stream(old, ""));
+    assert_eq!(token(&doc.read(ObjRef::new(4, 0)).unwrap()), b"old", "what can be read is shown");
+    for refused in [check_rewrite_keeps_objects(&doc).unwrap_err(), write_full(&edited(&doc), &options).unwrap_err()] {
+        assert!(matches!(refused, CosError::UnreadableObject { num: 3, .. }), "{refused:?}");
+    }
+    let printed = SaveOptions { leave_out_unreadable: true, ..options.clone() };
+    assert!(write_full(&doc, &printed).unwrap().windows(5).any(|w| w == b"(old)"));
+
+    // The file was saved once: nothing in it is older than the stream, which holds what nothing refers to.
+    let once =
+        file(&[catalog, PAGES, (4, "<< /Token (kept) >>"), (3, "<< /Type /ObjStm /First 4 /Length 10 >>\nstream\n7 0 (more)\nendstream")], "/Size 5");
+    let doc = open(without_index(once));
+    assert!(doc.revisions().is_empty(), "the file was rebuilt");
+    assert!(write_full(&edited(&doc), &options).unwrap().windows(6).any(|w| w == b"(kept)"));
+}
+
+/// An object that only an older index lists is not taken for one the file does not have when that index
+/// cannot be read.
+#[test]
+fn what_an_unreadable_older_index_lists_is_not_missing() {
+    let options = SaveOptions { object_streams: false, ..SaveOptions::default() };
+    let old = file(&[CATALOG, PAGES, READABLE], "/Size 5");
+    let right = open(old.clone()).revisions().last().unwrap().xref_offset;
+    let saved_again = |prev: u64| {
+        let mut out = old.clone();
+        let mut rows = String::from("xref\n1 2\n");
+        for (num, body) in [CATALOG, PAGES] {
+            rows.push_str(&format!("{:010} 00000 n \n", out.len()));
+            out.extend(format!("{num} 0 obj\n{body}\nendobj\n").bytes());
+        }
+        let xref = out.len();
+        out.extend(format!("{rows}trailer\n<< /Root 1 0 R /Size 5 /Prev {prev} >>\nstartxref\n{xref}\n%%EOF\n").bytes());
+        out
+    };
+    // A reference to nothing (90) is one while the whole index can be read.
+    let doc = open(saved_again(right));
+    assert_eq!(*doc.read(ObjRef::new(90, 0)).unwrap(), Object::Null);
+    assert!(write_full(&edited(&doc), &options).unwrap().windows(6).any(|w| w == b"(kept)"));
+
+    let bytes = saved_again(right + 2);
+    let doc = open(bytes.clone());
+    assert_eq!(doc.revisions().len(), 1);
+    assert!(matches!(doc.read(ObjRef::new(4, 0)), Err(CosError::UnreadableObject { num: 4, .. })));
+    let refused = write_full(&edited(&doc), &options).unwrap_err();
+    assert!(matches!(refused, CosError::UnreadableObject { .. }), "{refused:?}");
+    // A save that adds to the file leaves all of it there.
+    assert_eq!(&write_incremental(&edited(&doc), &options).unwrap()[..bytes.len()], &bytes[..]);
+
+    // A /Prev of 0 is no index: the file has none before this one.
+    let doc = open(file(&[CATALOG, PAGES, READABLE], "/Size 5 /Prev 0"));
+    assert!(doc.repair_log().is_empty(), "{:?}", doc.repair_log());
+    assert_eq!(*doc.read(ObjRef::new(90, 0)).unwrap(), Object::Null);
+    assert!(write_full(&edited(&doc), &options).is_ok());
+}

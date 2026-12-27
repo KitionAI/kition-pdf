@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- A damaged file whose latest save cannot be read in full opens read-only and names the object. It showed an older version of a page or a text, and the next save kept that one. When an older part of its index is damaged, a save that would leave out the objects listed there is refused.
 - Changing a word on a page leaves the rest of its line or paragraph as it was drawn. A sign the font has twice could change its picture, a sign whose meaning the file does not say was dropped, and one ligature in the line put the whole line into another font.
 - Text of a Symbol or ZapfDingbats font held in the file is read as the signs it shows, also where the file names them by private characters, as many office programs do. A bullet or an alpha was read as a letter or as nothing readable, and was not found or copied.
 - Flattening comments leaves one nothing can be drawn of, such as a sound or another program's stamp without its picture, and says on which pages. It was removed with its text.
