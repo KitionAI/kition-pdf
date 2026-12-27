@@ -23,7 +23,7 @@ struct Installed(PathBuf);
 
 impl FontSource for Installed {
     fn families(&self) -> Vec<FontFamilyEntry> {
-        let entry = |name: &str, local: &str| FontFamilyEntry { font_family: name.into(), local_name: Some(local.into()) };
+        let entry = |name: &str, local: &str| FontFamilyEntry { font_family: name.into(), local_names: vec![local.into()] };
         vec![entry("Test Song", "测试宋体"), entry("Gone Hei", "失踪黑体")]
     }
 

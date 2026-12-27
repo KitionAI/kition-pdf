@@ -58,6 +58,6 @@ pub fn add_fonts(files: Vec<FontFile>) -> usize {
 }
 
 pub fn set_font_families(families: &[FontFamilyEntry]) {
-    let family = |entry: &FontFamilyEntry| kition_fontbook::Family { name: entry.font_family.clone(), local_name: entry.local_name.clone() };
+    let family = |entry: &FontFamilyEntry| kition_fontbook::Family { name: entry.font_family.clone(), local_names: entry.local_names.clone() };
     kition_pdf_fonts::lent_fonts().set_lendable(families.iter().map(family).collect());
 }

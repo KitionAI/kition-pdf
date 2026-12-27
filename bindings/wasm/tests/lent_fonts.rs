@@ -29,8 +29,8 @@ fn text_is_added_in_a_font_the_host_lends() {
     assert!(refused(&mut doc, "测试宋体").contains("unknown font family"), "a host that lends no fonts");
 
     PdfDocument::set_font_families(&[
-        FontFamilyEntry { font_family: "Test Song".into(), local_name: Some("测试宋体".into()) },
-        FontFamilyEntry { font_family: "Broken Hei".into(), local_name: None },
+        FontFamilyEntry { font_family: "Test Song".into(), local_names: vec!["测试宋体".into()] },
+        FontFamilyEntry { font_family: "Broken Hei".into(), local_names: Vec::new() },
     ]);
     // What the command needs, before it runs.
     assert_eq!(doc.command_fonts("page.addText", &title("测试宋体")), [font("测试宋体", 400, false)]);
