@@ -4,14 +4,18 @@
 //! from one content stream. Replacing it rewrites only that stream (as a new object, since content
 //! streams may be shared): the first operator of the line shows the new text, the others are
 //! dropped, and every positioning operator stays, so the lines after it keep their places
-//! (`Td`, `T*` and friends move from the line matrix, which showing text doesn't change).
+//! (`Td`, `T*` and friends move from the line matrix, which showing text doesn't change). Text that
+//! follows the line without a positioning operator of its own keeps its distance from it ([`settled`]).
 //!
 //! The new text uses the line's own font when every character has a code and a glyph in it, and what
-//! stays of the old text its own codes ([`crate::own_codes`]);
-//! otherwise it is set in Helvetica (WinAnsi), and the result says the font was substituted.
+//! stays of the old text its own codes and places ([`crate::own_codes`]);
+//! otherwise it is set in Helvetica (WinAnsi), and the result says the font was substituted. Signs the
+//! file gives no meaning can only be shown by the line's own font, and text written from right to left is
+//! in the file in the order it is seen: an edit that would lose either is refused.
 //! Reflowing a paragraph to a new width is not done here (see `edit.text-reflow`).
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
+use std::ops::Range;
 use std::rc::Rc;
 
 use kition_pdf_content::{Matrix, Op, Pieces, parse, serialize_ops};
@@ -19,7 +23,8 @@ use kition_pdf_cos::{Dict, Document, Object, PdfString, Stream};
 use kition_pdf_fonts::pdf::Metrics;
 use kition_pdf_fonts::{GlyphError, KitionFont, japanese_face_has, japanese_glyph_from};
 
-use crate::{EditError, own_codes};
+use crate::EditError;
+use crate::own_codes::{self, Look, Unfit, Unit};
 
 /// One line of existing text.
 #[derive(Clone, Debug, PartialEq)]
@@ -262,6 +267,8 @@ struct Shown {
     state: Ts,
     bt_op: usize,
     bt_state: Ts,
+    /// How far it moves on, in text space.
+    advance: f64,
     text: String,
     rect: [f64; 4],
     baseline: f64,
@@ -274,6 +281,49 @@ struct Shown {
     bold: bool,
     italic: bool,
     decodable: bool,
+}
+
+/// What a text-showing operator shows: strings, and for `TJ` the numbers between them.
+fn shown_pieces(op: &Op) -> Vec<Object> {
+    match op.op.as_slice() {
+        b"TJ" => op.operands.first().and_then(Object::as_array).cloned().unwrap_or_default(),
+        _ => op.operands.last().cloned().into_iter().collect(),
+    }
+}
+
+/// One step of a text-showing operator.
+enum Step<'a> {
+    /// A code, its bytes and how far it moves on.
+    Code { code: u32, bytes: &'a [u8], advance: f64 },
+    /// A move by a `TJ` number.
+    Move(f64),
+}
+
+/// The steps of the pieces a text-showing operator shows with the state `ts` in the font `m`.
+fn steps<'a>(ts: &Ts, m: &Metrics, pieces: &'a [Object], mut each: impl FnMut(Step<'a>)) {
+    for piece in pieces {
+        match piece {
+            Object::String(s) => {
+                let mut at = 0;
+                for (code, len) in m.codes(&s.bytes) {
+                    let bytes = s.bytes.get(at..at + len).unwrap_or_default();
+                    at += len;
+                    let advance = m.width(code) * ts.size + ts.char_spacing + if m.is_space(code, len) { ts.word_spacing } else { 0.0 };
+                    each(Step::Code { code, bytes, advance: advance * ts.scale });
+                }
+            }
+            other => {
+                if let Some(n) = other.as_f64() {
+                    each(Step::Move(-n / 1000.0 * ts.size * ts.scale));
+                }
+            }
+        }
+    }
+}
+
+/// A move inside a `TJ` that reads as a space.
+fn reads_as_space(moved: f64, size: f64) -> bool {
+    moved > size * 0.2
 }
 
 /// The graphics state carried from one of a page's content streams to the next: the streams
@@ -399,39 +449,27 @@ fn interpret(
                 }
                 let Some((name, m)) = ts.font.clone() else { continue };
                 // Pieces: strings, and TJ number adjustments.
-                let pieces: Vec<Object> = match op.op.as_slice() {
-                    b"TJ" => op.operands.first().and_then(Object::as_array).cloned().unwrap_or_default(),
-                    _ => op.operands.last().cloned().into_iter().collect(),
-                };
+                let pieces = shown_pieces(op);
                 let trm0 = tm.then(&ts.ctm);
                 let start = trm0.apply(0.0, ts.rise);
                 let mut text = String::new();
                 let mut decodable = true;
                 let mut x_text = 0.0;
-                for p in &pieces {
-                    match p {
-                        Object::String(s) => {
-                            for (code, len) in m.codes(&s.bytes) {
-                                match m.text_of(code) {
-                                    Some(t) => text.push_str(&t),
-                                    None => decodable = false,
-                                }
-                                let w = m.width(code) * ts.size + ts.char_spacing + if m.is_space(code, len) { ts.word_spacing } else { 0.0 };
-                                x_text += w * ts.scale;
-                            }
+                steps(&ts, &m, &pieces, |step| match step {
+                    Step::Code { code, advance, .. } => {
+                        match m.text_of(code) {
+                            Some(t) => text.push_str(&t),
+                            None => decodable = false,
                         }
-                        other => {
-                            if let Some(n) = other.as_f64() {
-                                let dx = -n / 1000.0 * ts.size * ts.scale;
-                                // A large gap inside TJ reads as a space.
-                                if dx > ts.size * 0.2 && !text.ends_with(' ') {
-                                    text.push(' ');
-                                }
-                                x_text += dx;
-                            }
-                        }
+                        x_text += advance;
                     }
-                }
+                    Step::Move(dx) => {
+                        if reads_as_space(dx, ts.size) && !text.ends_with(' ') {
+                            text.push(' ');
+                        }
+                        x_text += dx;
+                    }
+                });
                 tm = Matrix([1.0, 0.0, 0.0, 1.0, x_text, 0.0]).then(&tm);
                 let end = tm.then(&ts.ctm).apply(0.0, ts.rise);
                 // The box: from descent to ascent along the run.
@@ -457,6 +495,7 @@ fn interpret(
                     tlm,
                     bt_op: at_bt.0,
                     bt_state: at_bt.1.clone(),
+                    advance: x_text,
                     text,
                     rect,
                     baseline: start.1,
@@ -510,7 +549,7 @@ pub fn text_lines(doc: &Document, page: usize) -> Result<Vec<TextLine>, EditErro
         });
         if joins && let Some(l) = lines.last_mut() {
             let gap = s.start_x - last.map_or(s.start_x, |x| x.3);
-            if gap > l.size * 0.2 && !l.text.ends_with(' ') && !s.text.starts_with(' ') {
+            if reads_as_space(gap, l.size) && !l.text.ends_with(' ') && !s.text.starts_with(' ') {
                 l.text.push(' ');
             }
             l.text.push_str(&s.text);
@@ -566,7 +605,7 @@ fn add_shown(lines: &mut Vec<TextLine>, last: &mut Option<(usize, f64, f64, f64)
     });
     if joins && let Some(l) = lines.last_mut() {
         let gap = s.start_x - last.map_or(s.start_x, |x| x.2);
-        if gap > l.size * 0.2 && !l.text.ends_with(' ') && !s.text.starts_with(' ') {
+        if reads_as_space(gap, l.size) && !l.text.ends_with(' ') && !s.text.starts_with(' ') {
             l.text.push(' ');
         }
         l.text.push_str(&s.text);
@@ -719,7 +758,7 @@ fn reading_lines(doc: &Document, page: usize) -> Result<Vec<TextLine>, EditError
 }
 
 /// A piece of the text and where it starts (in characters) → the bytes that show it in the chosen font.
-type Encoder = Box<dyn Fn(usize, &str) -> Option<Vec<u8>>>;
+type Encoder = Box<dyn Fn(Range<usize>) -> Option<Op>>;
 
 fn is_win_ansi_char(c: char) -> bool {
     c == '\t' || kition_pdf_fonts::win_ansi_byte(c).is_some()
@@ -911,11 +950,246 @@ fn type3_encode(fallback: &Type3Fallback, text: &str) -> Option<Vec<u8>> {
     text.chars().map(|ch| fallback.codes.iter().find(|(c, _, _)| *c == ch).map(|(_, code, _)| *code)).collect()
 }
 
+const RIGHT_TO_LEFT: &str = "text written from right to left can't be changed in place; delete it and add the new text to the page";
+
+const SIGNS_LOST: &str = "this text has signs the file gives no meaning, which only its own font can show, and that font can't show the \
+                          change; use characters the text already has, or delete it and add the new text to the page";
+
+/// Whether `text` has a letter written from right to left. Such text is in the content in the order it is
+/// seen, and a reader (the page's text layer, a copy, a search) turns it round.
+fn right_to_left(text: &str) -> bool {
+    text.chars().any(|c| matches!(c as u32, 0x0590..=0x08FF | 0xFB1D..=0xFDFF | 0xFE70..=0xFEFF | 0x10800..=0x10FFF | 0x1E800..=0x1EFFF))
+}
+
+/// `d` in the text space whose matrix is `tm`.
+fn in_text_space(tm: [f64; 6], d: [f64; 2]) -> (f64, f64) {
+    Matrix([tm[0], tm[1], tm[2], tm[3], 0.0, 0.0]).invert().map_or((0.0, 0.0), |inverse| inverse.apply(d[0], d[1]))
+}
+
+/// The codes of `line`, with the moves between them and the gaps that read as spaces, as [`text_lines`]
+/// reads them. `shown` are the page's operators in their order.
+fn units_of(line: &TextLine, shown: &[Shown], ops: &[Op], m: &Metrics) -> Vec<Unit> {
+    let mut out: Vec<Unit> = Vec::new();
+    let of = |op: usize| shown.binary_search_by_key(&op, |s| s.op).ok().and_then(|at| shown.get(at));
+    let Some(first) = line.ops.first().and_then(|op| of(*op)) else { return out };
+    // Since the last code: how far the next one stands from it, per unit of font size.
+    let mut moved = 0.0;
+    let mut end: Option<(f64, f64)> = None;
+    for s in line.ops.iter().filter_map(|op| of(*op)) {
+        let em = s.state.size * s.state.scale;
+        let per_em = |d: f64| if em.abs() > 1e-9 { d / em } else { 0.0 };
+        let (x, y) = in_text_space(first.tm.0, [s.tm.0[4] - first.tm.0[4], s.tm.0[5] - first.tm.0[5]]);
+        let rise = if y.abs() > s.state.size.abs() * 1e-3 { s.state.rise + y } else { s.state.rise };
+        let look = Look {
+            char_spacing: s.state.char_spacing,
+            word_spacing: s.state.word_spacing,
+            scale: s.state.scale,
+            rise,
+            render_mode: s.state.render_mode,
+        };
+        let gap = |wide: f64| Unit { text: " ".into(), bytes: Vec::new(), moved: 0.0, gap: wide, look };
+        let ends_blank = |out: &[Unit]| out.iter().rev().find(|unit| !unit.is_sign()).is_some_and(|unit| unit.text.ends_with(' '));
+        if let Some((end, end_x)) = end {
+            moved += per_em(x - end);
+            if reads_as_space(s.start_x - end_x, line.size) && !ends_blank(&out) && !s.text.starts_with(' ') {
+                out.push(gap(std::mem::take(&mut moved)));
+            }
+        }
+        let mut blank = false;
+        let pieces = ops.get(s.op).map(shown_pieces).unwrap_or_default();
+        steps(&s.state, m, &pieces, |step| match step {
+            Step::Code { code, bytes, .. } => {
+                let text = m.text_of(code).map(|text| text.into_owned()).unwrap_or_default();
+                blank = if text.is_empty() { blank } else { text.ends_with(' ') };
+                out.push(Unit { text, bytes: bytes.to_vec(), moved: std::mem::take(&mut moved), gap: 0.0, look });
+            }
+            Step::Move(dx) => {
+                moved += per_em(dx);
+                if reads_as_space(dx, s.state.size) && !blank {
+                    blank = true;
+                    out.push(gap(std::mem::take(&mut moved)));
+                }
+            }
+        });
+        end = Some((x + s.advance, s.end_x));
+    }
+    out
+}
+
+/// A line written anew in its own font.
+struct Written {
+    ops: Vec<Op>,
+    /// How far it moves on in text space, and how far it would without the moves that are no spaces.
+    advance: f64,
+    text_advance: f64,
+}
+
+/// How far the code `bytes` moves on with `look` in the font `m`, in text space.
+fn code_advance(m: &Metrics, bytes: &[u8], size: f64, look: &Look) -> f64 {
+    let spaced = |(code, len): (u32, usize)| m.width(code) * size + look.char_spacing + if m.is_space(code, len) { look.word_spacing } else { 0.0 };
+    m.codes(bytes).into_iter().map(spaced).sum::<f64>() * look.scale
+}
+
+/// How far the units of a line move on in text space, without the moves that are no spaces.
+fn text_advance(own: &[Unit], m: &Metrics, size: f64) -> f64 {
+    own.iter().map(|unit| if unit.is_gap() { unit.gap * size * unit.look.scale } else { code_advance(m, &unit.bytes, size, &unit.look) }).sum()
+}
+
+/// The number that moves by `moved` (per unit of font size) in a `TJ`.
+fn tj_number(moved: f64) -> Object {
+    kition_pdf_content::num(-moved * 1000.0)
+}
+
+/// The operators that show a line's `pieces`, starting `lead` from where the first of them is and with the
+/// state `first`, which they leave as it was.
+fn show_line(pieces: &[own_codes::Piece], own: &[Unit], m: &Metrics, size: f64, first: Look, lead: f64) -> Written {
+    let n = kition_pdf_content::num;
+    let mut out = Written { ops: Vec::new(), advance: 0.0, text_advance: 0.0 };
+    let mut parts: Vec<Object> = Vec::new();
+    let flush = |parts: &mut Vec<Object>, ops: &mut Vec<Op>| match std::mem::take(parts) {
+        parts if parts.is_empty() => {}
+        parts if parts.iter().all(|part| matches!(part, Object::String(_))) => ops.extend(parts.into_iter().map(|part| Op::new("Tj", vec![part]))),
+        parts => ops.push(Op::new("TJ", vec![Object::Array(parts)])),
+    };
+    let mut look = first;
+    let mut change = |to: Look, parts: &mut Vec<Object>, ops: &mut Vec<Op>| {
+        let differ = |a: f64, b: f64| (a - b).abs() > 1e-6;
+        let mut set = Vec::new();
+        for (operator, from, to) in [
+            ("Tc", look.char_spacing, to.char_spacing),
+            ("Tw", look.word_spacing, to.word_spacing),
+            ("Tz", look.scale * 100.0, to.scale * 100.0),
+            ("Ts", look.rise, to.rise),
+        ] {
+            if differ(from, to) {
+                set.push(Op::new(operator, vec![n(to)]));
+            }
+        }
+        if look.render_mode != to.render_mode {
+            set.push(Op::new("Tr", vec![Object::Int(to.render_mode)]));
+        }
+        if !set.is_empty() {
+            flush(parts, ops);
+            ops.append(&mut set);
+        }
+        look = to;
+    };
+    let mut before: Option<&own_codes::Piece> = None;
+    let mut now = first;
+    for piece in pieces {
+        if let Some(unit) = piece.like.and_then(|at| own.get(at)) {
+            now = unit.look;
+        }
+        change(now, &mut parts, &mut out.ops);
+        let moved = piece.gap + if before.is_none() { lead } else { own_codes::moved(own, before, piece) };
+        if moved.abs() > 1e-6 {
+            parts.push(tj_number(moved));
+            out.advance += moved * size * now.scale;
+            out.text_advance += piece.gap * size * now.scale;
+        }
+        if !piece.bytes.is_empty() {
+            match parts.last_mut() {
+                Some(Object::String(shown)) => shown.bytes.extend_from_slice(&piece.bytes),
+                _ => parts.push(Object::String(PdfString::literal(piece.bytes.clone()))),
+            }
+            let advance = code_advance(m, &piece.bytes, size, &now);
+            out.advance += advance;
+            out.text_advance += advance;
+        }
+        before = Some(piece);
+    }
+    flush(&mut parts, &mut out.ops);
+    change(first, &mut parts, &mut out.ops);
+    out
+}
+
+/// The operator that shows the codes of a part of a paragraph, the first of them where the part begins.
+fn show_part(codes: &[Vec<(f64, Vec<u8>)>]) -> Op {
+    let mut parts: Vec<Object> = Vec::new();
+    for (n, (moved, bytes)) in codes.iter().flatten().enumerate() {
+        if n > 0 && moved.abs() > 1e-6 {
+            parts.push(tj_number(*moved));
+        }
+        match parts.last_mut() {
+            Some(Object::String(shown)) => shown.bytes.extend_from_slice(bytes),
+            _ => parts.push(Object::String(PdfString::literal(bytes.clone()))),
+        }
+    }
+    match <[Object; 1]>::try_from(parts) {
+        Ok([one]) => Op::new("Tj", vec![one]),
+        Err(none) if none.is_empty() => Op::new("Tj", vec![Object::String(PdfString::literal(Vec::new()))]),
+        Err(parts) => Op::new("TJ", vec![Object::Array(parts)]),
+    }
+}
+
+/// What a rewritten text object starts from.
+struct Rewritten {
+    /// The first operator that goes, and how far the text matrix is moved on where it was.
+    at: usize,
+    advance: f64,
+    /// The operators before it already do what it did beside showing text (`T*`, `Tw`, `Tc`).
+    placed: bool,
+    /// How much longer the text is that what follows it goes along with.
+    longer: f64,
+}
+
+/// The operators to insert so that what stays of the content shows where it did, when the operators `drops`
+/// go: `'` and `"` still move to the next line, and text that follows one of them without a position of its
+/// own goes on from where that one ended.
+fn settled(ops: &[Op], shown: &[Shown], drops: &HashSet<usize>, rewritten: &Rewritten) -> HashMap<usize, Vec<Op>> {
+    let mut out: HashMap<usize, Vec<Op>> = HashMap::new();
+    let mut shown = shown.iter().peekable();
+    // How far the text matrix is ahead of where it was, and whether that goes along with the new text.
+    let (mut ahead, mut along) = (0.0, false);
+    for (i, op) in ops.iter().enumerate() {
+        let quote = matches!(op.op.as_slice(), b"'" | b"\"");
+        if quote || matches!(op.op.as_slice(), b"BT" | b"ET" | b"Td" | b"TD" | b"Tm" | b"T*") {
+            (ahead, along) = (0.0, false);
+        }
+        let Some(s) = shown.next_if(|s| s.op == i) else { continue };
+        if i == rewritten.at {
+            ahead += rewritten.advance - s.advance;
+            along = true;
+        } else if drops.contains(&i) {
+            ahead -= s.advance;
+            along = true;
+        } else if !quote {
+            let back = ahead - if along { rewritten.longer } else { 0.0 };
+            let em = s.state.size * s.state.scale;
+            if back.abs() > s.state.size.abs() * 1e-4 && em.abs() > 1e-9 {
+                out.entry(i).or_default().push(Op::new("TJ", vec![Object::Array(vec![tj_number(-back / em)])]));
+                ahead -= back;
+            }
+        }
+        if quote && drops.contains(&i) && !(i == rewritten.at && rewritten.placed) {
+            out.entry(i).or_default().extend(line_move(op));
+        }
+    }
+    out
+}
+
+/// What `'` and `"` do beside showing text.
+fn line_move(op: &Op) -> Vec<Op> {
+    let mut out = Vec::new();
+    if op.is("\"") {
+        for (operator, at) in [("Tw", 0), ("Tc", 1)] {
+            out.push(Op::new(operator, vec![op.operands.get(at).cloned().unwrap_or(Object::Int(0))]));
+        }
+    }
+    if op.is("'") || op.is("\"") {
+        out.push(Op::new("T*", vec![]));
+    }
+    out
+}
+
 /// Replace the text of line `line` (an index into [`text_lines`]) on `page` with `text`.
 pub fn replace_line(doc: &mut Document, page: usize, line: usize, text: &str) -> Result<LineEdit, EditError> {
     let text = text.replace(['\n', '\r'], " ");
     let lines = text_lines(doc, page)?;
     let target = lines.get(line).cloned().ok_or_else(|| EditError::Invalid(format!("page {} has no line {}", page + 1, line + 1)))?;
+    if text != target.text && !text.trim().is_empty() && (right_to_left(&text) || right_to_left(&target.text)) {
+        return Err(EditError::Invalid(RIGHT_TO_LEFT.into()));
+    }
     let p = page_dict(doc, page)?;
     let mut res = doc.read_dict(&p.dict, b"Resources")?;
     let mut fonts_res = doc.read_dict(&res, b"Font")?;
@@ -923,45 +1197,75 @@ pub fn replace_line(doc: &mut Document, page: usize, line: usize, text: &str) ->
     let pieces = Pieces::join(&streams.iter().map(|(_, d)| d.as_slice()).collect::<Vec<_>>());
     let ops = pieces.parse().ops;
     let first = target.ops.first().copied().filter(|i| *i < ops.len()).ok_or_else(|| EditError::Invalid("the page's content changed".into()))?;
+    let shown = interpret(doc, &ops, &fonts_res, &mut HashMap::new(), &mut Carry::new(), None);
+    // The size in text space: the current Tf's size.
+    let size = font_size_before(&ops, first).unwrap_or(target.size);
+    let state = &target.origin.state;
+    let spaced = |width: f64, space: bool| (width * size + state.char_spacing + if space { state.word_spacing } else { 0.0 }) * state.scale;
     // The line's own font, when it can show every character.
     let font = fonts_res.get(target.font.as_bytes()).and_then(|f| doc.resolve(f).as_dict().cloned()).map(|d| Metrics::from_dict(doc, &d));
-    let reused = font.as_ref().and_then(|m| {
-        let own = own_codes::units(target.ops.iter().filter_map(|i| ops.get(*i)), m);
-        own_codes::write(&text, &own, m).map(|codes| codes.concat())
-    });
-    let mut substituted = None;
-    let mut replacement: Vec<Op> = Vec::new();
-    // ' and " also move to the next line; keep that.
-    match ops[first].op.as_slice() {
-        b"'" => replacement.push(Op::new("T*", vec![])),
-        b"\"" => {
-            replacement.push(Op::new("Tw", vec![ops[first].operands.first().cloned().unwrap_or(Object::Int(0))]));
-            replacement.push(Op::new("Tc", vec![ops[first].operands.get(1).cloned().unwrap_or(Object::Int(0))]));
-            replacement.push(Op::new("T*", vec![]));
+    let mut own = font.as_ref().map(|m| units_of(&target, &shown, &ops, m)).unwrap_or_default();
+    // A line may begin with a gap, which reads as a space: it says where the line begins, not what it says.
+    let mut wanted = text.as_str();
+    if own.first().is_some_and(Unit::is_gap) {
+        let gap = own.remove(0).gap;
+        if let Some(unit) = own.first_mut() {
+            unit.moved += gap;
         }
-        _ => {}
+        wanted = wanted.strip_prefix(' ').unwrap_or(wanted);
     }
-    match reused {
-        Some(bytes) => replacement.push(Op::new("Tj", vec![Object::String(PdfString::literal(bytes))])),
+    let lead = own.first().map_or(0.0, |unit| unit.moved);
+    let was =
+        font.as_ref().map_or_else(|| shown.iter().filter(|s| target.ops.contains(&s.op)).map(|s| s.advance).sum(), |m| text_advance(&own, m, size));
+    let written = match font.as_ref().map(|m| own_codes::write(wanted, &own, m, true).map(|pieces| (m, pieces))) {
+        Some(Ok((m, pieces))) => {
+            let look = own.first().map(|_| Look {
+                char_spacing: state.char_spacing,
+                word_spacing: state.word_spacing,
+                scale: state.scale,
+                rise: state.rise,
+                render_mode: shown.iter().find(|s| s.op == first).map_or(0, |s| s.state.render_mode),
+            });
+            look.map(|look| show_line(&pieces, &own, m, size, look, lead))
+        }
+        Some(Err(Unfit::Unsure(why))) => return Err(EditError::Invalid(why.into())),
+        Some(Err(Unfit::Font)) if own.iter().any(Unit::is_sign) => return Err(EditError::Invalid(SIGNS_LOST.into())),
+        _ => None,
+    };
+    let mut substituted = None;
+    // ' and " also move to the next line; keep that.
+    let mut replacement: Vec<Op> = line_move(&ops[first]);
+    let (advance, longer) = match written {
+        Some(written) => {
+            replacement.extend(written.ops);
+            // The line's place in the content stays its own, whatever is left of its text.
+            if wanted.trim().is_empty() {
+                replacement.push(Op::new("Tj", vec![Object::String(PdfString::literal(Vec::new()))]));
+            }
+            (written.advance, written.text_advance - was)
+        }
         None => {
-            if needs_type3(&text) {
-                let fallback = type3_font(doc, &mut fonts_res, &text, source_family(&target.base_font), target.bold)?;
-                let bytes = type3_encode(&fallback, &text)
+            if lead.abs() > 1e-6 {
+                replacement.push(Op::new("TJ", vec![Object::Array(vec![tj_number(lead)])]));
+            }
+            let width = if needs_type3(wanted) {
+                let fallback = type3_font(doc, &mut fonts_res, wanted, source_family(&target.base_font), target.bold)?;
+                let bytes = type3_encode(&fallback, wanted)
                     .ok_or_else(|| EditError::Invalid(format!("\"{text}\" can't be shown by the Japanese fallback")))?;
-                let size = font_size_before(&ops, first).unwrap_or(target.size);
+                let widths = |code: u8| fallback.codes.iter().find(|(_, known, _)| *known == code).map_or(0.0, |(_, _, width)| *width);
+                let width = bytes.iter().map(|code| spaced(widths(*code), *code == b' ')).sum::<f64>();
                 replacement.push(Op::new("Tf", vec![Object::name(&fallback.name), kition_pdf_content::num(size)]));
                 replacement.push(Op::new("Tj", vec![Object::String(PdfString::literal(bytes))]));
                 replacement.push(Op::new("Tf", vec![Object::name(&target.font), kition_pdf_content::num(size)]));
                 substituted = Some(format!("{} Type3", fallback.family));
+                width
             } else {
-                let win = kition_pdf_fonts::win_ansi(&text);
+                let win = kition_pdf_fonts::win_ansi(wanted);
                 // WinAnsi turns what it can't show into '?'; refuse rather than print the wrong thing.
                 let back: String = win.iter().map(|b| char::from_u32(u32::from(*b)).unwrap_or('?')).collect();
-                if text.chars().zip(back.chars()).any(|(a, b)| b == '?' && a != '?') {
+                if wanted.chars().zip(back.chars()).any(|(a, b)| b == '?' && a != '?') {
                     return Err(EditError::Invalid(format!("\"{text}\" has characters neither {} nor Helvetica can show", target.base_font)));
                 }
-                // The size in text space: the current Tf's size.
-                let size = font_size_before(&ops, first).unwrap_or(target.size);
                 let family = source_family(&target.base_font);
                 let base = family.base_font(target.bold, target.italic);
                 let substitute_name = format!("PCEd{}", base.replace('-', ""));
@@ -975,13 +1279,18 @@ pub fn replace_line(doc: &mut Document, page: usize, line: usize, text: &str) ->
                 f.set(b"BaseFont".to_vec(), Object::name(base));
                 f.set(b"Encoding".to_vec(), Object::name("WinAnsiEncoding"));
                 fonts_res.set(substitute_name.into_bytes(), Object::Dict(f));
-            }
+                wanted.chars().map(|c| spaced(kition_pdf_fonts::standard_width(base, c.encode_utf8(&mut [0; 4]), 1.0), c == ' ')).sum::<f64>()
+            };
+            (width + lead * size * state.scale, width - was)
         }
-    }
+    };
     // Rebuild: the line's first operator becomes the replacement, its others go. Copies of the
     // line drawn in the same area go too, so the replacement is all that shows.
-    let drops = coincident_ops(&lines, std::slice::from_ref(&target.rect));
-    let new_data = splice(&pieces, &ops, |i| if i == first { (std::mem::take(&mut replacement), false) } else { (Vec::new(), !drops.contains(&i)) });
+    let drops = coincident_ops(&lines, &[line]);
+    let mut settled = settled(&ops, &shown, &drops, &Rewritten { at: first, advance, placed: true, longer });
+    let new_data = splice(&pieces, &ops, |i| {
+        if i == first { (std::mem::take(&mut replacement), false) } else { (settled.remove(&i).unwrap_or_default(), !drops.contains(&i)) }
+    });
     let contents = rewritten_contents(doc, &streams, new_data)?;
     let page_ref = p.obj;
     if substituted.is_some() {
@@ -1001,25 +1310,37 @@ fn font_size_before(ops: &[Op], at: usize) -> Option<f64> {
     ops[..at].iter().rev().find(|o| o.is("Tf")).and_then(|o| o.num(1))
 }
 
-/// The operators of every line drawn in the same area as one of `rects`. Documents sometimes
-/// draw a line more than once (fake bold, an invisible text layer), and a surviving copy would
-/// show the old text under the replaced line. Copies overlap a member's rect by more than half of
-/// the smaller rect; neighbouring lines share no area.
-fn coincident_ops(lines: &[TextLine], rects: &[[f64; 4]]) -> std::collections::HashSet<usize> {
+/// The operators of the lines `of` (indexes into `lines`) and of every copy of one drawn in the same
+/// area. Documents sometimes draw a line more than once (fake bold, an invisible text layer), and a
+/// surviving copy would show the old text under the replaced line. A copy says the same, alone or in
+/// pieces that follow each other, and overlaps the line by more than half of the smaller box: a sign of
+/// another font drawn inside the line is none.
+fn coincident_ops(lines: &[TextLine], of: &[usize]) -> HashSet<usize> {
     let area = |r: [f64; 4]| ((r[2] - r[0]) * (r[3] - r[1])).max(0.0);
-    let mut drop = std::collections::HashSet::new();
-    for l in lines {
-        let covered = rects.iter().any(|m| {
-            let ix = (m[2].min(l.rect[2]) - m[0].max(l.rect[0])).max(0.0);
-            let iy = (m[3].min(l.rect[3]) - m[1].max(l.rect[1])).max(0.0);
-            let small = area(*m).min(area(l.rect));
+    let solid = |text: &str| text.chars().filter(|c| !c.is_whitespace()).collect::<String>();
+    let mut copies: HashSet<usize> = of.iter().copied().collect();
+    for m in of.iter().filter_map(|at| lines.get(*at)) {
+        let covers = |l: &TextLine| {
+            let ix = (m.rect[2].min(l.rect[2]) - m.rect[0].max(l.rect[0])).max(0.0);
+            let iy = (m.rect[3].min(l.rect[3]) - m.rect[1].max(l.rect[1])).max(0.0);
+            let small = area(m.rect).min(area(l.rect));
             small > 0.0 && ix * iy / small > 0.5
-        });
-        if covered {
-            drop.extend(l.ops.iter().copied());
+        };
+        let text = solid(&m.text);
+        let inside: Vec<usize> = lines.iter().enumerate().filter(|(at, l)| !of.contains(at) && covers(l)).map(|(at, _)| at).collect();
+        for (n, _) in inside.iter().enumerate() {
+            let mut rest = text.as_str();
+            for (taken, at) in inside.iter().skip(n).enumerate() {
+                let Some(left) = lines.get(*at).and_then(|l| rest.strip_prefix(solid(&l.text).as_str())) else { break };
+                rest = left;
+                if rest.is_empty() {
+                    copies.extend(inside.iter().skip(n).take(taken + 1));
+                    break;
+                }
+            }
         }
     }
-    drop
+    copies.iter().filter_map(|at| lines.get(*at)).flat_map(|l| l.ops.iter().copied()).collect()
 }
 
 /// The paragraphs on a page (0-based).
@@ -1101,23 +1422,31 @@ fn paragraph_separator(c: char) -> bool {
     c.is_whitespace() && c != '\u{3000}'
 }
 
-/// Greedy word wrapping to `width` with `advance` giving a string's width.
-fn wrap(text: &str, width: f64, advance: impl Fn(&str) -> f64) -> Vec<String> {
+/// Greedy wrapping to `width` of `text`, words parted by single spaces, with `advance` giving the width of
+/// a part of it: the part each line is.
+fn wrap_at(text: &[char], width: f64, advance: impl Fn(Range<usize>) -> f64) -> Vec<Range<usize>> {
     let mut out = Vec::new();
-    let mut line = String::new();
-    for word in text.split(paragraph_separator).filter(|word| !word.is_empty()) {
-        let candidate = if line.is_empty() { word.to_string() } else { format!("{line} {word}") };
-        if !line.is_empty() && advance(&candidate) > width {
-            out.push(std::mem::take(&mut line));
-            line = word.to_string();
-        } else {
-            line = candidate;
-        }
+    let mut line: Option<Range<usize>> = None;
+    let mut at = 0;
+    for word in text.split(|c| *c == ' ') {
+        let end = at + word.len();
+        line = match line {
+            Some(line) if advance(line.start..end) > width => {
+                out.push(line);
+                Some(at..end)
+            }
+            Some(line) => Some(line.start..end),
+            None => Some(at..end),
+        };
+        at = end + 1;
     }
-    if !line.is_empty() || out.is_empty() {
-        out.push(line);
-    }
+    out.extend(line);
     out
+}
+
+/// `text` as a paragraph's: its words parted by single spaces.
+fn words_of(text: &str) -> String {
+    text.split(paragraph_separator).filter(|word| !word.is_empty()).collect::<Vec<_>>().join(" ")
 }
 
 /// Replace paragraph `block` (an index into [`text_blocks`]) with `text`, rewrapped to the
@@ -1165,7 +1494,14 @@ pub fn rewrite_block(doc: &mut Document, page: usize, block: usize, text: Option
     let streams = content_streams(doc, &p.dict);
     let pieces = Pieces::join(&streams.iter().map(|(_, d)| d.as_slice()).collect::<Vec<_>>());
     let ops = pieces.parse().ops;
-    let text = text.unwrap_or(&b.text).split(paragraph_separator).filter(|word| !word.is_empty()).collect::<Vec<_>>().join(" ");
+    let shown = interpret(doc, &ops, &fonts_res, &mut HashMap::new(), &mut Carry::new(), None);
+    let was = words_of(&b.text);
+    let text = text.map_or_else(|| was.clone(), words_of);
+    let turned = !text.is_empty() && (right_to_left(&text) || right_to_left(&was));
+    if turned && text != was {
+        return Err(EditError::Invalid(RIGHT_TO_LEFT.into()));
+    }
+    let chars: Vec<char> = text.chars().collect();
     let o = &first.origin;
     let (font_name, old_size) = o.state.font.clone().ok_or_else(|| EditError::Invalid("the paragraph has no font".into()))?;
     let k = o.k.max(1e-6);
@@ -1181,37 +1517,36 @@ pub fn rewrite_block(doc: &mut Document, page: usize, block: usize, text: Option
     }
     let o_state = ts_state.clone();
     let metrics = fonts_res.get(font_name.as_bytes()).and_then(|f| doc.resolve(f).as_dict().cloned()).map(|d| Metrics::from_dict(doc, &d));
-    // The paragraph in its own font: the bytes of each character of `text`, and what each word (and a
-    // space) moves on by in text space.
-    let own = metrics.as_ref().filter(|_| style.family.is_none() && style.bold.is_none()).and_then(|m| {
-        let mut own = Vec::new();
-        for (n, line) in members.iter().enumerate() {
-            if n > 0 {
-                own_codes::drop_hyphen(&mut own);
-            }
-            own.extend(own_codes::units(line.ops.iter().filter_map(|i| ops.get(*i)), m));
+    let mut units: Vec<Unit> = Vec::new();
+    for line in &members {
+        let line = metrics.as_ref().map(|m| units_of(line, &shown, &ops, m)).unwrap_or_default();
+        if let Some(look) = units.last().map(|unit| unit.look).filter(|_| !own_codes::drop_hyphen(&mut units)) {
+            units.push(Unit::line_end(look));
         }
-        let codes = own_codes::write(&text, &own, m)?;
-        let moves = |bytes: &[Vec<u8>]| -> f64 {
-            let spacing = |(c, l): &(u32, usize)| o_state.char_spacing + if m.is_space(*c, *l) { o_state.word_spacing } else { 0.0 };
-            bytes.iter().flat_map(|bytes| m.codes(bytes)).map(|code| m.width(code.0) * size + spacing(&code)).sum()
-        };
-        let mut words: HashMap<String, f64> = HashMap::new();
-        let mut at = 0;
-        for word in text.split(' ') {
-            let end = at + word.chars().count();
-            words.entry(word.to_owned()).or_insert_with(|| moves(&codes[at..end]));
-            at = end + 1;
-        }
-        let space = text.chars().position(|c| c == ' ').map_or(0.0, |at| moves(&codes[at..=at]));
-        Some((codes, words, space))
-    });
+        units.extend(line);
+    }
+    // A paragraph's words are parted by one space, whatever the line had there.
+    for unit in units.iter_mut().filter(|unit| unit.is_blank() && unit.text.chars().all(paragraph_separator)) {
+        unit.text = " ".into();
+    }
+    // The paragraph in its own font: the codes of each character of `text`, and how far each stands from
+    // the one before it.
+    let own = match metrics.as_ref().filter(|_| style.family.is_none() && style.bold.is_none()) {
+        Some(m) => match own_codes::write(&text, &units, m, false) {
+            Ok(written) => Some(own_codes::by_character(&chars, &units, &written)),
+            Err(Unfit::Unsure(why)) => return Err(EditError::Invalid(why.into())),
+            Err(Unfit::Font) => None,
+        },
+        None => None,
+    };
+    if own.is_none() && !text.is_empty() && units.iter().any(Unit::is_sign) {
+        return Err(EditError::Invalid(SIGNS_LOST.into()));
+    }
     let reuse = own.is_some();
     // The chosen style also determines the real Japanese fallback outlines and advances.
     let (family, bold, italic) = style.family.unwrap_or((source_family(&b.base_font), b.bold, b.italic));
     let bold = style.bold.unwrap_or(bold);
     let type3 = if !reuse && needs_type3(&text) { Some(type3_font(doc, &mut fonts_res, &text, family, bold)?) } else { None };
-    let std_width = move |s: &str, size: f64| kition_pdf_fonts::standard_width(family.base_font(bold, italic), s, size);
     let [dx, dy] = style.offset.unwrap_or([0.0, 0.0]);
     if !(dx.is_finite() && dy.is_finite()) {
         return Err(EditError::Invalid("the paragraph can't be moved that far".into()));
@@ -1225,35 +1560,56 @@ pub fn rewrite_block(doc: &mut Document, page: usize, block: usize, text: Option
         None if members.len() == 1 => (b.rect[2] - b.rect[0]).max(size * k).max(p.crop(doc)[2] - 36.0 - (b.rect[0] + dx)),
         None => (b.rect[2] - b.rect[0]).max(size * k),
     };
-    let advance = |s: &str| -> f64 {
-        let t = match (&own, &type3) {
-            (Some((_, words, space)), _) => {
-                s.split(' ').map(|word| words.get(word).copied().unwrap_or(0.0)).sum::<f64>() + s.matches(' ').count() as f64 * space
+    // How far each character moves on in text space, by its own codes, and how far the first of them stands
+    // from the character before it. No word spacing: the lines are written with none, or with their own.
+    let base = family.base_font(bold, italic);
+    let look = Look { char_spacing: o_state.char_spacing, word_spacing: 0.0, scale: 1.0, rise: 0.0, render_mode: 0 };
+    let mut ends: Vec<(f64, f64)> = vec![(0.0, 0.0)];
+    for (at, c) in chars.iter().enumerate() {
+        let before = ends.last().map_or(0.0, |end| end.1);
+        let (moved, advance) = match (own.as_ref().and_then(|codes| codes.get(at)).zip(metrics.as_ref()), &type3) {
+            (Some((codes, m)), _) => {
+                let moved = codes.first().map_or(0.0, |code| code.0 * size);
+                (moved, codes.iter().map(|(moved, bytes)| moved * size + code_advance(m, bytes, size, &look)).sum::<f64>() - moved)
             }
-            (_, Some(fallback)) => {
-                fallback.codes.iter().map(|(ch, _, width)| s.chars().filter(|c| c == ch).count() as f64 * width * size).sum::<f64>()
-                    + s.chars().count() as f64 * o_state.char_spacing
+            (None, Some(fallback)) => {
+                (0.0, fallback.codes.iter().find(|(known, ..)| known == c).map_or(0.0, |(_, _, width)| width * size) + o_state.char_spacing)
             }
-            _ => std_width(s, size) + s.chars().count() as f64 * o_state.char_spacing,
+            (None, None) => (0.0, kition_pdf_fonts::standard_width(base, c.encode_utf8(&mut [0; 4]), size) + o_state.char_spacing),
         };
-        t * o_state.scale * k
+        ends.push((before + moved, before + moved + advance));
+    }
+    let advance = |line: Range<usize>| -> f64 {
+        // A line begins where its first character does.
+        let (from, to) = (ends.get(line.start + 1).map_or(0.0, |end| end.0), ends.get(line.end).map_or(0.0, |end| end.1));
+        if line.is_empty() { 0.0 } else { (to - from) * o_state.scale * k }
     };
-    let wrapped = wrap(&text, width + 0.5, advance);
+    let wrapped = wrap_at(&chars, width + 0.5, advance);
+    let line_text = |line: &Range<usize>| chars.get(line.clone()).unwrap_or_default().iter().collect::<String>();
+    if turned && !wrapped.iter().map(line_text).eq(members.iter().map(|line| words_of(&line.text))) {
+        return Err(EditError::Invalid(RIGHT_TO_LEFT.into()));
+    }
     let mut substituted = None;
     let new_font = !reuse;
-    let (show_font, encode): (String, Encoder) = if let Some((codes, ..)) = &own {
-        // The lines are the words of `text` in their order, each line after a space.
-        let codes = codes.clone();
-        (font_name.clone(), Box::new(move |at: usize, s: &str| codes.get(at..at + s.chars().count()).map(|codes| codes.concat())))
+    let in_line = |encode: fn(&str) -> Option<Vec<u8>>| -> Encoder {
+        let chars = chars.clone();
+        Box::new(move |line| Some(Op::new("Tj", vec![Object::String(PdfString::literal(encode(&chars.get(line)?.iter().collect::<String>())?))])))
+    };
+    let (show_font, encode): (String, Encoder) = if let Some(codes) = own {
+        (font_name.clone(), Box::new(move |line| Some(show_part(codes.get(line)?))))
     } else if let Some(fallback) = type3.clone() {
         let name = fallback.name.clone();
         let encoder = fallback.clone();
         substituted = Some(format!("{} Type3", fallback.family));
-        (name, Box::new(move |_: usize, s: &str| type3_encode(&encoder, s)))
+        let chars = chars.clone();
+        let show = move |line| {
+            let bytes = type3_encode(&encoder, &chars.get::<Range<usize>>(line)?.iter().collect::<String>())?;
+            Some(Op::new("Tj", vec![Object::String(PdfString::literal(bytes))]))
+        };
+        (name, Box::new(show))
     } else {
         let win = kition_pdf_fonts::win_ansi(&text);
         let back: String = win.iter().map(|c| char::from_u32(u32::from(*c)).unwrap_or('?')).collect();
-        let base = family.base_font(bold, italic);
         if text.chars().zip(back.chars()).any(|(a, c)| c == '?' && a != '?') {
             return Err(EditError::Invalid(format!("\"{text}\" has characters neither {} nor {base} can show", b.base_font)));
         }
@@ -1267,7 +1623,7 @@ pub fn rewrite_block(doc: &mut Document, page: usize, block: usize, text: Option
         if style.family.is_none() {
             substituted = Some(base.to_string());
         }
-        (name, Box::new(|_: usize, s: &str| Some(kition_pdf_fonts::win_ansi(s))))
+        (name, in_line(|line| Some(kition_pdf_fonts::win_ansi(line))))
     };
     // Line spacing in text space: the paragraph's own (scaled with the size), or 1.2 × the size.
     let lead = match style.line_spacing {
@@ -1299,8 +1655,8 @@ pub fn rewrite_block(doc: &mut Document, page: usize, block: usize, text: Option
     block_ops.extend(state.ops());
     block_ops.push(Op::new("Tm", o.tm.iter().map(|v| n(*v)).collect()));
     // Alignment: each line's offset from the left edge, in text space.
-    let offset = |line: &str| -> f64 {
-        let free = (width - advance(line)).max(0.0) / k;
+    let offset = |line: &Range<usize>| -> f64 {
+        let free = (width - advance(line.clone())).max(0.0) / k;
         match style.align {
             Some(crate::added::Align::Center) => free / 2.0,
             Some(crate::added::Align::Right) => free,
@@ -1311,7 +1667,6 @@ pub fn rewrite_block(doc: &mut Document, page: usize, block: usize, text: Option
     let single_byte = !reuse || metrics.as_ref().is_some_and(|m| !m.composite);
     let justify = style.align == Some(crate::added::Align::Justify) && single_byte;
     let mut x = 0.0;
-    let mut at = 0;
     let mut tw_set = 0.0;
     let mut underlines: Vec<(f64, f64, f64)> = Vec::new(); // (x0, x1, y) in text space
     for (i, line) in wrapped.iter().enumerate() {
@@ -1320,17 +1675,15 @@ pub fn rewrite_block(doc: &mut Document, page: usize, block: usize, text: Option
             block_ops.push(Op::new("Td", vec![n(dx - x), n(if i > 0 { -lead } else { 0.0 })]));
         }
         x = dx;
-        let spaces = line.matches(' ').count();
-        let tw =
-            if justify && i + 1 < wrapped.len() && spaces > 0 { (width - advance(line)).max(0.0) / k / o_state.scale / spaces as f64 } else { 0.0 };
+        let wide = advance(line.clone());
+        let spaces = chars.get(line.clone()).unwrap_or_default().iter().filter(|c| **c == ' ').count();
+        let tw = if justify && i + 1 < wrapped.len() && spaces > 0 { (width - wide).max(0.0) / k / o_state.scale / spaces as f64 } else { 0.0 };
         if tw != tw_set {
             block_ops.push(Op::new("Tw", vec![n(tw)]));
             tw_set = tw;
         }
-        let bytes = encode(at, line).ok_or_else(|| EditError::Invalid(format!("\"{line}\" can't be shown")))?;
-        block_ops.push(Op::new("Tj", vec![Object::String(PdfString::literal(bytes))]));
-        at += line.chars().count() + 1;
-        let w = (advance(line) + tw * spaces as f64 * o_state.scale * k) / k;
+        block_ops.push(encode(line.clone()).ok_or_else(|| EditError::Invalid(format!("\"{}\" can't be shown", line_text(line))))?);
+        let w = (wide + tw * spaces as f64 * o_state.scale * k) / k;
         underlines.push((dx, dx + w, -(i as f64) * lead - size * 0.12));
     }
     block_ops.push(Op::new("ET", vec![]));
@@ -1362,9 +1715,7 @@ pub fn rewrite_block(doc: &mut Document, page: usize, block: usize, text: Option
     block_ops.push(Op::new("Q", vec![]));
     // The paragraph's operators go, and so does anything drawn in the same area (a fake-bold
     // second copy, an invisible text layer): the new text is all that may show.
-    let member_rects: Vec<[f64; 4]> = members.iter().map(|l| l.rect).collect();
-    let mut drop = coincident_ops(&lines, &member_rects);
-    drop.extend(members.iter().flat_map(|l| l.ops.iter().copied()));
+    let drop = coincident_ops(&lines, &b.lines);
     // Text shown earlier in the same text object stays first: the paragraph then goes where it
     // was, between two halves of the text object, so it keeps its place in reading order.
     let start = first.ops.first().copied().unwrap_or(o.bt_op);
@@ -1383,8 +1734,18 @@ pub fn rewrite_block(doc: &mut Document, page: usize, block: usize, text: Option
         block_ops.push(Op::new("Tm", o.tlm.iter().map(|v| n(*v)).collect()));
     }
     let at = if split { start } else { o.bt_op };
+    // The text object goes on from where the line of the paragraph's first operator begins, not from where
+    // that operator did. What follows the paragraph stays where it was.
+    let back = in_text_space(o.tm, [o.tlm[4] - o.tm[4], o.tlm[5] - o.tm[5]]).0;
+    let rewritten = if split {
+        Rewritten { at: start, advance: back, placed: true, longer: 0.0 }
+    } else {
+        Rewritten { at: usize::MAX, advance: 0.0, placed: false, longer: 0.0 }
+    };
+    let mut settled = settled(&ops, &shown, &drop, &rewritten);
     let new_data = splice(&pieces, &ops, |i| {
-        let insert = if i == at { std::mem::take(&mut block_ops) } else { Vec::new() };
+        let mut insert = if i == at { std::mem::take(&mut block_ops) } else { Vec::new() };
+        insert.extend(settled.remove(&i).unwrap_or_default());
         (insert, !drop.contains(&i))
     });
     let contents = rewritten_contents(doc, &streams, new_data)?;
@@ -1574,6 +1935,11 @@ mod tests {
 
     #[test]
     fn paragraph_wrapping_keeps_ideographic_spaces() {
+        let wrap = |text: &str, width: f64, advance: fn(&str) -> f64| -> Vec<String> {
+            let text: Vec<char> = words_of(text).chars().collect();
+            let part = |range: Range<usize>| text[range].iter().collect::<String>();
+            wrap_at(&text, width, |range| advance(&part(range))).into_iter().map(part).collect()
+        };
         let width = |s: &str| s.chars().count() as f64;
         assert_eq!(wrap("A　　B C", 4.0, width), ["A　　B", "C"]);
         assert_eq!(wrap("A\u{a0}B C", 3.0, width), ["A B", "C"]);

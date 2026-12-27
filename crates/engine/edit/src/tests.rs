@@ -2054,17 +2054,24 @@ fn group_move_budget_refusals_keep_the_original_page_selectable() {
 /// A page of text in a font with two codes for a bullet (1 and 2), one for "fi" (43) and one whose
 /// meaning the file does not say (3).
 fn signs_page(content: &str) -> Document {
-    let map = "1 begincodespacerange <00> <FF> endcodespacerange 1 beginbfchar <43> <00660069> endbfchar";
+    own_font_page(content, "1 /bullet 2 /bullet 65 /A /B", "<43> <00660069>", &[500; 67])
+}
+
+/// A page of text in a font with these `differences` from the standard encoding, a map from its codes to
+/// the characters they stand for, and the widths of its codes from 1 on.
+fn own_font_page(content: &str, differences: &str, map: &str, widths: &[u32]) -> Document {
+    let map = format!("1 begincodespacerange <00> <FF> endcodespacerange {} beginbfchar {map} endbfchar", map.split_whitespace().count() / 2);
     build(&[
         "<< /Type /Catalog /Pages 2 0 R >>",
         "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
         "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 600 800] /Resources << /Font << /F1 5 0 R >> >> /Contents 4 0 R >>",
         &stream("", content),
         &format!(
-            "<< /Type /Font /Subtype /Type1 /BaseFont /ABCDEF+Signs /FirstChar 1 /LastChar 67 /Widths [{}] /ToUnicode 6 0 R /Encoding << /Type /Encoding /Differences [1 /bullet 2 /bullet 65 /A /B] >> >>",
-            "500 ".repeat(67)
+            "<< /Type /Font /Subtype /Type1 /BaseFont /ABCDEF+Signs /FirstChar 1 /LastChar {} /Widths [{}] /ToUnicode 6 0 R /Encoding << /Type /Encoding /Differences [{differences}] >> >>",
+            widths.len(),
+            widths.iter().map(|width| format!("{width} ")).collect::<String>()
         ),
-        &stream("", map),
+        &stream("", &map),
     ])
 }
 
@@ -2115,4 +2122,129 @@ fn a_paragraph_keeps_its_own_codes_over_its_lines() {
     let mut doc = signs_page("BT /F1 10 Tf 20 100 Td <4143204202> Tj 0 -12 Td <4203014143> Tj ET");
     text::rewrite_block(&mut doc, 0, 0, None, &text::BlockStyle { width: Some(400.0), ..Default::default() }).unwrap();
     assert_eq!(shown(&doc), [b"AC B\x02 B\x03\x01AC".to_vec()]);
+}
+
+/// A letter pair the font shows with one sign is parted where the change parts it, and a sign without a meaning
+/// stays though the letters on both its sides are changed.
+#[test]
+fn split_ligature_and_replace_neighbours() {
+    let page = |content: &str| own_font_page(content, "1 /bullet 2 /bullet 65 /A /B 102 /f 105 /i", "<43> <00660069>", &[500; 105]);
+    let edits: [fn(&mut Document, &str) -> Result<text::LineEdit, EditError>; 2] =
+        [|doc, text| text::replace_line(doc, 0, 0, text), |doc, text| text::replace_block(doc, 0, 0, text)];
+    for edit in edits {
+        for (content, was, text, codes) in [
+            ("<43>", "fi", "f i", b"f i".to_vec()),
+            ("<414342>", "AfiB", "Af iB", b"Af iB".to_vec()),
+            ("<414342>", "AfiB", "BfiB", b"BCB".to_vec()),
+            ("<410341>", "AA", "BB", b"B\x03B".to_vec()),
+            ("<410341>", "AA", "ABA", b"A\x03BA".to_vec()),
+        ] {
+            let mut doc = page(&format!("BT /F1 10 Tf 20 100 Td {content} Tj ET"));
+            assert_eq!(text::text_lines(&doc, 0).unwrap()[0].text, was);
+            assert_eq!(edit(&mut doc, text).unwrap().substituted, None, "{was} to {text}");
+            assert_eq!(shown(&doc), [codes], "{was} to {text}");
+        }
+        // Which of two bullets that look different went is not said.
+        let mut doc = page("BT /F1 10 Tf 20 100 Td <41010242> Tj ET");
+        let before = page_content_bytes(&doc, 0);
+        assert!(matches!(edit(&mut doc, "A\u{2022}B"), Err(EditError::Invalid(_))));
+        assert_eq!(page_content_bytes(&doc, 0), before);
+        // Of two that are one sign it does not matter.
+        let mut doc = page("BT /F1 10 Tf 20 100 Td <41010142> Tj ET");
+        edit(&mut doc, "A\u{2022}B").unwrap();
+        assert_eq!(shown(&doc), [b"A\x01B".to_vec()]);
+    }
+}
+
+/// However long a line is, what stays between two changes keeps its codes, and each is as wide as it is.
+#[test]
+fn long_line_preserves_aliases() {
+    let mut widths = [500; 67];
+    widths[1] = 1000;
+    let page = |content: &str| own_font_page(content, "1 /bullet 2 /bullet 65 /A /B", "<43> <00660069>", &widths);
+    let inside: Vec<u8> = (0..1100).map(|n| if n % 2 == 0 { 1 } else { 2 }).collect();
+    let hex: String = inside.iter().map(|code| format!("{code:02x}")).collect();
+    let bullets = "\u{2022}".repeat(1100);
+    let content = format!("BT /F1 10 Tf 20 100 Td <41{hex}42> Tj ET");
+    let codes = [b"B".as_slice(), &inside, b"A"].concat();
+    let mut line = page(&content);
+    let width = |doc: &Document| text::text_lines(doc, 0).unwrap()[0].rect[2];
+    let before = width(&line);
+    assert_eq!(text::replace_line(&mut line, 0, 0, &format!("B{bullets}A")).unwrap().substituted, None);
+    assert_eq!(shown(&line), [codes.clone()]);
+    assert!((width(&line) - before).abs() < 1e-6);
+    let mut block = page(&content);
+    assert_eq!(text::replace_block(&mut block, 0, 0, &format!("B{bullets}A")).unwrap().substituted, None);
+    assert_eq!(shown(&block), [codes]);
+    // Two words that read alike: the second is twice as wide, and has no room beside the first.
+    let mut words = page("BT /F1 10 Tf 20 100 Td <4120010120020220> Tj ET");
+    text::rewrite_block(&mut words, 0, 0, None, &text::BlockStyle { width: Some(40.0), ..Default::default() }).unwrap();
+    assert_eq!(shown(&words), [b"A \x01\x01".to_vec(), b"\x02\x02".to_vec()]);
+}
+
+/// Text in another font that stands in a line or after it is neither part of the line nor a copy of it, and
+/// stays where it is.
+#[test]
+fn mixed_fonts_keep_symbols_and_positions() {
+    let others = |doc: &Document| -> Vec<(String, [f64; 4])> {
+        text::text_lines(doc, 0).unwrap().into_iter().filter(|l| l.font == "F2").map(|l| (l.text, l.rect)).collect()
+    };
+    let same = |doc: &Document, before: &[(String, [f64; 4])], what: &str| {
+        let after = others(doc);
+        assert_eq!(after.len(), before.len(), "{what}: {after:?}");
+        for ((was, at), (is, now)) in before.iter().zip(&after) {
+            assert_eq!(was, is, "{what}");
+            assert!(at.iter().zip(now).all(|(a, b)| (a - b).abs() < 0.01), "{what}: {is} was at {at:?} and is at {now:?}");
+        }
+    };
+    for (what, content, line, text, others_there) in [
+        ("kerned, then another font", "BT /F1 10 Tf 20 100 Td [(A) 120 (B)] TJ /F2 10 Tf (a) Tj ET BT /F2 10 Tf 22 100 Td (b) Tj ET", 0, "BB", 2),
+        ("in the middle of a text object", "BT /F2 10 Tf 20 100 Td (a) Tj /F1 10 Tf [(A) 120 (B)] TJ /F2 10 Tf (b) Tj ET", 1, "BA", 2),
+        ("lines that move down by themselves", "BT /F1 10 Tf 12 TL 20 100 Td (AB) ' /F2 10 Tf (a) ' ET", 0, "BA", 1),
+        ("a line that sets its spacing", "BT /F1 10 Tf 12 TL 20 100 Td 0 2 (AB) \" /F2 10 Tf (ab) ' ET", 0, "BA", 1),
+    ] {
+        let before = others(&text_page(content));
+        assert_eq!(before.len(), others_there, "{what}");
+        let mut doc = text_page(content);
+        text::replace_line(&mut doc, 0, line, text).unwrap();
+        same(&doc, &before, what);
+        assert!(text::text_lines(&doc, 0).unwrap().iter().any(|l| l.text == text), "{what}");
+        let mut doc = text_page(content);
+        text::replace_block(&mut doc, 0, line, text).unwrap();
+        same(&doc, &before, what);
+        assert!(text::text_blocks(&doc, 0).unwrap().iter().any(|b| b.text == text), "{what}");
+    }
+    // What stays of the line keeps the distances the file gives its letters.
+    let mut doc = text_page("BT /F1 10 Tf 20 100 Td [(A) 120 (V) -300 (AB)] TJ ET");
+    assert_eq!(text::text_lines(&doc, 0).unwrap()[0].text, "AV AB");
+    text::replace_line(&mut doc, 0, 0, "AV AC").unwrap();
+    let ops = kition_pdf_content::parse(&page_content_bytes(&doc, 0)).ops;
+    let numbers = ops.iter().find(|op| op.is("TJ")).and_then(|op| op.operands.first()).and_then(Object::as_array).unwrap();
+    assert_eq!(numbers.iter().filter_map(Object::as_f64).collect::<Vec<_>>(), [120.0, -300.0]);
+    assert_eq!(text::text_lines(&doc, 0).unwrap()[0].text, "AV AC");
+}
+
+/// Text written from right to left is in the page in the order it is seen, and is read in the other. An edit in
+/// place says so and changes nothing; its size and colour can be changed.
+#[test]
+fn rtl_edit_round_trip() {
+    let page = || own_font_page("BT /F1 10 Tf 20 100 Td <0102> Tj ET", "1 /aleph 2 /bet", "<01> <05D0> <02> <05D1>", &[500; 67]);
+    let before = page_content_bytes(&page(), 0);
+    for text in ["\u{5D0}\u{5D1}\u{5D0}", "\u{5D1}\u{5D0}", "AB"] {
+        let mut doc = page();
+        for done in [text::replace_line(&mut doc, 0, 0, text), text::replace_block(&mut doc, 0, 0, text)] {
+            let Err(EditError::Invalid(why)) = done else { panic!("{text} was written") };
+            assert!(why.contains("right to left"), "{why}");
+        }
+        assert_eq!(page_content_bytes(&doc, 0), before);
+    }
+    // Into a line that has none it can't be written either.
+    assert!(text::replace_line(&mut signs_page("BT /F1 10 Tf 20 100 Td <41> Tj ET"), 0, 0, "\u{5D0}").is_err());
+    let mut style = page();
+    text::rewrite_block(&mut style, 0, 0, None, &text::BlockStyle { size: Some(8.0), ..Default::default() }).unwrap();
+    assert_eq!(shown(&style), [vec![1, 2]]);
+    // It can be taken away.
+    let mut gone = page();
+    text::replace_line(&mut gone, 0, 0, "").unwrap();
+    assert!(text::text_lines(&reopen(&gone), 0).unwrap().iter().all(|l| l.text.is_empty()));
 }

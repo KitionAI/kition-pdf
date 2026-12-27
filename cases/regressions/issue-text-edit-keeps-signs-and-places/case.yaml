@@ -1,0 +1,26 @@
+format: 1
+id: regressions/issue-text-edit-keeps-signs-and-places
+feature: pdf.text
+intent: >-
+  An edit of a line or a paragraph keeps the codes and the distances of what it leaves alone,
+  however long the line is, and the place and the text in another font that stands in it or after
+  it. A letter pair shown with one sign is parted where the change parts it. A change that does not
+  say which of two like signs it means, that the font of a sign without a meaning can't show, or of
+  text written from right to left is refused, and nothing changes.
+layer: gate
+dimension: [data-safety, function]
+source:
+  kind: synthetic
+  from: >-
+    ISO 32000-2 9.4.3 and 9.10
+  license: owned
+input: []
+steps:
+  - cargo-test: { package: kition-pdf-edit, filter: split_ligature_and_replace_neighbours }
+  - cargo-test: { package: kition-pdf-edit, filter: long_line_preserves_aliases }
+  - cargo-test: { package: kition-pdf-edit, filter: mixed_fonts_keep_symbols_and_positions }
+  - cargo-test: { package: kition-pdf-edit, filter: rtl_edit_round_trip }
+  - cargo-test: { package: kition-pdf-edit, filter: what_an_edit_leaves_alone_keeps_its_own_codes }
+expected:
+  - { actual: "out:steps", compare: exit, value: 0 }
+since: "2026-12-27"
