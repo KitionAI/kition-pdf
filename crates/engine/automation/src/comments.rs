@@ -8,7 +8,6 @@
 //! y down. It is converted to PDF user space (crop box, `/Rotate`) here.
 
 use kition_pdf_engine::kdm_model::kition_kit::comments::{Caller, Role, is_own};
-use kition_pdf_engine::kdm_model::kition_kit::kdm::OriginKind;
 use kition_pdf_engine::{
     CommentMention, DeviceColor, Edit, LineEnding, Markup, NOTE_SIZE, NewAnnotation, NoteIcon, ReviewState, Rgb, Shape, StampGroup, StampKind, Style,
     SummarySort, mention_problem, moved_mentions,
@@ -18,8 +17,7 @@ use serde_json::{Value, json};
 
 use crate::{Args, Automation, Content, DEFAULT_DPI, MAX_DPI, Result, ToolError, encode_png, failed};
 
-/// The author's identity a comment-writing tool writes beside their name: `author`, when `name`
-/// (the display name) is given too and differs from it; else none (CM-C5).
+/// Keep the local person's ID separately when it differs from their display name.
 pub(crate) fn author_identity(a: &Args) -> Option<String> {
     let name = a.opt_str("name").ok().flatten()?;
     let author = a.opt_str("author").ok().flatten()?;
@@ -1238,34 +1236,15 @@ fn resolves(state: ReviewState) -> bool {
 }
 
 impl Automation {
-    /// The identity an agent's comment is written with, beside the name it carries if any
-    /// ([`Self::author_of`]): the principal its origin writes as (an agent of the person,
-    /// `agent:<p>`). By it alone an agent's own comments are known (KitCommon CM-C12). `None` for
-    /// any other caller.
-    pub(crate) fn agent_author(&self) -> Option<String> {
-        let origin = self.session.origin();
-        if origin.kind != OriginKind::Agent {
-            return None;
-        }
-        Some(kition_pdf_engine::kdm_model::kition_kit::comments::author_of(&origin)).filter(|author| !author.is_empty())
-    }
-
-    /// The author a comment-writing tool writes (`/T`): `name` (the author's display name) when
-    /// given, else `author`. A call that names no one writes no name (the kit has none of its own,
-    /// CM-C5). An agent's writes the agent's own, whatever it gives ([`Self::written_as`]).
+    /// The display name to write in the PDF's `/T` entry.
     pub(crate) fn author_of(&self, a: &Args) -> Result<String> {
         Ok(self.written_as(a.opt_str("name")?.or(a.opt_str("author")?)))
     }
 
-    /// The name an annotation is written under when the call gives `given`: that, but for an agent its own (its
-    /// origin's label), or on a step the editor runs for the person (an `ai/run` origin, which names no agent) the
-    /// person's (`setCommentName`): the rule of `kition_kit::comments::Caller::serving`.
+    /// Only the local person can supply a display name. A host's identity stays outside the PDF.
     fn written_as(&self, given: Option<&str>) -> String {
-        let origin = self.session.origin();
-        if origin.kind != OriginKind::Agent {
-            return given.unwrap_or_default().to_owned();
-        }
-        Caller::serving(&origin, Role::Edit, self.comment_name.as_deref()).name.unwrap_or_default()
+        let caller = Caller::serving(&self.session.origin(), Role::Edit, self.comment_name.as_deref());
+        if caller.person { given.unwrap_or_default().to_owned() } else { caller.name.unwrap_or_default() }
     }
 
     /// Refuses a command that writes an annotation ([`AUTHORED`]) as somebody who is not its caller, and the

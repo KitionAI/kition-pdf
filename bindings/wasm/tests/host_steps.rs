@@ -86,6 +86,35 @@ fn turn_mine(doc: &mut PdfDocument, number: usize) {
     turn(doc, number, &Origin::person("person:local"));
 }
 
+#[test]
+fn a_hosts_thread_survives_undo_and_redo_of_a_turn_on_the_same_page() {
+    let mut doc = pdf();
+    let host = Origin::new(kition_kit::kdm::OriginKind::System, "service:review").with_label("review");
+    turn_mine(&mut doc, 1);
+    doc.execute_as("comment.add", json!({ "page": 1, "kind": "note", "at": [72, 60], "body": "Please sign" }), &host).unwrap();
+    let thread = doc.execute("comment.list", json!({})).unwrap()["threads"][0]["id"].clone();
+    doc.execute_as("comment.reply", json!({ "id": thread, "body": "Signed.", "author": host.principal }), &host).unwrap();
+
+    undo(&mut doc, "edit.undo", "person").unwrap();
+    assert_eq!(turned(&doc), [false, false, false]);
+    assert!(!doc.can_undo() && doc.can_redo());
+    let saved = doc.save(None).unwrap();
+    doc.mark_saved();
+    let mut reopened = PdfDocument::open("saved.pdf", &saved).unwrap();
+    assert_eq!(turned(&reopened), [false, false, false]);
+    let listed = reopened.execute("comment.list", json!({})).unwrap();
+    assert_eq!(listed["threads"][0]["comments"][1]["body"], "Signed.");
+    assert!(!String::from_utf8_lossy(&saved).contains("service:review"));
+
+    undo(&mut doc, "edit.redo", "person").unwrap();
+    assert_eq!(turned(&doc), [true, false, false]);
+    let listed = doc.execute("comment.list", json!({})).unwrap();
+    let comments = listed["threads"][0]["comments"].as_array().unwrap();
+    assert_eq!(comments.len(), 2);
+    assert!(comments.iter().all(|comment| comment["author"] == host.principal));
+    assert_eq!(doc.kdm_resets(), 0);
+}
+
 // regressions/issue-host-change-in-person-undo
 #[test]
 fn a_hosts_change_is_in_no_undo_history() {

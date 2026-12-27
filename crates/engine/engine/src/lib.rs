@@ -2815,9 +2815,7 @@ impl Session {
         Ok(id)
     }
 
-    /// Who the comments the next edits of document `id` write are by: the host's identity of the
-    /// person (KitCommon CM-C5), written into each new comment beside its author's name
-    /// (`kition_pdf_annot::AUTHOR_ID_KEY`); `None` writes the name alone.
+    /// Set the local person's ID for new comments. Hosts and agents use their own IDs.
     pub fn set_comment_author(&mut self, id: DocId, author: Option<String>) -> Result<(), EditError> {
         self.doc_mut(id)?.comment_author = author;
         Ok(())
@@ -2850,14 +2848,18 @@ impl Session {
         doc.renderer = RenderPool::new(doc.display.clone(), render_threads(), doc.config.clone());
     }
 
-    /// Apply an edit. On success the previous state is undoable and the view data is refreshed.
+    /// Apply an edit and refresh the view. Only edits with an undo scope add a step.
     pub fn apply(&mut self, id: DocId, edit: Edit) -> Result<(), EditError> {
         let moment = self.moment();
         let origin = self.origin();
         // `None`: a host's change is a step of nobody's (KitModel M12a).
         let history = UndoScope::of(origin.kind);
+        let author = self.origin.as_ref().and_then(|origin| {
+            let caller = kition_kit::comments::Caller::serving(origin, kition_kit::comments::Role::Edit, None);
+            (!caller.person).then_some(caller.principal)
+        });
         let doc = self.doc_mut(id)?;
-        let (prepared, undrawn) = kition_pdf_fonts::undrawn::during(|| Self::prepare_edit(doc, &edit, moment));
+        let (prepared, undrawn) = kition_pdf_fonts::undrawn::during(|| Self::prepare_edit(doc, &edit, moment, author));
         let Some(PreparedEdit { cos: next, keys, scope, xfa_notes }) = prepared? else {
             return Ok(());
         };
@@ -2867,26 +2869,12 @@ impl Session {
         // The edit's time is the state's from now on: what a save stamps as `/ModDate`.
         let previous_edited = std::mem::replace(&mut editor.edited, moment.now);
         let previous_state = std::mem::replace(&mut editor.state, fresh_state());
-        let owner = history.unwrap_or(UndoScope::Person);
-        editor.undo.push((edit.label(), previous, previous_keys, scope, owner, previous_edited, previous_state, editor.state));
-        if let Some(history) = history {
-            editor.trim_undo();
-            // A new step clears its own history's redo steps, never the other scope's.
-            let keep: Vec<bool> = editor.redo.iter().map(|u| u.4 != history).collect();
-            editor.redo.retain(|u| u.4 != history);
-            doc.link.keep_redo(&keep);
-        }
         Self::adopt_keys(doc);
         let refreshed = guard(|| Self::refresh_scoped(doc, scope)).unwrap_or_else(|m| Err(EditError::Reopen(m)));
         if let Err(e) = refreshed {
             // Roll back: the edit produced something we cannot display.
-            if let Some(ed) = doc.editor.as_mut()
-                && let Some((_, prev, keys, _, _, edited, state, _)) = ed.undo.pop()
-            {
-                ed.cos = prev;
-                ed.keys = keys;
-                ed.edited = edited;
-                ed.state = state;
+            if let Some(ed) = doc.editor.as_mut() {
+                (ed.cos, ed.keys, ed.edited, ed.state) = (previous, previous_keys, previous_edited, previous_state);
             }
             Self::adopt_keys(doc);
             let _ = guard(|| Self::refresh(doc));
@@ -2901,16 +2889,24 @@ impl Session {
         // The edit stands: it is one transaction of the KDM state.
         let password = doc.strongest_password();
         doc.start_kdm(password.as_deref());
-        if let Some(editor) = doc.editor.as_ref() {
+        if let Some(editor) = doc.editor.as_mut() {
             let annotation_text = match &edit {
                 Edit::SetAnnotationContents { .. } => true,
                 Edit::Batch { edits, .. } => edits.iter().all(|edit| matches!(edit, Edit::SetAnnotationContents { .. })),
                 _ => false,
             };
             let steps = doc.link.record_edit(&origin, &editor.cos, password.as_deref(), annotation_text);
-            match history {
-                Some(_) => doc.link.pushed(steps, editor.undo.len()),
-                None => doc.keep_nobodys_change(),
+            if let Some(history) = history {
+                editor.undo.push((edit.label(), previous, previous_keys, scope, history, previous_edited, previous_state, editor.state));
+                editor.trim_undo();
+                // A new step clears only its own history's redo steps.
+                let keep: Vec<bool> = editor.redo.iter().map(|u| u.4 != history).collect();
+                editor.redo.retain(|u| u.4 != history);
+                doc.link.keep_redo(&keep);
+                doc.link.pushed(steps, editor.undo.len());
+            } else {
+                let rewritten = !kdm_model::same_bytes(previous.bytes(), editor.cos.bytes());
+                doc.host_changed(rewritten);
             }
         }
         doc.dirty = true;
@@ -2925,11 +2921,11 @@ impl Session {
     }
 
     /// Prepare without changing history, view state or the live KDM state.
-    fn prepare_edit(doc: &Document, edit: &Edit, moment: Moment) -> Result<Option<PreparedEdit>, EditError> {
+    fn prepare_edit(doc: &Document, edit: &Edit, moment: Moment, author: Option<String>) -> Result<Option<PreparedEdit>, EditError> {
         let is_xfa = doc.info.xfa.is_some();
         let mut cx = EditCtx::new(moment.now, moment.ids, doc.generation ^ (doc.id.0 << 48));
         cx.today = moment.today;
-        cx.author_id = doc.comment_author.clone();
+        cx.author_id = author.or_else(|| doc.comment_author.clone());
         let reason = doc.read_only_reason.clone().unwrap_or_default();
         let signed = doc.is_signed();
         let editor = doc.editor.as_ref().ok_or(EditError::ReadOnly(reason))?;
@@ -3365,6 +3361,10 @@ impl Session {
     fn one_step(doc: &mut Document, start: &StepStart, label: Option<&str>) {
         let Some(editor) = doc.editor.as_mut() else { return };
         editor.open_steps = editor.open_steps.saturating_sub(1);
+        if start.before.is_some() {
+            // A host's batch has no steps to join.
+            return;
+        }
         // The run's steps: from the one that holds the state it started from to the top.
         let Some(first) = editor.undo.iter().rposition(|step| step.6 == start.state) else { return };
         let made = editor.undo.len() - first;

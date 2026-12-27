@@ -1,14 +1,9 @@
 //! [`PdfSession`]: one PDF's KDM state, its [`PdfModel`] view and its blobs, for the engine's
 //! command bridge.
 //!
-//! It is `kition_kit::session::KitSession<PdfModel>`'s flow (transactions, per-actor undo, the
-//! change exchange, the post-merge repair through [`KitModel::validate`], the view reloaded
-//! through [`KitModel::apply`]) on concrete parts, as Kition Photo's `PhotoSession` and Kition
-//! Slide's `SlideSession` do: the engine must enumerate, ship and garbage-collect the blobs (the
-//! base PDF and stream data), which `KitSession`'s boxed blob store does not allow. Edits are
-//! diff-bridged: the engine changes its own COS document, and [`PdfSession::record`] writes
-//! what changed as one transaction ([`write_changes`]), then adopts it as the view. Everything
-//! here is `Send`.
+//! The engine keeps its own blob store so it can send and reclaim PDF data.
+//! [`PdfSession::record`] writes an edit as one transaction and adopts the edited PDF.
+//! After a merge, the session removes entries from the old file and reloads the view.
 
 use std::collections::{BTreeSet, HashMap};
 use std::sync::Arc;
@@ -18,7 +13,8 @@ use kition_kit::session::{BlobSource, Damage, KitModel, MemoryBlobs};
 use kition_pdf_cos::Document;
 
 use crate::blob_gc::{BlobIndex, Moved, StepBase};
-use crate::read::{Bases, read_document, stale_entries};
+use crate::read::{Bases, read_document};
+use crate::validate::drop_stale;
 use crate::write::{Written, base_max, rebase, write_changes, write_document};
 use crate::{Ids, PdfModel, Result, kit_err, same_bytes};
 
@@ -147,11 +143,7 @@ impl PdfSession {
         &self.last
     }
 
-    /// How many overlay entries the repair dropped because they were written against another base
-    /// than the KDM state's. An undo (or redo) of a full rewrite under later edits, which would bring
-    /// such entries, is refused ([`PdfSession::stays`]), and so is a draft whose entries
-    /// would be of another base ([`PdfSession::merged_state`]); changes apply in one order (a peer's
-    /// arrive with its own repair). The editor shows it.
+    /// How many entries this session dropped because they belong to another version of the file.
     pub fn dropped(&self) -> u64 {
         self.dropped
     }
@@ -427,14 +419,27 @@ impl PdfSession {
     pub fn import_changes(&mut self, bytes: &[u8]) -> Result<Damage> {
         if let Some(request) = kition_kit::kdm::live_port::LiveRequest::from_import(bytes) {
             let starting = matches!(&request, kition_kit::kdm::live_port::LiveRequest::Start(_));
-            let changed = request.apply(&mut self.kdm_state, repair).map_err(kit_err)?;
+            // A batch can replay several local edits. Count their repairs only if the whole batch succeeds.
+            let mut dropped = 0u64;
+            let changed = request
+                .apply(&mut self.kdm_state, |tx, changed| {
+                    dropped = dropped.saturating_add(drop_stale(tx, changed)?);
+                    Ok(())
+                })
+                .map_err(kit_err)?;
+            self.dropped = self.dropped.saturating_add(dropped);
             self.live |= starting;
             self.kdm_state.take_changed();
             let moved = self.index.update(&self.kdm_state, &changed);
             self.log_added(moved.added);
             self.index.imported();
             self.index.collect_garbage(&mut self.blobs);
-            return self.refresh(&changed);
+            let damage = self.refresh(&changed)?;
+            if dropped > 0 {
+                // Remove the dropped edits from the page and comment lists sent with our pending changes.
+                self.sync_projection(&mut None)?;
+            }
+            return Ok(damage);
         }
         self.kdm_state.import_changes(bytes).map_err(kit_err)?;
         let (damage, moved, _) = self.settle(None);
@@ -544,10 +549,14 @@ impl PdfSession {
             kition_kit::session::write_state(tx, &schema, &now, &then).map_err(crate::kdm_err)?;
             // The repair reads only the root (its epoch and overlay): asked about it, it finds
             // whatever the restore wrote there.
-            repair(tx, &BTreeSet::from([crate::root_id()]))
+            drop_stale(tx, &BTreeSet::from([crate::root_id()]))
         });
         let changed = match result {
-            Ok(((), changed)) => changed,
+            Ok((dropped, true)) => {
+                self.dropped = self.dropped.saturating_add(dropped);
+                true
+            }
+            Ok((_, false)) => false,
             Err(error) => {
                 self.kdm_state.take_changed();
                 return Err(kit_err(error));
@@ -680,37 +689,29 @@ impl PdfSession {
         let repaired = if changed.is_empty() {
             Ok(())
         } else {
-            let stale = stale_entries(&self.kdm_state).map(|keys| keys.len()).unwrap_or(0);
-            let mut kit_error = None;
-            let result = system_write(&mut self.kdm_state, &mut step, |tx: &mut Tx<'_>| {
-                PdfModel::validate(tx, &changed).map(|_| ()).map_err(|error| {
-                    let message = error.to_string();
-                    kit_error = Some(error);
-                    KdmError::Engine(message)
-                })
-            });
-            if result.is_ok() {
-                self.dropped = self.dropped.saturating_add(stale as u64);
-            }
-            match (result, kit_error) {
-                (_, Some(error)) => Err(error),
-                (result, None) => result.map_err(kit_err),
-            }
+            system_write(&mut self.kdm_state, &mut step, |tx| drop_stale(tx, &changed))
+                .map(|dropped| self.dropped = self.dropped.saturating_add(dropped))
+                .map_err(kit_err)
         };
         changed.extend(self.kdm_state.take_changed());
         let moved = self.index.update(&self.kdm_state, &changed);
-        let damage = self.refresh(&changed).and_then(|damage| repaired.map(|()| damage));
-        // The typed objects follow the merged view: two KDM states' edits each kept them in step
-        // with their own view, and the merge of both may differ from either (one KDM state's
-        // projection of a page another deleted). Every KDM state writes the same, so they settle.
-        if damage.is_ok() {
-            let (doc, ids) = (self.model.doc.clone(), self.model.ids().clone());
-            if crate::projection::differs(&self.kdm_state, &doc, &ids) {
-                let _ = system_write(&mut self.kdm_state, &mut step, |tx: &mut Tx<'_>| crate::projection::sync(tx, &doc, &ids));
-                self.kdm_state.take_changed();
-            }
-        }
+        let damage = self.refresh(&changed).and_then(|damage| {
+            repaired?;
+            self.sync_projection(&mut step)?;
+            Ok(damage)
+        });
         (damage, moved, step)
+    }
+
+    /// Keep the typed objects in step with the PDF after a repair.
+    fn sync_projection(&mut self, step: &mut Option<UndoScope>) -> Result<()> {
+        let (doc, ids) = (&self.model.doc, self.model.ids());
+        if crate::projection::differs(&self.kdm_state, doc, ids) {
+            let result = system_write(&mut self.kdm_state, step, |tx| crate::projection::sync(tx, doc, ids));
+            self.kdm_state.take_changed();
+            result.map_err(kit_err)?;
+        }
+        Ok(())
     }
 
     fn refresh(&mut self, changed: &BTreeSet<ObjectId>) -> Result<Damage> {
@@ -735,10 +736,9 @@ pub const OF_ANOTHER_BASE: &str = "the whole file was written anew since this st
 /// Why a draft that rewrote the file in full while the document was edited is refused.
 pub const REWRITE_LOSES_EDITS: &str = "the draft rewrites the whole file and the document was edited since the draft was made: merging would lose those edits; make the draft again on the document as it is now";
 
-/// The kit's repair of a merged draft or a restored state, inside that change and its undo step
-/// (data model 6.6, D9): one Undo gives back the exact state before it.
+/// Repair a draft inside its merge so one Undo takes back the whole change.
 fn repair(tx: &mut Tx<'_>, changed: &BTreeSet<ObjectId>) -> kition_kit::kdm::Result<()> {
-    crate::validate::validate(tx, changed).map(|_| ())
+    drop_stale(tx, changed).map(|_| ())
 }
 
 /// One `system` write of the repair after a change: into the undo step of `step` when there is
@@ -765,13 +765,13 @@ fn epoch_of(kdm_state: &KdmState) -> Option<String> {
     kdm_state.get(&crate::root_id(), "epoch").ok()?.as_str().map(str::to_owned)
 }
 
-/// What a rewrite replaces. Live typing updates only the annotation's projected body,
-/// which the reader applies on top of the overlay when it builds the document.
+/// A rewrite also replaces page rotations and comment text that changed without a new dictionary.
 fn overlay_of(kdm_state: &KdmState) -> String {
     let mut entries = kdm_state.map_entries(&crate::root_id(), "overlay").unwrap_or_default();
     entries.sort_by(|a, b| a.0.cmp(&b.0));
     let bodies: Vec<_> = kdm_state.objects_of_type("Annotation").into_iter().map(|id| (id.to_string(), kdm_state.text(&id, "body").ok())).collect();
-    kition_kit::session::sha256_hex(&serde_json::to_vec(&(epoch_of(kdm_state), entries, bodies)).unwrap_or_default())
+    let rotations: Vec<_> = kdm_state.objects_of_type("Page").into_iter().map(|id| (id.to_string(), kdm_state.get(&id, "rotation").ok())).collect();
+    kition_kit::session::sha256_hex(&serde_json::to_vec(&(epoch_of(kdm_state), entries, bodies, rotations)).unwrap_or_default())
 }
 
 /// The overlay keys of `state` (a replicated state as JSON) whose entries were written against

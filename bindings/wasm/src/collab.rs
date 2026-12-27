@@ -133,10 +133,9 @@ impl PdfDocument {
         self.auto.session().get(self.id).is_some_and(|doc| doc.can_redo().is_some())
     }
 
-    /// Runs a command as `origin` (a person, an agent): the KDM state records it as theirs, and it
-    /// undoes as this KDM state's own step. Contract 1's [`PdfDocument::execute`](kition_kit::KitDocument::execute)
-    /// is this with the local person. An agent's call names objects by the ids the reads answer
-    /// ([`crate::agent`]).
+    /// Run a command as a person, an agent or a host. A host edit adds no undo step.
+    /// [`PdfDocument::execute`](kition_kit::KitDocument::execute) runs as the local person.
+    /// Agents use object IDs from the read commands ([`crate::agent`]).
     pub fn execute_as(&mut self, command: &str, params: Value, origin: &Origin) -> Result<Value, String> {
         // An agent runs only the commands it is offered and the shared ones: the kit's own check
         // is an allow-list ([`crate::agent::OFFERED`]).
@@ -186,11 +185,8 @@ impl PdfDocument {
         u32::try_from(self.auto.session().kdm_resets(self.id)).unwrap_or(u32::MAX)
     }
 
-    /// How many edits (overlay entries) were dropped because an undo or redo of a full rewrite
-    /// (applying redactions, changing security, sanitizing, signing) brought back another base
-    /// than the one they were made against: the person undoes a sanitize after an agent's
-    /// comment, which goes with it. The editor tells the person when it grows
-    /// (`web/src/droppedEdits.ts`).
+    /// Number of entries dropped because they refer to an older copy of the PDF.
+    /// The editor warns when this count grows.
     pub fn kdm_dropped(&self) -> u32 {
         u32::try_from(self.auto.session().kdm_dropped(self.id)).unwrap_or(u32::MAX)
     }

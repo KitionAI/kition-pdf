@@ -383,7 +383,7 @@ export function App({ host, phrase }: { host: HostConnection; phrase: Phrases })
     askCount.current += 1
     setAsking({ ...open.asking, texts, focus: open.spec.key, key: askCount.current })
   }, [])
-  // Edits an undo or redo of a whole-file rewrite dropped (`droppedEdits.ts`): the person is told.
+  // Warn once for each batch of changes lost when the file was rewritten.
   const dropped = useRef<{ doc: unknown; count: number }>({ doc: null, count: 0 })
   useEffect(() => {
     if (!doc) return

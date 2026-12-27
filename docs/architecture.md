@@ -52,8 +52,8 @@ or repaired silently: a lenient reader that falls back records the repair.
 
 1. Each open document holds a `kition_pdf_cos::Document`: the parsed objects plus a copy-on-write
    overlay. Unknown data is preserved because nothing is rebuilt that wasn't understood.
-2. An edit runs on a clone; on success the previous state goes onto the undo stack. Clones share
-   unchanged data, so snapshots are cheap.
+2. An edit runs on a clone. A person or agent gets an undo step. A host edit adds none.
+   Clones share unchanged data, so snapshots are cheap.
 3. After every edit an incremental write produces the working file (original bytes plus one
    revision); the view is refreshed from those bytes, so what you see is what Save writes.
 4. Saves are incremental and atomic. A full rewrite happens only where it must: redaction, PDF/A
@@ -85,8 +85,8 @@ the objects after every change made while the document is open (an object read f
 holds neither key: `kition_pdf_cos` drops them as it reads), and from the comments part stored
 with the file (`reconcileComments`, `kition_kit::comments::reconcile_own`, by `/NM`);
 they are put back into a comment's object before its text or mentions change. `comment.list`
-answers the id as `author` (the name for a comment without one). Only the host's own person names
-an author; an agent writes every annotation, a measurement or a redaction mark too, as itself
+answers the id as `author` (the name for a comment without one). Only the local person can supply
+an author. Hosts and agents write all annotations under their own IDs
 (`Automation::comment_rights`, `kition_kit::comments::Caller::serving`).
 A thread is a comment and every reply under it by the file's `/IRT` references, however deep: what
 the thread shows, whose replies a delete is checked against, and what it deletes

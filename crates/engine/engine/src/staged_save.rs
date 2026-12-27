@@ -143,7 +143,7 @@ impl Session {
         editor.at_file();
         doc.editor = Some(editor);
         if flattened && history.is_none() {
-            doc.keep_held_steps(!extends);
+            doc.host_changed(!extends);
         }
         doc.password = render_password;
         doc.config = config;
@@ -166,7 +166,7 @@ impl Session {
     ) -> Result<PreparedSave, EditError> {
         let mut editor = doc.editor.clone().ok_or_else(|| EditError::ReadOnly(doc.read_only_reason.clone().unwrap_or_default()))?;
         let mut xfa_warnings = doc.xfa_warnings.clone();
-        let edited_cos = if let Some(prepared) = Self::prepare_edit(doc, &Edit::FlattenFillSign, moment)? {
+        let edited_cos = if let Some(prepared) = Self::prepare_edit(doc, &Edit::FlattenFillSign, moment, None)? {
             let previous = std::mem::replace(&mut editor.cos, prepared.cos);
             let previous_keys = std::mem::replace(&mut editor.keys, prepared.keys);
             // Flattening is an edit, made now: its time is the saved `/ModDate`.

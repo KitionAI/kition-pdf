@@ -255,10 +255,7 @@ impl Automation {
         }
         let a = Args(args);
         self.comment_rights(name, &a)?;
-        // The comments this tool writes are by the person the host names (CM-C5): `author` is
-        // their identity when `name` gives their display name too. An agent's call writes as its
-        // caller, the agent's principal (`kition_kit::comments::author_of`), whatever it names.
-        let author = self.agent_author().or_else(|| comments::author_identity(&a));
+        let author = comments::author_identity(&a);
         let doc = author.as_ref().and_then(|_| self.doc(&a).ok().map(|doc| doc.id));
         if let (Some(doc), Some(author)) = (doc, author) {
             self.session.set_comment_author(doc, Some(author)).map_err(failed)?;

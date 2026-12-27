@@ -223,7 +223,7 @@ impl KitModel for PdfModel {
     }
 
     fn validate(tx: &mut Tx<'_>, changed: &BTreeSet<ObjectId>) -> Result<bool> {
-        validate::validate(tx, changed).map_err(kit_err)
+        validate::drop_stale(tx, changed).map(|dropped| dropped > 0).map_err(kit_err)
     }
 
     fn import(_name: &str, bytes: &[u8], blobs: &mut dyn BlobSink, actor: ActorId) -> Result<KdmState> {

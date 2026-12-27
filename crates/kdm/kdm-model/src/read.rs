@@ -3,13 +3,13 @@
 //! that are gone dropped from the page tree ([`crate::dangling`]), and the pages' `/Annots`
 //! repaired after concurrent additions ([`crate::lists`]).
 
-use std::collections::VecDeque;
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::sync::Arc;
 
 use kition_kit::kdm::asset::AssetRef;
 use kition_kit::kdm::{KdmError, KdmState};
 use kition_kit::session::BlobSource;
-use kition_pdf_cos::{Document, ObjRef};
+use kition_pdf_cos::{Document, ObjRef, Object};
 use serde_json::Value;
 
 use crate::codec::Decoder;
@@ -80,18 +80,6 @@ pub(crate) fn base_of(kdm_state: &KdmState) -> KdmResult<Base> {
     Ok(Base { blob, max, epoch })
 }
 
-/// The overlay entries of another epoch than the current one: edits a peer made against a base
-/// that a rebase has since replaced. They are not read, and the repair deletes them.
-pub(crate) fn stale_entries(kdm_state: &KdmState) -> KdmResult<Vec<String>> {
-    let epoch = base_of(kdm_state)?.epoch;
-    Ok(kdm_state
-        .map_entries(&root_id(), "overlay")?
-        .into_iter()
-        .filter(|(_, value)| value.get("epoch").and_then(Value::as_str) != Some(epoch.as_str()))
-        .map(|(key, _)| key)
-        .collect())
-}
-
 /// The KDM state as a COS document: its base with the current epoch's edits, numbered through
 /// `ids` (which keeps the numbers it gave before). Also answers the opened base.
 pub fn read_document(
@@ -113,7 +101,7 @@ pub fn read_document(
         .collect();
     // Number every added object first, in key order, so references between them resolve.
     let mut added = Vec::new();
-    let mut freed = std::collections::HashSet::new();
+    let mut freed = HashSet::new();
     // The highest number any entry references, plus one: a number referenced stays reserved even
     // when no entry holds its object (a peer's reference to an object an undo took back).
     let mut referenced = 0u32;
@@ -158,15 +146,18 @@ pub fn read_document(
     // Objects that are gone while a peer's write may still list them: added objects this
     // numbering knows with no live entry (an undo took back the addition), and freed ones (a
     // deleted page). The page tree and the pages' `/Annots` stop listing them.
-    let live: std::collections::HashSet<u32> = added.iter().map(|(num, _, _)| *num).collect();
-    let mut missing: std::collections::HashSet<u32> = ids.added().map(|(_, num)| num).filter(|num| !live.contains(num)).collect();
+    let live: HashSet<u32> = added.iter().map(|(num, _, _)| *num).collect();
+    let mut missing: HashSet<u32> = ids.added().map(|(_, num)| num).filter(|num| !live.contains(num)).collect();
     missing.extend(freed);
     crate::dangling::drop_missing(&mut doc, &missing);
     crate::lists::repair(&mut doc, &added);
+    if !entries.is_empty() {
+        apply_rotations(kdm_state, &mut doc, ids)?;
+    }
     // The binary dictionary and its appearance reflect the individual author's view.
     // Materialize character-wise composition (including personal undo) in the PDF itself. The
     // annotation keeps its modification date (`/M`) as the file writes it.
-    let mut bodies = std::collections::HashMap::new();
+    let mut bodies = HashMap::new();
     for id in kdm_state.objects_of_type("Annotation") {
         let key = kdm_state.get(&id, "id")?;
         if let Some(key) = key.as_str() {
@@ -196,6 +187,36 @@ pub fn read_document(
     doc.raise_next_num(next);
     ids.retire_from(doc.next_num());
     Ok((doc, pristine))
+}
+
+/// A later edit can copy /Rotate when it rewrites a page dictionary. Undo and Redo
+/// change the page's rotation field while keeping the rest of that dictionary.
+fn apply_rotations(state: &KdmState, doc: &mut Document, ids: &Ids) -> KdmResult<()> {
+    let mut edited = HashMap::new();
+    let mut seen = HashSet::new();
+    let key = crate::projection::keyer(ids);
+    for (obj, angle) in kition_pdf_organize::pages_with_rotation(doc).unwrap_or_default() {
+        let page = doc.get(obj);
+        let Some(dict) = page.as_dict() else { continue };
+        let (id, _) = crate::projection::page_id(doc, dict, obj, &key, &mut seen);
+        // A rewrite can reuse object numbers. Only change pages edited on this base.
+        if doc.is_edited(obj.num) {
+            edited.insert(id, (obj, angle));
+        }
+    }
+    if edited.is_empty() {
+        return Ok(());
+    }
+    for page in state.objects_of_type("Page") {
+        if let Some(id) = state.get(&page, "id")?.as_str()
+            && let Some(&(obj, angle)) = edited.get(id)
+            && let Some(rotation @ (0 | 90 | 180 | 270)) = state.get(&page, "rotation")?.as_i64()
+            && rotation != angle
+        {
+            doc.update_dict(obj, |dict| dict.set(b"Rotate".to_vec(), Object::Int(rotation))).map_err(kdm_err)?;
+        }
+    }
+    Ok(())
 }
 
 /// `num` (a reference's number), counted into `referenced` (one past the highest seen).

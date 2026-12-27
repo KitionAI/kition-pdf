@@ -588,6 +588,18 @@ pub fn stored_page_id(doc: &Document, page: &Dict) -> Option<String> {
     text(doc, &private, PAGE_ID_KEY).filter(|id| !id.is_empty())
 }
 
+/// Use the first copy of a stored ID. Other pages get the ID of their own object.
+pub(crate) fn page_id(doc: &Document, dict: &Dict, obj: ObjRef, key: &dyn Fn(u32) -> String, seen: &mut HashSet<String>) -> (String, bool) {
+    if let Some(id) = stored_page_id(doc, dict)
+        && seen.insert(id.clone())
+    {
+        return (id, true);
+    }
+    let id = format!("p{}", key(obj.num));
+    seen.insert(id.clone());
+    (id, false)
+}
+
 /// A comment's `/NM`.
 fn stored_comment_id(doc: &Document, annot: &Dict) -> Option<String> {
     text(doc, annot, b"NM").filter(|id| !id.is_empty())
@@ -608,7 +620,7 @@ pub fn project(doc: &Document) -> Projection {
 /// The projection of `doc`, an object without a stored id named by `key` of its number: its
 /// overlay key in a KDM state's view ([`crate::Ids::known_key`]), the same on every KDM state.
 pub fn project_keyed(doc: &Document, key: &dyn Fn(u32) -> String) -> Projection {
-    let page_refs: Vec<ObjRef> = kition_pdf_organize::pages(doc).map(|pages| pages.into_iter().map(|page| page.obj).collect()).unwrap_or_default();
+    let page_refs = kition_pdf_organize::pages_with_rotation(doc).unwrap_or_default();
     let boxes = kition_pdf_organize::page_boxes(doc).unwrap_or_default();
     // A page's label when the document labels its pages (`/PageLabels`): without, a label is the
     // page's number, which is where it is rather than what it is.
@@ -620,17 +632,9 @@ pub fn project_keyed(doc: &Document, key: &dyn Fn(u32) -> String) -> Projection 
     // Comments by their annotation's object number, for replies (`/IRT`).
     let mut by_obj: HashMap<u32, String> = HashMap::new();
     let mut annots_of: Vec<Vec<(Option<ObjRef>, Dict, usize)>> = Vec::with_capacity(page_refs.len());
-    for (index, &obj) in page_refs.iter().enumerate() {
+    for (index, &(obj, rotation)) in page_refs.iter().enumerate() {
         let dict = doc.get(obj).as_dict().cloned().unwrap_or_default();
-        let (id, stored) = match stored_page_id(doc, &dict) {
-            Some(id) if seen_pages.insert(id.clone()) => (id, true),
-            _ => {
-                let id = format!("p{}", key(obj.num));
-                seen_pages.insert(id.clone());
-                (id, false)
-            }
-        };
-        let rotation = kition_pdf_organize::page_rotation(doc, index).unwrap_or(0);
+        let (id, stored) = page_id(doc, &dict, obj, key, &mut seen_pages);
         let page_boxes = boxes.get(index).copied().unwrap_or([[0.0, 0.0, 612.0, 792.0]; 5]);
         let unit = dict.get(b"UserUnit").map(|o| doc.resolve(o)).and_then(|o| o.as_f64()).filter(|u| u.is_finite() && *u > 0.0).unwrap_or(1.0);
         let crop = page_boxes[1];

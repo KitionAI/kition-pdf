@@ -1,10 +1,11 @@
 //! The engine's command bridge to each document's KDM state: one transaction per edit, undo
 //! on the KDM state keeping another session's edits, saves that keep the KDM state's base, a full
 //! rewrite as a rebase another session follows, and reopening with a stored KDM state. Two
-//! sessions exchange their changes in one order.
+//! sessions exchange ordered changes or submit concurrent edits through the live port.
 
 use std::sync::Arc;
 
+use kition_kit::kdm::live_port::LiveRequest;
 use kition_pdf_engine::{
     DocId, Edit, EditError, FieldValue, MemoryBlobs, NewAnnotation, NewField, NoteIcon, Origin, Session, Shape, Style, UndoScope, Version,
 };
@@ -82,6 +83,20 @@ fn send(from: &mut Session, fid: DocId, to: &mut Session, tid: DocId) {
     let blobs = from.blobs_since(fid, &since).unwrap_or_else(|e| panic!("blobs: {e}"));
     to.add_blobs(tid, &blobs).unwrap_or_else(|e| panic!("add_blobs: {e}"));
     to.import_changes(tid, &changes).unwrap_or_else(|e| panic!("import: {e}"));
+}
+
+fn live(session: &mut Session, id: DocId, request: LiveRequest) {
+    request.through(|key| session.import_changes(id, key), |e| EditError::KdmState(e.into())).unwrap_or_else(|e| panic!("live import: {e}"));
+}
+
+/// The host orders concurrent edits and acknowledges each writer's batch.
+fn send_live(from: &mut Session, fid: DocId, to: &mut Session, tid: DocId, seq: u64) {
+    let export = |key: &[u8]| from.export_changes(fid, &Version::decode(key).unwrap_or_else(|e| panic!("version: {e}")));
+    let changes = LiveRequest::Export.through(export, |e| EditError::KdmState(e.into())).unwrap_or_else(|e| panic!("live export: {e}"));
+    let blobs = from.blobs(fid).unwrap_or_else(|e| panic!("blobs: {e}"));
+    to.add_blobs(tid, &blobs).unwrap_or_else(|e| panic!("add_blobs: {e}"));
+    live(from, fid, LiveRequest::Accept(seq, changes.clone()));
+    live(to, tid, LiveRequest::Receive(seq, changes, None));
 }
 
 fn sync(a: &mut Session, aid: DocId, b: &mut Session, bid: DocId) {
@@ -250,16 +265,36 @@ fn the_persons_undo_of_a_full_rewrite_under_the_agents_later_comment_is_refused(
 fn what_was_made_on_the_base_before_a_rewrite_is_dropped_and_counted() {
     let (mut a, aid) = open(fixture(2));
     let (mut b, bid) = peer(&mut a, aid);
+    live(&mut a, aid, LiveRequest::Start(0));
+    live(&mut b, bid, LiveRequest::Start(0));
     a.apply(aid, Edit::Sanitize).unwrap_or_else(|e| panic!("{e}"));
     b.apply(bid, note(1, "theirs")).unwrap_or_else(|e| panic!("{e}"));
     let written = b.kdm(bid).map_or(0, |k| k.last_written().keys.len());
     assert!(written > 0, "the comment wrote overlay entries");
     assert_eq!(a.kdm_dropped(aid), 0);
-    send(&mut b, bid, &mut a, aid);
+    send_live(&mut b, bid, &mut a, aid, 1);
     assert!(comments(&a, aid).is_empty(), "the comment was written against the old base");
     assert_eq!(a.kdm_dropped(aid), written as u64, "every entry the comment wrote was dropped and counted");
-    sync(&mut a, aid, &mut b, bid);
+    send_live(&mut a, aid, &mut b, bid, 2);
+    assert_eq!(a.version(aid).unwrap(), b.version(bid).unwrap());
     assert_converged(&mut a, aid, &mut b, bid);
+    assert!(b.kdm(bid).unwrap().kdm_state().objects_of_type("Comment").is_empty());
+}
+
+#[test]
+fn an_ordered_import_refuses_divergent_changes_without_dropping_anything() {
+    let (mut a, aid) = open(fixture(2));
+    let (mut b, bid) = peer(&mut a, aid);
+    a.apply(aid, Edit::Sanitize).unwrap();
+    b.apply(bid, note(1, "theirs")).unwrap();
+    let before = a.state_hash(aid).unwrap();
+    let changes = b.export_changes(bid, &a.version(aid).unwrap()).unwrap();
+    a.add_blobs(aid, &b.blobs(bid).unwrap()).unwrap();
+    let refusal = a.import_changes(aid, &changes).unwrap_err().to_string();
+    assert!(refusal.contains("stale"), "{refusal}");
+    assert_eq!(a.state_hash(aid).unwrap(), before);
+    assert_eq!(a.kdm_dropped(aid), 0);
+    assert_eq!(comments(&b, bid), [(1, "theirs".to_string())]);
 }
 
 /// What was taken back on one base is not done again on another, where its entries have no place; it is refused,
@@ -298,6 +333,28 @@ fn a_snapshot_redo_after_an_optimized_save_keeps_the_agents_comment() {
     assert_eq!(comments(&s, id), [(0, "keep".to_string())]);
     s.undo_as(id, &agent).unwrap_or_else(|e| panic!("{e}"));
     assert!(comments(&s, id).is_empty());
+}
+
+#[test]
+fn a_host_edit_keeps_the_history_after_an_optimized_save() {
+    let (mut s, id) = open(fixture(2));
+    s.apply(id, fill("Ada")).unwrap();
+    s.apply(id, Edit::RotatePages { pages: vec![0], degrees: 90 }).unwrap();
+    s.undo(id).unwrap();
+    let optimized = s.save_full_bytes(id).unwrap();
+    s.mark_saved(id, optimized, None).unwrap();
+    let history = |s: &Session| {
+        let doc = s.get(id).unwrap();
+        (doc.can_undo().map(str::to_owned), doc.can_redo().map(str::to_owned))
+    };
+    let before = history(&s);
+    assert!(before.0.is_some() && before.1.is_some());
+    s.apply_as(id, note(1, "keep"), &Origin::system("host")).unwrap();
+    let view = s.kdm(id).unwrap().projection();
+    assert_eq!(view.threads[0].comments[0].fields["author"], Origin::system("host").principal);
+    assert_eq!(history(&s), before);
+    assert!(s.redo(id).unwrap_err().to_string().contains("later edits"));
+    assert_eq!(comments(&s, id), [(1, "keep".to_string())]);
 }
 
 #[test]

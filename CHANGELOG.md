@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- You can undo and redo a page rotation after a host inserts a page or adds a comment. The new page or comment stays.
+- A host edit keeps your undo and redo history after an optimized save.
+- The editor counts live edits it drops when someone rewrites the PDF and warns you about the loss.
+- A host's comments and replies carry its author ID. The ID stays out of the saved PDF.
 - A protected PDF whose index is damaged asks for its password and stays protected when it is saved. When the file names protection that cannot be read, saving is refused.
 - A PDF with part of its index missing shows what the rest of it lists. If editing a page or saving the file could lose a newer version, the editor asks for a complete copy.
 - Undo and redo keep what others changed. A batch of yours that fails leaves what you could redo as it was, also after an agent or a host has changed something, and a host that flattens marks on saving leaves your undo and redo alone.

@@ -456,25 +456,16 @@ impl Document {
         Session::refresh(self)
     }
 
-    /// The last edit is in nobody's undo history (a host's, KitModel M12a): the step it made goes, and it stays when a
-    /// step before it is taken back. So do only the steps stay that the KDM state takes back on their own: not one it
-    /// does not hold, whose snapshot lacks the edit, and none before a file written anew, which the steps were not made
-    /// on.
-    pub(crate) fn keep_nobodys_change(&mut self) {
-        let Some(editor) = self.editor.as_mut() else { return };
-        let anew = editor.undo.pop().is_none_or(|step| !kdm_model::same_bytes(step.1.bytes(), editor.cos.bytes()));
-        self.keep_held_steps(anew);
-    }
-
-    /// Only the steps the KDM state takes back on their own stay, and `anew` none.
-    pub(crate) fn keep_held_steps(&mut self, anew: bool) {
-        let Some(editor) = self.editor.as_mut() else { return };
-        for (history, steps) in [(&mut editor.undo, &mut self.link.undo_steps), (&mut editor.redo, &mut self.link.redo_steps)] {
-            let mut held = steps.iter().map(|steps| !anew && *steps > 0);
-            history.retain(|_| held.next().unwrap_or(false));
-            steps.retain(|steps| !anew && *steps > 0);
+    /// A host edit leaves both histories alone. Only a full rewrite replaces the file
+    /// their steps refer to. Restoring an old snapshot could then remove protection.
+    pub(crate) fn host_changed(&mut self, rewritten: bool) {
+        if rewritten && let Some(editor) = self.editor.as_mut() {
+            editor.undo.clear();
+            editor.redo.clear();
+            self.link.cleared();
+        } else {
+            self.link.trim();
         }
-        self.link.trim();
     }
 
     /// After an import: the editor's document follows the KDM state. The import is the change
@@ -506,8 +497,7 @@ impl Session {
         std::mem::replace(&mut self.origin, origin)
     }
 
-    /// [`Session::apply`] as `origin` (a person, an agent): the KDM state records the edit as
-    /// theirs, and it undoes as this KDM state's own step.
+    /// Apply an edit as `origin`. A host edit adds no undo step.
     pub fn apply_as(&mut self, id: DocId, edit: crate::Edit, origin: &Origin) -> Result<(), EditError> {
         let previous = self.set_origin(Some(origin.clone()));
         let result = self.apply(id, edit);

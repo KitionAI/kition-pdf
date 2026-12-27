@@ -1635,8 +1635,7 @@ pub mod web {
             self.0.kdm_resets()
         }
 
-        /// Edits dropped because an undo or redo of a full rewrite brought back another base than
-        /// the one they were made against (the editor tells the person when it grows).
+        /// Number of entries dropped because they refer to an older copy of the PDF.
         #[wasm_bindgen(js_name = kdmDropped)]
         pub fn kdm_dropped(&self) -> u32 {
             self.0.kdm_dropped()

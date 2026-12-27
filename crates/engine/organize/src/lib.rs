@@ -122,7 +122,16 @@ pub fn pages(doc: &Document) -> Result<Vec<PageRef>, OrganizeError> {
 pub fn page_rotation(doc: &Document, index: usize) -> Result<i64, OrganizeError> {
     let pages = walk(doc)?;
     let (_, attrs) = pages.get(index).ok_or(OrganizeError::NoSuchPage(index))?;
-    Ok(attrs.int(b"Rotate").unwrap_or(0).rem_euclid(360))
+    Ok(rotation(attrs))
+}
+
+fn rotation(attrs: &Dict) -> i64 {
+    attrs.int(b"Rotate").unwrap_or(0).rem_euclid(360)
+}
+
+/// Each page and its effective clockwise rotation, in one walk of the page tree.
+pub fn pages_with_rotation(doc: &Document) -> Result<Vec<(ObjRef, i64)>, OrganizeError> {
+    Ok(walk(doc)?.into_iter().map(|(obj, attrs)| (obj, rotation(&attrs))).collect())
 }
 
 pub fn page_count(doc: &Document) -> Result<usize, OrganizeError> {
