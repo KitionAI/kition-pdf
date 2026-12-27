@@ -376,8 +376,9 @@ pub fn as_agent(doc: &PdfDocument, step: &Value) -> Value {
         if let Some(id) = params.get_mut("comment") {
             prefixed("comment:", id);
         }
-        // Several deleted at once are named by their comments (a thread by its first).
-        for id in params.get_mut("ids").and_then(Value::as_array_mut).into_iter().flatten() {
+        // Several deleted at once are named by their threads, or by their comments (a thread by its first).
+        let ids = params.get_mut("ids").and_then(Value::as_array_mut).into_iter().flatten();
+        for id in ids.filter(|id| !id.as_str().is_some_and(|id| id.starts_with("thread:"))) {
             prefixed("comment:", id);
         }
     }

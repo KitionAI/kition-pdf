@@ -211,7 +211,7 @@ fn a_session_stepped_back_to_the_saved_state_rereads_its_file() {
     live.execute("edit.undo", json!({})).unwrap();
     assert!(!live.dirty(), "the document is the file again");
     assert_eq!(live.save(None).unwrap(), saved, "and saves as it");
-    live.mark_saved();
+    live.save_dropped();
 
     let (_, fresh) = reread(&saved, |other| note(other, 2, "theirs"));
     assert_eq!(live.reconcile_reread(&fresh), Ok(true));
