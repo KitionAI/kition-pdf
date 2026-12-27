@@ -271,6 +271,14 @@ impl Document {
         Self::open_with_password(data, None)
     }
 
+    /// Whether the file `data` opens only with a password; `false` for one anybody opens, whatever its password
+    /// restricts, and for one that does not read.
+    pub fn opens_only_with_password(data: &[u8]) -> bool {
+        // An encrypted file names its `/Encrypt` dictionary in its trailer: most files are told without reading them.
+        const ENCRYPT: &[u8] = b"/Encrypt";
+        data.windows(ENCRYPT.len()).any(|at| at == ENCRYPT) && matches!(Self::open(Arc::new(data.to_vec())), Err(CosError::NeedsPassword))
+    }
+
     /// Parse a document, authenticating encrypted ones with `password` (owner or user; `None`
     /// tries the empty password). Fails with `NeedsPassword` / `WrongPassword` as appropriate.
     pub fn open_with_password(data: Arc<Vec<u8>>, password: Option<&str>) -> Result<Self, CosError> {
@@ -411,10 +419,7 @@ impl Document {
             return Ok(());
         };
         let params = crate::security::encrypt_dict(self, &dict);
-        let id0 = match self.trailer.get(b"ID") {
-            Some(Object::Array(a)) => a.first().and_then(|s| s.as_string()).map(|s| s.bytes.clone()).unwrap_or_default(),
-            _ => Vec::new(),
-        };
+        let id0 = self.first_file_id();
         let handler = match authentication {
             Authentication::Password(password) => {
                 #[cfg(test)]
@@ -438,6 +443,14 @@ impl Document {
         self.cache = Arc::default();
         self.objstms = Arc::default();
         Ok(())
+    }
+
+    /// The first half of the file identifier (`/ID`), which is part of an encrypted file's key.
+    fn first_file_id(&self) -> Vec<u8> {
+        match self.trailer.get(b"ID") {
+            Some(Object::Array(a)) => a.first().and_then(|s| s.as_string()).map(|s| s.bytes.clone()).unwrap_or_default(),
+            _ => Vec::new(),
+        }
     }
 
     /// The security handler, when the document is encrypted.
@@ -476,6 +489,13 @@ impl Document {
     /// `remove_encryption`, otherwise the security the document was opened with.
     pub fn output_handler(&self) -> Option<&kition_pdf_crypt::SecurityHandler> {
         self.output_security().0
+    }
+
+    /// Whether the file the next save writes opens only with a password: a protection that only restricts what may
+    /// be done with the file has an empty password to open it.
+    pub fn needs_password(&self) -> bool {
+        self.output_handler()
+            .is_some_and(|handler| kition_pdf_crypt::SecurityHandler::open(handler.dict().clone(), &self.first_file_id(), None).is_err())
     }
 
     /// Protect the document with a password (§7.6.4). Takes effect on the next save, which is

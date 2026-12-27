@@ -250,6 +250,13 @@ A new object takes the number after the highest the file defines, or after what 
 a `/Size` that leaves no room for new objects is not believed. A file with an object numbered so high
 that nothing fits above it opens read-only and says so (`Document::check_numbers_left`).
 
+### Encrypted PDFs
+
+`PdfDocument::open_with_password` tells a file that wants its password from one whose password is
+wrong and from one that does not read (engine contract E25). The document keeps the strongest
+password it was given for its saves, which stay encrypted until `file.unprotect`. A file whose
+password only restricts printing, copying or changes opens for anybody, under its restrictions.
+
 ### Encrypted PDFs on Kition One
 
 A password is never replicated: each person opens a protected base with their own. The headless

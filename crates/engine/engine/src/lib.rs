@@ -709,6 +709,15 @@ impl Document {
         if self.editable() { Ok(()) } else { Err(EditError::ReadOnly(self.read_only_reason.clone().unwrap_or_default())) }
     }
 
+    /// Whether the file a save writes opens only with a password; `false` when its password only restricts what may be
+    /// done with it.
+    pub fn needs_password(&self) -> bool {
+        match self.editor.as_ref() {
+            Some(editor) => editor.cos.needs_password(),
+            None => self.password.as_deref().is_some_and(|password| !password.is_empty()),
+        }
+    }
+
     /// What the opening password allows; `None` when the document is not encrypted.
     pub fn permissions(&self) -> Option<kition_pdf_cos::Permissions> {
         self.editor.as_ref().map_or(self.permissions, |e| e.cos.permissions())

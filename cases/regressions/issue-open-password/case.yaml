@@ -1,0 +1,24 @@
+format: 1
+id: regressions/issue-open-password
+feature: pdf.security
+intent: >-
+  A PDF protected with an open password could not be opened again: nothing asked for the password.
+  It now says that it wants one, tells a wrong password from a damaged file, and opens with its open
+  or its permissions password. The document keeps the password over edits, saves and a file another
+  program saved, and no save writes it open to anybody unless file.unprotect took the protection
+  away. A file whose password only restricts printing or copying opens without one, and no answer or
+  message holds a password.
+layer: gate
+dimension: [security, function]
+source:
+  kind: synthetic
+  from: >-
+    kition-sdk
+    docs/platform/kits/engine.md E25
+  license: owned
+input: []
+steps:
+  - cargo-test: { package: kition-pdf-kit, test: open_password }
+expected:
+  - { actual: "out:steps", compare: exit, value: 0 }
+since: "2026-12-26"

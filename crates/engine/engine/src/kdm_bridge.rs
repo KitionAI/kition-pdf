@@ -354,8 +354,9 @@ impl Document {
         self.link.dropped()
     }
 
-    /// The password the KDM state opens protected bases with: the strongest this state knows.
-    pub(crate) fn kdm_state_password(&self) -> Option<String> {
+    /// The strongest password this state knows, its permissions password when that was given: what the KDM state opens
+    /// protected bases with, and what opens the document's file again.
+    pub fn strongest_password(&self) -> Option<String> {
         self.editor.as_ref().and_then(|e| e.keys.reopen.clone().or_else(|| e.keys.render.clone())).or_else(|| self.password.clone())
     }
 
@@ -439,7 +440,7 @@ impl Session {
     fn active_kdm(&mut self, id: DocId) -> Result<&mut PdfSession, EditError> {
         let doc = self.doc_mut(id)?;
         doc.check_editable()?;
-        let password = doc.kdm_state_password();
+        let password = doc.strongest_password();
         doc.link.ensure(password.as_deref()).ok_or_else(|| kdm_state_error("the document has no KDM state and none could be made"))
     }
 

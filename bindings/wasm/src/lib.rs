@@ -500,12 +500,22 @@ fn mix(epoch: u64, value: u64) -> u64 {
 
 impl PdfDocument {
     fn open_bytes(name: &str, bytes: Vec<u8>) -> Result<Self, String> {
-        Self::open_file(name, Arc::new(bytes), None)
+        Self::open_file(name, Arc::new(bytes), None).map_err(|error| error.to_string())
     }
 
-    fn open_file(name: &str, bytes: Arc<Vec<u8>>, password: Option<&str>) -> Result<Self, String> {
+    /// Opens a file with the password that opens it or lifts its restrictions. A file anybody opens is opened also with
+    /// a password that is neither, under its restrictions.
+    fn open_file(name: &str, bytes: Arc<Vec<u8>>, password: Option<&str>) -> Result<Self, kition_pdf_render::OpenError> {
+        use kition_pdf_render::OpenError::{NeedsPassword, WrongPassword};
         let mut auto = Automation::new();
-        let id = auto.session_mut().open(name.to_owned(), None, bytes, password).map_err(|error| error.to_string())?;
+        let session = auto.session_mut();
+        let id = match session.open(name.to_owned(), None, bytes.clone(), password) {
+            Err(WrongPassword) => session.open(name.to_owned(), None, bytes, None).map_err(|error| match error {
+                NeedsPassword => WrongPassword,
+                other => other,
+            }),
+            opened => opened,
+        }?;
         Ok(Self {
             auto,
             id,
@@ -703,6 +713,24 @@ impl KitDocument for PdfDocument {
         Self::open_bytes(name, bytes.to_vec())
     }
 
+    /// The document keeps the password: its saves write the file protected with it, and never an open one.
+    fn open_with_password(name: &str, bytes: &[u8], password: Option<&str>) -> Result<Self, kition_kit::OpenError> {
+        use kition_pdf_render::OpenError;
+        Self::open_file(name, Arc::new(bytes.to_vec()), password).map_err(|error| match error {
+            OpenError::NeedsPassword => kition_kit::OpenError::PasswordRequired,
+            OpenError::WrongPassword => kition_kit::OpenError::PasswordIncorrect,
+            other => kition_kit::OpenError::Unreadable(other.to_string()),
+        })
+    }
+
+    fn file_encrypted(_name: &str, bytes: &[u8]) -> bool {
+        kition_pdf_cos::Document::opens_only_with_password(bytes)
+    }
+
+    fn encrypted(&self) -> bool {
+        self.doc().is_some_and(Document::needs_password)
+    }
+
     /// A PDF made from a PDF used as a template (`KitTemplates 1.0` TI4, TI5; engine rule E23):
     /// written anew with no earlier revision, created and modified now, the author and title given
     /// written, and its comments left out unless `params.comments` keeps them
@@ -820,7 +848,7 @@ impl KitDocument for PdfDocument {
             if self.dirty() || (self.edits() == 0 && !self.can_undo() && !self.can_redo()) {
                 return Ok(false);
             }
-            let afresh = Self::open_file(&read.name, read.bytes.clone(), read.password.as_deref())?;
+            let afresh = Self::open_file(&read.name, read.bytes.clone(), read.strongest_password().as_deref()).map_err(|error| error.to_string())?;
             *self = Self { pasteboard: self.pasteboard, view_turns: self.view_turns, layout: self.layout, ..afresh };
             return Ok(true);
         }
