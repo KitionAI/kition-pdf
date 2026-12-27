@@ -29,9 +29,10 @@
 //! A KDM state that refuses a write or an undo is left ([`Session::kdm_resets`]): the document keeps
 //! working from its own history snapshots, and the next edit makes a fresh KDM state. Changes reach
 //! a KDM state in one order (an import that does not follow on is refused), and a draft made
-//! against an older base than the document's is refused ([`Session::merge_changes`]). Only one
-//! scope's undo (or redo) of a full rewrite under the other scope's later edits leaves edits of
-//! another base, which the repair drops and counts ([`Session::kdm_dropped`]).
+//! against an older base than the document's is refused ([`Session::merge_changes`]). So is an undo
+//! or redo of a full rewrite under later edits, which are of the base it made
+//! ([`kdm_model::PdfSession::stays`]). Edits of another base that reach a KDM state all the same are
+//! dropped by the repair and counted ([`Session::kdm_dropped`]).
 
 use std::sync::Arc;
 
@@ -223,6 +224,38 @@ impl Link {
         Some((view, moved))
     }
 
+    /// Why the KDM state does not take its next undo (`undo`) or redo of `scope`, of `steps` of its steps
+    /// ([`PdfSession::stays`]).
+    pub(crate) fn stays(&self, steps: u32, undo: bool, scope: UndoScope) -> Option<&'static str> {
+        self.kdm.as_ref().filter(|_| steps > 0)?.stays(scope, undo)
+    }
+
+    /// Starts an undo group of the KDM state ([`PdfSession::begin_group`]): the changes until it ends can be taken
+    /// back as if they had never been made. Answers whether it did.
+    pub(crate) fn begin_group(&mut self) -> bool {
+        self.kdm.as_mut().is_some_and(PdfSession::begin_group)
+    }
+
+    pub(crate) fn in_group(&self) -> bool {
+        self.kdm.as_ref().is_some_and(PdfSession::in_group)
+    }
+
+    pub(crate) fn end_group(&mut self) {
+        if let Some(kdm) = self.kdm.as_mut() {
+            kdm.end_group();
+        }
+    }
+
+    /// Takes the open group back; answers whether the KDM state is what it was before it.
+    pub(crate) fn cancel_group(&mut self) -> bool {
+        let Some(kdm) = self.kdm.as_mut().filter(|kdm| kdm.in_group()) else { return false };
+        let cancelled = kdm.cancel_group();
+        if cancelled {
+            self.synced = Some(kdm.document().clone());
+        }
+        cancelled
+    }
+
     /// The editor's history was cleared (a revert, a signature).
     pub(crate) fn cleared(&mut self) {
         self.undo_steps.clear();
@@ -364,8 +397,8 @@ impl Document {
         self.link.resets
     }
 
-    /// How many edits (overlay entries) were dropped because an undo or redo brought back another
-    /// base than the one they were made against. See [`kdm_model::PdfSession::dropped`].
+    /// How many edits (overlay entries) were dropped because they were made against another base
+    /// than the document's. See [`kdm_model::PdfSession::dropped`].
     pub fn kdm_dropped(&self) -> u64 {
         self.link.dropped()
     }
@@ -403,6 +436,12 @@ impl Document {
     pub(crate) fn keep_nobodys_change(&mut self) {
         let Some(editor) = self.editor.as_mut() else { return };
         let anew = editor.undo.pop().is_none_or(|step| !kdm_model::same_bytes(step.1.bytes(), editor.cos.bytes()));
+        self.keep_held_steps(anew);
+    }
+
+    /// Only the steps the KDM state takes back on their own stay, and `anew` none.
+    pub(crate) fn keep_held_steps(&mut self, anew: bool) {
+        let Some(editor) = self.editor.as_mut() else { return };
         for (history, steps) in [(&mut editor.undo, &mut self.link.undo_steps), (&mut editor.redo, &mut self.link.redo_steps)] {
             let mut held = steps.iter().map(|steps| !anew && *steps > 0);
             history.retain(|_| held.next().unwrap_or(false));
@@ -476,9 +515,8 @@ impl Session {
         self.get(id).map_or(0, Document::kdm_resets)
     }
 
-    /// How many edits (overlay entries) were dropped because one scope's undo or redo of a full
-    /// rewrite brought back another base than the one they were made against (the person undoes
-    /// a sanitize after an agent's comment). The editor shows it.
+    /// How many edits (overlay entries) were dropped because they were made against another base
+    /// than the document's ([`Document::kdm_dropped`]). The editor shows it.
     pub fn kdm_dropped(&self, id: DocId) -> u64 {
         self.get(id).map_or(0, Document::kdm_dropped)
     }

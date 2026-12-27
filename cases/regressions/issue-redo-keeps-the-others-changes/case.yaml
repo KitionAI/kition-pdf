@@ -1,0 +1,22 @@
+format: 1
+id: regressions/issue-redo-keeps-the-others-changes
+feature: pdf.agent.act
+intent: >-
+  The person's undo and redo and an agent's are two histories, and a host's change is in neither. A
+  failed batch of the person's, an agent's step and a host's flattening on a save leave what the
+  person could redo, and doing it again keeps the changes made in between.
+layer: gate
+dimension: [data-safety, function]
+source:
+  kind: synthetic
+  from: >-
+    KitModel M12a
+  license: owned
+input: []
+steps:
+  - cargo-test: { package: kition-pdf-kit, test: host_steps, filter: failed_person_batch_preserves_host_redo }
+  - cargo-test: { package: kition-pdf-kit, test: host_steps, filter: an_agents_step_stays_when_the_person_does_theirs_again }
+  - cargo-test: { package: kition-pdf-engine, filter: host_flatten_preserves_history }
+expected:
+  - { actual: "out:steps", compare: exit, value: 0 }
+since: "2026-12-27"

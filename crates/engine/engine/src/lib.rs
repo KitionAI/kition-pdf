@@ -215,12 +215,19 @@ fn scope_of(edit: &Edit) -> Scope {
 /// ([`Editor::state`]).
 type Snapshot = (String, kition_pdf_cos::Document, Keys, Scope, UndoScope, Option<i64>, u64);
 
-/// Where a run of edits that undo as one step started ([`Session::begin_step`]), with the redo
-/// steps it may clear, which [`Session::abandon_step`] brings back.
+/// Where a run of edits that undo as one step started ([`Session::begin_step`]): the document then, and
+/// the redo steps the run may clear, which [`Session::abandon_step`] brings back.
 pub struct StepStart {
     doc: DocId,
     state: u64,
+    cos: kition_pdf_cos::Document,
+    keys: Keys,
+    edited: Option<i64>,
     redo: Vec<Snapshot>,
+    /// The KDM state's steps of the undo and redo steps then ([`kdm_bridge::Link::undo_steps`]).
+    held: (Vec<u32>, Vec<u32>),
+    /// The run is an undo group of the KDM state, which it takes back whole.
+    group: bool,
     /// The document and its histories before a run of edits that are in no undo history (a host's), which leave no step
     /// to take them back by.
     before: Option<Box<Editor>>,
@@ -2984,6 +2991,10 @@ impl Session {
         let editor = doc.editor.as_mut().ok_or_else(none)?;
         let from = if undo { &editor.undo } else { &editor.redo };
         let i = from.iter().rposition(|u| u.4 == history).ok_or_else(none)?;
+        let held = if undo { &doc.link.undo_steps } else { &doc.link.redo_steps };
+        if let Some(why) = doc.link.stays(held.get(i).copied().unwrap_or(0), undo, history) {
+            return Err(EditError::Invalid(why.into()));
+        }
         if i + 1 < from.len() {
             // The other scope has steps after this one: only the KDM state can take this one back
             // and keep theirs.
@@ -3270,20 +3281,46 @@ impl Session {
     pub fn begin_step(&mut self, id: DocId) -> Result<StepStart, EditError> {
         let nobodys = UndoScope::of(self.origin().kind).is_none();
         let doc = self.doc_mut(id)?;
-        let editor = doc.editor.as_mut().ok_or_else(|| EditError::ReadOnly(doc.read_only_reason.clone().unwrap_or_default()))?;
+        if doc.editor.is_none() {
+            return Err(EditError::ReadOnly(doc.read_only_reason.clone().unwrap_or_default()));
+        }
+        // The run is a group of the KDM state, so there is one now.
+        let password = doc.strongest_password();
+        doc.start_kdm(password.as_deref());
+        let group = !nobodys && doc.link.begin_group();
+        let editor = doc.editor.as_mut().ok_or(EditError::NoDocument)?;
         let before = nobodys.then(|| Box::new(editor.clone()));
         editor.open_steps += 1;
-        Ok(StepStart { doc: id, state: editor.state, redo: editor.redo.clone(), before })
+        Ok(StepStart {
+            doc: id,
+            state: editor.state,
+            cos: editor.cos.clone(),
+            keys: editor.keys.clone(),
+            edited: editor.edited,
+            redo: editor.redo.clone(),
+            held: (doc.link.undo_steps.clone(), doc.link.redo_steps.clone()),
+            group,
+            before,
+        })
     }
 
     /// Ends the run `start` began: the undo steps its edits made since become one, named `label`
     /// (else the first edit's name). An undo or redo inside the run is the caller's to refuse.
     pub fn end_step(&mut self, start: &StepStart, label: Option<&str>) -> Result<(), EditError> {
         let doc = self.doc_mut(start.doc)?;
-        let Some(editor) = doc.editor.as_mut() else { return Ok(()) };
+        if start.group {
+            doc.link.end_group();
+        }
+        Self::one_step(doc, start, label);
+        Ok(())
+    }
+
+    /// The undo steps the edits of the run `start` made become one.
+    fn one_step(doc: &mut Document, start: &StepStart, label: Option<&str>) {
+        let Some(editor) = doc.editor.as_mut() else { return };
         editor.open_steps = editor.open_steps.saturating_sub(1);
         // The run's steps: from the one that holds the state it started from to the top.
-        let Some(first) = editor.undo.iter().rposition(|step| step.6 == start.state) else { return Ok(()) };
+        let Some(first) = editor.undo.iter().rposition(|step| step.6 == start.state) else { return };
         let made = editor.undo.len() - first;
         if made == 1 {
             if let (Some(label), Some(step)) = (label, editor.undo.last_mut()) {
@@ -3291,10 +3328,10 @@ impl Session {
             }
             editor.trim_undo();
             doc.link.trim_undo(editor.undo.len());
-            return Ok(());
+            return;
         }
         let mut steps = editor.undo.drain(first..);
-        let Some(oldest) = steps.next() else { return Ok(()) };
+        let Some(oldest) = steps.next() else { return };
         let scope = steps.fold(oldest.3, |scope, step| if step.3 == scope { scope } else { Scope::Full });
         let (name, snapshot, keys, _, history, edited, state) = oldest;
         editor.undo.push((label.map_or(name, str::to_owned), snapshot, keys, scope, history, edited, state));
@@ -3303,28 +3340,62 @@ impl Session {
         let kept = doc.link.undo_steps.len().saturating_sub(made);
         let kdm_state: u32 = doc.link.undo_steps.drain(kept..).fold(0u32, u32::saturating_add);
         doc.link.pushed(kdm_state, editor.undo.len());
-        Ok(())
     }
 
-    /// Ends the run `start` began by taking all of it back (a step of it failed): its edits become
-    /// one step, which is undone and not kept for redo, and the redo steps from before the run come
-    /// back (stepping by their own snapshots: the KDM state forgot its redo when the run wrote).
-    pub fn abandon_step(&mut self, start: StepStart) -> Result<(), EditError> {
-        self.end_step(&start, None)?;
+    /// Ends the run `start` began by taking all of it back (a step of it failed): the document, the KDM state and
+    /// both histories are what they were before it. A run inside another leaves the outer one to be taken back too.
+    pub fn abandon_step(&mut self, mut start: StepStart) -> Result<(), EditError> {
+        let origin = self.origin();
         let doc = self.doc_mut(start.doc)?;
-        if let Some(before) = start.before {
+        if start.group && !doc.link.cancel_group() {
+            return self.undo_run(&start);
+        }
+        let Some(editor) = doc.editor.as_mut() else { return Ok(()) };
+        editor.open_steps = editor.open_steps.saturating_sub(1);
+        if let Some(before) = start.before.take() {
             return Self::put_back(doc, *before);
         }
-        let made = doc.editor.as_ref().and_then(|editor| editor.undo.last()).is_some_and(|step| step.6 == start.state);
-        if !made {
+        if editor.state == start.state {
             return Ok(());
         }
-        let history = doc.editor.as_ref().and_then(|editor| editor.undo.last()).map_or(UndoScope::Person, |step| step.4);
+        if !start.group && !doc.link.in_group() {
+            editor.open_steps += 1;
+            return self.undo_run(&start);
+        }
+        if let Some(first) = editor.undo.iter().rposition(|step| step.6 == start.state) {
+            editor.undo.truncate(first);
+        }
+        editor.redo = start.redo;
+        (editor.cos, editor.keys, editor.edited, editor.state) = (start.cos, start.keys, start.edited, start.state);
+        let unsaved = editor.unsaved();
+        if !start.group {
+            // The outer run's group takes the KDM state back. Until then it follows the document.
+            let password = editor.keys.reopen.clone().or_else(|| editor.keys.render.clone());
+            let cos = editor.cos.clone();
+            doc.link.record(&origin, &cos, password.as_deref());
+        }
+        (doc.link.undo_steps, doc.link.redo_steps) = start.held;
+        doc.link.trim();
+        Self::adopt_keys(doc);
+        doc.dirty = unsaved;
+        doc.generation += 1;
+        Self::refresh(doc)
+    }
+
+    /// [`Session::abandon_step`] where the KDM state can't take the run back as a group (it was left, or others'
+    /// changes came in during the run): the run's edits become one step, which is undone and not kept for redo. Of
+    /// the redo steps from before it, those the KDM state held can't be done again over what changed since.
+    fn undo_run(&mut self, start: &StepStart) -> Result<(), EditError> {
+        self.end_step(start, None)?;
+        let doc = self.doc_mut(start.doc)?;
+        let Some(history) = doc.editor.as_ref().and_then(|e| e.undo.last()).filter(|step| step.6 == start.state).map(|step| step.4) else {
+            return Ok(());
+        };
         self.undo_in(start.doc, history)?;
         let doc = self.doc_mut(start.doc)?;
         if let Some(editor) = doc.editor.as_mut() {
-            doc.link.redo_steps = vec![0; start.redo.len()];
-            editor.redo = start.redo;
+            editor.redo = start.redo.iter().zip(&start.held.1).filter(|(_, steps)| **steps == 0).map(|(step, _)| step.clone()).collect();
+            doc.link.redo_steps = vec![0; editor.redo.len()];
         }
         doc.link.trim();
         Ok(())

@@ -312,3 +312,35 @@ fn xfa_values_and_layout_survive_staged_flatten_and_failed_write() {
     assert_eq!(doc.xfa.as_ref().map(|layout| (layout.pages, layout.fields)), Some((2, 14)));
     assert_eq!(doc.form.iter().find(|field| field.name == "familyName").unwrap().value, vec!["Singh"]);
 }
+
+/// A host's flattening on a save is a step of nobody's: the person can undo and redo what they could before, and the
+/// marks stay drawn into the page.
+// regressions/issue-redo-keeps-the-others-changes
+#[test]
+fn host_flatten_preserves_history() {
+    let (mut session, id) = prepared("");
+    let before = state(&mut session, id);
+    session.set_origin(Some(Origin::system("host")));
+    session.save_with_flatten(id, false, None, |_| Ok(())).unwrap();
+    session.set_origin(None);
+    let after = state(&mut session, id);
+    assert_eq!((after.undo_len, after.redo_len), (before.undo_len, before.redo_len));
+    assert_eq!((after.undo, after.redo), (before.undo, before.redo));
+    assert!(!after.dirty);
+    let flat = |session: &Session| !kition_pdf_annot::has_visible_fill_sign(&session.get(id).unwrap().editor.as_ref().unwrap().cos);
+    assert!(flat(&session));
+    redo_content(&mut session, id);
+    assert!(flat(&session));
+    // The step that made the mark has nothing left to take back.
+    let _ = session.undo(id);
+    assert!(flat(&session));
+    assert_eq!(session.kdm_resets(id), 0);
+    // A file the host writes anew is no file a step from before was made on.
+    let (mut session, id) = prepared("");
+    session.set_origin(Some(Origin::system("host")));
+    session.save_with_flatten(id, true, None, |_| Ok(())).unwrap();
+    session.set_origin(None);
+    let after = state(&mut session, id);
+    assert_eq!((after.undo_len, after.redo_len), (0, 0));
+    assert!(flat(&session) && !after.dirty);
+}

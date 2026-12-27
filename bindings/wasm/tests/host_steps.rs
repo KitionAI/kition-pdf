@@ -147,3 +147,58 @@ fn a_file_a_host_protected_stays_protected() {
     assert!(doc.encrypted());
     assert_eq!(turned(&doc), [true, false, false]);
 }
+
+/// A person's steps run as one, of which a later one fails, are taken back whole: what they could redo before is
+/// still there, and doing it again keeps what a host changed in between.
+// regressions/issue-redo-keeps-the-others-changes
+#[test]
+fn failed_person_batch_preserves_host_redo() {
+    let mut doc = pdf();
+    turn_mine(&mut doc, 1);
+    undo(&mut doc, "edit.undo", "person").unwrap();
+    turn(&mut doc, 2, &Origin::system("test"));
+    let steps = json!({ "steps": [
+        { "command": "page.rotate", "params": { "pages": [3], "degrees": 90 } },
+        { "command": "page.rotate", "params": { "pages": [9], "degrees": 90 } },
+    ] });
+    for _ in 0..2 {
+        assert!(doc.execute("edit.batch", steps.clone()).is_err());
+        assert_eq!(turned(&doc), [false, true, false]);
+        assert!(!doc.can_undo() && doc.can_redo());
+        undo(&mut doc, "edit.redo", "person").unwrap();
+        assert_eq!(turned(&doc), [true, true, false]);
+        undo(&mut doc, "edit.undo", "person").unwrap();
+        assert_eq!(turned(&doc), [false, true, false], "the host's change is no step of the person's");
+    }
+    assert_eq!(doc.kdm_resets(), 0);
+    // Steps that all succeed are one, over the same change.
+    doc.execute(
+        "edit.batch",
+        json!({ "steps": [
+        { "command": "page.rotate", "params": { "pages": [1], "degrees": 90 } },
+        { "command": "page.rotate", "params": { "pages": [3], "degrees": 90 } },
+    ] }),
+    )
+    .unwrap();
+    assert_eq!(turned(&doc), [true, true, true]);
+    undo(&mut doc, "edit.undo", "person").unwrap();
+    assert_eq!(turned(&doc), [false, true, false]);
+    undo(&mut doc, "edit.redo", "person").unwrap();
+    assert_eq!(turned(&doc), [true, true, true]);
+}
+
+/// What the person can do again stays when an agent makes a step in between, and leaves the agent's step.
+// regressions/issue-redo-keeps-the-others-changes
+#[test]
+fn an_agents_step_stays_when_the_person_does_theirs_again() {
+    let agent = Origin::agent("test");
+    let mut doc = pdf();
+    turn_mine(&mut doc, 1);
+    undo(&mut doc, "edit.undo", "person").unwrap();
+    turn(&mut doc, 2, &agent);
+    undo(&mut doc, "edit.redo", "person").unwrap();
+    assert_eq!(turned(&doc), [true, true, false]);
+    undo(&mut doc, "edit.undo", "agent").unwrap();
+    assert_eq!(turned(&doc), [true, false, false]);
+    assert_eq!(doc.kdm_resets(), 0);
+}

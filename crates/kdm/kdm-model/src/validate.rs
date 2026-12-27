@@ -2,11 +2,10 @@
 //! overlay entries of another epoch than the current one are deleted. Their object numbers belong
 //! to another base than the KDM state's (a full save: redaction, security, sanitizing, a signature,
 //! replaced it), so they mean nothing in it and cannot be kept; the session counts them
-//! ([`crate::PdfSession::dropped`]). Only an undo or redo brings such entries: one scope's full
-//! rewrite taken back under the other scope's later edits (the old base returns, the later
-//! entries stay). An import does not (a peer's changes apply in one order and carry its own
-//! repair), and a draft that would is refused before it merges
-//! ([`crate::PdfSession::merged_state`]).
+//! ([`crate::PdfSession::dropped`]). What would bring such entries is refused before it changes
+//! anything: an undo or redo of a full rewrite under later edits ([`crate::PdfSession::stays`]), and
+//! a draft of another base ([`crate::PdfSession::merged_state`]). An import brings none (a peer's
+//! changes apply in one order and carry its own repair).
 //!
 //! Deterministic: the same state gives the same deletions.
 

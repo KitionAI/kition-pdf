@@ -12,12 +12,13 @@
 //! transaction, undo, redo or import changed, so nothing rescans the whole document. Each undo
 //! step keeps the blobs its transaction displaced (to undo it) and added (to redo it after an
 //! undo, even if a collaborator overwrote them meanwhile); a redo step keeps the same for the undo
-//! that made it.
+//! that made it. The person's steps and the agents' are two histories (KitModel M12a), as in the
+//! KDM state: a new step of one leaves what the other can redo.
 
 use std::collections::{BTreeSet, HashMap, HashSet, VecDeque};
 
 use kition_kit::kdm::asset::{asset_hash_of, is_asset_ref_value};
-use kition_kit::kdm::{KdmState, ObjectId};
+use kition_kit::kdm::{KdmState, ObjectId, UndoScope};
 use kition_kit::session::MemoryBlobs;
 use serde_json::Value;
 
@@ -36,14 +37,33 @@ impl Moved {
     }
 }
 
-#[derive(Default)]
+/// The base a step's overlay entries are written against.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) enum StepBase {
+    /// The step's own, of this epoch.
+    Of(Option<String>),
+    /// The step replaces the base (a full rewrite, or what takes one back) and left the overlay so
+    /// (`session::overlay_of`): entries made since are written against the base it left.
+    Replaced(String),
+}
+
+/// An undo or redo step.
+#[derive(Clone)]
+struct Step {
+    scope: UndoScope,
+    /// The blobs it can bring back.
+    blobs: HashSet<String>,
+    base: StepBase,
+}
+
+#[derive(Clone, Default)]
 pub(crate) struct BlobIndex {
     by_object: HashMap<ObjectId, Vec<String>>,
     refs: HashMap<String, u32>,
-    /// What each undo step can bring back, oldest first.
-    undo: VecDeque<HashSet<String>>,
-    /// What each redo step can bring back, the next redo last.
-    redo: Vec<HashSet<String>>,
+    /// The steps that can be undone, oldest first.
+    undo: VecDeque<Step>,
+    /// The steps that can be redone, the next redo last.
+    redo: Vec<Step>,
     /// Blobs added for changes not imported yet.
     pending: HashSet<String>,
 }
@@ -151,25 +171,50 @@ impl BlobIndex {
         moved
     }
 
-    /// A transaction that became a new undo step.
-    pub fn push_step(&mut self, moved: Moved) {
-        self.undo.push_back(moved.all());
-        self.redo.clear();
+    /// A transaction that became a new undo step of `scope`. What `scope` had undone can't be redone any more.
+    pub fn push_step(&mut self, scope: UndoScope, moved: Moved, base: StepBase) {
+        self.undo.push_back(Step { scope, blobs: moved.all(), base });
+        self.redo.retain(|step| step.scope != scope);
     }
 
-    /// An undo (`undo`) or redo took `steps` steps off its stack; with `done`, they became one
-    /// step of the other stack (steps passed over join the one taken back).
-    pub fn stepped(&mut self, moved: Moved, steps: usize, done: bool, undo: bool) {
-        let mut all = moved.all();
-        for _ in 0..steps {
-            let popped = if undo { self.undo.pop_back() } else { self.redo.pop() };
-            all.extend(popped.unwrap_or_default());
+    /// A transaction that joined the last undo step of `scope`, which has `base` with it.
+    pub fn join_step(&mut self, scope: UndoScope, moved: Moved, base: StepBase) {
+        match self.undo.iter_mut().rev().find(|step| step.scope == scope) {
+            Some(step) => {
+                step.blobs.extend(moved.all());
+                step.base = base;
+            }
+            None => self.push_step(scope, moved, base),
         }
+    }
+
+    /// The base of `scope`'s next undo (`undo`) or redo step; `None` when it has none here.
+    pub fn base(&self, scope: UndoScope, undo: bool) -> Option<&StepBase> {
+        let of = |step: &&Step| step.scope == scope;
+        if undo { self.undo.iter().rev().find(of) } else { self.redo.iter().rev().find(of) }.map(|step| &step.base)
+    }
+
+    /// An undo (`undo`) or redo took `steps` steps of `scope` off its stack; with `done`, they became one
+    /// step of the other stack (steps passed over join the one taken back). `left`: it replaced the base.
+    pub fn stepped(&mut self, scope: UndoScope, moved: Moved, steps: usize, done: bool, undo: bool, left: Option<StepBase>) {
+        let mut step = Step { scope, blobs: moved.all(), base: StepBase::Of(None) };
+        for _ in 0..steps {
+            let popped = if undo {
+                self.undo.iter().rposition(|step| step.scope == scope).and_then(|at| self.undo.remove(at))
+            } else {
+                self.redo.iter().rposition(|step| step.scope == scope).map(|at| self.redo.remove(at))
+            };
+            if let Some(popped) = popped {
+                step.blobs.extend(popped.blobs);
+                step.base = popped.base;
+            }
+        }
+        step.base = left.unwrap_or(step.base);
         if done {
             if undo {
-                self.redo.push(all);
+                self.redo.push(step);
             } else {
-                self.undo.push_back(all);
+                self.undo.push_back(step);
             }
         }
     }
@@ -212,8 +257,8 @@ impl BlobIndex {
         blobs.0.retain(|hash, _| {
             self.refs.contains_key(hash)
                 || self.pending.contains(hash)
-                || self.undo.iter().any(|s| s.contains(hash))
-                || self.redo.iter().any(|s| s.contains(hash))
+                || self.undo.iter().any(|step| step.blobs.contains(hash))
+                || self.redo.iter().any(|step| step.blobs.contains(hash))
         });
     }
 }

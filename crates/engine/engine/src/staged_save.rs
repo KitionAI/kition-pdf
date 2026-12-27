@@ -115,7 +115,8 @@ impl Session {
         self.check_save_with_flatten(id, full)?;
         let moment = self.moment();
         let origin = self.origin();
-        let history = UndoScope::of(origin.kind).unwrap_or(UndoScope::Person);
+        // `None`: a host's flattening is a step of nobody's (KitModel M12a).
+        let history = UndoScope::of(origin.kind);
         let doc = self.doc_mut(id)?;
         let prepared = guard(|| Self::prepare_flatten_save(doc, full, path, moment, history)).map_err(EditError::Reopen)??;
         let bytes = prepared.view.bytes.clone();
@@ -125,18 +126,26 @@ impl Session {
             prepared;
         // No Result-returning preparation follows the filesystem callback. Keep
         // this original Link: opening a replacement snapshot loses actor history.
+        let flattened = edited_cos.is_some();
         if let Some(cos) = edited_cos {
-            // The flattening step clears its own history's redo steps, never the other scope's.
-            let keep: Vec<bool> = doc.editor.as_ref().map(|e| e.redo.iter().map(|u| u.4 != history).collect()).unwrap_or_default();
-            doc.link.keep_redo(&keep);
+            if history.is_some() {
+                // The flattening step clears its own history's redo steps, never the other scope's.
+                let keep: Vec<bool> = doc.editor.as_ref().map(|e| e.redo.iter().map(|u| Some(u.4) != history).collect()).unwrap_or_default();
+                doc.link.keep_redo(&keep);
+            }
             let steps = doc.link.record(&origin, &cos, password.as_deref());
-            doc.link.pushed(steps, editor.undo.len());
+            if history.is_some() {
+                doc.link.pushed(steps, editor.undo.len());
+            }
         }
         doc.link.saved(&editor.cos, extends, password.as_deref());
         doc.link.at_file();
         editor.saved = Some(editor.state);
         editor.file = Some(editor.cos.clone());
         doc.editor = Some(editor);
+        if flattened && history.is_none() {
+            doc.keep_held_steps(!extends);
+        }
         doc.password = render_password;
         doc.config = config;
         doc.xfa_warnings = xfa_warnings;
@@ -149,7 +158,13 @@ impl Session {
         Ok(bytes)
     }
 
-    fn prepare_flatten_save(doc: &Document, full: bool, path: Option<String>, moment: Moment, history: UndoScope) -> Result<PreparedSave, EditError> {
+    fn prepare_flatten_save(
+        doc: &Document,
+        full: bool,
+        path: Option<String>,
+        moment: Moment,
+        history: Option<UndoScope>,
+    ) -> Result<PreparedSave, EditError> {
         let mut editor = doc.editor.clone().ok_or_else(|| EditError::ReadOnly(doc.read_only_reason.clone().unwrap_or_default()))?;
         let mut xfa_warnings = doc.xfa_warnings.clone();
         let edited_cos = if let Some(prepared) = Self::prepare_edit(doc, &Edit::FlattenFillSign, moment)? {
@@ -158,9 +173,12 @@ impl Session {
             // Flattening is an edit, made now: its time is the saved `/ModDate`.
             let previous_edited = std::mem::replace(&mut editor.edited, moment.now);
             let previous_state = std::mem::replace(&mut editor.state, super::fresh_state());
-            editor.undo.push((Edit::FlattenFillSign.label(), previous, previous_keys, prepared.scope, history, previous_edited, previous_state));
-            editor.trim_undo();
-            editor.redo.retain(|u| u.4 != history);
+            if let Some(history) = history {
+                let label = Edit::FlattenFillSign.label();
+                editor.undo.push((label, previous, previous_keys, prepared.scope, history, previous_edited, previous_state));
+                editor.trim_undo();
+                editor.redo.retain(|u| u.4 != history);
+            }
             note_warnings(&mut xfa_warnings, &prepared.xfa_notes);
             Some(editor.cos.clone())
         } else {

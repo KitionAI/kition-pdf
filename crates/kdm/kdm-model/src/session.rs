@@ -13,11 +13,11 @@
 use std::collections::{BTreeSet, HashMap};
 use std::sync::Arc;
 
-use kition_kit::kdm::{ActorId, DocId, KdmError, KdmState, ObjectId, Origin, OriginKind, Tx, UndoScope, Version};
+use kition_kit::kdm::{ActorId, DocId, KdmError, KdmState, ObjectId, Origin, Tx, UndoScope, Version};
 use kition_kit::session::{BlobSource, Damage, KitModel, MemoryBlobs};
 use kition_pdf_cos::Document;
 
-use crate::blob_gc::{BlobIndex, Moved};
+use crate::blob_gc::{BlobIndex, Moved, StepBase};
 use crate::read::{Bases, read_document, stale_entries};
 use crate::write::{Written, base_max, rebase, write_changes, write_document};
 use crate::{Ids, PdfModel, Result, kit_err, same_bytes};
@@ -37,6 +37,20 @@ pub struct PdfSession {
     /// Overlay entries of an old epoch the repair dropped ([`PdfSession::dropped`]).
     dropped: u64,
     /// What the last record wrote (for tests and diagnostics).
+    last: Written,
+    /// What everything beside the KDM state was when the open undo group began ([`PdfSession::begin_group`]).
+    group: Option<Box<Group>>,
+}
+
+/// The parts of a [`PdfSession`] an undo group's changes move with the KDM state.
+struct Group {
+    doc: Document,
+    pristine: Document,
+    ids: Ids,
+    blobs: MemoryBlobs,
+    index: BlobIndex,
+    blob_log: Vec<(Version, Vec<String>)>,
+    dropped: u64,
     last: Written,
 }
 
@@ -87,7 +101,7 @@ impl PdfSession {
         let mut bases = Bases::default();
         bases.insert(blobs_hash(&kdm_state), pristine.clone());
         let model = PdfModel::from_parts(doc.clone(), pristine, ids, bases, password.map(str::to_owned));
-        Ok(Self { live: false, kdm_state, model, blobs, index, blob_log: Vec::new(), dropped: 0, last: written })
+        Ok(Self { live: false, kdm_state, model, blobs, index, blob_log: Vec::new(), dropped: 0, last: written, group: None })
     }
 
     /// Opens a snapshot (or a full change export) of another KDM state as a new KDM state of a fresh
@@ -97,7 +111,8 @@ impl PdfSession {
         kdm_state.take_changed();
         let model = PdfModel::read(&kdm_state, &blobs, password)?;
         let index = BlobIndex::build(&kdm_state);
-        let mut session = Self { live: false, kdm_state, model, blobs, index, blob_log: Vec::new(), dropped: 0, last: Written::default() };
+        let last = Written::default();
+        let mut session = Self { live: false, kdm_state, model, blobs, index, blob_log: Vec::new(), dropped: 0, last, group: None };
         session.index.collect_garbage(&mut session.blobs);
         Ok(session)
     }
@@ -133,12 +148,10 @@ impl PdfSession {
     }
 
     /// How many overlay entries the repair dropped because they were written against another base
-    /// than the KDM state's: an undo (or redo) of one scope's full rewrite under the other scope's
-    /// later edits (the person undoes a sanitize after an agent's comment) brings the old base
-    /// back and keeps the later entries, written against the rewritten one. Nothing else counts
-    /// here: changes apply in one order (a peer's arrive with its own repair), and a draft whose
-    /// entries would be of another base is refused ([`PdfSession::merged_state`]). The editor
-    /// shows it.
+    /// than the KDM state's. An undo (or redo) of a full rewrite under later edits, which would bring
+    /// such entries, is refused ([`PdfSession::stays`]), and so is a draft whose entries
+    /// would be of another base ([`PdfSession::merged_state`]); changes apply in one order (a peer's
+    /// arrive with its own repair). The editor shows it.
     pub fn dropped(&self) -> u64 {
         self.dropped
     }
@@ -146,8 +159,9 @@ impl PdfSession {
     /// Writes what differs between the view and `after` as one transaction of `origin`, then
     /// makes `after` the view: overlay entries, or a rebase when `after` sits on other bytes (a
     /// full rewrite). Answers how many undo steps that made: 1, or 0 when nothing replicated
-    /// changed or `origin` is a `system`/`import` one (never an undo step). On failure nothing is
-    /// written and the view is unchanged.
+    /// changed, `origin` is a `system`/`import` one (never an undo step) or the change joined the
+    /// open group's step ([`PdfSession::begin_group`]). On failure nothing is written and the view
+    /// is unchanged.
     pub fn record(&mut self, origin: &Origin, after: &Document) -> Result<u32> {
         let pristine_after = if same_bytes(self.model.doc.bytes(), after.bytes()) { None } else { Some(pristine_of(after, self.model.password())?) };
         self.write(origin, after, pristine_after, WriteMode::Changes)
@@ -169,6 +183,8 @@ impl PdfSession {
     fn write(&mut self, origin: &Origin, after: &Document, pristine_after: Option<Document>, mode: WriteMode) -> Result<u32> {
         let mut ids = self.model.ids().clone();
         let version = self.kdm_state.version();
+        let scope = UndoScope::of(origin.kind);
+        let (step, epoch) = (scope.map(|scope| self.kdm_state.undo_step(scope)), epoch_of(&self.kdm_state));
         let (model, blobs) = (&self.model, &mut self.blobs);
         let result = self.kdm_state.transact(origin, |tx| match (&pristine_after, mode) {
             (_, WriteMode::AnnotationText) => {
@@ -193,14 +209,73 @@ impl PdfSession {
         }
         self.model.adopt(after.clone(), ids, pristine_after);
         self.last = written;
-        let wrote = self.kdm_state.version() != version;
-        let undoable = wrote && !matches!(origin.kind, OriginKind::System | OriginKind::Import);
+        let scope = scope.filter(|_| self.kdm_state.version() != version);
         self.log_added(moved.added.iter().cloned());
-        if undoable {
-            self.index.push_step(moved);
+        let made = scope.is_some_and(|scope| Some(self.kdm_state.undo_step(scope)) != step);
+        if let Some(scope) = scope {
+            let rebased = !made && matches!(self.index.base(scope, true), Some(StepBase::Replaced(_)));
+            let base = if rebased { Some(StepBase::Replaced(overlay_of(&self.kdm_state))) } else { self.replaced(&epoch) };
+            let base = base.unwrap_or(StepBase::Of(epoch));
+            if made {
+                self.index.push_step(scope, moved, base);
+            } else {
+                self.index.join_step(scope, moved, base);
+            }
         }
         self.index.collect_garbage(&mut self.blobs);
-        Ok(u32::from(undoable))
+        Ok(u32::from(made))
+    }
+
+    /// The base of a step that replaced the one of `epoch`; `None` when the base is still that.
+    fn replaced(&self, epoch: &Option<String>) -> Option<StepBase> {
+        (epoch_of(&self.kdm_state) != *epoch).then(|| StepBase::Replaced(overlay_of(&self.kdm_state)))
+    }
+
+    /// Starts an undo group (`KdmState::begin_undo_group`): the changes of a scope until it ends are one step.
+    /// Answers whether it did: not inside another.
+    pub fn begin_group(&mut self) -> bool {
+        if self.kdm_state.begin_undo_group().is_err() {
+            return false;
+        }
+        self.group = Some(Box::new(Group {
+            doc: self.model.doc.clone(),
+            pristine: self.model.pristine().clone(),
+            ids: self.model.ids().clone(),
+            blobs: self.blobs.clone(),
+            index: self.index.clone(),
+            blob_log: self.blob_log.clone(),
+            dropped: self.dropped,
+            last: self.last.clone(),
+        }));
+        true
+    }
+
+    /// Whether an undo group is open.
+    pub fn in_group(&self) -> bool {
+        self.group.is_some()
+    }
+
+    /// Ends the open undo group, if there is one.
+    pub fn end_group(&mut self) {
+        if self.group.take().is_some() {
+            self.kdm_state.end_undo_group();
+        }
+    }
+
+    /// Takes the open undo group back as if it had never been opened, what could be redone before it included
+    /// (`KdmState::cancel_undo_group`). Answers whether it did: `false`, the group ended with its changes left,
+    /// when others' changes came in since it began.
+    pub fn cancel_group(&mut self) -> bool {
+        let Some(group) = self.group.take() else { return false };
+        if self.kdm_state.cancel_undo_group().is_err() {
+            self.kdm_state.end_undo_group();
+            return false;
+        }
+        self.kdm_state.take_changed();
+        let Group { doc, pristine, ids, blobs, index, blob_log, dropped, last } = *group;
+        self.model.adopt(doc, ids, Some(pristine));
+        (self.blobs, self.index, self.blob_log, self.dropped, self.last) = (blobs, index, blob_log, dropped, last);
+        true
     }
 
     /// Takes `doc` as the view without writing anything: the file the view was just saved to
@@ -275,21 +350,41 @@ impl PdfSession {
     /// steps the KDM state passed over, whose objects are gone since, and the one taken back:
     /// `UndoOutcome::steps`), whether one was taken back, and the damage. A step passed over
     /// leaves the stack for good; what it replayed joins the step taken back, one step on the
-    /// other stack.
+    /// other stack. Refused, changing nothing, when edits would be lost with it ([`PdfSession::stays`]).
     pub fn step_in(&mut self, scope: UndoScope, undo: bool) -> Result<(usize, bool, Damage)> {
         let can = if undo { self.can_undo_in(scope) } else { self.can_redo_in(scope) };
         if !can {
             return Ok((0, false, Damage::None));
         }
-        let outcome = if undo { self.kdm_state.undo_in(scope) } else { self.kdm_state.redo_in(scope) }.map_err(kit_err)?;
-        let (steps, done) = (outcome.steps(), outcome.is_done());
+        if let Some(why) = self.stays(scope, undo) {
+            return Err(kit_err(why));
+        }
+        self.group = None;
+        let epoch = epoch_of(&self.kdm_state);
+        // The steps of the other stack: one that only kept what others wrote since leaves none there.
+        let other = |kdm_state: &KdmState| if undo { kdm_state.redo_depth(scope) as u64 } else { kdm_state.undo_step(scope) };
+        let before = other(&self.kdm_state);
+        let steps = if undo { self.kdm_state.undo_in(scope) } else { self.kdm_state.redo_in(scope) }.map_err(kit_err)?.steps();
+        let done = other(&self.kdm_state) != before;
         let (damage, moved, _) = self.settle(None);
         if steps > 0 {
             self.log_added(moved.added.iter().cloned());
-            self.index.stepped(moved, steps, done, undo);
+            let left = self.replaced(&epoch);
+            self.index.stepped(scope, moved, steps, done, undo, left);
         }
         self.index.collect_garbage(&mut self.blobs);
         Ok((steps, done, damage?))
+    }
+
+    /// Why the next undo (`undo`) or redo of `scope` is not taken, if it is not: the edits of one base have no
+    /// place in another. A full rewrite of the file stays as it is while the document has edits made since, by the
+    /// other scope, a host or a collaborator ([`UNDER_LATER_EDITS`]), and an edit is not done again on another base
+    /// than its own ([`OF_ANOTHER_BASE`]).
+    pub fn stays(&self, scope: UndoScope, undo: bool) -> Option<&'static str> {
+        match self.index.base(scope, undo)? {
+            StepBase::Replaced(left) => (*left != overlay_of(&self.kdm_state)).then_some(UNDER_LATER_EDITS),
+            StepBase::Of(epoch) => (!undo && *epoch != epoch_of(&self.kdm_state)).then_some(OF_ANOTHER_BASE),
+        }
     }
 
     /// Whether the person has an undo step to take: one of this KDM state's, not trimmed by
@@ -303,11 +398,11 @@ impl PdfSession {
     }
 
     pub fn can_undo_in(&self, scope: UndoScope) -> bool {
-        self.kdm_state.can_undo_in(scope) && self.index.undo_steps() > 0
+        self.kdm_state.can_undo_in(scope) && self.index.base(scope, true).is_some()
     }
 
     pub fn can_redo_in(&self, scope: UndoScope) -> bool {
-        self.kdm_state.can_redo_in(scope) && self.index.redo_steps() > 0
+        self.kdm_state.can_redo_in(scope) && self.index.base(scope, false).is_some()
     }
 
     /// Keeps only the newest `undo` undo steps and the next `redo` redo steps reachable (the
@@ -366,7 +461,7 @@ impl PdfSession {
     /// them without a word.
     pub fn merge_changes(&mut self, bytes: &[u8], origin: &Origin) -> Result<(Option<UndoScope>, Damage)> {
         self.check_draft(bytes)?;
-        let before = self.kdm_state.version();
+        let before = (self.kdm_state.version(), epoch_of(&self.kdm_state));
         let merged = self.kdm_state.merge_changes_repaired(bytes, origin, repair).map_err(kit_err)?;
         self.took_in(&before, merged.scope)
     }
@@ -444,7 +539,7 @@ impl PdfSession {
         if now == then {
             return Ok((None, Damage::None));
         }
-        let before = self.kdm_state.version();
+        let before = (self.kdm_state.version(), epoch_of(&self.kdm_state));
         let result = self.kdm_state.transact_unless_unchanged(origin, |tx| {
             kition_kit::session::write_state(tx, &schema, &now, &then).map_err(crate::kdm_err)?;
             // The repair reads only the root (its epoch and overlay): asked about it, it finds
@@ -461,19 +556,20 @@ impl PdfSession {
         self.took_in(&before, changed.then(|| UndoScope::of(origin.kind)).flatten())
     }
 
-    /// After a merge or a restore wrote one transaction since `before`, recorded as a step of
+    /// After a merge or a restore wrote one transaction since `before` (the version and the epoch), recorded as a step of
     /// `step` (`None`: no step: it changed nothing, or its origin is a `system` or `import` one):
     /// repairs and reloads the view as an import does, the repair's and the projection's writes
     /// joining that step, and counts the step. Answers the scope the step is in (`None` when there
     /// is none, also when the follow-up writes left it changing nothing and the KDM state dropped
     /// it). A failed repair or view load is the error, as an import's is; the transaction stays
     /// ([`PdfSession::view_loaded`] tells whether the view followed).
-    fn took_in(&mut self, before: &Version, step: Option<UndoScope>) -> Result<(Option<UndoScope>, Damage)> {
-        let wrote = self.kdm_state.version() != *before;
+    fn took_in(&mut self, before: &(Version, Option<String>), step: Option<UndoScope>) -> Result<(Option<UndoScope>, Damage)> {
+        let wrote = self.kdm_state.version() != before.0;
         let (damage, moved, step) = self.settle(step.filter(|_| wrote));
         self.log_added(moved.added.iter().cloned());
-        if step.is_some() {
-            self.index.push_step(moved);
+        if let Some(scope) = step {
+            let base = self.replaced(&before.1).unwrap_or_else(|| StepBase::Of(before.1.clone()));
+            self.index.push_step(scope, moved, base);
         }
         self.index.imported();
         self.index.collect_garbage(&mut self.blobs);
@@ -630,6 +726,12 @@ impl PdfSession {
 /// ([`PdfSession::merged_state`]); the editor shows it.
 pub const REWRITTEN_SINCE: &str = "the document was rewritten since this draft was made (applying redactions, sanitizing, changing its security or signing renumbers every object), so the draft's edits no longer fit it; make the draft again on the document as it is now";
 
+/// Why a full rewrite is not taken back, or done again, under later edits ([`PdfSession::stays`]).
+pub const UNDER_LATER_EDITS: &str = "this step writes the whole file anew, and the document was edited since: those edits would be lost with it; take them back first, or keep the document as it is";
+
+/// Why an edit is not done again after a full rewrite, or after one was taken back ([`PdfSession::stays`]).
+pub const OF_ANOTHER_BASE: &str = "the whole file was written anew since this step was taken back, or the file before that came back, and the step no longer fits it; make the change again";
+
 /// Why a draft that rewrote the file in full while the document was edited is refused.
 pub const REWRITE_LOSES_EDITS: &str = "the draft rewrites the whole file and the document was edited since the draft was made: merging would lose those edits; make the draft again on the document as it is now";
 
@@ -661,6 +763,13 @@ fn system_write<R>(
 /// The epoch (which base the overlay is written against) of the KDM state's root, if it has one.
 fn epoch_of(kdm_state: &KdmState) -> Option<String> {
     kdm_state.get(&crate::root_id(), "epoch").ok()?.as_str().map(str::to_owned)
+}
+
+/// What the overlay of `kdm_state` holds and the base it is written against, as a hash.
+fn overlay_of(kdm_state: &KdmState) -> String {
+    let mut entries = kdm_state.map_entries(&crate::root_id(), "overlay").unwrap_or_default();
+    entries.sort_by(|a, b| a.0.cmp(&b.0));
+    kition_kit::session::sha256_hex(&serde_json::to_vec(&(epoch_of(kdm_state), entries)).unwrap_or_default())
 }
 
 /// The overlay keys of `state` (a replicated state as JSON) whose entries were written against

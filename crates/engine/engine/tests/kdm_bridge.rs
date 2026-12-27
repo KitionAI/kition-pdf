@@ -239,6 +239,25 @@ fn the_persons_undo_of_a_full_rewrite_drops_the_agents_later_comment_and_counts_
     assert_eq!(s.kdm_resets(id), 0);
 }
 
+/// What was taken back on one base is not done again on another, where its entries have no place; it is refused,
+/// and stays to be done again when its own base is back.
+// regressions/issue-undo-of-a-rewrite-loses-no-edit
+#[test]
+fn a_step_is_not_done_again_on_another_base() {
+    let (mut s, id) = open(fixture(2));
+    let agent = Origin::agent("agent:test");
+    s.apply(id, Edit::Sanitize).unwrap_or_else(|e| panic!("{e}"));
+    s.apply_as(id, note(1, "the agent's"), &agent).unwrap_or_else(|e| panic!("{e}"));
+    s.undo_as(id, &agent).unwrap_or_else(|e| panic!("{e}"));
+    s.undo(id).unwrap_or_else(|e| panic!("nothing is made on the rewritten file now: {e}"));
+    let refused = s.redo_as(id, &agent).err().map(|e| e.to_string()).unwrap_or_default();
+    assert!(refused.contains(kdm_model::OF_ANOTHER_BASE), "{refused}");
+    s.redo(id).unwrap_or_else(|e| panic!("{e}"));
+    s.redo_as(id, &agent).unwrap_or_else(|e| panic!("{e}"));
+    assert_eq!(comments(&s, id), [(1, "the agent's".to_string())]);
+    assert_eq!((s.kdm_dropped(id), s.kdm_resets(id)), (0, 0));
+}
+
 #[test]
 fn saving_keeps_the_kdm_state_and_the_next_save_appends() {
     let (mut s, id) = open(fixture(2));

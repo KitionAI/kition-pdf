@@ -89,7 +89,7 @@ features:
     priority: P0
     status: has
     requirements: [AX13]
-    cases: [pdf.agent.act/blank-page, regressions/issue-host-steps-refused, regressions/issue-host-change-in-person-undo]
+    cases: [pdf.agent.act/blank-page, regressions/issue-host-steps-refused, regressions/issue-host-change-in-person-undo, regressions/issue-redo-keeps-the-others-changes]
     since: "2026-11-17"
   - id: pdf.agent.recover
     title: An agent fixes what the check reports
@@ -262,7 +262,8 @@ features:
       - regressions/issue-pdf-draft-before-rewrite
       - regressions/issue-pdf-dropped-edits-shown
       - regressions/issue-pdf-dropped-edits-notice
-    gap: "Engine tests merge a draft, compare it first and restore a version. A draft merges with later edits of the document object by object (overlay key); a draft and a later edit that both rewrite one object (comments on one page, which both write the page) are refused, not merged, and so are two sides adding to one list (a page's annotations or the page tree is one overlay entry). A draft made before a full rewrite is refused, not merged. The person's undo of a full rewrite under an agent's later edit still drops that edit: the editor says so, it does not prevent it. The editor has no draft bar and no control to save a labelled version: the host compares, merges and records them (web/tests/drafts.mjs drives them through the development host)."
+      - regressions/issue-undo-of-a-rewrite-loses-no-edit
+    gap: "Engine tests merge a draft, compare it first and restore a version. A draft merges with later edits of the document object by object (overlay key); a draft and a later edit that both rewrite one object (comments on one page, which both write the page) are refused, not merged, and so are two sides adding to one list (a page's annotations or the page tree is one overlay entry). A draft made before a full rewrite is refused, not merged. The person's undo of a full rewrite under an agent's later edit is refused until that edit is taken back. The editor has no draft bar and no control to save a labelled version: the host compares, merges and records them (web/tests/drafts.mjs drives them through the development host)."
     since: "2026-11-25"
   - id: pdf.editor.kdm-state-merges-file
     title: "A PDF changed outside Kition opens with its stored KDM state: the change shows, recorded as one import, and the document keeps its KDM state id and object ids (Kit UI protocol UI-R1)"

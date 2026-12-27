@@ -23,9 +23,9 @@
 //! ([`rebase`]): the rewritten bytes are a new base of a new epoch, and the overlay is cleared.
 //! The KDM state's changes apply in one order, and a draft made against an older base (or one that
 //! rewrote the file while the document was edited) is refused ([`PdfSession::merged_state`]);
-//! only an undo or redo of one scope's full rewrite under the other scope's later edits leaves
-//! entries of another base, which the repair ([`KitModel::validate`]) deletes, counted
-//! ([`PdfSession::dropped`]).
+//! an undo or redo of a full rewrite under later edits, which would leave entries of another base, is
+//! refused too ([`PdfSession::stays`]). The repair ([`KitModel::validate`]) deletes such
+//! entries where they still arise, counted ([`PdfSession::dropped`]).
 //!
 //! **What is not replicated.** Saving incrementally appends the overlay to the file, but the
 //! KDM state keeps its base: the saved file is the same document, and an undo past the save still
@@ -60,7 +60,7 @@ use kition_pdf_cos::Document;
 
 pub use ids::{Ids, base_number};
 pub use read::{Bases, read_document};
-pub use session::{PdfSession, REWRITE_LOSES_EDITS, REWRITTEN_SINCE};
+pub use session::{OF_ANOTHER_BASE, PdfSession, REWRITE_LOSES_EDITS, REWRITTEN_SINCE, UNDER_LATER_EDITS};
 pub use write::{Written, rebase, write_changes, write_document};
 
 /// Re-exported so downstream crates (the engine command bridge) share this crate's exact pin.
