@@ -16,6 +16,7 @@ source:
 input: []
 steps:
   - cargo-test: { package: kition-pdf-kit, test: flatten_and_captions }
+  - cargo-test: { package: kition-pdf-kit, test: flatten_and_captions, filter: painting_nothing_keeps_the_comment_and_its_reply }
 expected:
   - { actual: "out:steps", compare: exit, value: 0 }
 since: "2026-12-26"

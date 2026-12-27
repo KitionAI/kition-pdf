@@ -2051,6 +2051,30 @@ fn group_move_budget_refusals_keep_the_original_page_selectable() {
     }
 }
 
+#[test]
+fn an_edit_cannot_replace_a_stream_whose_newest_row_is_missing() {
+    let old = image_page();
+    let mut bytes = old.bytes().as_ref().clone();
+    let prev = old.revisions().last().unwrap().xref_offset;
+    let newer = stream("", "q 200 0 0 100 100 100 cm /Im0 Do Q BT /F1 12 Tf 72 700 Td (Caption) Tj 0 -12 Td (New line) Tj ET");
+    bytes.extend(format!("4 0 obj\n{newer}\nendobj\n").bytes());
+    let at = bytes.len();
+    let [high, low] = u16::try_from(at).unwrap().to_be_bytes();
+    bytes.extend(format!("7 0 obj\n<< /Type /XRef /Root 1 0 R /Size 8 /Prev {prev} /W [1 2 1] /Index [7 1 4 1] /Length 4 >>\nstream\n").bytes());
+    bytes.extend([1, high, low, 0]);
+    bytes.extend(format!("\nendstream\nendobj\nstartxref\n{at}\n%%EOF\n").bytes());
+    let mut doc = Document::open(Arc::new(bytes)).unwrap();
+    assert_eq!(text::text_lines(&doc, 0).unwrap().len(), 1);
+    for result in [text::replace_line(&mut doc, 0, 0, "B"), text::replace_block(&mut doc, 0, 0, "B")] {
+        let why = result.unwrap_err().to_string();
+        assert!(why.contains("object 4") && why.contains("complete copy"), "{why}");
+    }
+    assert!(text::translate_blocks(&mut doc, 0, &[0], [1.0, 1.0]).is_err());
+    assert_eq!(images::page_images(&doc, 0).unwrap().len(), 1);
+    assert!(images::change_image(&mut doc, 0, 0, &images::ImageChange::Delete).is_err());
+    assert!(!doc.is_modified());
+}
+
 /// A page of text in a font with two codes for a bullet (1 and 2), one for "fi" (43) and one whose
 /// meaning the file does not say (3).
 fn signs_page(content: &str) -> Document {
@@ -2119,6 +2143,16 @@ fn what_an_edit_leaves_alone_keeps_its_own_codes() {
     }
 }
 
+#[test]
+fn a_line_with_an_unmapped_sign_is_not_a_duplicate() {
+    let mut doc = signs_page("BT /F1 10 Tf 20 100 Td (A) Tj ET BT /F1 10 Tf 20 100 Td <4103> Tj ET");
+    let lines = text::text_lines(&doc, 0).unwrap();
+    assert_eq!((&*lines[0].text, &*lines[1].text), ("A", "A"));
+    assert!(lines[0].decodable && !lines[1].decodable);
+    text::replace_line(&mut doc, 0, 0, "B").unwrap();
+    assert_eq!(shown(&doc), [b"B".to_vec(), b"A\x03".to_vec()]);
+}
+
 /// The text of a paragraph is its lines without the hyphens that end them, and each word keeps its codes.
 #[test]
 fn a_paragraph_keeps_its_own_codes_over_its_lines() {
@@ -2183,6 +2217,22 @@ fn long_line_preserves_aliases() {
     let mut words = page("BT /F1 10 Tf 20 100 Td <4120010120020220> Tj ET");
     text::rewrite_block(&mut words, 0, 0, None, &text::BlockStyle { width: Some(40.0), ..Default::default() }).unwrap();
     assert_eq!(shown(&words), [b"A \x01\x01".to_vec(), b"\x02\x02".to_vec()]);
+}
+
+#[test]
+fn a_long_line_cannot_lose_its_rendering_or_spacing() {
+    let middle = "A".repeat(4100);
+    let change = format!("B{middle}B");
+    for runs in [format!("3 Tr (A) Tj 0 Tr ({middle}A) Tj"), format!("[(A) -100 ({middle}A)] TJ")] {
+        let mut doc = signs_page(&format!("BT /F1 10 Tf 20 100 Td {runs} ET"));
+        assert_eq!(text::text_lines(&doc, 0).unwrap()[0].text, format!("A{middle}A"));
+        let before = page_content_bytes(&doc, 0);
+        assert!(matches!(text::replace_line(&mut doc, 0, 0, &change), Err(EditError::Invalid(why)) if why.contains("two steps")));
+        assert_eq!(page_content_bytes(&doc, 0), before);
+    }
+    let mut plain = signs_page(&format!("BT /F1 10 Tf 20 100 Td (A{middle}A) Tj ET"));
+    text::replace_line(&mut plain, 0, 0, &change).unwrap();
+    assert_eq!(text::text_lines(&plain, 0).unwrap()[0].text, change);
 }
 
 /// Text in another font that stands in a line or after it is neither part of the line nor a copy of it, and

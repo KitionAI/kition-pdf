@@ -263,7 +263,11 @@ fn contents(doc: &mut Document, page: &kition_pdf_model::Page) -> Result<Vec<Obj
     Ok(match d.get(b"Contents").cloned() {
         None => Vec::new(),
         Some(Object::Ref(r)) => match doc.get(r).as_array() {
-            Some(a) => a.clone(),
+            // The list is written into the page: one that may not be the newest would leave out what came since.
+            Some(a) => {
+                doc.check_newest(r.num).map_err(|e| EditError::Invalid(format!("{e}. Open a complete copy of the file to edit this page")))?;
+                a.clone()
+            }
             None => vec![Object::Ref(r)],
         },
         Some(Object::Array(a)) => a,

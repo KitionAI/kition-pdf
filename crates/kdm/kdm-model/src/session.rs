@@ -765,11 +765,13 @@ fn epoch_of(kdm_state: &KdmState) -> Option<String> {
     kdm_state.get(&crate::root_id(), "epoch").ok()?.as_str().map(str::to_owned)
 }
 
-/// What the overlay of `kdm_state` holds and the base it is written against, as a hash.
+/// What a rewrite replaces. Live typing updates only the annotation's projected body,
+/// which the reader applies on top of the overlay when it builds the document.
 fn overlay_of(kdm_state: &KdmState) -> String {
     let mut entries = kdm_state.map_entries(&crate::root_id(), "overlay").unwrap_or_default();
     entries.sort_by(|a, b| a.0.cmp(&b.0));
-    kition_kit::session::sha256_hex(&serde_json::to_vec(&(epoch_of(kdm_state), entries)).unwrap_or_default())
+    let bodies: Vec<_> = kdm_state.objects_of_type("Annotation").into_iter().map(|id| (id.to_string(), kdm_state.text(&id, "body").ok())).collect();
+    kition_kit::session::sha256_hex(&serde_json::to_vec(&(epoch_of(kdm_state), entries, bodies)).unwrap_or_default())
 }
 
 /// The overlay keys of `state` (a replicated state as JSON) whose entries were written against

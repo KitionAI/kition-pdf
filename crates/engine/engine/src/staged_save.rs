@@ -174,7 +174,7 @@ impl Session {
             let previous_state = std::mem::replace(&mut editor.state, super::fresh_state());
             if let Some(history) = history {
                 let label = Edit::FlattenFillSign.label();
-                editor.undo.push((label, previous, previous_keys, prepared.scope, history, previous_edited, previous_state));
+                editor.undo.push((label, previous, previous_keys, prepared.scope, history, previous_edited, previous_state, editor.state));
                 editor.trim_undo();
                 editor.redo.retain(|u| u.4 != history);
             }

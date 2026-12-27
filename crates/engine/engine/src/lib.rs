@@ -223,8 +223,9 @@ fn scope_of(edit: &Edit) -> Scope {
 /// One undo/redo step: its label, the document state, its passwords, what it changed, whose
 /// history it is in (KitModel M12a: the person's, or the agents' working for them, as the origin
 /// of the edit that made it), the state's edit time ([`Editor::edited`]) and which state it is
-/// ([`Editor::state`]).
-type Snapshot = (String, kition_pdf_cos::Document, Keys, Scope, UndoScope, Option<i64>, u64);
+/// ([`Editor::state`]). The last number is the state from which the snapshot can be restored
+/// whole. Only a KDM step can carry intervening changes across an undo or redo.
+type Snapshot = (String, kition_pdf_cos::Document, Keys, Scope, UndoScope, Option<i64>, u64, u64);
 
 /// What a document was when a save gave its bytes ([`Session::save_point`]).
 pub struct SavePoint {
@@ -2866,7 +2867,8 @@ impl Session {
         // The edit's time is the state's from now on: what a save stamps as `/ModDate`.
         let previous_edited = std::mem::replace(&mut editor.edited, moment.now);
         let previous_state = std::mem::replace(&mut editor.state, fresh_state());
-        editor.undo.push((edit.label(), previous, previous_keys, scope, history.unwrap_or(UndoScope::Person), previous_edited, previous_state));
+        let owner = history.unwrap_or(UndoScope::Person);
+        editor.undo.push((edit.label(), previous, previous_keys, scope, owner, previous_edited, previous_state, editor.state));
         if let Some(history) = history {
             editor.trim_undo();
             // A new step clears its own history's redo steps, never the other scope's.
@@ -2879,7 +2881,7 @@ impl Session {
         if let Err(e) = refreshed {
             // Roll back: the edit produced something we cannot display.
             if let Some(ed) = doc.editor.as_mut()
-                && let Some((_, prev, keys, _, _, edited, state)) = ed.undo.pop()
+                && let Some((_, prev, keys, _, _, edited, state, _)) = ed.undo.pop()
             {
                 ed.cos = prev;
                 ed.keys = keys;
@@ -3026,7 +3028,8 @@ impl Session {
         let from = if undo { &editor.undo } else { &editor.redo };
         let i = from.iter().rposition(|u| u.4 == history).ok_or_else(none)?;
         let held = if undo { &doc.link.undo_steps } else { &doc.link.redo_steps };
-        if let Some(why) = doc.link.stays(held.get(i).copied().unwrap_or(0), undo, history) {
+        let steps = held.get(i).copied().unwrap_or(0);
+        if let Some(why) = doc.link.stays(steps, undo, history) {
             return Err(EditError::Invalid(why.into()));
         }
         if i + 1 < from.len() {
@@ -3034,15 +3037,26 @@ impl Session {
             // and keep theirs.
             return Self::step_under(doc, i, undo, history).ok_or_else(none);
         }
+        let intervening = from.get(i).is_none_or(|step| step.7 != editor.state);
+        let replay = doc.link.step(steps, undo, history, &editor.cos);
+        if intervening && replay.is_none() {
+            return Err(EditError::Invalid(
+                "restoring this step would lose later edits. Take those edits back first or keep the document as it is".into(),
+            ));
+        }
         let popped = if undo { editor.undo.pop() } else { editor.redo.pop() };
-        let (label, snapshot, keys, scope, _, edited, state) = popped.ok_or_else(none)?;
-        let current = editor.cos.clone();
+        let (label, snapshot, keys, scope, _, edited, state, _) = popped.ok_or_else(none)?;
+        let state = if intervening { fresh_state() } else { state };
         // The step's place in this history is the saved state's: the document is the file again
         // when it holds what the file holds.
         let saved_state = editor.is_saved(state);
         let file = if saved_state { editor.file.clone().map(|file| (file, editor.file_keys.clone())) } else { None };
-        let steps = if undo { doc.link.undo_steps.pop() } else { doc.link.redo_steps.pop() }.unwrap_or(0);
-        let (mut cos, scope, steps) = match doc.link.step(steps, undo, history, &current) {
+        if undo {
+            doc.link.undo_steps.pop();
+        } else {
+            doc.link.redo_steps.pop();
+        }
+        let (mut cos, scope, steps) = match replay {
             // The KDM state steps back only this person's entries, the ones the edit wrote, so the
             // edit's scope still bounds what changed: collaborators' edits since were refreshed
             // in full when they arrived (`import_changes`).
@@ -3084,10 +3098,10 @@ impl Session {
         let previous_edited = std::mem::replace(&mut editor.edited, edited);
         let previous_state = std::mem::replace(&mut editor.state, state);
         if undo {
-            editor.redo.push((label.clone(), previous, previous_keys, scope, history, previous_edited, previous_state));
+            editor.redo.push((label.clone(), previous, previous_keys, scope, history, previous_edited, previous_state, state));
             doc.link.redo_steps.push(steps);
         } else {
-            editor.undo.push((label.clone(), previous, previous_keys, scope, history, previous_edited, previous_state));
+            editor.undo.push((label.clone(), previous, previous_keys, scope, history, previous_edited, previous_state, state));
             doc.link.undo_steps.push(steps);
         }
         // Back at the state the file holds (an undo of every edit since a save), the document is
@@ -3127,7 +3141,7 @@ impl Session {
         let previous_keys = std::mem::replace(&mut editor.keys, keys);
         let previous_edited = std::mem::replace(&mut editor.edited, edited);
         let previous_state = std::mem::replace(&mut editor.state, state);
-        let entry = (label.clone(), previous, previous_keys, Scope::Full, history, previous_edited, previous_state);
+        let entry = (label.clone(), previous, previous_keys, Scope::Full, history, previous_edited, previous_state, state);
         let unsaved = editor.unsaved();
         if undo {
             editor.redo.push(entry);
@@ -3365,8 +3379,8 @@ impl Session {
         let mut steps = editor.undo.drain(first..);
         let Some(oldest) = steps.next() else { return };
         let scope = steps.fold(oldest.3, |scope, step| if step.3 == scope { scope } else { Scope::Full });
-        let (name, snapshot, keys, _, history, edited, state) = oldest;
-        editor.undo.push((label.map_or(name, str::to_owned), snapshot, keys, scope, history, edited, state));
+        let (name, snapshot, keys, _, history, edited, state, _) = oldest;
+        editor.undo.push((label.map_or(name, str::to_owned), snapshot, keys, scope, history, edited, state, editor.state));
         editor.trim_undo();
         // The KDM state's steps of each history step, beside them: summed into the one step.
         let kept = doc.link.undo_steps.len().saturating_sub(made);
@@ -3498,8 +3512,8 @@ impl Session {
         if let Some(editor) = doc.editor.as_mut() {
             editor.saved = None;
             editor.file = None;
-            doc.dirty = true;
         }
+        doc.dirty = true;
         Ok(())
     }
 

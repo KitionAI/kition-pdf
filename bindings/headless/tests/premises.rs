@@ -79,6 +79,23 @@ async fn a_stale_deletion_does_not_take_a_colleagues_new_reply() {
     f.shutdown().await;
 }
 
+// regressions/issue-delete-takes-new-reply
+#[tokio::test(flavor = "multi_thread")]
+async fn a_stale_deletion_keeps_checks_and_review_states() {
+    let f = Fixture::new(3);
+    let (two, three) = (comment_id(&f, 2), comment_id(&f, 3));
+    let delete = || step("comment.delete", json!({ "ids": [two] }));
+    let mark = |marked: bool| ("comment.mark", json!({ "id": two, "marked": marked }));
+    let review = |state: &str| ("comment.setReviewState", json!({ "id": two, "reviewState": state }));
+    case(&f, &[mark(true)], delete(), CHANGED).await;
+    // The final mark is the same, and both review states resolve the thread.
+    case(&f, &[mark(false), mark(true)], delete(), CHANGED).await;
+    f.colleague(&[review("accepted")]);
+    case(&f, &[review("rejected")], delete(), CHANGED).await;
+    case(&f, &[("comment.mark", json!({ "id": three, "marked": true }))], delete(), Want::Applies).await;
+    f.shutdown().await;
+}
+
 /// A fill rests on the value of the fields it fills.
 #[tokio::test(flavor = "multi_thread")]
 async fn form_fills_hold_the_values_they_set() {

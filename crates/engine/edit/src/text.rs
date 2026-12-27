@@ -176,6 +176,28 @@ fn content_streams(doc: &Document, page: &Dict) -> Vec<(Object, Vec<u8>)> {
         .collect()
 }
 
+/// A replacement gets a new number, so the writer cannot check its sources. Check the
+/// contents array itself as well as the streams whose operators we read together.
+pub(crate) fn check_sources(doc: &Document, page: &Dict, streams: &[(Object, Vec<u8>)]) -> Result<(), EditError> {
+    let sources = page.get(b"Contents").into_iter().chain(streams.iter().map(|(source, _)| source));
+    let check = |num| doc.check_newest(num).map_err(|e| EditError::Invalid(format!("{e}. Open a complete copy of the file to edit this page")));
+    for r in sources.filter_map(Object::as_ref) {
+        check(r.num)?;
+        if let Object::Stream(stream) = &*doc.get(r)
+            && let Some(length) = stream.dict.reference(b"Length")
+        {
+            check(length.num)?;
+        }
+    }
+    Ok(())
+}
+
+pub(crate) fn streams_for_edit(doc: &Document, page: &Dict) -> Result<Vec<(Object, Vec<u8>)>, EditError> {
+    let streams = content_streams(doc, page);
+    check_sources(doc, page, &streams)?;
+    Ok(streams)
+}
+
 /// Rewrite a page's content (its streams joined, see [`Pieces`]): `edit(i)` gives the operators
 /// to insert before operator `i` of `ops` (parsed from the joined pieces) and whether to keep it.
 /// Everything else is copied byte for byte. A page's streams are one stream in pieces, split
@@ -1193,7 +1215,7 @@ pub fn replace_line(doc: &mut Document, page: usize, line: usize, text: &str) ->
     let p = page_dict(doc, page)?;
     let mut res = doc.read_dict(&p.dict, b"Resources")?;
     let mut fonts_res = doc.read_dict(&res, b"Font")?;
-    let streams = content_streams(doc, &p.dict);
+    let streams = streams_for_edit(doc, &p.dict)?;
     let pieces = Pieces::join(&streams.iter().map(|(_, d)| d.as_slice()).collect::<Vec<_>>());
     let ops = pieces.parse().ops;
     let first = target.ops.first().copied().filter(|i| *i < ops.len()).ok_or_else(|| EditError::Invalid("the page's content changed".into()))?;
@@ -1319,7 +1341,8 @@ fn coincident_ops(lines: &[TextLine], of: &[usize]) -> HashSet<usize> {
     let area = |r: [f64; 4]| ((r[2] - r[0]) * (r[3] - r[1])).max(0.0);
     let solid = |text: &str| text.chars().filter(|c| !c.is_whitespace()).collect::<String>();
     let mut copies: HashSet<usize> = of.iter().copied().collect();
-    for m in of.iter().filter_map(|at| lines.get(*at)) {
+    // Matching the readable part says nothing about the signs left out of either line.
+    for m in of.iter().filter_map(|at| lines.get(*at)).filter(|line| line.decodable) {
         let covers = |l: &TextLine| {
             let ix = (m.rect[2].min(l.rect[2]) - m.rect[0].max(l.rect[0])).max(0.0);
             let iy = (m.rect[3].min(l.rect[3]) - m.rect[1].max(l.rect[1])).max(0.0);
@@ -1331,7 +1354,7 @@ fn coincident_ops(lines: &[TextLine], of: &[usize]) -> HashSet<usize> {
         for (n, _) in inside.iter().enumerate() {
             let mut rest = text.as_str();
             for (taken, at) in inside.iter().skip(n).enumerate() {
-                let Some(left) = lines.get(*at).and_then(|l| rest.strip_prefix(solid(&l.text).as_str())) else { break };
+                let Some(left) = lines.get(*at).filter(|l| l.decodable).and_then(|l| rest.strip_prefix(solid(&l.text).as_str())) else { break };
                 rest = left;
                 if rest.is_empty() {
                     copies.extend(inside.iter().skip(n).take(taken + 1));
@@ -1491,7 +1514,7 @@ pub fn rewrite_block(doc: &mut Document, page: usize, block: usize, text: Option
     let p = page_dict(doc, page)?;
     let mut res = doc.read_dict(&p.dict, b"Resources")?;
     let mut fonts_res = doc.read_dict(&res, b"Font")?;
-    let streams = content_streams(doc, &p.dict);
+    let streams = streams_for_edit(doc, &p.dict)?;
     let pieces = Pieces::join(&streams.iter().map(|(_, d)| d.as_slice()).collect::<Vec<_>>());
     let ops = pieces.parse().ops;
     let shown = interpret(doc, &ops, &fonts_res, &mut HashMap::new(), &mut Carry::new(), None);
@@ -1840,7 +1863,7 @@ pub(crate) fn translate_blocks(doc: &mut Document, page: usize, indexes: &[usize
         return Ok(());
     }
     let p = page_dict(doc, page)?;
-    let streams = content_streams(doc, &p.dict);
+    let streams = streams_for_edit(doc, &p.dict)?;
     let lines = text_lines(doc, page)?;
     let blocks = group_blocks(&lines);
     let mut selected = std::collections::BTreeSet::new();

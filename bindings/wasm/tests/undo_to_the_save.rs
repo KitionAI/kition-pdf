@@ -183,6 +183,61 @@ fn a_collaborators_change_taken_back_leaves_nothing_unsaved() {
     assert!(doc.dirty(), "the file has not the collaborator's note");
 }
 
+#[test]
+fn an_unanswered_repeat_can_overwrite_an_appended_comment() {
+    let mut live = PdfDocument::open(NAME, &saved()).unwrap();
+    note(&mut live, 1, "mine");
+    let file = live.save(None).unwrap();
+    live.mark_saved();
+    let mut other = PdfDocument::open(NAME, &file).unwrap();
+    note(&mut other, 2, "appended");
+    let updated = other.save(None).unwrap();
+    assert!(updated.starts_with(&file) && updated.len() > file.len());
+    let fresh = PdfDocument::open(NAME, &updated).unwrap();
+    assert_eq!(live.save(None).unwrap(), file);
+    assert_eq!(live.reconcile_reread(&fresh), Ok(true));
+    assert!(live.can_undo() && live.dirty(), "the pending write predates the appended comment");
+    live.mark_saved();
+    assert!(live.dirty(), "the old file reached storage");
+    assert_eq!(live.save(None).unwrap(), updated);
+    live.mark_saved();
+    assert!(!live.dirty());
+
+    // A session without history opens the reread file afresh. It owes the same answers.
+    for repeated in [false, true] {
+        let mut doc = PdfDocument::open(NAME, &file).unwrap();
+        assert_eq!(doc.save(None).unwrap(), file);
+        if repeated {
+            doc.save(None).unwrap();
+            doc.save_dropped();
+            assert_eq!(doc.reconcile_reread(&PdfDocument::open(NAME, &file).unwrap()), Ok(true));
+            assert!(!doc.dirty(), "an identical reread is safe");
+        }
+        assert_eq!(doc.reconcile_reread(&fresh), Ok(true));
+        assert!(doc.dirty(), "the original bytes could still overwrite the new comment");
+        if repeated {
+            doc.save(None).unwrap();
+            doc.save_dropped();
+            assert!(doc.dirty(), "dropping the latest save does not cancel the first");
+        } else {
+            doc.mark_saved();
+            assert!(doc.dirty(), "the acknowledged write omitted the comment");
+        }
+        assert_eq!(doc.save(None).unwrap(), updated);
+        doc.mark_saved();
+        assert!(!doc.dirty());
+    }
+    let mut doc = PdfDocument::open(NAME, &file).unwrap();
+    doc.save(None).unwrap();
+    assert_eq!(doc.reconcile_reread(&fresh), Ok(true));
+    assert_eq!(doc.reconcile_reread(&PdfDocument::open(NAME, &file).unwrap()), Ok(true));
+    assert!(!doc.dirty(), "the file is back to what the pending write holds");
+    assert_eq!(doc.reconcile_reread(&fresh), Ok(true));
+    assert!(doc.dirty(), "the pending write still matters");
+    doc.save_dropped();
+    assert!(!doc.dirty(), "the only pending write failed");
+}
+
 /// A save is still being written when its file, which does not hold it yet, is read again: it may be written over that.
 #[test]
 fn a_save_that_may_come_after_its_file_was_read_again_leaves_the_document_unsaved() {

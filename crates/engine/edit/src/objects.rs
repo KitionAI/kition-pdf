@@ -236,6 +236,7 @@ fn translate_added(doc: &mut Document, page: usize, indexes: &[usize], offset: [
     }
     let p = kition_pdf_model::pages(doc).into_iter().nth(page).ok_or(EditError::NoSuchPage(page))?;
     let streams = checked_streams(doc, page)?;
+    crate::text::check_sources(doc, &p.dict, &streams)?;
     let (pieces, geometry) = added_geometry(doc, page)?;
     let ops = pieces.parse().ops;
     let mut replacements = BTreeMap::new();

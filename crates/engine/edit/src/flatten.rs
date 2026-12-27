@@ -74,10 +74,12 @@ fn rect_of(doc: &Document, d: &Dict) -> Option<[f64; 4]> {
 }
 
 /// Something of the comment `d` shows once its appearance is merged into the page.
-fn draws(doc: &Document, d: &Dict) -> bool {
+fn draws(doc: &Document, d: &Dict, ink: &mut HashMap<ObjRef, bool>) -> bool {
     let Some((form, rect)) = appearance(doc, d).zip(rect_of(doc, d)) else { return false };
     let bbox = doc.get(form).as_dict().and_then(|form| placement(doc, form, rect));
-    bbox.is_some_and(|m| m[0].abs() > 1e-9 && m[3].abs() > 1e-9) && shown::has_ink(doc, form)
+    // The placement written by `n` must still have area after rounding.
+    bbox.is_some_and(|m| m.iter().all(|v| v.is_finite()) && n(m[0]) != "0" && n(m[3]) != "0")
+        && *ink.entry(form).or_insert_with(|| shown::has_ink(doc, form))
 }
 
 /// The first comment of each one's thread, both by their places among `annotations` (a page's list): the
@@ -253,15 +255,20 @@ fn flatten_which(doc: &mut Document, pages: &[usize], which: Which) -> Result<us
         // What goes: a form field, which may show nothing (a check box that is off), and a comment whose
         // thread begins with one that can be drawn. A thread is not parted, whatever is in it.
         let annotations = annotations_of(doc, &list);
-        let concerned = |d: &Dict| selected(doc, d, which) && !hidden(doc, d);
+        let concerned = |doc: &Document, d: &Dict| selected(doc, d, which) && !hidden(doc, d);
         let widget = |d: &Dict| d.name(b"Subtype") == Some(b"Widget");
         // Fill & Sign takes marks one by one: what they answer is no concern of it.
         let roots = thread_roots(&annotations, |d| match which {
             Which::Comments { .. } => selected(doc, d, which) && !widget(d),
-            Which::FillSign => concerned(d),
+            Which::FillSign => concerned(doc, d),
         });
-        let drawn_at = |k: usize| annotations.get(k).is_some_and(|(_, d)| concerned(d) && draws(doc, d));
-        let goes: Vec<bool> = annotations.iter().zip(&roots).map(|((_, d), root)| concerned(d) && (widget(d) || drawn_at(*root))).collect();
+        let mut ink = HashMap::new();
+        let merging = |doc: &Document, annotations: &[(Option<ObjRef>, Dict)], ink: &mut HashMap<ObjRef, bool>| {
+            let mut drawn_at = |k: usize| annotations.get(k).is_some_and(|(_, d)| concerned(doc, d) && draws(doc, d, ink));
+            annotations.iter().zip(&roots).map(|((_, d), root)| concerned(doc, d) && (widget(d) || drawn_at(*root))).collect::<Vec<_>>()
+        };
+        let mut goes = merging(doc, &annotations, &mut ink);
+        let mut redrawn = false;
         for (entry, _) in list.iter().zip(&goes).filter(|(_, goes)| **goes) {
             let d = doc.resolve(entry).as_dict().cloned().unwrap_or_default();
             let r = entry.as_ref();
@@ -271,6 +278,7 @@ fn flatten_which(doc: &mut Document, pages: &[usize], which: Which) -> Result<us
             }
             // A font may have come since it was drawn. What can't be drawn again shows as it did.
             if let Some(r) = r {
+                redrawn = true;
                 match fields.get(r) {
                     Some((f, w)) => kition_pdf_forms::redraw_widget(doc, f, w).map_err(|e| EditError::Invalid(e.to_string()))?,
                     None => {
@@ -284,11 +292,16 @@ fn flatten_which(doc: &mut Document, pages: &[usize], which: Which) -> Result<us
                 return Err(EditError::Undrawn { page: i + 1, characters: kition_pdf_fonts::undrawn::name(&lost) });
             }
         }
+        // What is about to go into the page may have changed since the first rendering.
+        if redrawn {
+            ink.clear();
+            goes = merging(doc, &annotations_of(doc, &list), &mut ink);
+        }
         for (k, entry) in list.iter().enumerate().filter(|(k, _)| goes.get(*k) == Some(&true)) {
             let obj = doc.resolve(entry);
             let Some(d) = obj.as_dict() else { continue };
             let widget = widget(d);
-            if let Some((ap, rect)) = appearance(doc, d).zip(rect_of(doc, d)).filter(|_| widget || draws(doc, d)) {
+            if let Some((ap, rect)) = appearance(doc, d).zip(rect_of(doc, d)).filter(|_| widget || draws(doc, d, &mut ink)) {
                 let form = doc.get(ap).as_dict().cloned().unwrap_or_default();
                 if let Some(placement) = appearance_placement(doc, &form, rect) {
                     let name = xobject_name(&existing_xo, &xobjects, &mut name_n);

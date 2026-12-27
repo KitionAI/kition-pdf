@@ -15,6 +15,8 @@ source:
   license: owned
 input: []
 steps:
+  - cargo-test: { package: kition-pdf-engine, test: kdm_bridge, filter: a_snapshot_redo_after_an_optimized_save_keeps_the_agents_comment }
+  - cargo-test: { package: kdm-model, test: session, filter: a_rewrite_cannot_discard_a_peers_projected_text }
   - cargo-test: { package: kition-pdf-engine, test: kdm_bridge, filter: a_step_is_not_done_again_on_another_base }
 expected:
   - { actual: "out:steps", compare: exit, value: 0 }

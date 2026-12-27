@@ -16,6 +16,8 @@ source:
   license: owned
 input: []
 steps:
+  - cargo-test: { package: kition-pdf-edit, filter: a_line_with_an_unmapped_sign_is_not_a_duplicate }
+  - cargo-test: { package: kition-pdf-edit, filter: a_long_line_cannot_lose_its_rendering_or_spacing }
   - cargo-test: { package: kition-pdf-edit, filter: split_ligature_and_replace_neighbours }
   - cargo-test: { package: kition-pdf-edit, filter: long_line_preserves_aliases }
   - cargo-test: { package: kition-pdf-edit, filter: mixed_fonts_keep_symbols_and_positions }

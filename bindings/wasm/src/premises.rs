@@ -26,7 +26,7 @@
 //! the file now shares a saved revision with a state this process observed ([`shares_no_revision`]); a
 //! program that wrote the file anew leaves them unproven ([`unproven`]), and the guard refuses a
 //! write naming them `unknown`.
-use std::collections::VecDeque;
+use std::collections::{HashSet, VecDeque};
 use std::sync::{Arc, LazyLock, Mutex};
 
 use kition_kit::{ContentAsk, ContentPremise, DerivedValues, KitDocument, Premise, Under, Within};
@@ -471,6 +471,28 @@ impl Reader {
                     Some(page) => json!({ "page": self.page(page), "entry": selected }),
                     None => selected,
                 }
+            }
+            // The annotations a deletion takes along. The thread's public list omits state
+            // replies, and the final state alone does not tell which replies set it.
+            "replies" => {
+                let id = fact.get(1).and_then(Value::as_str).ok_or("missing comment id")?;
+                let doc = self.doc.doc().ok_or("the document is not open")?;
+                let objects = doc.projection().ok_or("cannot read the comments")?;
+                let (page, _, target) = objects.comment(id).ok_or("cannot identify the comment")?;
+                let mut places: HashSet<_> = doc.with_replies(page, target.index.saturating_sub(1)).into_iter().skip(1).collect();
+                // Page and annotation order decides which of several state replies wins.
+                let mut replies = Vec::new();
+                for (p, view) in objects.pages.iter().enumerate() {
+                    for reply in &view.comments {
+                        if places.remove(&(p, reply.index.saturating_sub(1))) {
+                            replies.push(Value::Object(reply.fields.clone()));
+                        }
+                    }
+                }
+                if !places.is_empty() {
+                    return Err("cannot read all the replies".into());
+                }
+                Value::Array(replies)
             }
             // A comment by its `/NM` (`comment.list`'s `id`): its page by object number and
             // the members listed (all of the entry when none are).
@@ -1352,7 +1374,8 @@ pub fn under(command: &str, params: &Value, objects: &Projection) -> Under {
         "comment.mark" => h.comment(params, &["marked", "frame"], false),
         "comment.lock" => h.comment(params, &["locked"], false),
         // The replies under the comment go with it: none may have come since, nor may the thread have
-        // been resolved (the rule of the shared comment commands, `kition_kit::comments::premise`).
+        // been resolved (the rule of the shared comment commands, `kition_kit::comments::premise`). The
+        // marks and review states among them are in `region`.
         "comment.delete" => h.comment_of(params, &["resolved", "comments"], &[], false),
         // ---- Form fields, by their fully qualified names.
         // `form.fill` converts the value by the field's type; the engine checks it against the
@@ -1570,6 +1593,7 @@ pub fn region(command: &str, params: &Value, objects: &Projection) -> Option<Val
     let or_all = |pages: Vec<u64>| if pages.is_empty() { every_page() } else { pages };
     let rect = params.get("frame").cloned().unwrap_or(Value::Null);
     let mut facts: Vec<Value> = match command {
+        "comment.delete" => comment_named(params).or_else(|| thread_named(params)).map(|id| json!(["replies", id])).into_iter().collect(),
         // Writes that find text on the page (`all`: every match there, not every page).
         "comment.add" if params.get("find").is_some() => page("page").iter().map(|page| json!(["text", page])).collect(),
         // A mark over the page's text by a rectangle: the content it covers.
@@ -1776,7 +1800,6 @@ pub fn region(command: &str, params: &Value, objects: &Projection) -> Option<Val
         | "comment.mark"
         | "comment.lock"
         | "comment.reply"
-        | "comment.delete"
         | "bookmark.add" => Vec::new(),
         // ---- Every other write rests on the whole document: a full rewrite (security, removing
         // hidden data, applying redactions, converting to PDF/A), flattening every comment or

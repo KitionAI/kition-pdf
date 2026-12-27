@@ -15,6 +15,7 @@ source:
 input: []
 steps:
   - cargo-test: { package: kition-pdf, test: premises, filter: a_stale_deletion_does_not_take_a_colleagues_new_reply }
+  - cargo-test: { package: kition-pdf, test: premises, filter: a_stale_deletion_keeps_checks_and_review_states }
   - cargo-test: { package: kition-pdf-kit, test: declarations_independent }
 expected:
   - { actual: "out:steps", compare: exit, value: 0 }

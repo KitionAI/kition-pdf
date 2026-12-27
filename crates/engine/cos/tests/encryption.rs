@@ -308,6 +308,22 @@ fn protection_that_cannot_be_read_is_not_taken_for_none() {
     assert!(matches!(write_full(&doc, &SaveOptions::default()), Err(CosError::Security(_))));
 }
 
+#[test]
+fn a_dangling_reference_does_not_remove_protection() {
+    let source = Document::open(Arc::new(protect(Algorithm::Aes256, "", "owner", -1))).unwrap();
+    let options = SaveOptions { object_streams: false, ..SaveOptions::default() };
+    let mut bytes = write_full(&source, &options).unwrap();
+    let at = bytes.windows(9).rposition(|w| w == b"/Encrypt ").unwrap() + 9;
+    let end = at + bytes[at..].iter().position(|b| *b == b' ').unwrap();
+    bytes.splice(at..end, b"99999".iter().copied());
+    for bytes in [bytes.clone(), without_index(bytes)] {
+        let doc = Document::open(Arc::new(bytes)).unwrap();
+        assert!(doc.security().is_none());
+        assert!(matches!(write_full(&doc, &options), Err(CosError::Security(_))));
+        assert!(matches!(write_incremental(&doc, &options), Err(CosError::Security(_))));
+    }
+}
+
 /// The name of the encryption dictionary may be written with escapes.
 #[test]
 fn a_protected_file_is_known_however_it_writes_the_name() {

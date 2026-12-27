@@ -350,6 +350,31 @@ pub fn device_pixels(pt: f32, scale: f32) -> u32 {
     if px.is_finite() { px.ceil().max(1.0) as u32 } else { 1 }
 }
 
+/// Whether the first page paints any pixel on a transparent background. Used for an isolated
+/// appearance before flattening. Even white ink counts. An unreadable or empty page stays blank.
+pub fn first_page_has_ink(bytes: Arc<Vec<u8>>) -> bool {
+    let Some(pdf) = parse(&bytes, None) else { return false };
+    catch_unwind(AssertUnwindSafe(|| {
+        const SIDE: u16 = 128;
+        let Some(page) = pdf.pages().first() else { return false };
+        let (w, h) = page.render_dimensions();
+        if !(w.is_finite() && w > 0.0 && h.is_finite() && h > 0.0) {
+            return false;
+        }
+        let rs = RenderSettings {
+            x_scale: f32::from(SIDE) / w,
+            y_scale: f32::from(SIDE) / h,
+            width: Some(SIDE),
+            height: Some(SIDE),
+            ..Default::default()
+        };
+        let mut pixels = vec![0; usize::from(SIDE).pow(2) * 4];
+        render_into(page, &RenderCache::new(), &RenderConfig::default().settings(), &rs, &mut pixels);
+        pixels.iter().skip(3).step_by(4).any(|alpha| *alpha != 0)
+    }))
+    .unwrap_or(false)
+}
+
 /// Render one page with a caller-owned parser and cache. Panics inside the renderer are caught
 /// and reported as `Err((message, panicked))`.
 type Output = (u32, u32, Pixels, Option<Arc<crate::text::PageText>>);

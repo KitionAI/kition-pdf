@@ -4,7 +4,7 @@
 use std::collections::{BTreeSet, HashMap};
 
 use kition_pdf_content::parse;
-use kition_pdf_cos::{Dict, Document, ObjRef, Object};
+use kition_pdf_cos::{Dict, Document, ObjRef, Object, SaveOptions, Stream, write_full};
 use kition_pdf_fonts::UnicodeCMap;
 use kition_pdf_fonts::pdf::Metrics;
 
@@ -18,33 +18,45 @@ pub(crate) fn text(doc: &Document, form: ObjRef) -> String {
     out
 }
 
-/// Whether the form `form` puts anything on the page: it paints a path, a shading, a picture or text, or
-/// a form that does. One that cannot be read, or whose content is empty, does not.
+/// Draw the form alone on a transparent page. A painting operator may have no path left,
+/// the text may be invisible, or everything may lie outside the clip.
 pub(crate) fn has_ink(doc: &Document, form: ObjRef) -> bool {
-    inked(doc, form, 0)
-}
-
-fn inked(doc: &Document, form: ObjRef, depth: usize) -> bool {
     let object = doc.get(form);
     let Object::Stream(stream) = &*object else { return false };
-    let Ok(data) = stream.decoded() else { return false };
-    let resources = stream.dict.get(b"Resources").and_then(|r| doc.resolve(r).as_dict().cloned()).unwrap_or_default();
-    let xobjects = resources.get(b"XObject").and_then(|x| doc.resolve(x).as_dict().cloned()).unwrap_or_default();
-    let shows = |operand: &Object| match operand {
-        Object::String(s) => !s.bytes.is_empty(),
-        Object::Array(parts) => parts.iter().filter_map(Object::as_string).any(|s| !s.bytes.is_empty()),
-        _ => false,
-    };
-    parse(&data).ops.iter().any(|op| match op.op.as_slice() {
-        b"S" | b"s" | b"f" | b"F" | b"f*" | b"B" | b"B*" | b"b" | b"b*" | b"sh" | b"BI" => true,
-        b"Tj" | b"TJ" | b"'" | b"\"" => op.operands.iter().any(shows),
-        b"Do" => op.name(0).and_then(|name| xobjects.get(name)).and_then(Object::as_ref).is_some_and(|inner| match &*doc.get(inner) {
-            Object::Stream(drawn) if drawn.dict.name(b"Subtype") == Some(b"Form") => depth < MAX_DEPTH && inked(doc, inner, depth + 1),
-            Object::Stream(_) => true,
-            _ => false,
-        }),
-        _ => false,
-    })
+    if stream.decoded_strict().is_err() {
+        return false;
+    }
+    let Some(place) = crate::appearance_placement(doc, &stream.dict, [0.0, 0.0, 128.0, 128.0]) else { return false };
+    // Only the form and its resources are reachable from this in-memory page. The original
+    // document and its protection are untouched.
+    let mut sample = doc.clone();
+    sample.remove_encryption();
+    *sample.trailer_mut() = Dict::new();
+    let mut xobjects = Dict::new();
+    xobjects.set(b"Picture".to_vec(), form);
+    let mut resources = Dict::new();
+    resources.set(b"XObject".to_vec(), xobjects);
+    let contents = sample.add(Stream::from_raw(Dict::new(), format!("{place} /Picture Do Q").into_bytes()));
+    let pages = sample.add(Object::Null);
+    let mut page = Dict::new();
+    page.set(b"Type".to_vec(), Object::name("Page"));
+    page.set(b"Parent".to_vec(), pages);
+    page.set(b"MediaBox".to_vec(), Object::Array(vec![0.into(), 0.into(), 128.into(), 128.into()]));
+    page.set(b"Resources".to_vec(), resources);
+    page.set(b"Contents".to_vec(), contents);
+    let page = sample.add(page);
+    let mut tree = Dict::new();
+    tree.set(b"Type".to_vec(), Object::name("Pages"));
+    tree.set(b"Kids".to_vec(), Object::Array(vec![page.into()]));
+    tree.set(b"Count".to_vec(), 1);
+    sample.set(pages, tree);
+    let mut catalog = Dict::new();
+    catalog.set(b"Type".to_vec(), Object::name("Catalog"));
+    catalog.set(b"Pages".to_vec(), pages);
+    let root = sample.add(catalog);
+    sample.trailer_mut().set(b"Root".to_vec(), root);
+    write_full(&sample, &SaveOptions { object_streams: false, ..Default::default() })
+        .is_ok_and(|bytes| kition_pdf_render::first_page_has_ink(bytes.into()))
 }
 
 /// How the codes of a font are read as text.

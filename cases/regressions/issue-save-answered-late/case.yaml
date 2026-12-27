@@ -17,6 +17,7 @@ source:
   license: owned
 input: []
 steps:
+  - cargo-test: { package: kition-pdf-kit, test: undo_to_the_save, filter: an_unanswered_repeat_can_overwrite_an_appended_comment }
   - cargo-test: { package: kition-pdf-kit, test: undo_to_the_save, filter: unanswered_then_dropped }
   - cargo-test: { package: kition-pdf-kit, test: undo_to_the_save, filter: late_ack_then_undo }
   - cargo-test: { package: kition-pdf-kit, test: undo_to_the_save, filter: protected_reverse_undo }

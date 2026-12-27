@@ -243,6 +243,25 @@ fn the_persons_undo_of_a_full_rewrite_under_the_agents_later_comment_is_refused(
     assert_eq!(s.kdm_resets(id), 0);
 }
 
+/// A comment that a colleague made on the old base while the file was written anew has no place in the new one:
+/// it is dropped where the two meet, and every entry it wrote is counted.
+// regressions/issue-pdf-dropped-edits-shown
+#[test]
+fn what_was_made_on_the_base_before_a_rewrite_is_dropped_and_counted() {
+    let (mut a, aid) = open(fixture(2));
+    let (mut b, bid) = peer(&mut a, aid);
+    a.apply(aid, Edit::Sanitize).unwrap_or_else(|e| panic!("{e}"));
+    b.apply(bid, note(1, "theirs")).unwrap_or_else(|e| panic!("{e}"));
+    let written = b.kdm(bid).map_or(0, |k| k.last_written().keys.len());
+    assert!(written > 0, "the comment wrote overlay entries");
+    assert_eq!(a.kdm_dropped(aid), 0);
+    send(&mut b, bid, &mut a, aid);
+    assert!(comments(&a, aid).is_empty(), "the comment was written against the old base");
+    assert_eq!(a.kdm_dropped(aid), written as u64, "every entry the comment wrote was dropped and counted");
+    sync(&mut a, aid, &mut b, bid);
+    assert_converged(&mut a, aid, &mut b, bid);
+}
+
 /// What was taken back on one base is not done again on another, where its entries have no place; it is refused,
 /// and stays to be done again when its own base is back.
 // regressions/issue-undo-of-a-rewrite-loses-no-edit
@@ -260,6 +279,25 @@ fn a_step_is_not_done_again_on_another_base() {
     s.redo_as(id, &agent).unwrap_or_else(|e| panic!("{e}"));
     assert_eq!(comments(&s, id), [(1, "the agent's".to_string())]);
     assert_eq!((s.kdm_dropped(id), s.kdm_resets(id)), (0, 0));
+}
+
+#[test]
+fn a_snapshot_redo_after_an_optimized_save_keeps_the_agents_comment() {
+    let (mut s, id) = open(fixture(2));
+    let agent = Origin::agent("agent:test");
+    s.apply(id, Edit::RotatePages { pages: vec![0], degrees: 90 }).unwrap_or_else(|e| panic!("{e}"));
+    s.undo(id).unwrap_or_else(|e| panic!("{e}"));
+    s.apply_as(id, note(0, "keep"), &agent).unwrap_or_else(|e| panic!("{e}"));
+    let optimized = s.save_full_bytes(id).unwrap_or_else(|e| panic!("{e}"));
+    s.mark_saved(id, optimized.clone(), None).unwrap_or_else(|e| panic!("{e}"));
+    let before = s.version(id).unwrap_or_else(|e| panic!("{e}"));
+    let refused = s.redo(id).err().map(|e| e.to_string()).unwrap_or_default();
+    assert!(refused.contains("later edits"), "{refused}");
+    assert_eq!(s.version(id).ok(), Some(before));
+    assert_eq!(s.save_bytes(id).ok(), Some(optimized));
+    assert_eq!(comments(&s, id), [(0, "keep".to_string())]);
+    s.undo_as(id, &agent).unwrap_or_else(|e| panic!("{e}"));
+    assert!(comments(&s, id).is_empty());
 }
 
 #[test]

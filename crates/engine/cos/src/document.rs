@@ -119,6 +119,8 @@ pub struct Document {
     version: String,
     /// The authenticated security handler of an encrypted document.
     security: Option<Arc<kition_pdf_crypt::SecurityHandler>>,
+    /// The input shows protection that could not be authenticated. It can only be viewed.
+    unknown_protection: bool,
     /// Object number of the `/Encrypt` dictionary (never encrypted itself).
     encrypt_num: Option<u32>,
     /// Encryption was added, changed or removed since opening: only a full save can apply it.
@@ -311,6 +313,7 @@ impl Document {
             header_offset: 0,
             version: "1.7".into(),
             security: None,
+            unknown_protection: false,
             encrypt_num: None,
             encryption_changed: false,
             full_save: false,
@@ -416,6 +419,7 @@ impl Document {
             header_offset,
             version,
             security: None,
+            unknown_protection: false,
             encrypt_num: None,
             encryption_changed: false,
             full_save: false,
@@ -484,9 +488,10 @@ impl Document {
             Object::Null if matches!(authentication, Authentication::AuthenticatedSource(_)) => {
                 return Err(CosError::Security("the authenticated source encryption dictionary is unavailable".into()));
             }
-            // A dangling /Encrypt: viewers treat the file as unencrypted, and so do we.
+            // Keep the tolerant view, but a missing dictionary cannot authorize a write.
             Object::Null => {
                 log.push("the trailer names an /Encrypt dictionary that does not exist; reading the file as unencrypted".into());
+                self.unknown_protection = true;
                 self.trailer.remove(b"Encrypt");
                 return Ok(());
             }
@@ -512,10 +517,18 @@ impl Document {
             }
         };
         self.security = Some(handler);
+        self.unknown_protection = false;
         self.encrypt_num = num;
         // Objects read while locating the catalog were read before decryption was possible.
         self.cache = Arc::default();
         self.objstms = Arc::default();
+        Ok(())
+    }
+
+    pub(crate) fn check_protection(&self) -> Result<(), CosError> {
+        if self.unknown_protection {
+            return Err(CosError::Security("the file's protection cannot be read. Open an undamaged copy to make changes".into()));
+        }
         Ok(())
     }
 
@@ -975,8 +988,8 @@ impl Document {
 
     /// Whether object `num` as it is read is the file's newest: an object stream of a later revision that
     /// could not be listed may hold another one, and so may a lost part of the index
-    /// ([`Document::check_listed`]). A file written anew would lose it.
-    pub(crate) fn check_newest(&self, num: u32) -> Result<(), CosError> {
+    /// ([`Document::read`] can still show the older one). Check before copying or replacing it.
+    pub fn check_newest(&self, num: u32) -> Result<(), CosError> {
         let Some(unlisted) = self.unlisted.as_deref() else { return Ok(()) };
         if unlisted.doubtful.contains(&num) {
             return Err(CosError::UnreadableObject { num, why: unlisted.why.to_string() });
@@ -1534,7 +1547,6 @@ impl Document {
         // The newest trailer says how the file is protected. The key takes the file identifier beside it.
         let newest = trailers.iter().rfind(|trailer| trailer.dict.reference(b"Root").is_some());
         self.trailer = newest.map(|trailer| trailer.dict.clone()).unwrap_or_default();
-        let named = self.trailer.contains(b"Encrypt");
         self.authenticate(authentication, log)?;
         let protection: Vec<(&[u8], Object)> = [&b"Encrypt"[..], b"ID"]
             .into_iter()
@@ -1580,8 +1592,9 @@ impl Document {
         self.entries = Arc::new(entries);
         let any = Numbers { any: true, ranges: Vec::new() };
         self.unlisted = unlisted.map(|(num, why)| {
-            let since = revision_start(&data, &trailers, &headers, place(num));
-            Box::new(Unlisted { why: CosError::UnreadableObject { num, why }, numbers: any.clone(), doubtful: HashSet::new(), since })
+            let since = revision_start(self, &trailers, &standalone, headers.len(), place(num));
+            let why = format!("{why}. Open a complete copy of the file to save changes");
+            Box::new(Unlisted { why: CosError::UnreadableObject { num, why }, numbers: any, doubtful: HashSet::new(), since })
         });
         self.cache.lock().map_err(|_| CosError::Poisoned)?.clear();
         // Trailer: the last one with a usable /Root, else the catalog itself.
@@ -1617,10 +1630,9 @@ impl Document {
             trailer.remove(b"Encrypt");
             // A trailer that names no protection where the file holds some: what is read may be what
             // it encrypts, and written anew that would have no protection.
-            if !named && (encryption || trailers.iter().any(|found| found.dict.contains(b"Encrypt"))) {
-                log.push("the trailer does not name the encryption dictionary the file holds; reading the file as unencrypted".into());
-                let why = CosError::Security("the file's trailer does not say how it is protected".into());
-                self.unlisted = Some(Box::new(Unlisted { why, numbers: any, doubtful: HashSet::new(), since: u64::MAX }));
+            if encryption || trailers.iter().any(|found| found.dict.contains(b"Encrypt")) {
+                log.push("the file's protection cannot be read. Open an undamaged copy to make changes".into());
+                self.unknown_protection = true;
             }
         }
         self.trailer = trailer;
@@ -1631,19 +1643,31 @@ impl Document {
 }
 
 /// Where the revision of a rebuilt file with the object at `at` begins: after the last thing a save
-/// ends with (`trailer`, `startxref`, `%%EOF`, a cross-reference stream) that comes before it. A file
-/// with none there was saved once when it is ended after the object and defines no object twice; else
-/// nothing says what is older than the object, and all that comes before it is taken to be.
-fn revision_start(data: &[u8], trailers: &[FoundTrailer], headers: &[u32], at: u64) -> u64 {
+/// ends with (`trailer`, `startxref`, `%%EOF`, a cross-reference stream) that comes before it.
+/// When those markers are lost, only trust an index that lists the stream together with every
+/// standalone object at its actual offset. Unique headers alone say nothing about compressed objects.
+fn revision_start(doc: &Document, trailers: &[FoundTrailer], standalone: &BTreeMap<u32, XrefEntry>, headers: usize, at: u64) -> u64 {
+    let data = doc.bytes();
     let place = usize::try_from(at).unwrap_or(usize::MAX).min(data.len());
     let ends = [&b"startxref"[..], b"%%EOF"];
     let before = ends.iter().filter_map(|end| rfind(data.get(..place).unwrap_or_default(), end, 0));
     match before.chain(trailers.iter().map(|trailer| trailer.at).filter(|end| *end < place)).max() {
         Some(end) => end as u64,
         None => {
-            let ended = ends.iter().any(|end| find(data, end, place, data.len()).is_some()) || trailers.iter().any(|trailer| trailer.at > place);
-            let mut seen = HashSet::new();
-            if ended && headers.iter().all(|num| seen.insert(*num)) { 0 } else { at }
+            let [trailer] = trailers else { return at };
+            if headers != standalone.len() || trailer.dict.contains(b"Prev") || trailer.dict.contains(b"XRefStm") {
+                return at;
+            }
+            let index = if trailer.is_stream { Some(trailer.at) } else { rfind(&data[..trailer.at], b"xref", place) };
+            let Some(section) = index.and_then(|offset| doc.read_section(offset).ok()) else { return at };
+            if !section.missing.any
+                && section.missing.ranges.is_empty()
+                && standalone.iter().all(|(num, entry)| section.entries.get(num) == Some(entry))
+            {
+                0
+            } else {
+                at
+            }
         }
     }
 }

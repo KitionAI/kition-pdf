@@ -140,6 +140,36 @@ fn an_empty_picture_keeps_the_comment_and_its_replies() {
     }
 }
 
+// regressions/issue-flatten-drops-comment
+#[test]
+fn painting_nothing_keeps_the_comment_and_its_reply() {
+    for ops in ["q S Q", "0 0 10 10 re n f", "BT /F 8 Tf 3 Tr (A) Tj ET", "20 20 2 2 re f"] {
+        let picture = format!(
+            "<< /Type /XObject /Subtype /Form /BBox [0 0 10 10] /Resources << /Font << /F 7 0 R >> >> /Length {} >>\nstream\n{ops}\nendstream",
+            ops.len()
+        );
+        let mut doc = file(&[
+            "<< /Type /Catalog /Pages 2 0 R >>",
+            "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+            "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 200] /Resources << >> /Annots [4 0 R 5 0 R 8 0 R] >>",
+            "<< /Type /Annot /Subtype /Sound /Rect [100 100 120 120] /Sound 10 0 R /NM (a) /Contents (Listen) /AP << /N 6 0 R >> >>",
+            "<< /Type /Annot /Subtype /Text /Rect [10 10 30 30] /IRT 4 0 R /NM (b) /Contents (Where) /AP << /N 9 0 R >> >>",
+            &picture,
+            "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
+            "<< /Type /Annot /Subtype /Stamp /Rect [60 60 80 80] /NM (c) /Contents (White) /AP << /N 9 0 R >> >>",
+            "<< /Type /XObject /Subtype /Form /BBox [0 0 10 10] /Length 18 >>\nstream\n1 g 0 0 10 10 re f\nendstream",
+            "<< /Type /Sound /R 8000 /Length 2 >>\nstream\nab\nendstream",
+        ]);
+        let answer = run(&mut doc, "file.flatten", json!({ "comments": "flatten" }));
+        assert!(answer["warnings"][0].as_str().unwrap().starts_with("1 comment on page 1 stays a comment"), "{ops}: {answer}");
+        let mut again = PdfDocument::open("commented.pdf", &doc.save(None).unwrap()).unwrap();
+        let left = run(&mut again, "comment.list", json!({}));
+        assert_eq!(left["threads"].as_array().unwrap().len(), 1, "{ops}: {left}");
+        assert_eq!(left["threads"][0]["comments"][0]["body"], "Listen", "{ops}: {left}");
+        assert_eq!(left["threads"][0]["comments"][1]["body"], "Where", "{ops}: {left}");
+    }
+}
+
 /// The page's pixels (RGBA) and its width.
 fn page(doc: &PdfDocument) -> (Vec<u8>, usize, f64, f64) {
     let pages = doc.inspect().unwrap()["pages"].as_array().unwrap().clone();

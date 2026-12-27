@@ -684,7 +684,16 @@ impl Session {
                 && let Some(editor) = doc.editor.as_mut()
             {
                 let previous_state = std::mem::replace(&mut editor.state, crate::fresh_state());
-                let entry = (label.to_owned(), editor.cos.clone(), editor.keys.clone(), crate::Scope::Full, history, editor.edited, previous_state);
+                let entry = (
+                    label.to_owned(),
+                    editor.cos.clone(),
+                    editor.keys.clone(),
+                    crate::Scope::Full,
+                    history,
+                    editor.edited,
+                    previous_state,
+                    editor.state,
+                );
                 editor.undo.push(entry);
                 editor.trim_undo();
                 // A new step clears its own history's redo steps, never the other scope's.
@@ -693,6 +702,9 @@ impl Session {
                 let len = editor.undo.len();
                 doc.link.keep_redo(&keep);
                 doc.link.pushed(1, len);
+            } else if let Some(editor) = doc.editor.as_mut() {
+                // Even a change outside both histories makes earlier snapshots stale.
+                editor.state = crate::fresh_state();
             }
             doc.follow_kdm(now)?;
         } else if changed && let Some(cos) = doc.editor.as_ref().map(|e| e.cos.clone()) {

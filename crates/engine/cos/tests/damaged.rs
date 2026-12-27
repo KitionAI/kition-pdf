@@ -554,6 +554,15 @@ fn an_object_a_lost_part_of_the_index_may_replace_is_not_written() {
     }
 }
 
+#[test]
+fn an_older_null_does_not_hide_a_newer_object() {
+    let old = file(&[(1, "<< /Type /Catalog /Pages 2 0 R /Extension 4 0 R >>"), PAGES, (4, "null")], "/Size 5");
+    let doc = open(with_newer_in_stream(&old, 1));
+    assert_eq!(*doc.read(ObjRef::new(4, 0)).unwrap(), Object::Null);
+    assert!(matches!(write_full(&doc, &SaveOptions::default()), Err(CosError::UnreadableObject { num: 4, .. })));
+    assert!(write_full(&open(old), &SaveOptions::default()).is_ok());
+}
+
 /// A number the index counts and has no row for is the file's: a new object does not take it.
 #[test]
 fn a_number_whose_row_is_missing_is_not_given_to_a_new_object() {
@@ -576,6 +585,16 @@ fn a_number_whose_row_is_missing_is_not_given_to_a_new_object() {
     assert!(matches!(doc.read(ObjRef::new(9, 0)), Err(CosError::UnreadableObject { num: 9, .. })));
     assert!(matches!(doc.read(ObjRef::new(9, 3)), Err(CosError::UnreadableObject { num: 9, .. })), "nothing says its generation");
     assert_eq!(*doc.read(ObjRef::new(12, 0)).unwrap(), Object::Null);
+}
+
+#[test]
+fn unique_headers_do_not_prove_a_single_revision() {
+    let catalog = (1, "<< /Type /Catalog /Pages 2 0 R /Extension 4 0 R >>");
+    let old = without_index(file(&[catalog, PAGES, (4, "<< /Token (old) >>")], "/Size 5"));
+    let damaged = String::from_utf8(old).unwrap().replace("startxref", "%").replace("%%EOF", "%").replace("trailer", "%");
+    let doc = open(with_newer_stream(damaged.into_bytes(), ""));
+    assert_eq!(token(&doc.read(ObjRef::new(4, 0)).unwrap()), b"old");
+    assert!(matches!(write_full(&edited(&doc), &SaveOptions::default()), Err(CosError::UnreadableObject { num: 3, .. })));
 }
 
 /// Where a revision ends is told by any of the things a save ends with, and by an object defined twice.

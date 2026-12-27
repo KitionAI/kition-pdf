@@ -259,6 +259,7 @@ fn requires_full_rewrite(doc: &Document) -> bool {
 /// This checks a prospective write, including one after an edit of an unchanged file.
 /// Success does not guarantee serialization, reopening or filesystem I/O will succeed.
 pub fn check_write_capability(doc: &Document, full: bool) -> Result<(), CosError> {
+    doc.check_protection()?;
     if doc.stream_limited() {
         return Err(CosError::ReadOnlyLimit);
     }
@@ -402,11 +403,11 @@ fn reachable(reader: &mut ObjectReader, leave_out_unreadable: bool) -> Result<Re
             Err(CosError::UnreadableObject { .. }) if leave_out_unreadable => continue,
             read => read?,
         };
-        if matches!(*o, Object::Null) {
-            continue; // dangling reference: written as null by renumbering
-        }
         if !leave_out_unreadable {
             reader.document.check_newest(r.num)?;
+        }
+        if matches!(*o, Object::Null) {
+            continue; // dangling reference: written as null by renumbering
         }
         map.insert(r, output_number(order.len())?);
         order.push((r, matches!(*o, Object::Stream(_))));
@@ -419,6 +420,7 @@ fn reachable(reader: &mut ObjectReader, leave_out_unreadable: bool) -> Result<Re
 /// (one whose index had to be rebuilt): the error names the object that could not be read, which
 /// every save would refuse to lose. Any other document is answered without looking at it.
 pub fn check_rewrite_keeps_objects(doc: &Document) -> Result<(), CosError> {
+    doc.check_protection()?;
     if !requires_full_rewrite(doc) {
         return Ok(());
     }

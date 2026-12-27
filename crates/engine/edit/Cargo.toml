@@ -16,6 +16,7 @@ kition-pdf-content = { workspace = true }
 kition-pdf-fonts = { workspace = true }
 kition-pdf-forms = { workspace = true }
 kition-pdf-model = { workspace = true }
+kition-pdf-render = { workspace = true }
 thiserror = { workspace = true }
 # Display order of right-to-left lines in added text; already in the tree via the interface.
 unicode-bidi = "0.3"

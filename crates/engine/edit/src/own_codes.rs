@@ -217,7 +217,10 @@ pub(crate) fn write(text: &str, own: &[Unit], font: &Metrics, gaps: bool) -> Res
     let read: Vec<usize> = (0..own.len()).filter(|at| own.get(*at).is_some_and(|unit| !unit.is_sign())).collect();
     let letters: Vec<Vec<char>> = read.iter().filter_map(|at| own.get(*at)).map(|unit| unit.text.chars().collect()).collect();
     let mut had: HashMap<char, &[u8]> = HashMap::new();
-    let mut plain = read.len() == own.len();
+    // Without a comparison every code inherits the first run's look and ordinary advance.
+    let mut plain = own
+        .iter()
+        .all(|unit| !unit.is_sign() && !unit.is_gap() && unit.moved.abs() <= 1e-6 && own.first().is_some_and(|first| unit.look == first.look));
     for unit in own.iter().filter(|unit| !unit.is_sign() && !unit.is_gap()) {
         let mut chars = unit.text.chars();
         match (chars.next(), chars.next()) {
@@ -236,7 +239,7 @@ pub(crate) fn write(text: &str, own: &[Unit], font: &Metrics, gaps: bool) -> Res
             }
             Ok(pieces)
         }
-        // Every character has one code, so what stays is written the same anew.
+        // Every character has one code and all use the same state and spacing.
         _ if plain => with(&vec![None; letters.len()]),
         _ => Err(Unfit::Unsure(TOO_LONG)),
     }

@@ -384,17 +384,20 @@ pub struct PdfDocument {
     renderer: RefCell<Option<Renderer>>,
     /// The bytes the last save produced, which [`KitDocument::mark_saved`] rebases on.
     saved: RefCell<Option<Arc<Vec<u8>>>>,
+    /// The same write carried across a reread. Its revision belongs to the earlier view.
+    given_before: RefCell<Option<Arc<Vec<u8>>>>,
     /// Only the prepared revision may become clean when the host acknowledges its write.
     saved_revision: Cell<Option<u64>>,
     /// What the document was when the last save gave its bytes: what the file holds once the host says that they reached
     /// it, however the document changed since.
     saved_point: RefCell<Option<SavePoint>>,
-    /// The last save gave unsaved changes, and the host has not said whether they reached the file: it may hold them, so
-    /// an undo to what it held before leaves the document unsaved.
+    /// The last unanswered write differs from the file as it is known now.
     unanswered: Cell<bool>,
     /// The same of a save before the last one, which another followed or whose file was read again: the file may hold it,
     /// whatever becomes of the later ones, until a save is marked (the SDK's `SavedState` has the same rule).
     superseded: Cell<bool>,
+    /// An unanswered earlier write of the file itself. It matters if another file takes its place.
+    repeated: Cell<bool>,
     /// The canvas around the pages (an editor's canvas color).
     pasteboard: [u8; 4],
     /// The object model's scratch KDM state (`modelDescribe`, `modelBatch`), caught up with the
@@ -535,10 +538,12 @@ impl PdfDocument {
             id,
             renderer: RefCell::new(None),
             saved: RefCell::new(None),
+            given_before: RefCell::new(None),
             saved_revision: Cell::new(None),
             saved_point: RefCell::new(None),
             unanswered: Cell::new(false),
             superseded: Cell::new(false),
+            repeated: Cell::new(false),
             pasteboard: PASTEBOARD,
             exchange: Default::default(),
             paints: Default::default(),
@@ -554,18 +559,23 @@ impl PdfDocument {
     /// What the last save gave was answered for, or is of no use any more.
     fn forget_preparation(&self) {
         self.saved.borrow_mut().take();
+        self.given_before.take();
         self.saved_revision.set(None);
         self.saved_point.borrow_mut().take();
         self.unanswered.set(false);
     }
 
-    /// The document's file was read again as `file` while what the last save gave was not answered for: unless `file` has
-    /// it, it may yet be written over `file`, and the host's next answer is not about it.
-    fn given_before(&self, file: &[u8]) {
-        if self.saved.borrow().as_ref().is_some_and(|given| !file.starts_with(given)) {
+    /// As in SavedState::took_in, keep the last write answerable even across several rereads.
+    /// Only the complete file is safe to write again. An incremental update shares its prefix.
+    fn took_in(&self, file: &[u8], another: bool) {
+        if another && self.repeated.take() {
             self.superseded.set(true);
         }
-        self.forget_preparation();
+        if let Some(given) = self.saved.take() {
+            self.given_before.replace(Some(given));
+        }
+        self.saved_revision.set(None);
+        self.unanswered.set(self.given_before.borrow().as_ref().is_some_and(|given| given.as_slice() != file));
     }
 
     /// Takes the time from `clock` (seconds since the Unix epoch) instead of the system clock:
@@ -874,28 +884,33 @@ impl KitDocument for PdfDocument {
     /// numbers, or protected) ends them: the document is that file read afresh, with nothing to
     /// undo. The host tells the agent that the file changed outside its calls (KHP A56).
     ///
-    /// `false`, changing nothing, for a document never edited (the host reads the file afresh) and
-    /// for one with unsaved edits.
+    /// `false`, changing nothing, for a document never edited with no pending write (the host
+    /// reads the file afresh) and for one with unsaved edits.
     fn reconcile_reread(&mut self, fresh: &Self) -> Result<bool, String> {
         let read = fresh.doc().ok_or("the reread document is not open")?;
+        let another = self.doc().is_none_or(|doc| doc.bytes != read.bytes);
         if !self.auto.session_mut().reconcile_file(self.id, read.bytes.clone()).map_err(|error| error.to_string())? {
-            if self.dirty() || (self.edits() == 0 && !self.can_undo() && !self.can_redo()) {
+            let pending = self.saved.borrow().is_some() || self.given_before.borrow().is_some() || self.repeated.get() || self.superseded.get();
+            if self.doc().is_some_and(|doc| doc.dirty) || (!pending && self.edits() == 0 && !self.can_undo() && !self.can_redo()) {
                 return Ok(false);
             }
             // The person stays who they are: what they may do with comments and their name do not come from the file.
             let mut auto = self.auto.for_same_person();
             let id = auto.session_mut().open_again(read).map_err(|error| error.to_string())?;
-            self.given_before(&read.bytes);
+            self.took_in(&read.bytes, another);
             *self = Self {
                 pasteboard: self.pasteboard,
                 view_turns: self.view_turns,
                 layout: self.layout,
+                given_before: self.given_before.clone(),
+                unanswered: self.unanswered.clone(),
                 superseded: self.superseded.clone(),
+                repeated: self.repeated.clone(),
                 ..Self::of(auto, id)
             };
             return Ok(true);
         }
-        self.given_before(&read.bytes);
+        self.took_in(&read.bytes, another);
         Ok(true)
     }
 
@@ -1062,8 +1077,9 @@ impl KitDocument for PdfDocument {
     /// Callers serialize save/acknowledgement pairs: the shared acknowledgement has no save ID.
     fn save(&self, _name: Option<&str>) -> Result<Vec<u8>, String> {
         let bytes = self.auto.session().save_bytes(self.id).map_err(|error| error.to_string())?;
-        if self.saved.borrow().is_some() && self.unanswered.get() {
-            self.superseded.set(true);
+        if self.saved.borrow().is_some() || self.given_before.take().is_some() {
+            let kind = if self.unanswered.get() { &self.superseded } else { &self.repeated };
+            kind.set(true);
         }
         self.unanswered.set(self.doc().is_some_and(|doc| doc.dirty));
         *self.saved.borrow_mut() = Some(bytes.clone());
@@ -1075,14 +1091,15 @@ impl KitDocument for PdfDocument {
     /// The bytes the last save gave are in the file. With no such save this is a no-op; when they do not
     /// open again as the document stands, they stay for a retry.
     fn mark_saved(&mut self) {
-        let Some(bytes) = self.saved.borrow().as_ref().cloned() else { return };
+        let given = self.saved.borrow().clone().or_else(|| self.given_before.borrow().clone());
+        let Some(bytes) = given else { return };
         if self.saved_revision.get() == Some(self.edits()) {
             if self.auto.session_mut().mark_saved(self.id, bytes, None).is_err() {
                 return;
             }
-        } else {
-            // A host write can finish after another local edit, undo, or remote import: the newer
-            // working state stays, and the file is what the document was at the save.
+        } else if self.given_before.borrow().is_none() || self.unanswered.get() {
+            // Unless a reread already installed these very bytes, record what the file
+            // now holds while keeping the newer working state.
             let point = self.saved_point.borrow_mut().take();
             let session = self.auto.session_mut();
             if !point.is_some_and(|point| session.mark_saved_at(self.id, point, bytes).is_ok()) {
@@ -1091,6 +1108,7 @@ impl KitDocument for PdfDocument {
         }
         self.forget_preparation();
         self.superseded.set(false);
+        self.repeated.set(false);
     }
 
     /// The bytes the last save gave are not in the file, which is as it was before them.

@@ -26,6 +26,28 @@ fn undo_and_redo_step_the_kdm_state() {
 }
 
 #[test]
+fn a_rewrite_cannot_discard_a_peers_projected_text() {
+    let clean = fixture(2);
+    let mut original = clean.clone();
+    add_note(&mut original, 1, "before");
+    let mut a = first(&common::reopened(&original));
+    common::replace(&mut a, |_| clean);
+    assert!(comments(a.document()).is_empty());
+    assert!(a.undo().unwrap_or_else(|e| panic!("{e}")).0);
+    let mut b = peer(&a);
+    let mut after = b.document().clone();
+    kition_pdf_annot::set_contents(&mut after, 1, 0, "changed", &common::meta("before")).unwrap_or_else(|e| panic!("{e}"));
+    b.record_annotation_text(&common::person("peer"), &after).unwrap_or_else(|e| panic!("{e}"));
+    assert!(b.last_written().keys.is_empty());
+    common::send(&b, &mut a);
+    assert_eq!(comments(a.document()), [(1, "changed".to_string())]);
+    let version = a.version();
+    assert!(a.redo().is_err_and(|e| e.to_string().contains(kdm_model::UNDER_LATER_EDITS)));
+    assert_eq!(a.version(), version);
+    assert_eq!(comments(a.document()), [(1, "changed".to_string())]);
+}
+
+#[test]
 fn a_peer_gets_the_base_and_the_stream_data_it_needs() {
     let mut a = first(&fixture(1));
     // From nothing: everything the current state references, the base among it.
