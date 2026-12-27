@@ -234,7 +234,9 @@ fn readings(doc: &mut PdfDocument) -> Vec<Row> {
             &[],
             &[],
         ),
-        row("comment.delete", json!({ "id": c31 }), &[("thread:3/1", STAR), ("comment:3/1", STAR)], &[], &[]),
+        // annot delete_annotation takes the replies under the comment too: which there are is read.
+        // was: only that the thread is there.
+        row("comment.delete", json!({ "id": c31 }), &[("thread:3/1", &["resolved", "comments"]), ("comment:3/1", STAR)], &[], &[]),
         // comment.hide: a view setting of the session (engine set_hide_comments); the file does
         // not change. was: the whole document.
         row("comment.hide", json!({ "hidden": true }), &[], &[], &[]),
