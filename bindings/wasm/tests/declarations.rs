@@ -424,7 +424,7 @@ fn expected() -> Vec<Expected> {
         ),
         ("comment.mark", json!({ "id": "comment:3/1", "marked": true }), &[("thread:3/1", &["*"]), ("comment:3/1", &["marked", "frame"])], &[]),
         ("comment.lock", json!({ "id": "comment:3/1", "locked": true }), &[("thread:3/1", &["*"]), ("comment:3/1", &["locked"])], &[]),
-        ("comment.delete", json!({ "id": "comment:3/1" }), &[("thread:3/1", &["resolved", "comments"]), ("comment:3/1", &["*"])], &[]),
+        ("comment.delete", json!({ "id": "comment:3/1" }), &[("thread:3/1", &["resolved", "comments"]), ("comment:3/1", &["*"])], &["replies"]),
         ("comment.reply", json!({ "id": "comment:2/1", "body": "r" }), &[("thread:2/1", &["*"]), ("comment:2/1", &["frame", "color"])], &[]),
         // comments.rs comment.add: the page, a point converted through its geometry; `find` reads its text.
         ("comment.add", json!({ "page": 2, "kind": "note", "at": [300, 300], "body": "n" }), &[("page:2", G)], &[]),
