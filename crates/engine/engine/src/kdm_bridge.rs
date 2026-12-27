@@ -396,6 +396,21 @@ impl Document {
         self.link.back_at(file).map(|held| (held, state))
     }
 
+    /// The last edit is in nobody's undo history (a host's, KitModel M12a): the step it made goes, and it stays when a
+    /// step before it is taken back. So do only the steps stay that the KDM state takes back on their own: not one it
+    /// does not hold, whose snapshot lacks the edit, and none before a file written anew, which the steps were not made
+    /// on.
+    pub(crate) fn keep_nobodys_change(&mut self) {
+        let Some(editor) = self.editor.as_mut() else { return };
+        let anew = editor.undo.pop().is_none_or(|step| !kdm_model::same_bytes(step.1.bytes(), editor.cos.bytes()));
+        for (history, steps) in [(&mut editor.undo, &mut self.link.undo_steps), (&mut editor.redo, &mut self.link.redo_steps)] {
+            let mut held = steps.iter().map(|steps| !anew && *steps > 0);
+            history.retain(|_| held.next().unwrap_or(false));
+            steps.retain(|steps| !anew && *steps > 0);
+        }
+        self.link.trim();
+    }
+
     /// After an import: the editor's document follows the KDM state. The import is the change
     /// that made the content, applied `now` (the session clock's): its time is the `/ModDate` a
     /// save stamps.

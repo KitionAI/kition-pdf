@@ -1,5 +1,16 @@
 {
   "steps": [
     { "command": "page.rotate", "params": { "pages": ["page:p3"], "degrees": 90 } }
-  ]
+  ],
+  "other": [
+    { "command": "page.insertBlank", "params": { "at": 2, "width": 200, "height": 200 } }
+  ],
+  "editor": {
+    "steps": [
+      { "command": "page.rotate", "params": { "degrees": 90 } }
+    ],
+    "other": [
+      { "command": "page.insertBlank", "params": { "at": 2, "width": 200, "height": 200 } }
+    ]
+  }
 }

@@ -89,7 +89,7 @@ features:
     priority: P0
     status: has
     requirements: [AX13]
-    cases: [pdf.agent.act/blank-page, regressions/issue-host-steps-refused]
+    cases: [pdf.agent.act/blank-page, regressions/issue-host-steps-refused, regressions/issue-host-change-in-person-undo]
     since: "2026-11-17"
   - id: pdf.agent.recover
     title: An agent fixes what the check reports

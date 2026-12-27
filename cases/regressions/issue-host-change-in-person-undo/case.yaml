@@ -1,0 +1,22 @@
+format: 1
+id: regressions/issue-host-change-in-person-undo
+feature: pdf.agent.act
+intent: >-
+  A change the host makes (origin system) is an undo step of nobody. It was the person's: their Undo
+  took it back in place of their own last step, and their redo was lost to it. Undo and redo of the
+  person and of the agent now pass over it, steps of a host's run that fails go back whole with the
+  histories as they were, and a file the host protected stays protected.
+layer: gate
+dimension: [data-safety, function]
+source:
+  kind: synthetic
+  from: >-
+    kition-sdk docs/architecture KitModel M12 and M12a
+  license: owned
+input: []
+steps:
+  - cargo-test: { package: kition-pdf-kit, test: host_steps }
+  - cargo-test: { package: kition-pdf, test: agent_ready }
+expected:
+  - { actual: "out:steps", compare: exit, value: 0 }
+since: "2026-12-26"

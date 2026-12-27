@@ -221,6 +221,9 @@ pub struct StepStart {
     doc: DocId,
     state: u64,
     redo: Vec<Snapshot>,
+    /// The document and its histories before a run of edits that are in no undo history (a host's), which leave no step
+    /// to take them back by.
+    before: Option<Box<Editor>>,
 }
 
 /// A state no other has been: every edit, import and revert makes one ([`Editor::state`]).
@@ -2803,7 +2806,8 @@ impl Session {
     pub fn apply(&mut self, id: DocId, edit: Edit) -> Result<(), EditError> {
         let moment = self.moment();
         let origin = self.origin();
-        let history = UndoScope::of(origin.kind).unwrap_or(UndoScope::Person);
+        // `None`: a host's change is a step of nobody's (KitModel M12a).
+        let history = UndoScope::of(origin.kind);
         let doc = self.doc_mut(id)?;
         let (prepared, undrawn) = kition_pdf_fonts::undrawn::during(|| Self::prepare_edit(doc, &edit, moment));
         let Some(PreparedEdit { cos: next, keys, scope, xfa_notes }) = prepared? else {
@@ -2815,12 +2819,14 @@ impl Session {
         // The edit's time is the state's from now on: what a save stamps as `/ModDate`.
         let previous_edited = std::mem::replace(&mut editor.edited, moment.now);
         let previous_state = std::mem::replace(&mut editor.state, fresh_state());
-        editor.undo.push((edit.label(), previous, previous_keys, scope, history, previous_edited, previous_state));
-        editor.trim_undo();
-        // A new step clears its own history's redo steps, never the other scope's.
-        let keep: Vec<bool> = editor.redo.iter().map(|u| u.4 != history).collect();
-        editor.redo.retain(|u| u.4 != history);
-        doc.link.keep_redo(&keep);
+        editor.undo.push((edit.label(), previous, previous_keys, scope, history.unwrap_or(UndoScope::Person), previous_edited, previous_state));
+        if let Some(history) = history {
+            editor.trim_undo();
+            // A new step clears its own history's redo steps, never the other scope's.
+            let keep: Vec<bool> = editor.redo.iter().map(|u| u.4 != history).collect();
+            editor.redo.retain(|u| u.4 != history);
+            doc.link.keep_redo(&keep);
+        }
         Self::adopt_keys(doc);
         let refreshed = guard(|| Self::refresh_scoped(doc, scope)).unwrap_or_else(|m| Err(EditError::Reopen(m)));
         if let Err(e) = refreshed {
@@ -2853,7 +2859,10 @@ impl Session {
                 _ => false,
             };
             let steps = doc.link.record_edit(&origin, &editor.cos, password.as_deref(), annotation_text);
-            doc.link.pushed(steps, editor.undo.len());
+            match history {
+                Some(_) => doc.link.pushed(steps, editor.undo.len()),
+                None => doc.keep_nobodys_change(),
+            }
         }
         doc.dirty = true;
         doc.generation += 1;
@@ -3253,10 +3262,12 @@ impl Session {
     /// ends it ([`Session::end_step`] or [`Session::abandon_step`], one of which must follow). A run
     /// inside another ends first. Nothing changes yet.
     pub fn begin_step(&mut self, id: DocId) -> Result<StepStart, EditError> {
+        let nobodys = UndoScope::of(self.origin().kind).is_none();
         let doc = self.doc_mut(id)?;
         let editor = doc.editor.as_mut().ok_or_else(|| EditError::ReadOnly(doc.read_only_reason.clone().unwrap_or_default()))?;
+        let before = nobodys.then(|| Box::new(editor.clone()));
         editor.open_steps += 1;
-        Ok(StepStart { doc: id, state: editor.state, redo: editor.redo.clone() })
+        Ok(StepStart { doc: id, state: editor.state, redo: editor.redo.clone(), before })
     }
 
     /// Ends the run `start` began: the undo steps its edits made since become one, named `label`
@@ -3295,6 +3306,9 @@ impl Session {
     pub fn abandon_step(&mut self, start: StepStart) -> Result<(), EditError> {
         self.end_step(&start, None)?;
         let doc = self.doc_mut(start.doc)?;
+        if let Some(before) = start.before {
+            return Self::put_back(doc, *before);
+        }
         let made = doc.editor.as_ref().and_then(|editor| editor.undo.last()).is_some_and(|step| step.6 == start.state);
         if !made {
             return Ok(());
@@ -3308,6 +3322,28 @@ impl Session {
         }
         doc.link.trim();
         Ok(())
+    }
+
+    /// The document as it was `before` a run of edits that are in no undo history, with the steps it had then.
+    fn put_back(doc: &mut Document, before: Editor) -> Result<(), EditError> {
+        if doc.editor.as_ref().is_none_or(|editor| editor.state == before.state) {
+            return Ok(());
+        }
+        let password = before.keys.reopen.clone().or_else(|| before.keys.render.clone());
+        doc.link.record(&Origin::system("undo"), &before.cos, password.as_deref());
+        // A step the run took out of a history, which the KDM state no longer holds, steps back by its own snapshot.
+        for (steps, held) in [(&mut doc.link.undo_steps, before.undo.len()), (&mut doc.link.redo_steps, before.redo.len())] {
+            if steps.len() != held {
+                *steps = vec![0; held];
+            }
+        }
+        doc.link.trim();
+        let unsaved = before.unsaved();
+        doc.editor = Some(before);
+        Self::adopt_keys(doc);
+        doc.dirty = unsaved;
+        doc.generation += 1;
+        Self::refresh(doc)
     }
 
     /// A save whose bytes reached storage after the document changed again (a late

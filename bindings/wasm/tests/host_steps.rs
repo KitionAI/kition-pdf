@@ -62,3 +62,88 @@ fn a_pdf_is_summed_up_by_what_is_in_it() {
     assert_eq!(PdfDocument::create("One.pdf", 612, 792).unwrap().summary(), "1 page");
     assert_eq!(pdf().summary(), "3 pages");
 }
+
+fn undo(doc: &mut PdfDocument, command: &str, scope: &str) -> Result<Value, String> {
+    doc.execute(command, json!({ "scope": scope }))
+}
+
+/// Which pages of the upright PDF lie on their side.
+fn turned(doc: &PdfDocument) -> Vec<bool> {
+    let side = |page: &Value| page["area"]["width"].as_f64().unwrap() > page["area"]["height"].as_f64().unwrap();
+    doc.inspect().unwrap()["pages"].as_array().unwrap().iter().map(side).collect()
+}
+
+/// A quarter turn of page `number`: an agent names it by its id, a person and a host by its number.
+fn turn(doc: &mut PdfDocument, number: usize, origin: &Origin) {
+    let page = match origin.kind {
+        kition_kit::kdm::OriginKind::Agent => doc.agent_inspect().unwrap()["pages"][number - 1]["id"].clone(),
+        _ => json!(number),
+    };
+    doc.execute_as("page.rotate", json!({ "pages": [page], "degrees": 90 }), origin).unwrap();
+}
+
+fn turn_mine(doc: &mut PdfDocument, number: usize) {
+    turn(doc, number, &Origin::person("person:local"));
+}
+
+// regressions/issue-host-change-in-person-undo
+#[test]
+fn a_hosts_change_is_in_no_undo_history() {
+    let (agent, host) = (Origin::agent("test"), Origin::system("test"));
+    let mut doc = pdf();
+    turn_mine(&mut doc, 1);
+    turn(&mut doc, 2, &agent);
+    turn(&mut doc, 3, &host);
+    assert_eq!(turned(&doc), [true, true, true]);
+    undo(&mut doc, "edit.undo", "person").unwrap();
+    assert_eq!(turned(&doc), [false, true, true], "the person takes back their own step");
+    assert!(!doc.can_undo(), "and has no other");
+    undo(&mut doc, "edit.undo", "agent").unwrap();
+    assert_eq!(turned(&doc), [false, false, true]);
+    assert!(doc.dirty(), "the host's change is not in the file");
+    // A host's change leaves what can be redone as it is.
+    turn(&mut doc, 3, &host);
+    for scope in ["person", "agent"] {
+        undo(&mut doc, "edit.redo", scope).unwrap();
+    }
+    assert_eq!(turned(&doc), [true, true, false]);
+}
+
+/// A host's steps run as one, of which a later one fails, are taken back whole, with the person's undo and redo as before.
+// regressions/issue-host-change-in-person-undo
+#[test]
+fn a_hosts_failed_steps_leave_no_change_and_the_persons_history() {
+    let mut doc = pdf();
+    turn_mine(&mut doc, 1);
+    turn_mine(&mut doc, 2);
+    undo(&mut doc, "edit.undo", "person").unwrap();
+    let steps = json!({ "steps": [
+        { "command": "page.rotate", "params": { "pages": [3], "degrees": 90 } },
+        { "command": "page.rotate", "params": { "pages": [9], "degrees": 90 } },
+    ] });
+    assert!(doc.execute_as("edit.batch", steps, &Origin::system("test")).is_err());
+    assert_eq!(turned(&doc), [true, false, false]);
+    undo(&mut doc, "edit.redo", "person").unwrap();
+    assert_eq!(turned(&doc), [true, true, false]);
+    for _ in 0..2 {
+        undo(&mut doc, "edit.undo", "person").unwrap();
+    }
+    assert_eq!(turned(&doc), [false, false, false]);
+    assert!(!doc.dirty());
+}
+
+/// What a host wrote anew (a password) is no step, and no step from before it can be taken back without it.
+// regressions/issue-host-change-in-person-undo
+#[test]
+fn a_file_a_host_protected_stays_protected() {
+    let mut doc = pdf();
+    turn_mine(&mut doc, 1);
+    doc.execute_as("file.protect", json!({ "openPassword": "open sesame" }), &Origin::system("test")).unwrap();
+    assert!(doc.encrypted() && !doc.can_undo());
+    assert!(undo(&mut doc, "edit.undo", "person").is_err());
+    assert_eq!(turned(&doc), [true, false, false]);
+    turn_mine(&mut doc, 2);
+    undo(&mut doc, "edit.undo", "person").unwrap();
+    assert!(doc.encrypted());
+    assert_eq!(turned(&doc), [true, false, false]);
+}
