@@ -70,7 +70,8 @@ async fn a_stale_deletion_does_not_take_a_colleagues_new_reply() {
     let (two, three) = (comment_id(&f, 2), comment_id(&f, 3));
     let delete = |id: &Value| step("comment.delete", json!({ "ids": [id] }));
     let their_reply = |id: &Value| [("comment.reply", json!({ "id": id, "body": "theirs" }))];
-    case(&f, &their_reply(&two), delete(&two), CHANGED).await;
+    // Both what the thread holds and the annotations a deletion takes along are others.
+    case(&f, &their_reply(&two), delete(&two), Want::Refused("changed+changed")).await;
     let kept = read_on_disk(&f.file(), "comment.list", json!({ "page": 2 }));
     assert_eq!(kept["threads"][0]["comments"][1]["body"], "theirs", "{kept}");
     // Read again, the thread goes, and a reply to another is no reason to refuse that.
