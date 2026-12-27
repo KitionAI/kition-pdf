@@ -111,7 +111,7 @@ fn a_comments_text_is_changed_only_by_its_author_whoever_the_call_names() {
 
 /// A step the editor runs for the person (an `ai/run` origin, `kition_kit::comments::RUN_LABEL`)
 /// names no agent: what it writes carries the person's name (`setCommentName`); any other agent
-/// keeps its own.
+/// keeps its own. Either writes as itself, the person's agent.
 #[test]
 fn a_step_the_editor_runs_for_the_person_carries_their_name() {
     use kition_kit::comments::{CommentMembers, RUN_LABEL};
@@ -127,14 +127,14 @@ fn a_step_the_editor_runs_for_the_person_carries_their_name() {
     let replies: Vec<_> = comments(&mut doc).into_iter().filter(|c| c.0 != "First").collect();
     assert_eq!(
         replies,
-        [(json!("From the page"), json!("Robin"), json!("Robin")), (json!("From an agent"), json!("claude-code-x3k9"), json!("claude-code-x3k9"))]
+        [(json!("From the page"), json!("agent:robin"), json!("Robin")), (json!("From an agent"), json!("agent:robin"), json!("claude-code-x3k9"))]
     );
 }
 
-/// A step the editor runs for the person (`ai/run`) is the person's under CM-C12 too: it changes
-/// the text of the person's own comments only.
+/// A step the editor runs for the person (`ai/run`) is an agent's under CM-C12: it changes the text of
+/// what it wrote only, not of the person's comments, whose name it carries.
 #[test]
-fn a_step_the_editor_runs_for_the_person_changes_only_the_persons_text() {
+fn a_step_the_editor_runs_for_the_person_changes_only_its_own_text() {
     use kition_kit::comments::{CommentMembers, RUN_LABEL, Role};
     use kition_kit::kdm::Origin;
     let mut doc = PdfDocument::create("StepRights.pdf", 612, 792).unwrap();
@@ -149,9 +149,17 @@ fn a_step_the_editor_runs_for_the_person_changes_only_the_persons_text() {
     let refused = doc.execute_as("comment.edit", json!({ "id": ann, "body": "Named Ann", "name": "Ann" }), &run_step).unwrap_err();
     assert!(refused.contains("only by its author"), "naming Ann does not make Ann's comment the step's: {refused}");
     let robin = thread_saying_as(&mut doc, "Robin's", &run_step);
-    doc.execute_as("comment.edit", json!({ "id": robin, "body": "Robin's, edited" }), &run_step).unwrap();
+    let refused = doc.execute_as("comment.edit", json!({ "id": robin, "body": "Robin's, edited" }), &run_step).unwrap_err();
+    assert!(refused.contains("only by its author"), "the person's name does not make the person's comment the step's: {refused}");
+    let page = doc.agent_inspect().unwrap()["pages"][0]["id"].clone();
+    doc.execute_as("comment.add", json!({ "page": page, "kind": "note", "at": [100, 300], "body": "The step's" }), &run_step).unwrap();
+    let own = thread_saying_as(&mut doc, "The step's", &run_step);
+    doc.execute_as("comment.edit", json!({ "id": own, "body": "The step's, edited" }), &run_step).unwrap();
     let bodies: Vec<Value> = comments(&mut doc).into_iter().map(|(body, _, _)| body).collect();
-    assert!(bodies.contains(&json!("Ann's")) && bodies.contains(&json!("Robin's, edited")), "{bodies:?}");
+    assert_eq!(bodies.len(), 3, "{bodies:?}");
+    for kept in ["Ann's", "Robin's", "The step's, edited"] {
+        assert!(bodies.contains(&json!(kept)), "{kept}: {bodies:?}");
+    }
 }
 
 /// Who changes a comment's text comes from the session's origin, as the shared comment commands
