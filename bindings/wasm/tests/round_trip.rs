@@ -196,6 +196,18 @@ fn count(answer: &Value, key: &str) -> usize {
     answer[key].as_array().map_or(0, Vec::len)
 }
 
+/// How many pixels of `area` (x, y, width, height) of a page's `pixels` are not white.
+fn ink(page: &[u8], [x, y, w, h]: [u32; 4]) -> usize {
+    let pixel = |x: u32, y: u32| &page[((y * W + x) * 4) as usize..][..4];
+    (y..y + h).flat_map(|y| (x..x + w).map(move |x| (x, y))).filter(|(x, y)| pixel(*x, *y) != [0xFF; 4]).count()
+}
+
+/// The fields every link of the document's typed objects has: the highlight and the border's width
+/// are in no command's answer.
+fn link_fields(doc: &PdfDocument) -> Vec<Value> {
+    doc.objects().pages.iter().flat_map(|page| &page.links).map(|link| Value::Object(link.fields.clone())).collect()
+}
+
 #[test]
 fn document_properties_and_initial_view_survive_save_and_reopen() {
     let mut doc = new_doc();
@@ -244,6 +256,9 @@ fn document_properties_and_initial_view_survive_save_and_reopen() {
     };
     let before = reads(&mut doc);
     assert_eq!(before["metadata"], set, "{before}");
+    for (key, value) in view.as_object().unwrap() {
+        assert_eq!(&before["initialView"][key], value, "{key} as the document holds it: {before}");
+    }
     assert!(count(&before["actions"], "actions") > 0, "{before}");
     let revisions = run(&mut doc, "file.listRevisions", json!({}));
     let mut reopened = reopen(&doc);
@@ -262,9 +277,18 @@ fn flattened_comments_and_fields_survive_save_and_reopen() {
     run(&mut doc, "comment.add", json!({ "page": 1, "kind": "rectangle", "frame": { "x": 20, "y": 120, "width": 120, "height": 40 } }));
     run(&mut doc, "form.addField", json!({ "page": 1, "kind": "text", "name": "name", "frame": { "x": 20, "y": 70, "width": 140, "height": 20 } }));
     run(&mut doc, "form.fill", json!({ "values": { "name": "Ana" } }));
+    let text = |doc: &mut PdfDocument| run(doc, "text.extract", json!({})).to_string();
+    let (field, rectangle) = ([20, 70, 140, 20], [18, 118, 124, 44]);
+    let before = pixels(&doc);
+    assert!(ink(&before[0], field) > 0 && ink(&before[0], rectangle) > 0, "the field's value and the rectangle are drawn");
     run(&mut doc, "file.flatten", json!({}));
     assert_eq!(count(&run(&mut doc, "comment.list", json!({})), "threads"), 0, "the comments are page content now");
     assert_eq!(count(&run(&mut doc, "form.listFields", json!({})), "fields"), 0, "the fields are page content now");
+    let mut reopened = reopen(&doc);
+    for doc in [&mut doc, &mut reopened] {
+        assert!(text(doc).contains("Ana"), "the field's value is still on the page: {}", text(doc));
+        assert!(pixels(doc) == before, "the page looks as it did, with the value and the rectangle");
+    }
     assert_round_trip(&mut doc);
 }
 
@@ -383,8 +407,13 @@ fn edited_and_detected_links_survive_save_and_reopen() {
     assert!(list.iter().any(|link| link["toPage"] == 2), "{links}");
     assert!(list.iter().any(|link| link["url"].as_str().is_some_and(|url| url.contains("kition.ai/docs"))), "{links}");
     assert!(!links.to_string().contains("example.org"), "the deleted link is gone: {links}");
+    let fields = link_fields(&doc);
+    let with = |key: &str| fields.iter().find(|link| link[key].is_string() && link["url"] != "https://kition.ai/docs").unwrap();
+    assert_eq!(with("toPage")["highlight"], "outline", "{fields:?}");
+    assert_eq!(with("url")["strokeWidth"].as_f64(), Some(2.0), "{fields:?}");
     let mut reopened = reopen(&doc);
     assert_eq!(run(&mut reopened, "link.list", json!({})), links, "the links themselves survive");
+    assert_eq!(link_fields(&reopened), fields, "the links' highlights and borders survive");
     assert_round_trip(&mut doc);
 }
 
@@ -419,9 +448,10 @@ fn form_properties_actions_and_tab_order_survive_save_and_reopen() {
     run(
         &mut doc,
         "form.setProps",
-        json!({ "field": "first", "tooltip": "Given name", "required": true, "maxLength": 20, "default": "Ana", "align": "center", "fontSize": 10 }),
+        json!({ "field": "first", "label": "Given name", "required": true, "maxLength": 20, "default": "Ana", "align": "center", "fontSize": 10 }),
     );
     run(&mut doc, "form.fill", json!({ "values": { "first": "Zoe", "second": "Kim", "agree": true } }));
+    assert_eq!(run(&mut doc, "form.listFields", json!({}))["fields"][0]["value"], "Zoe", "filled before it is reset");
     run(&mut doc, "form.reset", json!({ "fields": ["first"] }));
     run(&mut doc, "form.deleteField", json!({ "field": "third" }));
     let actions = json!([
@@ -443,7 +473,7 @@ fn form_properties_actions_and_tab_order_survive_save_and_reopen() {
         (json!(true), json!("center"), json!(20)),
         "{fields}"
     );
-    assert_eq!(first["tooltip"], "Given name", "{fields}");
+    assert_eq!(first["label"], "Given name", "{fields}");
     assert_eq!(first["fontSize"].as_f64(), Some(10.0), "{fields}");
     assert_eq!(field("second").unwrap()["value"], "Kim", "{fields}");
     let tabs = |fields: &Value| {
@@ -526,6 +556,8 @@ fn edited_images_survive_save_and_reopen() {
     let image = &edited["images"][0];
     assert_eq!((image["rotation"].clone(), image["flipH"].clone(), image["flipV"].clone()), (json!(90), json!(true), json!(false)), "{edited}");
     assert_eq!(image["frame"], json!({ "x": 120.0, "y": 100.0, "width": 40.0, "height": 60.0 }), "{edited}");
+    let page = pixels(&doc).remove(0);
+    assert!(ink(&page, [118, 98, 44, 64]) > 0 && ink(&page, [18, 58, 84, 44]) == 0, "the artwork is drawn where it was moved to");
     let mut reopened = reopen(&doc);
     assert_eq!(images(&mut reopened), edited, "the images after saving and reopening");
     assert_round_trip(&mut doc);
@@ -683,6 +715,10 @@ fn security_removals_survive_save_and_reopen() {
         (json!({ "protected": false }), json!(false)),
         "{inspected}"
     );
+    for doc in [&mut doc, &mut reopened] {
+        let text = run(doc, "text.extract", json!({})).to_string();
+        assert!(text.contains("Open to all"), "the page keeps its text without the protection: {text}");
+    }
     assert_round_trip(&mut doc);
 }
 
@@ -702,16 +738,18 @@ fn headers_footers_watermarks_and_backgrounds_survive_save_and_reopen() {
         json!({ "pages": [2], "text": "CONFIDENTIAL", "opacity": 0.4, "rotation": -30, "color": { "rgb": "#C02020" } }),
     );
     run(&mut doc, "file.setBackground", json!({ "color": { "rgb": "#20C040" } }));
+    // A pixel near each page's corner (RGBA).
+    let corners = |doc: &PdfDocument| {
+        let at = (5 * W as usize + 5) * 4;
+        pixels(doc).iter().map(|page| page[at..at + 4].to_vec()).collect::<Vec<_>>()
+    };
+    assert_eq!(corners(&doc), [[0x20_u8, 0xC0, 0x40, 0xFF]; 2], "both pages have the background");
     run(&mut doc, "file.removeMarks", json!({ "kind": "background", "pages": [2] }));
     let page =
         |doc: &mut PdfDocument, number: u32| run(doc, "text.extract", json!({ "pages": [number] }))["pages"][0]["text"].as_str().unwrap().to_owned();
     assert_eq!(page(&mut doc, 1), "Report 1 of 2\nBody one\nPage 1 of 2");
     assert_eq!(page(&mut doc, 2), "Report 2 of 2\nCONFIDENTIAL\nPage 2 of 2");
-    // A pixel near each page's corner (RGBA): page 1 keeps its background, page 2 has none.
-    let corners = |doc: &PdfDocument| {
-        let at = (5 * W as usize + 5) * 4;
-        pixels(doc).iter().map(|page| page[at..at + 4].to_vec()).collect::<Vec<_>>()
-    };
+    // Page 1 keeps its background, page 2 has none.
     assert_eq!(corners(&doc), [vec![0x20_u8, 0xC0, 0x40, 0xFF], vec![0xFF_u8, 0xFF, 0xFF, 0xFF]]);
     let mut reopened = reopen(&doc);
     assert_eq!(
@@ -759,6 +797,7 @@ fn accessibility_fixes_survive_save_and_reopen() {
             "title": run(doc, "file.properties", json!({}))["metadata"]["title"],
             "language": view["language"],
             "displayTitle": view["displayTitle"],
+            "comments": run(doc, "comment.list", json!({})),
         })
     };
     let before = reads(&mut doc);
@@ -770,6 +809,8 @@ fn accessibility_fixes_survive_save_and_reopen() {
         (json!("Accessible report"), json!("en-US"), json!(true))
     );
     assert_eq!(before["figures"]["count"], 0, "{before}");
+    // The tab order was set for the note, not made needless by taking the note away.
+    assert_eq!(before["comments"]["threads"][0]["comments"][0]["body"], "Read me", "{before}");
     let mut reopened = reopen(&doc);
     assert_eq!(reads(&mut reopened), before, "the reads after saving and reopening");
     assert_round_trip(&mut doc);
@@ -780,6 +821,10 @@ fn pdfa_conversions_survive_save_and_reopen() {
     let mut doc = new_doc();
     run(&mut doc, "page.addText", json!({ "page": 1, "text": "Archive", "at": [20, 40], "fontSize": 14 }));
     run(&mut doc, "comment.add", json!({ "page": 1, "kind": "note", "at": [30, 30], "body": "Note" }));
+    let content = |doc: &mut PdfDocument| json!({ "text": run(doc, "text.extract", json!({})), "comments": run(doc, "comment.list", json!({})) });
+    let (written, drawn) = (content(&mut doc), pixels(&doc));
+    assert!(written["text"].to_string().contains("Archive"), "{written}");
+    assert_eq!(written["comments"]["threads"][0]["comments"][0]["body"], "Note", "{written}");
     let unconverted = run(&mut doc, "pdfa.verify", json!({}));
     assert_eq!(unconverted["compliant"], false, "{unconverted}");
     assert!(count(&unconverted, "issues") > 0, "{unconverted}");
@@ -787,6 +832,8 @@ fn pdfa_conversions_survive_save_and_reopen() {
     assert_eq!(converted["compliant"], true, "{converted}");
     assert_eq!(converted["declared"]["pdfa"], "PDF/A-2b", "{converted}");
     assert_eq!(converted["declared"]["outputIntents"], json!(["sRGB IEC61966-2.1"]), "{converted}");
+    assert_eq!(content(&mut doc), written, "the text and the note after the conversion");
+    assert!(pixels(&doc) == drawn, "the page looks as it did before the conversion");
     let reads = |doc: &mut PdfDocument| {
         json!({
             "2b": run(doc, "pdfa.verify", json!({})),
@@ -798,6 +845,7 @@ fn pdfa_conversions_survive_save_and_reopen() {
     assert_eq!(before["3b"]["declared"]["pdfa"], "PDF/A-2b", "the file declares the level it was converted to: {before}");
     let mut reopened = reopen(&doc);
     assert_eq!(reads(&mut reopened), before, "the reads after saving and reopening");
+    assert_eq!(content(&mut reopened), written, "the text and the note after saving and reopening");
     assert_round_trip(&mut doc);
 }
 
