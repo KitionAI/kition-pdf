@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.2.2026122801
+
 - You can undo and redo a page rotation after a host inserts a page or adds a comment. The new page or comment stays.
 - A host edit keeps your undo and redo history after an optimized save.
 - The editor counts live edits it drops when someone rewrites the PDF and warns you about the loss.
