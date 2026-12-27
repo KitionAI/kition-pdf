@@ -2132,8 +2132,8 @@ fn a_paragraph_keeps_its_own_codes_over_its_lines() {
 #[test]
 fn split_ligature_and_replace_neighbours() {
     let page = |content: &str| own_font_page(content, "1 /bullet 2 /bullet 65 /A /B 102 /f 105 /i", "<43> <00660069>", &[500; 105]);
-    let edits: [fn(&mut Document, &str) -> Result<text::LineEdit, EditError>; 2] =
-        [|doc, text| text::replace_line(doc, 0, 0, text), |doc, text| text::replace_block(doc, 0, 0, text)];
+    type Edit = fn(&mut Document, &str) -> Result<text::LineEdit, EditError>;
+    let edits: [Edit; 2] = [|doc, text| text::replace_line(doc, 0, 0, text), |doc, text| text::replace_block(doc, 0, 0, text)];
     for edit in edits {
         for (content, was, text, codes) in [
             ("<43>", "fi", "f i", b"f i".to_vec()),
@@ -2174,7 +2174,7 @@ fn long_line_preserves_aliases() {
     let width = |doc: &Document| text::text_lines(doc, 0).unwrap()[0].rect[2];
     let before = width(&line);
     assert_eq!(text::replace_line(&mut line, 0, 0, &format!("B{bullets}A")).unwrap().substituted, None);
-    assert_eq!(shown(&line), [codes.clone()]);
+    assert_eq!(shown(&line), std::slice::from_ref(&codes));
     assert!((width(&line) - before).abs() < 1e-6);
     let mut block = page(&content);
     assert_eq!(text::replace_block(&mut block, 0, 0, &format!("B{bullets}A")).unwrap().substituted, None);

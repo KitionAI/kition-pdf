@@ -1092,7 +1092,7 @@ mod tests {
     #[test]
     fn a_symbol_font_in_the_file_is_read_as_its_signs() {
         let read = symbol_page("TrueType", true, "", "6162");
-        assert_eq!((read.plain_text().as_str(), read.find("β")), ("αβ", vec![1..2]));
+        assert_eq!((read.plain_text().as_str(), read.find("β")), ("αβ", Vec::from_iter([1..2])));
         for font in ["Type1", "TrueType"] {
             assert_eq!(symbol_page(font, false, "2 beginbfchar <62> <F0B7> <63> <0041> endbfchar", "6263").plain_text(), "•A", "{font}");
         }
