@@ -40,7 +40,7 @@ use std::sync::{Arc, LazyLock};
 
 use kition_kit::{KitCommand, KitDocument, MAX_RENDER_SIDE};
 use kition_pdf_automation::{Automation, Content, ToolDef};
-use kition_pdf_engine::{DocId, Document};
+use kition_pdf_engine::{DocId, Document, SavePoint};
 use kition_pdf_render::{PageRenderer, RenderConfig, RenderRequest, RenderedPage, RequestKind, Tile};
 use serde_json::{Map, Value, json};
 
@@ -386,9 +386,15 @@ pub struct PdfDocument {
     saved: RefCell<Option<Arc<Vec<u8>>>>,
     /// Only the prepared revision may become clean when the host acknowledges its write.
     saved_revision: Cell<Option<u64>>,
+    /// What the document was when the last save gave its bytes: what the file holds once the host says that they reached
+    /// it, however the document changed since.
+    saved_point: RefCell<Option<SavePoint>>,
     /// The last save gave unsaved changes, and the host has not said whether they reached the file: it may hold them, so
     /// an undo to what it held before leaves the document unsaved.
     unanswered: Cell<bool>,
+    /// The same of a save before the last one, which another followed or whose file was read again: the file may hold it,
+    /// whatever becomes of the later ones, until a save is marked (the SDK's `SavedState` has the same rule).
+    superseded: Cell<bool>,
     /// The canvas around the pages (an editor's canvas color).
     pasteboard: [u8; 4],
     /// The object model's scratch KDM state (`modelDescribe`, `modelBatch`), caught up with the
@@ -519,13 +525,20 @@ impl PdfDocument {
             }),
             opened => opened,
         }?;
-        Ok(Self {
+        Ok(Self::of(auto, id))
+    }
+
+    /// The document `id`, opened in `auto` just now.
+    fn of(auto: Automation, id: DocId) -> Self {
+        Self {
             auto,
             id,
             renderer: RefCell::new(None),
             saved: RefCell::new(None),
             saved_revision: Cell::new(None),
+            saved_point: RefCell::new(None),
             unanswered: Cell::new(false),
+            superseded: Cell::new(false),
             pasteboard: PASTEBOARD,
             exchange: Default::default(),
             paints: Default::default(),
@@ -535,14 +548,24 @@ impl PdfDocument {
             package_fonts: Default::default(),
             view_turns: 0,
             layout: Default::default(),
-        })
+        }
     }
 
     /// What the last save gave was answered for, or is of no use any more.
     fn forget_preparation(&self) {
         self.saved.borrow_mut().take();
         self.saved_revision.set(None);
+        self.saved_point.borrow_mut().take();
         self.unanswered.set(false);
+    }
+
+    /// The document's file was read again as `file` while what the last save gave was not answered for: unless `file` has
+    /// it, it may yet be written over `file`, and the host's next answer is not about it.
+    fn given_before(&self, file: &[u8]) {
+        if self.saved.borrow().as_ref().is_some_and(|given| !file.starts_with(given)) {
+            self.superseded.set(true);
+        }
+        self.forget_preparation();
     }
 
     /// Takes the time from `clock` (seconds since the Unix epoch) instead of the system clock:
@@ -859,11 +882,20 @@ impl KitDocument for PdfDocument {
             if self.dirty() || (self.edits() == 0 && !self.can_undo() && !self.can_redo()) {
                 return Ok(false);
             }
-            let afresh = Self::open_file(&read.name, read.bytes.clone(), read.strongest_password().as_deref()).map_err(|error| error.to_string())?;
-            *self = Self { pasteboard: self.pasteboard, view_turns: self.view_turns, layout: self.layout, ..afresh };
+            // The person stays who they are: what they may do with comments and their name do not come from the file.
+            let mut auto = self.auto.for_same_person();
+            let id = auto.session_mut().open_again(read).map_err(|error| error.to_string())?;
+            self.given_before(&read.bytes);
+            *self = Self {
+                pasteboard: self.pasteboard,
+                view_turns: self.view_turns,
+                layout: self.layout,
+                superseded: self.superseded.clone(),
+                ..Self::of(auto, id)
+            };
             return Ok(true);
         }
-        self.forget_preparation();
+        self.given_before(&read.bytes);
         Ok(true)
     }
 
@@ -936,7 +968,7 @@ impl KitDocument for PdfDocument {
     }
 
     fn dirty(&self) -> bool {
-        self.doc().is_some_and(|doc| doc.dirty) || self.unanswered.get()
+        self.doc().is_some_and(|doc| doc.dirty) || self.unanswered.get() || self.superseded.get()
     }
 
     /// Kition PDF renders vectors and text at any scale: drawn at the zoom at 1:1 and above;
@@ -1030,34 +1062,38 @@ impl KitDocument for PdfDocument {
     /// Callers serialize save/acknowledgement pairs: the shared acknowledgement has no save ID.
     fn save(&self, _name: Option<&str>) -> Result<Vec<u8>, String> {
         let bytes = self.auto.session().save_bytes(self.id).map_err(|error| error.to_string())?;
-        self.unanswered.set(self.dirty());
+        if self.saved.borrow().is_some() && self.unanswered.get() {
+            self.superseded.set(true);
+        }
+        self.unanswered.set(self.doc().is_some_and(|doc| doc.dirty));
         *self.saved.borrow_mut() = Some(bytes.clone());
         self.saved_revision.set(Some(self.edits()));
+        *self.saved_point.borrow_mut() = self.auto.session().save_point(self.id);
         Ok(bytes.to_vec())
     }
 
-    /// Acknowledge only the last successfully prepared, still-current revision.
-    /// With no preparation this is a no-op; a failed rebase retains it for retry.
+    /// The bytes the last save gave are in the file. With no such save this is a no-op; when they do not
+    /// open again as the document stands, they stay for a retry.
     fn mark_saved(&mut self) {
-        let prepared_revision = self.saved_revision.get();
         let Some(bytes) = self.saved.borrow().as_ref().cloned() else { return };
-        // A host write can finish after another local edit, undo, or remote import.
-        // Reopening that older preparation would discard the newer working state.
-        // Without a matching preparation, no bytes are known to have reached storage.
-        if prepared_revision != Some(self.edits()) {
-            self.forget_preparation();
-            // The older bytes may be in storage now: no undo gets back to what the file holds.
-            if prepared_revision.is_some() {
-                let _ = self.auto.session_mut().forget_saved(self.id);
+        if self.saved_revision.get() == Some(self.edits()) {
+            if self.auto.session_mut().mark_saved(self.id, bytes, None).is_err() {
+                return;
             }
-            return;
+        } else {
+            // A host write can finish after another local edit, undo, or remote import: the newer
+            // working state stays, and the file is what the document was at the save.
+            let point = self.saved_point.borrow_mut().take();
+            let session = self.auto.session_mut();
+            if !point.is_some_and(|point| session.mark_saved_at(self.id, point, bytes).is_ok()) {
+                let _ = session.forget_saved(self.id);
+            }
         }
-        if self.auto.session_mut().mark_saved(self.id, bytes, None).is_ok() {
-            self.forget_preparation();
-        }
+        self.forget_preparation();
+        self.superseded.set(false);
     }
 
-    /// The bytes the last save gave are not in the file, which is as it was.
+    /// The bytes the last save gave are not in the file, which is as it was before them.
     fn save_dropped(&mut self) {
         self.forget_preparation();
     }

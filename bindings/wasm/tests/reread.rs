@@ -7,6 +7,7 @@
 use std::sync::Arc;
 
 use kition_kit::KitDocument;
+use kition_kit::comments::{CommentMembers, Role};
 use kition_kit::kdm::Origin;
 use kition_pdf_kit::PdfDocument;
 use serde_json::json;
@@ -274,4 +275,31 @@ fn a_step_past_the_other_historys_undo_is_not_the_saved_state() {
     let saved = live.save(None).unwrap();
     let mut read = PdfDocument::open(NAME, &saved).unwrap();
     assert_eq!(notes(&mut read, 2), Vec::<String>::new(), "a save writes that it is gone");
+}
+
+/// What the person may do with comments and their name are the host's word, not the file's: a file written anew, or one
+/// under a password, is read in a session of its own, and a viewer stays one.
+#[test]
+fn reread_preserves_comment_role() {
+    let mut other = PdfDocument::open(NAME, &fixture()).unwrap();
+    other.execute("file.protect", json!({ "openPassword": "sesame", "permissionsPassword": "Tr0ub4dor" })).unwrap();
+    let protected = PdfDocument::open_with_password(NAME, &other.save(None).unwrap(), Some("Tr0ub4dor")).unwrap();
+    let anew = PdfDocument::open(NAME, &written_anew(&fixture())).unwrap();
+    for fresh in [anew, protected] {
+        let mut live = PdfDocument::open(NAME, &fixture()).unwrap();
+        note(&mut live, 1, "mine");
+        live.save(None).unwrap();
+        live.mark_saved();
+        live.set_comment_name("Ann");
+        live.set_comment_role(Role::View);
+        let add = |live: &mut PdfDocument| live.execute("comment.add", json!({ "page": 1, "kind": "note", "at": [60, 60], "body": "no" }));
+        let refused = add(&mut live).unwrap_err();
+        assert_eq!(live.reconcile_reread(&fresh), Ok(true));
+        assert_eq!(add(&mut live).unwrap_err(), refused);
+        // Their name is kept too: a comment that has only a name is theirs by it.
+        live.set_comment_role(Role::Comment);
+        let named = json!({ "page": 1, "kind": "note", "at": [60, 60], "body": "mine", "name": "Ann" });
+        let made = live.execute("comment.add", named).unwrap()["comment"]["id"].clone();
+        live.execute("comment.edit", json!({ "id": made, "body": "mine, changed" })).unwrap();
+    }
 }

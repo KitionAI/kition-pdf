@@ -1,0 +1,20 @@
+format: 1
+id: regressions/issue-reread-forgets-comment-role
+feature: pdf.comments
+intent: >-
+  What a person may do with comments, and the name they are known by, are what the host says and not
+  what a file says. A document whose file another program wrote anew, or put under a password, is
+  read afresh, and one who may only view its comments still changes none.
+layer: gate
+dimension: [security, collaboration]
+source:
+  kind: synthetic
+  from: >-
+    kition-sdk docs/sdk/comments.md, KitCommon CM-C12
+  license: owned
+input: []
+steps:
+  - cargo-test: { package: kition-pdf-kit, test: reread, filter: reread_preserves_comment_role }
+expected:
+  - { actual: "out:steps", compare: exit, value: 0 }
+since: "2026-12-27"

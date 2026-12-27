@@ -1,0 +1,27 @@
+format: 1
+id: regressions/issue-save-answered-late
+feature: pdf.agent.recover
+intent: >-
+  The answer to a save is about the bytes the save gave, whenever it comes. When the document
+  changed while they were written, an undo back to what it was then leaves nothing unsaved, also in
+  a file under a password, which stays under it. A save nobody answered for may be in the file,
+  whatever becomes of a later one, and may still be written after the file was read again: the
+  document stays unsaved until a save is answered. A collaborator's change that is taken back leaves
+  the document as its file holds it.
+layer: gate
+dimension: [data-safety, collaboration]
+source:
+  kind: synthetic
+  from: >-
+    kition-sdk docs/platform/kits/engine.md E4, crates/kition-kit/src/session/saved.rs
+  license: owned
+input: []
+steps:
+  - cargo-test: { package: kition-pdf-kit, test: undo_to_the_save, filter: unanswered_then_dropped }
+  - cargo-test: { package: kition-pdf-kit, test: undo_to_the_save, filter: late_ack_then_undo }
+  - cargo-test: { package: kition-pdf-kit, test: undo_to_the_save, filter: protected_reverse_undo }
+  - cargo-test: { package: kition-pdf-kit, test: undo_to_the_save, filter: a_collaborators_change_taken_back_leaves_nothing_unsaved }
+  - cargo-test: { package: kition-pdf-kit, test: undo_to_the_save, filter: a_save_that_may_come_after_its_file_was_read_again_leaves_the_document_unsaved }
+expected:
+  - { actual: "out:steps", compare: exit, value: 0 }
+since: "2026-12-27"

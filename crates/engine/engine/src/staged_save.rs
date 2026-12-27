@@ -140,8 +140,7 @@ impl Session {
         }
         doc.link.saved(&editor.cos, extends, password.as_deref());
         doc.link.at_file();
-        editor.saved = Some(editor.state);
-        editor.file = Some(editor.cos.clone());
+        editor.at_file();
         doc.editor = Some(editor);
         if flattened && history.is_none() {
             doc.keep_held_steps(!extends);

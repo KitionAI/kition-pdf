@@ -157,6 +157,12 @@ impl Automation {
         }
     }
 
+    /// A new session with no document for the person this one serves: what they may do with comments, their name and
+    /// the folder their files are in.
+    pub fn for_same_person(&self) -> Self {
+        Self { comment_role: self.comment_role, comment_name: self.comment_name.clone(), root: self.root.clone(), ..Self::new() }
+    }
+
     /// What the person this session serves may do with comments: `edit` (the default, as for a
     /// headless session, which the host opens only for one who may edit), `comment` or `view`, as
     /// the host's permission says (the editor sets it when a document opens, `setCommentRole`).

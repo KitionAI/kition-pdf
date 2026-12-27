@@ -37,7 +37,7 @@
 use std::sync::Arc;
 
 use kdm_model::PdfSession;
-use kdm_model::kition_kit::kdm::{DocId as KdmDocId, Origin, OriginKind, UndoScope, Version};
+use kdm_model::kition_kit::kdm::{DocId as KdmDocId, KdmState, Origin, OriginKind, UndoScope, Version};
 use kdm_model::kition_kit::session::{Damage, MemoryBlobs, SavedState};
 use kition_pdf_cos::{SaveOptions, write_full};
 use kition_pdf_render::inspect;
@@ -129,6 +129,11 @@ impl Link {
     /// The document is what its file holds, and so is the KDM state.
     pub(crate) fn at_file(&mut self) {
         self.saved = self.kdm.as_ref().map_or_else(SavedState::default, |kdm| SavedState::opened(kdm.kdm_state()));
+    }
+
+    /// The file holds what the KDM state was at `state` (`None`: it had none).
+    pub(crate) fn file_is(&mut self, state: Option<&KdmState>) {
+        self.saved = state.map_or_else(SavedState::default, SavedState::opened);
     }
 
     /// Whether the KDM state, just stepped, holds what the file holds.
@@ -386,6 +391,16 @@ fn take_steps(kdm: &mut PdfSession, steps: u32, undo: bool, scope: UndoScope) ->
     (consumed == wanted).then_some(moved)
 }
 
+/// The file a document came back to ([`Document::back_at_file`]).
+pub(crate) struct AtFile {
+    /// The file, opened as it was last saved.
+    pub(crate) cos: kition_pdf_cos::Document,
+    /// The passwords it is protected with.
+    pub(crate) keys: crate::Keys,
+    /// Which state of the history it is.
+    pub(crate) state: u64,
+}
+
 impl Document {
     /// The document's KDM state, if it has made one.
     pub fn kdm(&self) -> Option<&PdfSession> {
@@ -404,8 +419,8 @@ impl Document {
     }
 
     /// The strongest password this state knows, its permissions password when that was given: what the KDM state opens
-    /// protected bases with, and what opens the document's file again.
-    pub fn strongest_password(&self) -> Option<String> {
+    /// protected bases with, and what opens the document's file again ([`Session::open_again`]).
+    pub(crate) fn strongest_password(&self) -> Option<String> {
         self.editor.as_ref().and_then(|e| e.keys.reopen.clone().or_else(|| e.keys.render.clone())).or_else(|| self.password.clone())
     }
 
@@ -417,16 +432,28 @@ impl Document {
         }
     }
 
-    /// The file, opened as it was last saved, and which state of this history it is, when an undo or redo came back to
-    /// what it holds by another way than that state: the person took back a step under an agent's, and then the agent its
-    /// own. A protected file is left out: its passwords are another state's.
-    pub(crate) fn back_at_file(&mut self) -> Option<(kition_pdf_cos::Document, u64)> {
+    /// The file, when the document came back to what it holds by another way than the state its history counts as the
+    /// file's: the person took back a step under an agent's, and then the agent its own, or a collaborator's change took
+    /// one back.
+    pub(crate) fn back_at_file(&mut self) -> Option<AtFile> {
         let editor = self.editor.as_ref()?;
-        let (file, state) = (editor.file.as_ref().filter(|file| file.security().is_none())?, editor.saved?);
+        let (file, state) = (editor.file.as_ref()?, editor.saved?);
         if !self.link.stepped_to_file() {
             return None;
         }
-        self.link.back_at(file).map(|held| (held, state))
+        let keys = editor.file_keys.clone();
+        self.link.back_at(file).map(|cos| AtFile { cos, keys, state })
+    }
+
+    /// The document is its file again, as [`Document::back_at_file`] found it.
+    pub(crate) fn is_file_again(&mut self, back: AtFile) -> Result<(), EditError> {
+        if let Some(editor) = self.editor.as_mut() {
+            (editor.cos, editor.keys, editor.edited, editor.state) = (back.cos, back.keys, None, back.state);
+        }
+        Session::adopt_keys(self);
+        self.dirty = false;
+        self.generation += 1;
+        Session::refresh(self)
     }
 
     /// The last edit is in nobody's undo history (a host's, KitModel M12a): the step it made goes, and it stays when a
@@ -588,12 +615,16 @@ impl Session {
         let doc = self.doc_mut(id)?;
         if follow {
             if changed {
-                // A collaborator's change: no undo of this history gets back to the saved file.
+                // A collaborator's change: a state of its own, and so is every one an undo or redo comes to with it,
+                // unless what it holds is what the file holds.
                 if let Some(editor) = doc.editor.as_mut() {
                     editor.state = crate::fresh_state();
-                    editor.saved = None;
+                    editor.undo.iter_mut().chain(&mut editor.redo).for_each(|step| step.6 = crate::fresh_state());
                 }
-                doc.follow_kdm(now)?;
+                match doc.back_at_file() {
+                    Some(back) => doc.is_file_again(back)?,
+                    None => doc.follow_kdm(now)?,
+                }
             }
         } else if changed && let Some(cos) = doc.editor.as_ref().map(|e| e.cos.clone()) {
             doc.link.detach(&cos);
@@ -772,6 +803,11 @@ impl Session {
         Ok(id)
     }
 
+    /// Opens the file `read` was opened from, with the strongest password it knows, as a new document.
+    pub fn open_again(&mut self, read: &Document) -> Result<DocId, kition_pdf_render::OpenError> {
+        self.open(read.name.clone(), None, read.bytes.clone(), read.strongest_password().as_deref())
+    }
+
     /// Reads the document's file again after another program changed it, keeping this session:
     /// its undo histories, its KDM state's identities and blobs (kition-sdk
     /// `KitDocument::reconcile_reread`). `file` must extend the file the clean document holds
@@ -850,11 +886,10 @@ impl Session {
         doc.link.synced = Some(opened.clone());
         doc.link.at_file();
         if let Some(editor) = doc.editor.as_mut() {
-            editor.file = Some(opened.clone());
             editor.cos = opened;
             editor.edited = None;
             editor.state = crate::fresh_state();
-            editor.saved = Some(editor.state);
+            editor.at_file();
         }
         view.install(doc);
         doc.dirty = false;

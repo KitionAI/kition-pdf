@@ -16,7 +16,6 @@
 #[cfg(target_arch = "wasm32")]
 mod locations;
 
-use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::sync::Arc;
 
@@ -25,7 +24,7 @@ use kition_pdf_automation::Automation;
 use kition_pdf_engine::{Damage, MemoryBlobs, Origin, Version};
 use serde_json::{Value, json};
 
-use crate::{PASTEBOARD, PdfDocument};
+use crate::PdfDocument;
 
 fn engine_error(error: impl std::fmt::Display) -> String {
     error.to_string()
@@ -65,23 +64,7 @@ impl PdfDocument {
             Ok((auto, id))
         })();
         match restored {
-            Ok((auto, id)) => Ok(Self {
-                auto,
-                id,
-                renderer: RefCell::new(None),
-                saved: RefCell::new(None),
-                saved_revision: Cell::new(None),
-                unanswered: Cell::new(false),
-                package_fonts: Default::default(),
-                pasteboard: PASTEBOARD,
-                exchange: Default::default(),
-                paints: Default::default(),
-                last_step: RefCell::new(None),
-                inspected_text: RefCell::new(None),
-                outputs: Default::default(),
-                view_turns: 0,
-                layout: Default::default(),
-            }),
+            Ok((auto, id)) => Ok(Self::of(auto, id)),
             Err(_) if bytes.is_empty() => Err("the stored KDM state does not open and there is no file".into()),
             Err(_) => Self::open(name, bytes),
         }
@@ -438,23 +421,7 @@ impl kition_kit::session::model::KdmStatePort for PdfDocument {
         let blobs = decode_blobs(blobs)?;
         let mut auto = Automation::new();
         let id = auto.session_mut().open_with_kdm_state(name.to_owned(), &[], snapshot, blobs, None).map_err(engine_error)?;
-        Ok(Self {
-            auto,
-            id,
-            renderer: RefCell::new(None),
-            saved: RefCell::new(None),
-            saved_revision: Cell::new(None),
-            unanswered: Cell::new(false),
-            package_fonts: Default::default(),
-            pasteboard: PASTEBOARD,
-            exchange: Default::default(),
-            paints: Default::default(),
-            last_step: RefCell::new(None),
-            inspected_text: RefCell::new(None),
-            outputs: Default::default(),
-            view_turns: 0,
-            layout: Default::default(),
-        })
+        Ok(Self::of(auto, id))
     }
 }
 

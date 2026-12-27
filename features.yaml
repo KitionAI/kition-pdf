@@ -97,7 +97,7 @@ features:
     priority: P0
     status: has
     requirements: [AX13]
-    cases: [pdf.agent.recover/broken-link, regressions/issue-doc-param, regressions/issue-unknown-params, regressions/issue-strict-params, regressions/issue-unsaved-after-undo]
+    cases: [pdf.agent.recover/broken-link, regressions/issue-doc-param, regressions/issue-unknown-params, regressions/issue-strict-params, regressions/issue-unsaved-after-undo, regressions/issue-save-answered-late]
     since: "2026-11-17"
   - id: pdf.agent.draft
     title: An agent works in a draft over a conversation
@@ -116,7 +116,7 @@ features:
     paths: [bindings/wasm/src/collab.rs, bindings/wasm/tests/comment_authors.rs, bindings/wasm/tests/comment_mentions.rs, bindings/wasm/tests/deleted_comments.rs, crates/engine/annot/src/lib.rs, crates/engine/automation/tests/comment_quote.rs, web/src/hostComments.ts, web/tests/hand/annotation-tools.mjs, web/tests/hand/annotations.mjs, web/tests/hand/markup.mjs]
     gap: "In the editor comments are drawn with the rail's tools, chosen, moved, resized, recoloured and deleted on the page, and edited, replied to, given a status and deleted in the Comments panel (web/tests/hand/annotation-tools.mjs, annotations.mjs, markup.mjs); marking, locking and hiding a comment go only through the parameters dialog."
     target: "Adobe Acrobat"
-    cases: [pdf.comments/incremental-save-reopen, pdf.comments/save-reopen, regressions/issue-2, regressions/issue-4, regressions/issue-pdf-random-ids, pdf.comments/annotation-authors, pdf.comments/mentions, pdf.comments/mentions-saved, regressions/issue-pdf-deleted-comment-saved, pdf.comments/marked-text-quote, regressions/issue-state-reply, regressions/issue-delete-takes-new-reply, regressions/issue-flatten-drops-comment]
+    cases: [pdf.comments/incremental-save-reopen, pdf.comments/save-reopen, regressions/issue-2, regressions/issue-4, regressions/issue-pdf-random-ids, pdf.comments/annotation-authors, pdf.comments/mentions, pdf.comments/mentions-saved, regressions/issue-pdf-deleted-comment-saved, pdf.comments/marked-text-quote, regressions/issue-state-reply, regressions/issue-delete-takes-new-reply, regressions/issue-flatten-drops-comment, regressions/issue-reread-forgets-comment-role]
     since: "2026-11-17"
   - id: pdf.pages.organize
     title: "Inserted, duplicated, rotated and moved pages, crop boxes and page labels survive saving and reopening"

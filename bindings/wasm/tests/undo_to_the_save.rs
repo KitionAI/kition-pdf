@@ -83,3 +83,122 @@ fn a_save_that_did_not_reach_the_file_changes_nothing() {
     step(&mut doc, "edit.redo", "person");
     assert!(doc.dirty());
 }
+
+/// A save nobody answered for may be in the file, and a later one that did not reach it says nothing of that.
+#[test]
+fn unanswered_then_dropped() {
+    let mut doc = PdfDocument::open(NAME, &saved()).unwrap();
+    note(&mut doc, 1, "given");
+    doc.save(None).unwrap();
+    step(&mut doc, "edit.undo", "person");
+    doc.save(None).unwrap();
+    doc.save_dropped();
+    assert!(doc.dirty(), "the file may hold the note");
+    doc.save(None).unwrap();
+    doc.mark_saved();
+    assert!(!doc.dirty());
+    step(&mut doc, "edit.redo", "person");
+    step(&mut doc, "edit.undo", "person");
+    assert!(!doc.dirty(), "every save has its answer now");
+}
+
+/// The answer to a save comes after another edit: it is about what the save gave, so the edit is unsaved and nothing is
+/// once it is taken back.
+#[test]
+fn late_ack_then_undo() {
+    let mut doc = PdfDocument::open(NAME, &saved()).unwrap();
+    note(&mut doc, 1, "given");
+    let given = doc.save(None).unwrap();
+    note(&mut doc, 1, "after");
+    doc.mark_saved();
+    assert!(doc.dirty(), "the second note is not in the file");
+    step(&mut doc, "edit.undo", "person");
+    assert!(!doc.dirty(), "the file holds the first note");
+    assert!(doc.save(None).unwrap() == given, "the document is its file, byte for byte");
+    step(&mut doc, "edit.undo", "person");
+    assert!(doc.dirty());
+    step(&mut doc, "edit.redo", "person");
+    assert!(!doc.dirty());
+
+    // Taken back before the answer came: the document is what the file holds when it comes.
+    note(&mut doc, 1, "third");
+    let given = doc.save(None).unwrap();
+    turn(&mut doc);
+    step(&mut doc, "edit.undo", "agent");
+    assert!(doc.dirty(), "nobody has said that the third note is in the file");
+    doc.mark_saved();
+    assert!(!doc.dirty());
+    assert!(doc.save(None).unwrap() == given);
+}
+
+/// The same of a file under a password, which stays protected.
+#[test]
+fn protected_reverse_undo() {
+    let mut open = PdfDocument::open(NAME, &saved()).unwrap();
+    open.execute("file.protect", json!({ "openPassword": "sesame", "permissionsPassword": "Tr0ub4dor" })).unwrap();
+    let file = open.save(None).unwrap();
+    let mut doc = PdfDocument::open_with_password(NAME, &file, Some("Tr0ub4dor")).unwrap();
+    note(&mut doc, 1, "mine");
+    turn(&mut doc);
+    step(&mut doc, "edit.undo", "person");
+    assert!(doc.dirty());
+    step(&mut doc, "edit.undo", "agent");
+    assert!(!doc.dirty());
+    assert!(doc.save(None).unwrap() == file, "the document is its file, byte for byte");
+    // It goes on under its passwords.
+    note(&mut doc, 1, "again");
+    let next = doc.save(None).unwrap();
+    doc.mark_saved();
+    assert!(!doc.dirty());
+    assert!(PdfDocument::open(NAME, &next).is_err(), "the file opens only with its password");
+    assert!(PdfDocument::open_with_password(NAME, &next, Some("sesame")).is_ok());
+}
+
+/// A collaborator's change and then its undo: the document is what the file holds again.
+#[test]
+fn a_collaborators_change_taken_back_leaves_nothing_unsaved() {
+    let file = saved();
+    let mut doc = PdfDocument::open(NAME, &file).unwrap();
+    note(&mut doc, 1, "mine");
+    let given = doc.save(None).unwrap();
+    doc.mark_saved();
+    let mut peer = PdfDocument::open_with_kdm_state(NAME, &given, &doc.snapshot().unwrap(), &doc.blobs().unwrap()).unwrap();
+    let take = |doc: &mut PdfDocument, peer: &mut PdfDocument| {
+        let since = doc.version().unwrap();
+        doc.add_blobs(&peer.blobs_since(&since).unwrap()).unwrap();
+        doc.import_changes(&peer.export_changes(&since).unwrap()).unwrap();
+    };
+    note(&mut peer, 2, "theirs");
+    take(&mut doc, &mut peer);
+    assert!(doc.dirty());
+    step(&mut peer, "edit.undo", "person");
+    take(&mut doc, &mut peer);
+    assert!(!doc.dirty());
+    assert!(doc.save(None).unwrap() == given, "the document is its file, byte for byte");
+    // With the change there again, the person's undo is no state of the file.
+    step(&mut peer, "edit.redo", "person");
+    take(&mut doc, &mut peer);
+    step(&mut doc, "edit.undo", "person");
+    step(&mut doc, "edit.redo", "person");
+    assert!(doc.dirty(), "the file has not the collaborator's note");
+}
+
+/// A save is still being written when its file, which does not hold it yet, is read again: it may be written over that.
+#[test]
+fn a_save_that_may_come_after_its_file_was_read_again_leaves_the_document_unsaved() {
+    let file = saved();
+    let mut other = PdfDocument::open(NAME, &file).unwrap();
+    note(&mut other, 2, "theirs");
+    let fresh = PdfDocument::open(NAME, &other.save(None).unwrap()).unwrap();
+    let mut doc = PdfDocument::open(NAME, &file).unwrap();
+    note(&mut doc, 1, "given");
+    doc.save(None).unwrap();
+    step(&mut doc, "edit.undo", "person");
+    assert_eq!(doc.reconcile_reread(&fresh), Ok(true));
+    // The host marks a document it read again as saved: that is no answer to the save.
+    doc.mark_saved();
+    assert!(doc.dirty(), "the note may be written yet");
+    doc.save(None).unwrap();
+    doc.mark_saved();
+    assert!(!doc.dirty());
+}
