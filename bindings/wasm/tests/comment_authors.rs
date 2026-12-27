@@ -152,7 +152,8 @@ fn a_step_the_editor_runs_for_the_person_changes_only_its_own_text() {
     let refused = doc.execute_as("comment.edit", json!({ "id": robin, "body": "Robin's, edited" }), &run_step).unwrap_err();
     assert!(refused.contains("only by its author"), "the person's name does not make the person's comment the step's: {refused}");
     let page = doc.agent_inspect().unwrap()["pages"][0]["id"].clone();
-    doc.execute_as("comment.add", json!({ "page": page, "kind": "note", "at": [100, 300], "body": "The step's" }), &run_step).unwrap();
+    let place = json!({ "page": page, "point": { "x": 100, "y": 300 } });
+    doc.execute_as("comment.add", json!({ "anchor": place, "body": "The step's" }), &run_step).unwrap();
     let own = thread_saying_as(&mut doc, "The step's", &run_step);
     doc.execute_as("comment.edit", json!({ "id": own, "body": "The step's, edited" }), &run_step).unwrap();
     let bodies: Vec<Value> = comments(&mut doc).into_iter().map(|(body, _, _)| body).collect();
