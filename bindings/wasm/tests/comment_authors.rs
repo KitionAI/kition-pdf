@@ -270,3 +270,52 @@ fn threads_and_comments_are_named_by_their_prefixed_ids_only() {
     let gone = doc.execute("comment.goto", json!({ "id": thread })).unwrap();
     assert_eq!(gone["thread"]["id"], json!(thread), "{gone}");
 }
+
+/// An agent writes every annotation as itself, a measurement, a redaction mark and a Fill & Sign mark as a comment is
+/// written: an `author` or a `name` that is not its own is refused, in a batch too, and nothing is written.
+#[test]
+fn an_agent_writes_every_annotation_as_itself() {
+    use kition_kit::kdm::Origin;
+    let mut doc = PdfDocument::create("Writers.pdf", 612, 792).unwrap();
+    doc.execute("comment.add", json!({ "page": 1, "kind": "note", "at": [100, 100], "body": "Ann's", "author": "user:ann", "name": "Ann" })).unwrap();
+    let agent = Origin::agent("person:local").with_label("agent-x3k9");
+    let page = doc.agent_inspect().unwrap()["pages"][0]["id"].clone();
+    let thread = thread_saying_as(&mut doc, "Ann's", &agent);
+    let writes = [
+        ("comment.add", json!({ "anchor": { "page": page, "point": { "x": 100, "y": 300 } }, "body": "x" })),
+        ("comment.reply", json!({ "id": thread, "body": "x" })),
+        ("comment.mark", json!({ "id": thread, "marked": true })),
+        ("comment.resolve", json!({ "id": thread })),
+        ("comment.setReviewState", json!({ "id": thread, "reviewState": "accepted" })),
+        ("measure.distance", json!({ "page": page, "points": [[100, 100], [200, 100]] })),
+        ("measure.perimeter", json!({ "page": page, "points": [[100, 100], [200, 100], [200, 200]] })),
+        ("measure.area", json!({ "page": page, "points": [[100, 100], [200, 100], [200, 200]] })),
+        ("redaction.mark", json!({ "page": page, "frame": { "x": 60, "y": 40, "width": 200, "height": 50 } })),
+        ("fillSign.add", json!({ "page": page, "kind": "check", "at": [300, 400] })),
+    ];
+    let annotations = |doc: &mut PdfDocument| doc.execute("file.properties", json!({})).unwrap()["annotations"].clone();
+    let before = annotations(&mut doc);
+    for (command, params) in &writes {
+        for given in [json!({ "author": "user:ann" }), json!({ "name": "Ann" }), json!({ "author": "user:ann", "name": "Ann" })] {
+            let mut claimed = params.clone();
+            claimed.as_object_mut().unwrap().extend(given.as_object().unwrap().clone());
+            let refused = doc.execute_as(command, claimed.clone(), &agent).unwrap_err();
+            assert!(refused.contains("not the caller") && refused.contains("leave it out"), "{command} {given}: {refused}");
+            let batch = json!({ "steps": [{ "command": command, "params": claimed }] });
+            assert!(doc.execute_as("edit.batch", batch, &agent).is_err(), "{command} {given} in a batch");
+        }
+    }
+    assert_eq!(annotations(&mut doc), before, "nothing was written");
+    for (command, params) in writes {
+        doc.execute_as(command, params, &agent).unwrap_or_else(|error| panic!("{command}: {error}"));
+    }
+    let after = annotations(&mut doc);
+    let by = |name: &str| after.as_array().unwrap().iter().filter(|a| a["author"] == name).count();
+    assert_eq!(by("Ann"), 1, "{after}");
+    assert!(by("agent-x3k9") >= 8, "{after}");
+    let listed = comments(&mut doc);
+    assert!(listed.iter().all(|c| c.0 == "Ann's" || c.1 != "user:ann" && c.2 != "Ann"), "{listed:?}");
+    // The editor's person still names themselves.
+    doc.execute("measure.distance", json!({ "page": 1, "points": [[100, 500], [200, 500]], "author": "user:ann", "name": "Ann" })).unwrap();
+    assert_eq!(comments(&mut doc).iter().filter(|c| c.1 == "user:ann" && c.2 == "Ann").count(), 2);
+}

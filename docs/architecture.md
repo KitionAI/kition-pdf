@@ -85,7 +85,12 @@ the objects after every change made while the document is open (an object read f
 holds neither key: `kition_pdf_cos` drops them as it reads), and from the comments part stored
 with the file (`reconcileComments`, `kition_kit::comments::reconcile_own`, by `/NM`);
 they are put back into a comment's object before its text or mentions change. `comment.list`
-answers the id as `author` (the name for a comment without one).
+answers the id as `author` (the name for a comment without one). Only the host's own person names
+an author; an agent writes every annotation, a measurement or a redaction mark too, as itself
+(`Automation::comment_rights`, `kition_kit::comments::Caller::serving`).
+A thread is a comment and every reply under it by the file's `/IRT` references, however deep: what
+the thread shows, whose replies a delete is checked against, and what it deletes
+(`kition_pdf_annot::with_replies`).
 The people a comment mentions (KitCommon CM-C11, the shared `kdm.CommentMentions`) are taken by
 `comment.add`, `comment.reply` and `comment.edit` (`mentions`) only where the text says "@" + their
 name; the text stays the plain "@Name" in `/Contents`, and the people and their ranges are the

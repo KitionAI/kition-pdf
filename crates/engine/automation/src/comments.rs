@@ -52,6 +52,24 @@ const COMMENT_WRITES: &[&str] = &[
     "comment.lock",
 ];
 
+/// The other commands that write an annotation with its author.
+const AUTHORED: &[&str] = &["measure.distance", "measure.perimeter", "measure.area", "redaction.mark", "fillSign.add", "stamp_custom"];
+
+/// The commands of [`COMMENT_WRITES`] and [`AUTHORED`] whose `name` is written as the author's. The `name` of the others
+/// says who asks, or what a stamp is called.
+const NAMES_AUTHOR: &[&str] = &[
+    "comment.add",
+    "comment.reply",
+    "comment.resolve",
+    "comment.setReviewState",
+    "comment.mark",
+    "measure.distance",
+    "measure.perimeter",
+    "measure.area",
+    "redaction.mark",
+    "fillSign.add",
+];
+
 /// Compose edits to a posted draft and the text received while it was open. Both diffs
 /// address the same original Unicode scalars. At a shared gap the accepted text comes first.
 fn post_body(base: &str, current: &str, draft: &str) -> String {
@@ -1170,7 +1188,7 @@ impl Automation {
                 page: a.opt_int("filePage")?.unwrap_or(1).max(1) as usize - 1,
             },
             // `name` labels the stamp here, so only `author` is its author.
-            author: a.opt_str("author")?.unwrap_or_default().to_string(),
+            author: self.written_as(a.opt_str("author")?),
         };
         self.apply(a, edit)
     }
@@ -1234,21 +1252,24 @@ impl Automation {
 
     /// The author a comment-writing tool writes (`/T`): `name` (the author's display name) when
     /// given, else `author`. A call that names no one writes no name (the kit has none of its own,
-    /// CM-C5), but an agent's writes its own (its origin's label), or on a step the editor runs for
-    /// the person (an `ai/run` origin, which names no agent) the person's (`setCommentName`): the
-    /// rule of `kition_kit::comments::Caller::serving`.
+    /// CM-C5). An agent's writes the agent's own, whatever it gives ([`Self::written_as`]).
     pub(crate) fn author_of(&self, a: &Args) -> Result<String> {
-        if let Some(given) = a.opt_str("name")?.or(a.opt_str("author")?) {
-            return Ok(given.to_owned());
-        }
-        let origin = self.session.origin();
-        if origin.kind != OriginKind::Agent {
-            return Ok(String::new());
-        }
-        Ok(Caller::serving(&origin, Role::Edit, self.comment_name.as_deref()).name.unwrap_or_default())
+        Ok(self.written_as(a.opt_str("name")?.or(a.opt_str("author")?)))
     }
 
-    /// Refuses the comment command `command` when the session's [`CommentRole`] does not allow it
+    /// The name an annotation is written under when the call gives `given`: that, but for an agent its own (its
+    /// origin's label), or on a step the editor runs for the person (an `ai/run` origin, which names no agent) the
+    /// person's (`setCommentName`): the rule of `kition_kit::comments::Caller::serving`.
+    fn written_as(&self, given: Option<&str>) -> String {
+        let origin = self.session.origin();
+        if origin.kind != OriginKind::Agent {
+            return given.unwrap_or_default().to_owned();
+        }
+        Caller::serving(&origin, Role::Edit, self.comment_name.as_deref()).name.unwrap_or_default()
+    }
+
+    /// Refuses a command that writes an annotation ([`AUTHORED`]) as somebody who is not its caller, and the
+    /// comment command `command` when the session's [`CommentRole`] does not allow it
     /// (KitCommon CM-C12): every comment write for `view`; in every role, a change of another
     /// person's comment text (`comment.edit` with `body` or `mentions`); for `comment`, also any
     /// other edit, and a delete or move, of a comment that is not the caller's (a reply's delete:
@@ -1261,17 +1282,18 @@ impl Automation {
     /// person's `setCommentName` for a person's call or a step the editor runs for the person,
     /// `ai/run`; an agent's own label otherwise). `author` names the caller only on a person's call
     /// (the editor passes the host's identity, CM-C5) or when it is the caller's own principal; any
-    /// other caller naming another author is refused, and a `name` the call gives never makes a
-    /// comment the caller's. A comment is the caller's by the identity it holds beside its name,
+    /// other caller naming another author is refused, and so is one giving another's `name` for what
+    /// it writes ([`NAMES_AUTHOR`]). A `name` the call gives never makes a comment the caller's. A comment is the caller's by the identity it holds beside its name,
     /// else by its name, but an agent's by the identity alone. A call that names no one (a host
     /// with no display name) has nothing a name-only comment is matched by, so it changes no such
     /// comment's text.
     pub(crate) fn comment_rights(&self, command: &str, a: &Args) -> Result<()> {
-        if !COMMENT_WRITES.contains(&command) {
+        let changes = COMMENT_WRITES.contains(&command);
+        if !changes && !AUTHORED.contains(&command) {
             return Ok(());
         }
         let role = self.comment_role;
-        if role == CommentRole::View {
+        if changes && role == CommentRole::View {
             return Err(ToolError::InvalidArgs(format!("read-only: {command}: the person may only view this document's comments")));
         }
         let origin = self.session.origin();
@@ -1285,6 +1307,13 @@ impl Automation {
             }
             None => caller.principal.clone(),
         };
+        if NAMES_AUTHOR.contains(&command)
+            && let Some(name) = a.opt_str("name")?.filter(|name| !caller.person && !name.is_empty() && Some(*name) != caller.name.as_deref())
+        {
+            return Err(ToolError::InvalidArgs(format!(
+                "invalid-params: {command}: `name` is {name:?}, not the caller's: leave it out, a comment carries its writer's own name"
+            )));
+        }
         let text = command == "comment.edit" && (a.0.get("body").is_some() || a.0.get("mentions").is_some());
         let own_only = match command {
             "comment.edit" => role == CommentRole::Comment || text,

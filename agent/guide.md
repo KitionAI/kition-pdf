@@ -117,6 +117,8 @@ screens and 16 MiB per document. It does not play a clip, run an action or open 
   edits, deletes and moves only their own comments (deleting a reply deletes the replies under
   it, which must be theirs too); a comment's text is changed only by its author, whoever is named
   (`author`, `name`, or the person the session serves); one who may only view changes none.
+- **Who writes:** a comment, a review state, a mark or a measurement you make carries your own name and
+  identity: leave `author` and `name` out, another's is refused.
 - **Mentions:** `comment.add`, `comment.reply` and `comment.edit` take
   `mentions: [{person, name, start, length}]`, the people the body mentions, each where the body
   says "@" + their name, `start` and `length` in UTF-16 units of the body (as a JavaScript string

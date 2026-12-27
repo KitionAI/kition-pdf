@@ -1,0 +1,20 @@
+format: 1
+id: regressions/issue-annotation-names-another-author
+feature: pdf.comments
+intent: >-
+  An agent writes every annotation as itself. A measurement, a redaction mark, a Fill and Sign mark
+  and a review state take no author and no name but the caller's own, as a comment does, in a batch
+  too; the person of the editor names themselves.
+layer: gate
+dimension: [security, ai]
+source:
+  kind: synthetic
+  from: >-
+    kition-sdk crates/kition-kit/src/comments.rs (Caller::serving), KitCommon CM-C5 and CM-C12
+  license: owned
+input: []
+steps:
+  - cargo-test: { package: kition-pdf-kit, test: comment_authors, filter: an_agent_writes_every_annotation_as_itself }
+expected:
+  - { actual: "out:steps", compare: exit, value: 0 }
+since: "2026-12-27"
