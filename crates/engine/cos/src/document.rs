@@ -6,6 +6,7 @@
 //! the file (full save).
 
 use std::collections::{BTreeMap, HashMap, HashSet};
+use std::ops::Range;
 use std::sync::{Arc, Mutex, Weak};
 
 use crate::CosError;
@@ -132,14 +133,69 @@ pub struct Document {
 }
 
 /// Objects of the file that could not be listed: the members of an object stream in a rebuilt file, or
-/// what only an older index says that cannot be read.
+/// what a part of the index says that cannot be read or is not there.
 #[derive(Clone)]
 struct Unlisted {
-    /// Why. A number the file seems not to have may be one of them ([`Document::load`]).
+    /// Why.
     why: CosError,
+    /// Which numbers they may have ([`Document::load`]).
+    numbers: Numbers,
+    /// Objects the index gives by a section older than the lost part, which may give a newer one.
+    doubtful: HashSet<u32>,
     /// Where the revision of the file with the object stream begins: an object from before it may have
     /// its newer definition in the stream.
     since: u64,
+}
+
+/// The numbers of the objects a lost part of an index may list.
+#[derive(Clone, Default)]
+struct Numbers {
+    /// Any number at all.
+    any: bool,
+    /// The rows it should have and does not, as the ranges it counts them in.
+    ranges: Vec<Range<i64>>,
+}
+
+impl Numbers {
+    /// More ranges than this are taken as one: a damaged file may count a million.
+    const RANGES: usize = 256;
+
+    fn add(&mut self, range: Range<i64>) {
+        let full = self.ranges.len() >= Self::RANGES;
+        match self.ranges.last_mut().filter(|_| full) {
+            Some(last) => *last = last.start.min(range.start)..last.end.max(range.end),
+            None => self.ranges.push(range),
+        }
+    }
+
+    fn may_have(&self, num: u32) -> bool {
+        self.any || self.ranges.iter().any(|range| range.contains(&i64::from(num)))
+    }
+}
+
+/// One section of the index as it is read.
+struct Section {
+    trailer: Dict,
+    is_stream: bool,
+    entries: BTreeMap<u32, XrefEntry>,
+    /// The numbers it says it has rows for, and has none.
+    missing: Numbers,
+}
+
+/// What reading the whole index came to ([`Document::read_xref_chain`]).
+struct Chain {
+    entries: BTreeMap<u32, XrefEntry>,
+    trailer: Dict,
+    revisions: Vec<Revision>,
+    unlisted: Option<Box<Unlisted>>,
+}
+
+/// A trailer found in a file whose index has to be rebuilt: of a table, or the dictionary of a
+/// cross-reference stream, which stands for one (ISO 32000-2 §7.5.8.2).
+struct FoundTrailer {
+    at: usize,
+    dict: Dict,
+    is_stream: bool,
 }
 
 /// Same-source reuse is only constructed by a document that already owns its authenticated
@@ -285,8 +341,7 @@ impl Document {
     /// restricts, and for one that does not read.
     pub fn opens_only_with_password(data: &[u8]) -> bool {
         // An encrypted file names its `/Encrypt` dictionary in its trailer: most files are told without reading them.
-        const ENCRYPT: &[u8] = b"/Encrypt";
-        data.windows(ENCRYPT.len()).any(|at| at == ENCRYPT) && matches!(Self::open(Arc::new(data.to_vec())), Err(CosError::NeedsPassword))
+        has_name(data, b"Encrypt") && matches!(Self::open(Arc::new(data.to_vec())), Err(CosError::NeedsPassword))
     }
 
     /// Parse a document, authenticating encrypted ones with `password` (owner or user; `None`
@@ -373,20 +428,21 @@ impl Document {
             log.push("the %PDF- header is missing; reading the file as PDF 1.4".into());
         }
         let parsed = doc.read_xref_chain(&mut log);
-        let mut authenticated = false;
         let ok = match parsed {
-            Ok((entries, trailer, revisions, unread)) => {
-                doc.entries = Arc::new(entries);
-                doc.trailer = trailer;
-                doc.revisions = Arc::new(revisions);
-                doc.unlisted = unread.map(|why| Box::new(Unlisted { why, since: 0 }));
-                // Authenticate before checking the catalog: it may sit in an encrypted object
-                // stream, which reads as garbage until the key is known.
-                if let Some(enc) = doc.trailer.get(b"Encrypt").cloned() {
-                    doc.authenticate(&enc, authentication)?;
-                    authenticated = true;
+            Ok(chain) => {
+                doc.entries = Arc::new(chain.entries);
+                doc.trailer = chain.trailer;
+                doc.revisions = Arc::new(chain.revisions);
+                doc.unlisted = chain.unlisted;
+                if doc.leaves_out_encryption() {
+                    log.push("cross-reference data does not list the file's encryption dictionary; rebuilding from object headers".into());
+                    false
+                } else {
+                    // Authenticate before checking the catalog: it may sit in an encrypted object
+                    // stream, which reads as garbage until the key is known.
+                    doc.authenticate(authentication, &mut log)?;
+                    doc.root_is_catalog()
                 }
-                doc.root_is_catalog()
             }
             Err(e) => {
                 log.push(format!("cross-reference data unreadable ({e}); rebuilding from object headers"));
@@ -397,37 +453,44 @@ impl Document {
             if !doc.entries.is_empty() {
                 log.push("cross-reference data does not lead to a valid catalog; rebuilding from object headers".into());
             }
-            doc.reconstruct(&mut log)?;
+            // Another trailer may be found, with other protection: it is authenticated anew.
+            doc.reconstruct(authentication, &mut log)?;
         }
         doc.repair_log = Arc::new(log);
-        // Reconstruction may have found a different trailer: (re)authenticate against it.
-        if (!ok || !authenticated)
-            && let Some(enc) = doc.trailer.get(b"Encrypt").cloned()
-        {
-            doc.authenticate(&enc, authentication)?;
-        }
         doc.next_num = doc.highest_number().saturating_add(1).max(doc.stated_size()).max(1);
         Ok(doc)
     }
 
-    fn authenticate(&mut self, enc: &Object, authentication: Authentication<'_>) -> Result<(), CosError> {
+    /// The file has the encryption dictionary its trailer names, and its index does not say so.
+    fn leaves_out_encryption(&self) -> bool {
+        let Some(Object::Ref(r)) = self.trailer.get(b"Encrypt") else { return false };
+        matches!(self.entries.get(&r.num), None | Some(XrefEntry::Free { .. })) && self.headers(r.num).next().is_some()
+    }
+
+    /// Takes the protection the trailer names (`/Encrypt`), if it names any. An encryption dictionary
+    /// the file has and that cannot be read is an error: read without it, the file would be nonsense,
+    /// and written that way it would have no protection.
+    fn authenticate(&mut self, authentication: Authentication<'_>, log: &mut Vec<String>) -> Result<(), CosError> {
+        let Some(enc) = self.trailer.get(b"Encrypt").cloned() else { return Ok(()) };
         // Authentication can change how the same input is decoded.
         self.source_identity = Arc::new(());
-        let (num, dict) = match enc {
-            Object::Ref(r) => (Some(r.num), self.get(*r).as_dict().cloned()),
-            Object::Dict(d) => (None, Some(d.clone())),
-            _ => (None, None),
+        let unreadable = |why: &str| CosError::Security(format!("the encryption dictionary cannot be read: {why}"));
+        let (num, object) = match &enc {
+            Object::Ref(r) => (Some(r.num), self.read(*r).map_err(|e| unreadable(&e.to_string()))?),
+            other => (None, Arc::new(other.clone())),
         };
-        let Some(dict) = dict else {
-            if matches!(authentication, Authentication::AuthenticatedSource(_)) {
+        let dict = match &*object {
+            Object::Dict(dict) => dict.clone(),
+            Object::Null if matches!(authentication, Authentication::AuthenticatedSource(_)) => {
                 return Err(CosError::Security("the authenticated source encryption dictionary is unavailable".into()));
             }
             // A dangling /Encrypt: viewers treat the file as unencrypted, and so do we.
-            let mut log = self.repair_log.as_ref().clone();
-            log.push("the trailer names an /Encrypt dictionary that does not exist; reading the file as unencrypted".into());
-            self.repair_log = Arc::new(log);
-            self.trailer.remove(b"Encrypt");
-            return Ok(());
+            Object::Null => {
+                log.push("the trailer names an /Encrypt dictionary that does not exist; reading the file as unencrypted".into());
+                self.trailer.remove(b"Encrypt");
+                return Ok(());
+            }
+            _ => return Err(unreadable("it is not a dictionary")),
         };
         let params = crate::security::encrypt_dict(self, &dict);
         let id0 = self.first_file_id();
@@ -734,9 +797,17 @@ impl Document {
             Ok(o) => Ok(o),
             Err(CosError::MissingObject(_)) => Ok(Arc::new(Object::Null)),
             Err(e @ CosError::UnreadableObject { .. }) => Err(e),
-            Err(_) if !self.has_generation(r) => Ok(Arc::new(Object::Null)),
+            Err(_) if !self.has_generation(r) && !self.may_be_unlisted(r.num) => Ok(Arc::new(Object::Null)),
             Err(e) => Err(CosError::UnreadableObject { num: r.num, why: e.to_string() }),
         }
+    }
+
+    /// A lost part of the index may list object `num`, with a generation nothing here says.
+    fn may_be_unlisted(&self, num: u32) -> bool {
+        self.unlisted.as_deref().is_some_and(|unlisted| {
+            let known = self.entries.contains_key(&num);
+            unlisted.doubtful.contains(&num) || (!known && unlisted.numbers.ranges.iter().any(|range| range.contains(&i64::from(num))))
+        })
     }
 
     /// The file has object `r.num` with the generation `r` asks for: in its index, or in a header
@@ -846,8 +917,15 @@ impl Document {
             return Err(CosError::Syntax { offset: 0, detail: "reference cycle while loading".into() });
         }
         match self.entries.get(&num) {
-            None => self.unlisted.as_deref().map_or(Ok(Object::Null), |unlisted| Err(unlisted.why.clone())),
-            Some(XrefEntry::Free { .. }) => Ok(Object::Null),
+            // A number the file seems not to have may be one of those that could not be listed.
+            None => match self.unlisted.as_deref() {
+                Some(unlisted) if unlisted.numbers.may_have(num) => Err(unlisted.why.clone()),
+                _ => Ok(Object::Null),
+            },
+            Some(XrefEntry::Free { .. }) => match self.unlisted.as_deref() {
+                Some(unlisted) if unlisted.doubtful.contains(&num) => Err(unlisted.why.clone()),
+                _ => Ok(Object::Null),
+            },
             Some(XrefEntry::InFile { offset, .. }) => {
                 let resolve = |r: ObjRef| self.stream_length(r);
                 let off = *offset as usize;
@@ -884,10 +962,25 @@ impl Document {
         }
     }
 
+    /// Whether object `num` as it is read is what the file's index gives: a lost part of a newer section
+    /// may give another one, and what is written in its place would hide that one.
+    pub(crate) fn check_listed(&self, num: u32) -> Result<(), CosError> {
+        match self.unlisted.as_deref() {
+            Some(unlisted) if unlisted.doubtful.contains(&num) && !self.overlay.contains_key(&num) => {
+                Err(CosError::UnreadableObject { num, why: unlisted.why.to_string() })
+            }
+            _ => Ok(()),
+        }
+    }
+
     /// Whether object `num` as it is read is the file's newest: an object stream of a later revision that
-    /// could not be listed may hold another one, and a file written anew would lose it.
+    /// could not be listed may hold another one, and so may a lost part of the index
+    /// ([`Document::check_listed`]). A file written anew would lose it.
     pub(crate) fn check_newest(&self, num: u32) -> Result<(), CosError> {
         let Some(unlisted) = self.unlisted.as_deref() else { return Ok(()) };
+        if unlisted.doubtful.contains(&num) {
+            return Err(CosError::UnreadableObject { num, why: unlisted.why.to_string() });
+        }
         let place = match self.entries.get(&num) {
             Some(XrefEntry::InStream { stream, .. }) => self.entries.get(stream),
             entry => entry,
@@ -1009,6 +1102,7 @@ impl Document {
 
     /// Edit a dictionary (or stream dictionary) object in place.
     pub fn update_dict(&mut self, r: ObjRef, f: impl FnOnce(&mut Dict)) -> Result<(), CosError> {
+        self.check_listed(r.num)?;
         let mut obj = (*self.read(r)?).clone();
         let d = obj.as_dict_mut().ok_or(CosError::NotADictionary(r))?;
         f(d);
@@ -1106,9 +1200,12 @@ impl Document {
     }
 
     /// The trailer's `/Size`, which keeps the numbers below it for the file: 0 when it says none,
-    /// or one that leaves no numbers for new objects, which is a damaged count.
+    /// or one that leaves no numbers for new objects, which is a damaged count. The numbers a section
+    /// counts and has no rows for are the file's too.
     fn stated_size(&self) -> u32 {
-        self.trailer.int(b"Size").and_then(|size| u32::try_from(size).ok()).filter(|size| *size <= HIGHEST_WITH_ROOM + 1).unwrap_or(0)
+        let counted = self.unlisted.as_deref().into_iter().flat_map(|unlisted| unlisted.numbers.ranges.iter().map(|range| range.end));
+        let sizes = self.trailer.int(b"Size").into_iter().chain(counted);
+        sizes.filter_map(|size| u32::try_from(size).ok()).filter(|size| *size <= HIGHEST_WITH_ROOM + 1).max().unwrap_or(0)
     }
 
     /// The number the next [`Document::add`] takes. Freshly opened, it is one past the highest
@@ -1178,10 +1275,10 @@ impl Document {
         matches!(self.try_get(r.num).as_deref(), Ok(Object::Dict(d)) if d.name(b"Type") == Some(b"Catalog") || d.contains(b"Pages"))
     }
 
-    /// The entries of every section of the index, the trailer, the revisions, and why a section that
-    /// is there could not be read.
-    #[allow(clippy::type_complexity)]
-    fn read_xref_chain(&self, log: &mut Vec<String>) -> Result<(BTreeMap<u32, XrefEntry>, Dict, Vec<Revision>, Option<CosError>), CosError> {
+    /// Reads every section of the index, the newest first. A part of it that is lost (a section or the
+    /// stream of a hybrid file that cannot be read, rows a section counts and does not have) leaves
+    /// what it may have said in [`Chain::unlisted`].
+    fn read_xref_chain(&self, log: &mut Vec<String>) -> Result<Chain, CosError> {
         let data = &self.data;
         let tail_start = data.len().saturating_sub(4096);
         let sx = rfind(data, b"startxref", tail_start).ok_or(CosError::Syntax { offset: data.len(), detail: "no startxref".into() })?;
@@ -1194,8 +1291,11 @@ impl Document {
         let mut trailer: Option<(Dict, bool)> = None;
         let mut revisions = Vec::new();
         let mut visited = HashSet::new();
-        let mut unread = None;
-        let lost = |at: u64| Some(CosError::Syntax { offset: at as usize, detail: "a part of the file's index cannot be read".into() });
+        // What the lost parts of the sections read so far may say, and which of the entries they put in doubt.
+        let mut lost: Option<CosError> = None;
+        let mut numbers = Numbers::default();
+        let mut doubtful = HashSet::new();
+        let unread = |at: u64| Some(CosError::Syntax { offset: at as usize, detail: "a part of the file's index cannot be read".into() });
         let mut next = Some(first);
         while let Some(off) = next.take() {
             if !visited.insert(off) || visited.len() > 10_000 {
@@ -1203,70 +1303,76 @@ impl Document {
                 break;
             }
             // This section's own entries; older sections only fill what newer ones left out.
-            let mut sect = BTreeMap::new();
-            let (sect_trailer, is_stream) = match self.read_section(off as usize, &mut sect) {
+            let mut sect = match self.read_section(off as usize) {
                 Ok(v) => v,
                 Err(e) if self.header_offset > 0 => {
                     log.push(format!("xref at {off} unreadable ({e}); retrying relative to the header"));
-                    sect.clear();
-                    self.read_section(off as usize + self.header_offset, &mut sect)?
+                    self.read_section(off as usize + self.header_offset)?
                 }
                 Err(e) => {
                     if revisions.is_empty() {
                         return Err(e);
                     }
                     log.push(format!("older cross-reference section at {off} is unreadable: {e}"));
-                    unread = lost(off);
+                    lost = unread(off);
+                    numbers.any = true;
                     break;
                 }
             };
-            revisions.push(Revision { xref_offset: off, is_stream });
+            revisions.push(Revision { xref_offset: off, is_stream: sect.is_stream });
             // Hybrid files (§7.5.8.4): the /XRefStm entries supplement the table and replace the
             // free entries it gives objects only a cross-reference stream can locate.
-            if let Some(x) = sect_trailer.int(b"XRefStm").filter(|x| *x >= 0) {
-                let mut stm = BTreeMap::new();
-                match self.read_section(x as usize, &mut stm) {
-                    Ok(_) => {
-                        for (num, e) in stm {
-                            if sect.get(&num).is_none_or(|old| matches!(old, XrefEntry::Free { .. })) {
-                                sect.insert(num, e);
+            let mut hidden = Numbers::default();
+            if let Some(x) = sect.trailer.int(b"XRefStm").filter(|x| *x >= 0) {
+                match self.read_section(x as usize) {
+                    Ok(stm) => {
+                        for (num, e) in stm.entries {
+                            if sect.entries.get(&num).is_none_or(|old| matches!(old, XrefEntry::Free { .. })) {
+                                sect.entries.insert(num, e);
                             }
                         }
+                        hidden = stm.missing;
                     }
                     Err(e) => {
                         log.push(format!("hybrid /XRefStm at {x} unreadable: {e}"));
-                        unread = lost(x as u64);
+                        lost = unread(x as u64);
+                        hidden.any = true;
                     }
                 }
             }
-            for (num, e) in sect {
-                entries.entry(num).or_insert(e);
+            if !sect.missing.ranges.is_empty() || !hidden.ranges.is_empty() {
+                log.push(format!("the cross-reference section at {off} has fewer entries than it counts"));
+                lost = Some(CosError::Syntax { offset: off as usize, detail: "a part of the file's index is missing".into() });
             }
+            for (num, e) in sect.entries {
+                // Number 0 heads the list of free ones: it is no object's.
+                let hides = num != 0 && matches!(e, XrefEntry::Free { .. }) && hidden.may_have(num);
+                entries.entry(num).or_insert_with(|| {
+                    if hides || numbers.may_have(num) {
+                        doubtful.insert(num);
+                    }
+                    e
+                });
+            }
+            numbers.any |= hidden.any;
+            hidden.ranges.into_iter().chain(sect.missing.ranges).for_each(|range| numbers.add(range));
             // No section can be at 0, where the file's header is: some programs write it for "none".
-            next = sect_trailer.int(b"Prev").filter(|p| *p > 0).map(|p| p as u64);
+            next = sect.trailer.int(b"Prev").filter(|p| *p > 0).map(|p| p as u64);
             if trailer.is_none() {
-                trailer = Some((sect_trailer, is_stream));
+                trailer = Some((sect.trailer, sect.is_stream));
             }
         }
         revisions.reverse();
-        let (mut trailer, is_stream) = trailer.ok_or(CosError::Syntax { offset: 0, detail: "no trailer".into() })?;
-        for k in [&b"Prev"[..], b"XRefStm"] {
-            trailer.remove(k);
-        }
-        // Only an actual xref stream owns these structural fields. A classic
-        // trailer may use the same names for opaque extensions; preserve them so
-        // a full save can refuse instead of silently losing unknown semantics.
-        if is_stream {
-            for k in [&b"Type"[..], b"W", b"Index", b"Filter", b"DecodeParms", b"Length", b"DL"] {
-                trailer.remove(k);
-            }
-        }
-        Ok((entries, trailer, revisions, unread))
+        let (trailer, is_stream) = trailer.ok_or(CosError::Syntax { offset: 0, detail: "no trailer".into() })?;
+        let trailer = without_index_keys(trailer, is_stream);
+        let unlisted = lost.map(|why| Box::new(Unlisted { why, numbers, doubtful, since: 0 }));
+        Ok(Chain { entries, trailer, revisions, unlisted })
     }
 
-    /// Read one section at `off`, adding entries not already known (newer sections win).
-    fn read_section(&self, off: usize, entries: &mut BTreeMap<u32, XrefEntry>) -> Result<(Dict, bool), CosError> {
+    /// Reads the section at `off`: a table with its trailer, or a cross-reference stream.
+    fn read_section(&self, off: usize) -> Result<Section, CosError> {
         let data = &self.data;
+        let mut entries: BTreeMap<u32, XrefEntry> = BTreeMap::new();
         let mut lx = Lexer::new(data, off);
         if lx.eat_keyword(b"xref") {
             loop {
@@ -1274,7 +1380,7 @@ impl Document {
                 if lx.eat_keyword(b"trailer") {
                     let t = lx.object()?;
                     let d = t.as_dict().cloned().ok_or(CosError::Syntax { offset: lx.pos, detail: "trailer is not a dictionary".into() })?;
-                    return Ok((d, false));
+                    return Ok(Section { trailer: d, is_stream: false, entries, missing: Numbers::default() });
                 }
                 let (Ok(Object::Int(start)), Ok(Object::Int(count))) = (lx.object(), lx.object()) else {
                     return Err(CosError::Syntax { offset: lx.pos, detail: "bad xref subsection header".into() });
@@ -1340,13 +1446,18 @@ impl Document {
             r[from..from + len].iter().fold(0u64, |acc, b| acc << 8 | *b as u64)
         };
         let mut rows = raw.chunks_exact(row);
+        let mut missing = Numbers::default();
         for pair in index.chunks(2) {
             let [start, count] = pair else { break };
             if !valid_xref_range(*start, *count) {
                 return Err(CosError::Syntax { offset: off, detail: "invalid xref object range".into() });
             }
             for i in 0..*count {
-                let Some(r) = rows.next() else { break };
+                // Not a row that is empty: nothing says what the file has under the numbers left.
+                let Some(r) = rows.next() else {
+                    missing.add(*start + i..*start + *count);
+                    break;
+                };
                 let t = field(r, 0, w[0], 1);
                 let a = field(r, w[0], w[1], 0);
                 let b = field(r, w[0] + w[1], w[2], 0);
@@ -1363,15 +1474,19 @@ impl Document {
                 entries.entry(num).or_insert(entry);
             }
         }
-        Ok((s.dict.clone(), true))
+        Ok(Section { trailer: s.dict.clone(), is_stream: true, entries, missing })
     }
 
-    /// Rebuild the cross-reference index by scanning for `N G obj` headers (§7.5.4 recovery).
-    fn reconstruct(&mut self, log: &mut Vec<String>) -> Result<(), CosError> {
+    /// Rebuild the cross-reference index by scanning for `N G obj` headers (§7.5.4 recovery). The
+    /// protection the file's trailer names is taken again before what is inside object streams, which
+    /// it encrypts, is listed.
+    fn reconstruct(&mut self, authentication: Authentication<'_>, log: &mut Vec<String>) -> Result<(), CosError> {
         let data = self.data.clone();
         let mut entries: BTreeMap<u32, XrefEntry> = BTreeMap::new();
         let mut i = 0;
         let mut headers = Vec::new();
+        let mut trailers: Vec<FoundTrailer> = Vec::new();
+        let mut encryption = false;
         while i < data.len() {
             // Object headers start at a line start (or after whitespace).
             let at_start = i == 0 || is_whitespace(data[i - 1]) || data[i - 1] == b'>';
@@ -1387,7 +1502,13 @@ impl Document {
                         entries.insert(num, XrefEntry::InFile { offset: i as u64, generation });
                         headers.push(num);
                     }
-                    i = lx.pos;
+                    let body = lx.pos;
+                    match lx.object() {
+                        Ok(Object::Dict(dict)) if dict.name(b"Type") == Some(b"XRef") => trailers.push(FoundTrailer { at: i, dict, is_stream: true }),
+                        Ok(Object::Dict(dict)) => encryption |= is_encryption(&dict),
+                        _ => {}
+                    }
+                    i = body;
                     continue;
                 }
             }
@@ -1398,7 +1519,28 @@ impl Document {
         }
         let standalone = Arc::new(entries.clone());
         self.entries = standalone.clone();
+        self.unlisted = None;
+        (self.security, self.encrypt_num) = (None, None);
         self.cache.lock().map_err(|_| CosError::Poisoned)?.clear();
+        self.objstms.lock().map_err(|_| CosError::Poisoned)?.clear();
+        let mut from = 0;
+        while let Some(at) = find(&data, b"trailer", from, data.len()) {
+            from = at + 7;
+            if let Ok(Object::Dict(dict)) = Lexer::new(&data, from).object() {
+                trailers.push(FoundTrailer { at, dict, is_stream: false });
+            }
+        }
+        trailers.sort_by_key(|trailer| trailer.at);
+        // The newest trailer says how the file is protected. The key takes the file identifier beside it.
+        let newest = trailers.iter().rfind(|trailer| trailer.dict.reference(b"Root").is_some());
+        self.trailer = newest.map(|trailer| trailer.dict.clone()).unwrap_or_default();
+        let named = self.trailer.contains(b"Encrypt");
+        self.authenticate(authentication, log)?;
+        let protection: Vec<(&[u8], Object)> = [&b"Encrypt"[..], b"ID"]
+            .into_iter()
+            .filter(|_| self.security.is_some())
+            .filter_map(|key| self.trailer.get(key).map(|value| (key, value.clone())))
+            .collect();
         // Objects inside object streams, which are as new as their stream: of several definitions the
         // last one in the file is the object. A stream that cannot be listed may hold any object the
         // file refers to and has no header for.
@@ -1412,7 +1554,8 @@ impl Document {
                 unlisted = Some((num, why));
             }
         };
-        for num in headers {
+        for num in &headers {
+            let num = *num;
             let members = match self.try_get(num) {
                 Ok(o) if o.as_dict().is_some_and(|d| d.name(b"Type") == Some(b"ObjStm")) => self.objstm(num),
                 Err(e) if self.heads_object_stream(num) => Err(e),
@@ -1435,32 +1578,25 @@ impl Document {
             }
         }
         self.entries = Arc::new(entries);
+        let any = Numbers { any: true, ranges: Vec::new() };
         self.unlisted = unlisted.map(|(num, why)| {
-            // Each revision ends with `startxref`: what is before the last one is older than the stream.
-            let at = usize::try_from(place(num)).unwrap_or(0).min(data.len());
-            let since = rfind(&data[..at], b"startxref", 0).map_or(0, |end| end as u64);
-            Box::new(Unlisted { why: CosError::UnreadableObject { num, why }, since })
+            let since = revision_start(&data, &trailers, &headers, place(num));
+            Box::new(Unlisted { why: CosError::UnreadableObject { num, why }, numbers: any.clone(), doubtful: HashSet::new(), since })
         });
         self.cache.lock().map_err(|_| CosError::Poisoned)?.clear();
-        // Trailer: the last `trailer` dictionary with a usable /Root, else the catalog itself.
-        let mut trailer = None;
+        // Trailer: the last one with a usable /Root, else the catalog itself.
+        let mut usable = None;
         let mut unread = None;
-        let mut from = 0;
-        while let Some(p) = find(&data, b"trailer", from, data.len()) {
-            from = p + 7;
-            let mut lx = Lexer::new(&data, from);
-            if let Ok(Object::Dict(d)) = lx.object()
-                && let Some(root) = d.reference(b"Root")
-            {
-                match self.read(root) {
-                    Ok(o) if matches!(*o, Object::Dict(_)) => trailer = Some(d),
-                    Ok(_) => {}
-                    Err(e) => unread = Some(e),
-                }
+        for found in &trailers {
+            let Some(root) = found.dict.reference(b"Root") else { continue };
+            match self.read(root) {
+                Ok(o) if matches!(*o, Object::Dict(_)) => usable = Some(found),
+                Ok(_) => {}
+                Err(e) => unread = Some(e),
             }
         }
-        let trailer = match trailer {
-            Some(t) => t,
+        let mut trailer = match usable {
+            Some(found) => without_index_keys(found.dict.clone(), found.is_stream),
             None => {
                 let catalog = self
                     .entries
@@ -1475,15 +1611,81 @@ impl Document {
                 t
             }
         };
-        let mut trailer = trailer;
-        for k in [&b"Prev"[..], b"XRefStm"] {
-            trailer.remove(k);
+        if self.security.is_some() {
+            protection.into_iter().for_each(|(key, value)| trailer.set(key.to_vec(), value));
+        } else {
+            trailer.remove(b"Encrypt");
+            // A trailer that names no protection where the file holds some: what is read may be what
+            // it encrypts, and written anew that would have no protection.
+            if !named && (encryption || trailers.iter().any(|found| found.dict.contains(b"Encrypt"))) {
+                log.push("the trailer does not name the encryption dictionary the file holds; reading the file as unencrypted".into());
+                let why = CosError::Security("the file's trailer does not say how it is protected".into());
+                self.unlisted = Some(Box::new(Unlisted { why, numbers: any, doubtful: HashSet::new(), since: u64::MAX }));
+            }
         }
         self.trailer = trailer;
         self.revisions = Arc::new(Vec::new());
         log.push(format!("rebuilt cross-reference index from {} object headers", self.entries.len()));
         Ok(())
     }
+}
+
+/// Where the revision of a rebuilt file with the object at `at` begins: after the last thing a save
+/// ends with (`trailer`, `startxref`, `%%EOF`, a cross-reference stream) that comes before it. A file
+/// with none there was saved once when it is ended after the object and defines no object twice; else
+/// nothing says what is older than the object, and all that comes before it is taken to be.
+fn revision_start(data: &[u8], trailers: &[FoundTrailer], headers: &[u32], at: u64) -> u64 {
+    let place = usize::try_from(at).unwrap_or(usize::MAX).min(data.len());
+    let ends = [&b"startxref"[..], b"%%EOF"];
+    let before = ends.iter().filter_map(|end| rfind(data.get(..place).unwrap_or_default(), end, 0));
+    match before.chain(trailers.iter().map(|trailer| trailer.at).filter(|end| *end < place)).max() {
+        Some(end) => end as u64,
+        None => {
+            let ended = ends.iter().any(|end| find(data, end, place, data.len()).is_some()) || trailers.iter().any(|trailer| trailer.at > place);
+            let mut seen = HashSet::new();
+            if ended && headers.iter().all(|num| seen.insert(*num)) { 0 } else { at }
+        }
+    }
+}
+
+/// `trailer` without what it says of the index it came with.
+fn without_index_keys(mut trailer: Dict, is_stream: bool) -> Dict {
+    for k in [&b"Prev"[..], b"XRefStm"] {
+        trailer.remove(k);
+    }
+    // Only an actual xref stream owns these structural fields. A classic
+    // trailer may use the same names for opaque extensions; preserve them so
+    // a full save can refuse instead of silently losing unknown semantics.
+    if is_stream {
+        for k in [&b"Type"[..], b"W", b"Index", b"Filter", b"DecodeParms", b"Length", b"DL"] {
+            trailer.remove(k);
+        }
+    }
+    trailer
+}
+
+/// `dict` is an encryption dictionary of the standard kind (ISO 32000-2 §7.6.4.2), whatever refers to it.
+fn is_encryption(dict: &Dict) -> bool {
+    dict.name(b"Filter").is_some()
+        && [&b"O"[..], b"U"].iter().all(|key| matches!(dict.get(key), Some(Object::String(_))))
+        && [&b"R"[..], b"P"].iter().all(|key| matches!(dict.get(key), Some(Object::Int(_))))
+}
+
+/// Whether `/name` is written anywhere in `data`, with any of its characters as `#xx` (ISO 32000-2 §7.3.5).
+fn has_name(data: &[u8], name: &[u8]) -> bool {
+    let hex = |b: u8| char::from(b).to_digit(16);
+    let is_here = |mut rest: &[u8]| {
+        name.iter().all(|want| {
+            let (read, after) = match rest {
+                [b'#', high, low, after @ ..] => (hex(*high).zip(hex(*low)).map(|(high, low)| high * 16 + low), after),
+                [read, after @ ..] => (Some(u32::from(*read)), after),
+                [] => return false,
+            };
+            rest = after;
+            read == Some(u32::from(*want))
+        })
+    };
+    data.iter().enumerate().filter(|(_, b)| **b == b'/').any(|(at, _)| data.get(at + 1..).is_some_and(is_here))
 }
 
 pub(crate) fn find(hay: &[u8], needle: &[u8], from: usize, to: usize) -> Option<usize> {

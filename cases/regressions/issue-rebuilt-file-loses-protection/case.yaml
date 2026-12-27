@@ -1,0 +1,25 @@
+format: 1
+id: regressions/issue-rebuilt-file-loses-protection
+feature: pdf.security
+intent: >-
+  A protected file whose index has to be rebuilt keeps its protection, whichever kind of index it
+  had: it asks for its password, shows its pages with it, and is written with it. The trailer of
+  such a file may be the dictionary of its cross-reference stream, which names the encryption
+  dictionary and the file identifier the key is made of. An encryption dictionary that cannot be
+  read, or that the file holds and no trailer names, is not taken for none. A file is known to open
+  only with a password however it writes the name of that dictionary.
+layer: gate
+dimension: [security, data-safety]
+source:
+  kind: synthetic
+  from: >-
+    ISO 32000-2 7.5.8.2, 7.6 and 7.3.5
+  license: owned
+input: []
+steps:
+  - cargo-test: { package: kition-pdf-cos, test: encryption, filter: a_rebuilt_file_keeps_its_protection }
+  - cargo-test: { package: kition-pdf-cos, test: encryption, filter: protection_that_cannot_be_read_is_not_taken_for_none }
+  - cargo-test: { package: kition-pdf-cos, test: encryption, filter: a_protected_file_is_known_however_it_writes_the_name }
+expected:
+  - { actual: "out:steps", compare: exit, value: 0 }
+since: "2026-12-27"

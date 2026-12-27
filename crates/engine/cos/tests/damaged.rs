@@ -477,3 +477,128 @@ fn what_an_unreadable_older_index_lists_is_not_missing() {
     assert_eq!(*doc.read(ObjRef::new(90, 0)).unwrap(), Object::Null);
     assert!(write_full(&edited(&doc), &options).is_ok());
 }
+
+/// `old`, saved again with a newer object 4 that only the cross-reference stream (5) lists: `rows` of the
+/// two it counts are there.
+fn with_newer_in_stream(old: &[u8], rows: usize) -> Vec<u8> {
+    let prev = open(old.to_vec()).revisions().last().unwrap().xref_offset;
+    let mut out = old.to_vec();
+    let newer = u16::try_from(out.len()).unwrap().to_be_bytes();
+    out.extend(b"4 0 obj\n<< /Token (new) >>\nendobj\n");
+    let at = out.len();
+    let section = u16::try_from(at).unwrap().to_be_bytes();
+    let rows = [[1, section[0], section[1], 0], [1, newer[0], newer[1], 0]][..rows].concat();
+    let dict = format!("/Type /XRef /Root 1 0 R /Size 6 /Prev {prev} /W [1 2 1] /Index [5 1 4 1] /Length {}", rows.len());
+    out.extend(format!("5 0 obj\n<< {dict} >>\nstream\n").bytes());
+    out.extend(rows);
+    out.extend(format!("\nendstream\nendobj\nstartxref\n{at}\n%%EOF\n").bytes());
+    out
+}
+
+/// `old`, saved again by a hybrid file's rules: the newer object 4 is in object stream 3, which the table
+/// does not list or lists as free (`table`), and the cross-reference stream `/XRefStm` names does. It is
+/// `shift` bytes after where it is said to be.
+fn with_newer_in_hybrid(old: &[u8], table: &str, shift: usize) -> Vec<u8> {
+    let prev = open(old.to_vec()).revisions().last().unwrap().xref_offset;
+    let mut out = old.to_vec();
+    let [high, low] = u16::try_from(out.len()).unwrap().to_be_bytes();
+    let member = "4 0 << /Token (new) >>";
+    out.extend(format!("3 0 obj\n<< /Type /ObjStm /N 1 /First 4 /Length {} >>\nstream\n{member}\nendstream\nendobj\n", member.len()).bytes());
+    let hidden = out.len();
+    out.extend(b"5 0 obj\n<< /Type /XRef /Size 6 /W [1 2 1] /Index [3 2] /Length 8 >>\nstream\n");
+    out.extend([1, high, low, 0, 2, 0, 3, 0]);
+    out.extend(b"\nendstream\nendobj\n");
+    let at = out.len();
+    let trailer = format!("trailer\n<< /Root 1 0 R /Size 6 /Prev {prev} /XRefStm {} >>\nstartxref\n{at}\n%%EOF\n", hidden - shift);
+    out.extend(format!("xref\n0 1\n0000000000 65535 f \n{table}{trailer}").bytes());
+    out
+}
+
+/// The part of an index that is not there may give a newer object than the one an older section gives: the
+/// older one is shown, is not written in its place, and stays in a save that adds to the file.
+#[test]
+fn an_object_a_lost_part_of_the_index_may_replace_is_not_written() {
+    let options = SaveOptions { object_streams: false, ..SaveOptions::default() };
+    let catalog = (1, "<< /Type /Catalog /Pages 2 0 R /Extension 4 0 R >>");
+    let old = file(&[catalog, PAGES, (4, "<< /Token (old) >>")], "/Size 5");
+    let free = "4 1\n0000000000 65535 f \n";
+    for (what, bytes) in [
+        ("a stream", with_newer_in_stream(&old, 2)),
+        ("a hybrid file", with_newer_in_hybrid(&old, "", 0)),
+        ("free", with_newer_in_hybrid(&old, free, 0)),
+    ] {
+        let doc = open(bytes);
+        assert!(doc.repair_log().is_empty(), "{what}: {:?}", doc.repair_log());
+        assert_eq!(token(&doc.read(ObjRef::new(4, 0)).unwrap()), b"new", "{what}");
+        assert!(write_full(&edited(&doc), &options).unwrap().windows(5).any(|w| w == b"(new)"), "{what}");
+    }
+    let short = with_newer_in_stream(&old, 1);
+    let hybrid = with_newer_in_hybrid(&old, "", 2);
+    let hidden = with_newer_in_hybrid(&old, free, 2);
+    for (what, bytes, shown) in [("a stream", short, true), ("a hybrid file", hybrid, true), ("free", hidden, false)] {
+        let doc = open(bytes.clone());
+        assert!(doc.revisions().len() == 2 && !doc.repair_log().is_empty(), "{what}: {:?}", doc.repair_log());
+        match doc.read(ObjRef::new(4, 0)) {
+            Ok(object) => assert!(shown && token(&object) == b"old", "{what}"),
+            Err(e) => assert!(!shown && matches!(e, CosError::UnreadableObject { num: 4, .. }), "{what}: {e:?}"),
+        }
+        let refused = write_full(&doc, &options).unwrap_err();
+        assert!(matches!(refused, CosError::UnreadableObject { .. }), "{what}: {refused:?}");
+        assert!(doc.clone().update_dict(ObjRef::new(4, 0), |d| d.set(b"Lang".to_vec(), Object::name("en"))).is_err(), "{what}");
+        let mut added = doc.clone();
+        added.add(Dict::new());
+        assert_eq!(&write_incremental(&added, &options).unwrap()[..bytes.len()], &bytes[..], "{what}");
+        let mut replaced = doc.clone();
+        replaced.set(ObjRef::new(4, 0), Dict::new());
+        assert!(matches!(write_incremental(&replaced, &options), Err(CosError::UnreadableObject { num: 4, .. })), "{what}");
+    }
+}
+
+/// A number the index counts and has no row for is the file's: a new object does not take it.
+#[test]
+fn a_number_whose_row_is_missing_is_not_given_to_a_new_object() {
+    let rows = [0, 0, 0, 255];
+    let mut out = b"%PDF-1.7\n".to_vec();
+    let mut table = rows.to_vec();
+    for (num, body) in [(1, "<< /Type /Catalog /Pages 2 0 R /Missing 9 0 R >>"), PAGES] {
+        let [high, low] = u16::try_from(out.len()).unwrap().to_be_bytes();
+        table.extend([1, high, low, 0]);
+        out.extend(format!("{num} 0 obj\n{body}\nendobj\n").bytes());
+    }
+    let at = out.len();
+    let [high, low] = u16::try_from(at).unwrap().to_be_bytes();
+    table.extend([1, high, low, 0]);
+    out.extend(format!("3 0 obj\n<< /Type /XRef /Root 1 0 R /Size 4 /W [1 2 1] /Index [0 12] /Length {} >>\nstream\n", table.len()).bytes());
+    out.extend(table);
+    out.extend(format!("\nendstream\nendobj\nstartxref\n{at}\n%%EOF\n").bytes());
+    let doc = open(out);
+    assert_eq!(doc.next_num(), 12);
+    assert!(matches!(doc.read(ObjRef::new(9, 0)), Err(CosError::UnreadableObject { num: 9, .. })));
+    assert!(matches!(doc.read(ObjRef::new(9, 3)), Err(CosError::UnreadableObject { num: 9, .. })), "nothing says its generation");
+    assert_eq!(*doc.read(ObjRef::new(12, 0)).unwrap(), Object::Null);
+}
+
+/// Where a revision ends is told by any of the things a save ends with, and by an object defined twice.
+#[test]
+fn a_revision_ends_at_whatever_is_left_of_its_end() {
+    let catalog = (1, "<< /Type /Catalog /Pages 2 0 R /Extension 4 0 R >>");
+    let without = |objects: &[(u32, &str)], lost: &[&str]| {
+        let mut text = String::from_utf8(without_index(file(objects, "/Size 5"))).unwrap();
+        for word in lost {
+            assert!(text.contains(word));
+            text = text.replace(word, "%");
+        }
+        open(with_newer_stream(text.into_bytes(), ""))
+    };
+    let old = (4, "<< /Token (old) >>");
+    for (what, doc) in [
+        ("no startxref", without(&[catalog, PAGES, old], &["startxref"])),
+        ("only the trailer", without(&[catalog, PAGES, old], &["startxref", "%%EOF"])),
+        ("only the end of the file", without(&[catalog, PAGES, old], &["startxref", "trailer"])),
+        ("an object defined twice", without(&[catalog, PAGES, PAGES, old], &["startxref", "%%EOF", "trailer"])),
+    ] {
+        assert_eq!(token(&doc.read(ObjRef::new(4, 0)).unwrap()), b"old", "{what}");
+        let refused = write_full(&edited(&doc), &SaveOptions::default()).unwrap_err();
+        assert!(matches!(refused, CosError::UnreadableObject { num: 3, .. }), "{what}: {refused:?}");
+    }
+}

@@ -1,0 +1,24 @@
+format: 1
+id: regressions/issue-lost-part-of-an-index
+feature: pdf.document
+intent: >-
+  A section of the index with fewer rows than it counts, and a hybrid file whose cross-reference
+  stream cannot be read, do not say which objects they list: an older one, or none, is not written
+  in the place of a newer one they may give. A save that adds to the file goes on, one that writes
+  the whole file anew is refused. Where a save of a damaged file ends is told by whatever is left of
+  its end, not only by the word startxref.
+layer: gate
+dimension: [data-safety, function]
+source:
+  kind: synthetic
+  from: >-
+    ISO 32000-2 7.5.6 and 7.5.8
+  license: owned
+input: []
+steps:
+  - cargo-test: { package: kition-pdf-cos, test: damaged, filter: an_object_a_lost_part_of_the_index_may_replace_is_not_written }
+  - cargo-test: { package: kition-pdf-cos, test: damaged, filter: a_number_whose_row_is_missing_is_not_given_to_a_new_object }
+  - cargo-test: { package: kition-pdf-cos, test: damaged, filter: a_revision_ends_at_whatever_is_left_of_its_end }
+expected:
+  - { actual: "out:steps", compare: exit, value: 0 }
+since: "2026-12-27"

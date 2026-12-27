@@ -200,7 +200,7 @@ features:
     priority: P1
     status: partial
     commands: [file.properties, file.inspect, file.new, file.setInitialView, file.auditSpace, file.listRevisions, file.getHiddenInfo, file.removeHidden, file.flatten, file.removeMarks, action.list]
-    cases: [regressions/issue-remove-marks-selected-pages, regressions/issue-javascript-only-for-scripts, regressions/issue-pdfa-fonts-in-resources, regressions/issue-flatten-drops-values, regressions/issue-unreadable-object-lost, regressions/issue-object-number-limit, regressions/issue-replaced-before-it-was-read, regressions/issue-edit-on-another-page, regressions/issue-stream-cut-at-endstream, regressions/issue-older-definition-in-damaged-file, pdf.document/save-reopen, regressions/issue-damaged-file-loses-newer-objects]
+    cases: [regressions/issue-remove-marks-selected-pages, regressions/issue-javascript-only-for-scripts, regressions/issue-pdfa-fonts-in-resources, regressions/issue-flatten-drops-values, regressions/issue-unreadable-object-lost, regressions/issue-object-number-limit, regressions/issue-replaced-before-it-was-read, regressions/issue-edit-on-another-page, regressions/issue-stream-cut-at-endstream, regressions/issue-older-definition-in-damaged-file, pdf.document/save-reopen, regressions/issue-damaged-file-loses-newer-objects, regressions/issue-lost-part-of-an-index]
     paths: [crates/engine/cos/src/writer.rs, crates/engine/edit/src/flatten.rs, bindings/wasm/src/lib.rs, bindings/wasm/tests/marks_regression.rs]
     target: "Adobe Acrobat"
     gap: "The engine has these commands; no case yet shows the area working end to end in the editor and surviving save and reopen."
@@ -647,7 +647,7 @@ features:
     paths: [bindings/wasm/src/lib.rs, bindings/wasm/examples/checks.rs, bindings/wasm/src/hosting.rs, bindings/wasm/src/check.rs, crates/engine/automation/src/lib.rs]
     target: "Adobe Acrobat"
     gap: "The engine has these commands; no case yet shows the area working end to end in the editor and surviving save and reopen."
-    cases: [regressions/issue-reads-outside-workspace, regressions/issue-root-link-windows, pdf.security/certified-edits, pdf.security/scripts-not-run, pdf.security/standard-rules-are-no-scripts, pdf.security/save-reopen, regressions/issue-open-password]
+    cases: [regressions/issue-reads-outside-workspace, regressions/issue-root-link-windows, pdf.security/certified-edits, pdf.security/scripts-not-run, pdf.security/standard-rules-are-no-scripts, pdf.security/save-reopen, regressions/issue-open-password, regressions/issue-rebuilt-file-loses-protection]
     since: "2026-11-17"
   - id: pdf.page-marks
     title: "Headers and footers, watermarks, backgrounds and removing them"

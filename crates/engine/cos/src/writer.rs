@@ -198,6 +198,8 @@ pub fn write_incremental(doc: &Document, opts: &SaveOptions) -> Result<Vec<u8>, 
     for (num, generation, obj) in doc.overlay_entries() {
         match obj {
             Some(o) => {
+                // What is written hides what the file has under the number.
+                doc.check_newest(num)?;
                 // An object read from the file and written anew: with the data it has, or not at all.
                 if let Object::Stream(s) = &*o {
                     doc.check_whole(s)?;

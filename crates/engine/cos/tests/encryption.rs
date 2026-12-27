@@ -249,3 +249,74 @@ fn signature_contents_stay_unencrypted() {
         assert_eq!(string(2, b"Contents"), b"Private note", "{alg:?}");
     }
 }
+
+/// `bytes` with nothing at the place the index is said to be.
+fn without_index(mut bytes: Vec<u8>) -> Vec<u8> {
+    let at = bytes.windows(9).rposition(|w| w == b"startxref").unwrap();
+    bytes.truncate(at);
+    bytes.extend(b"startxref\n0\n%%EOF\n");
+    bytes
+}
+
+/// `bytes` with `new` in the place of the first `old`, which is as long.
+fn replaced(bytes: &[u8], old: &[u8], new: &[u8]) -> Vec<u8> {
+    assert_eq!(old.len(), new.len());
+    let at = bytes.windows(old.len()).position(|w| w == old).unwrap();
+    [&bytes[..at], new, &bytes[at + new.len()..]].concat()
+}
+
+/// A protected file whose index has to be rebuilt is protected still, whichever kind of index it had: it
+/// opens with its password, and is written with it.
+#[test]
+fn a_rebuilt_file_keeps_its_protection() {
+    for alg in ALL {
+        for object_streams in [false, true] {
+            let what = format!("{alg:?}, object streams {object_streams}");
+            let whole = Document::open_with_password(Arc::new(protect(alg, "user", "owner", -1)), Some("owner")).unwrap();
+            let options = SaveOptions { object_streams, ..SaveOptions::default() };
+            let bytes = Arc::new(without_index(write_full(&whole, &options).unwrap()));
+            assert!(matches!(Document::open(bytes.clone()), Err(CosError::NeedsPassword)), "{what}");
+            assert!(Document::opens_only_with_password(&bytes), "{what}");
+            assert!(matches!(Document::open_with_password(bytes.clone(), Some("guess")), Err(CosError::WrongPassword)), "{what}");
+            let doc = Document::open_with_password(bytes, Some("user")).unwrap();
+            assert!(doc.revisions().is_empty() && !doc.repair_log().is_empty(), "{what}: the file was rebuilt");
+            assert_eq!((content(&doc).as_str(), title(&doc).as_deref()), (SECRET, Some("Quarterly numbers")), "{what}");
+            let saved = Arc::new(write_full(&doc, &options).unwrap());
+            assert!(!String::from_utf8_lossy(&saved).contains("Quarterly"), "{what}");
+            assert!(matches!(Document::open(saved.clone()), Err(CosError::NeedsPassword)), "{what}");
+            assert_eq!(content(&Document::open_with_password(saved, Some("user")).unwrap()), SECRET, "{what}");
+        }
+    }
+}
+
+/// An encryption dictionary that is in the file and cannot be read, or that no trailer names, is not taken
+/// for none: the file would be written without its protection.
+#[test]
+fn protection_that_cannot_be_read_is_not_taken_for_none() {
+    let bytes = protect(Algorithm::Aes256, "", "owner", -1);
+    assert!(Document::open(Arc::new(bytes.clone())).is_ok());
+    let at = bytes.windows(4).position(|w| w == b"/U <").unwrap();
+    let damaged = [&bytes[..at], b"/U <Z", &bytes[at + 5..]].concat();
+    for (what, bytes) in [("as it is", damaged.clone()), ("rebuilt", without_index(damaged))] {
+        assert!(matches!(Document::open(Arc::new(bytes)), Err(CosError::Security(_))), "{what}");
+    }
+    // A trailer that does not name it: what can be read is shown, and nothing is written.
+    let named = Document::open(Arc::new(bytes.clone())).unwrap().trailer().reference(b"Encrypt").unwrap();
+    let key = format!("/Encrypt {} 0 R", named.num);
+    let doc = Document::open(Arc::new(without_index(replaced(&bytes, key.as_bytes(), " ".repeat(key.len()).as_bytes())))).unwrap();
+    assert!(doc.security().is_none());
+    assert!(matches!(write_full(&doc, &SaveOptions::default()), Err(CosError::Security(_))));
+}
+
+/// The name of the encryption dictionary may be written with escapes.
+#[test]
+fn a_protected_file_is_known_however_it_writes_the_name() {
+    let bytes = protect(Algorithm::Aes256, "user", "owner", -1);
+    assert!(Document::opens_only_with_password(&bytes));
+    let at = bytes.windows(9).position(|w| w == b"/Encrypt ").unwrap();
+    let escaped = without_index([&bytes[..at], b"/En#63ryp#74 ", &bytes[at + 9..]].concat());
+    assert!(matches!(Document::open(Arc::new(escaped.clone())), Err(CosError::NeedsPassword)));
+    assert!(Document::opens_only_with_password(&escaped));
+    assert!(!Document::opens_only_with_password(&protect(Algorithm::Aes256, "", "owner", -1)), "anybody opens it");
+    assert!(!Document::opens_only_with_password(&fixture()));
+}
