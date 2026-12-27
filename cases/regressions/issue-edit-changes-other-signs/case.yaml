@@ -1,0 +1,23 @@
+format: 1
+id: regressions/issue-edit-changes-other-signs
+feature: pdf.text
+intent: >-
+  An edit of a line or a paragraph wrote all of its text anew from its characters: a sign that has
+  two codes in the font took the first one's picture, a sign whose meaning the file does not say was
+  dropped, and one ligature in the line, which has no code letter by letter, put the whole line into
+  another font. What the edit leaves alone keeps its codes, also over several changes of one line
+  and over the lines of a paragraph.
+layer: gate
+dimension: [function]
+source:
+  kind: synthetic
+  from: >-
+    review of the PDF kit
+  license: owned
+input: []
+steps:
+  - cargo-test: { package: kition-pdf-edit, lib: true, filter: "tests::what_an_edit_leaves_alone_keeps_its_own_codes" }
+  - cargo-test: { package: kition-pdf-edit, lib: true, filter: "tests::a_paragraph_keeps_its_own_codes_over_its_lines" }
+expected:
+  - { actual: "out:steps", compare: exit, value: 0 }
+since: "2026-12-26"

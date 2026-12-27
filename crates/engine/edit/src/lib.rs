@@ -694,6 +694,7 @@ pub mod objects;
 pub use objects::{EditableObject, MAX_MOVE_OBJECTS, ObjectKind, ObjectTarget, editable_objects, move_objects};
 
 mod flatten;
+mod own_codes;
 mod shown;
 pub use flatten::{appearance_placement, flatten, flatten_fill_sign, unflattened};
 pub mod images;

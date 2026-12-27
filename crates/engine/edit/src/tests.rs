@@ -2050,3 +2050,69 @@ fn group_move_budget_refusals_keep_the_original_page_selectable() {
         assert_eq!(editable_objects(&doc, 0).unwrap(), objects, "refusal retains a usable inventory");
     }
 }
+
+/// A page of text in a font with two codes for a bullet (1 and 2), one for "fi" (43) and one whose
+/// meaning the file does not say (3).
+fn signs_page(content: &str) -> Document {
+    let map = "1 begincodespacerange <00> <FF> endcodespacerange 1 beginbfchar <43> <00660069> endbfchar";
+    build(&[
+        "<< /Type /Catalog /Pages 2 0 R >>",
+        "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+        "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 600 800] /Resources << /Font << /F1 5 0 R >> >> /Contents 4 0 R >>",
+        &stream("", content),
+        &format!(
+            "<< /Type /Font /Subtype /Type1 /BaseFont /ABCDEF+Signs /FirstChar 1 /LastChar 67 /Widths [{}] /ToUnicode 6 0 R /Encoding << /Type /Encoding /Differences [1 /bullet 2 /bullet 65 /A /B] >> >>",
+            "500 ".repeat(67)
+        ),
+        &stream("", map),
+    ])
+}
+
+/// The strings the page's text operators show.
+fn shown(doc: &Document) -> Vec<Vec<u8>> {
+    let ops = kition_pdf_content::parse(&page_content_bytes(doc, 0)).ops;
+    let strings = ops.iter().filter(|op| op.op == b"Tj").filter_map(|op| match op.operands.first() {
+        Some(Object::String(s)) => Some(s.bytes.to_vec()),
+        _ => None,
+    });
+    strings.collect()
+}
+
+#[test]
+fn what_an_edit_leaves_alone_keeps_its_own_codes() {
+    const LINE: &str = "BT /F1 10 Tf 20 100 Td <02410343204201> Tj ET";
+    let page = || signs_page(LINE);
+    assert_eq!(text::text_lines(&page(), 0).unwrap()[0].text, "•Afi B•");
+    // The second letter is written anew; the bullets, the ligature and the sign without a meaning stay.
+    let mut line = page();
+    assert_eq!(text::replace_line(&mut line, 0, 0, "•Afi A•").unwrap().substituted, None);
+    assert_eq!(shown(&line), [b"\x02A\x03C A\x01".to_vec()]);
+    let mut block = page();
+    assert_eq!(text::replace_block(&mut block, 0, 0, "•Afi A•").unwrap().substituted, None);
+    assert_eq!(shown(&block), [b"\x02A\x03C A\x01".to_vec()]);
+    // Another size of the same text changes none of its codes.
+    let mut style = page();
+    text::rewrite_block(&mut style, 0, 0, None, &text::BlockStyle { size: Some(8.0), ..Default::default() }).unwrap();
+    assert_eq!(shown(&style), [b"\x02A\x03C B\x01".to_vec()]);
+    // A ligature that is cut is spelled out when the font can, and here it can't.
+    assert_eq!(text::replace_line(&mut page(), 0, 0, "•Af B•").unwrap().substituted.as_deref(), Some("Helvetica"));
+    // New text at both ends and between leaves the rest alone.
+    let mut grown = page();
+    text::replace_line(&mut grown, 0, 0, "B •AfiA B• A").unwrap();
+    assert_eq!(shown(&grown), [b"B \x02A\x03CA B\x01 A".to_vec()]);
+    // Signs without a meaning stay on their side of a space, and those at the ends of the line at its ends.
+    for (text, codes) in [("B BA", b"\x03B \x03BA\x03".to_vec()), ("A B", b"\x03A \x03B\x03".to_vec())] {
+        let mut ends = signs_page("BT /F1 10 Tf 20 100 Td <03412003424103> Tj ET");
+        assert_eq!(text::text_lines(&ends, 0).unwrap()[0].text, "A BA");
+        text::replace_line(&mut ends, 0, 0, text).unwrap();
+        assert_eq!(shown(&ends), [codes], "{text}");
+    }
+}
+
+/// The text of a paragraph is its lines without the hyphens that end them, and each word keeps its codes.
+#[test]
+fn a_paragraph_keeps_its_own_codes_over_its_lines() {
+    let mut doc = signs_page("BT /F1 10 Tf 20 100 Td <4143204202> Tj 0 -12 Td <4203014143> Tj ET");
+    text::rewrite_block(&mut doc, 0, 0, None, &text::BlockStyle { width: Some(400.0), ..Default::default() }).unwrap();
+    assert_eq!(shown(&doc), [b"AC B\x02 B\x03\x01AC".to_vec()]);
+}
