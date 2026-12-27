@@ -1,0 +1,26 @@
+format: 1
+id: regressions/issue-embedded-symbol-font
+feature: pdf.text
+intent: >-
+  A symbol font a file holds is often a TrueType program with a character map of the font's own
+  codes only, and many programs name its signs by private characters that hold those codes (U+F0B7
+  for a bullet of Symbol). Such text was read as Latin letters or as private characters: a bullet
+  was neither found nor copied, and an alpha typed into the text was not found in the font. It is
+  read as its signs, the same way on the page and in the text for editing; a font whose signs are in
+  no standard keeps the characters the file gives, and a program with a map of letters is read by
+  its letters.
+layer: gate
+dimension: [function]
+source:
+  kind: synthetic
+  from: >-
+    review of the PDF kit
+  license: owned
+input: []
+steps:
+  - cargo-test: { package: kition-pdf-fonts, lib: true, filter: "signs" }
+  - cargo-test: { package: kition-pdf-render, lib: true, filter: "text::tests::a_symbol_font_in_the_file_is_read_as_its_signs" }
+  - cargo-test: { package: kition-pdf-render, lib: true, filter: "text::tests::signs_are_read_as_what_they_show" }
+expected:
+  - { actual: "out:steps", compare: exit, value: 0 }
+since: "2026-12-26"

@@ -37,6 +37,13 @@ impl Signs {
         char::from_u32(c)
     }
 
+    /// What a private character that stands for a code of the font means: the character maps of symbol
+    /// fonts have their codes from U+F000 on, and some programs write a text's characters so.
+    pub fn private(self, c: char) -> Option<char> {
+        let code = u32::from(c).checked_sub(0xF000)?;
+        self.unicode(u8::try_from(code).ok()?)
+    }
+
     /// What the font's glyph `name` means.
     pub fn glyph_unicode(self, name: &str) -> Option<char> {
         match self {
@@ -112,6 +119,7 @@ mod tests {
         let read = |font: Signs, codes: &[u8]| codes.iter().filter_map(|code| font.unicode(*code)).collect::<String>();
         assert_eq!(read(Signs::Symbol, b"abgDWm \xB3\xA5\xE5"), "αβγΔΩμ ≥∞∑");
         assert_eq!(read(Signs::ZapfDingbats, b"4lH \xAC\xD5\x80"), "✔●★ ①→❨");
+        assert_eq!(['\u{F061}', '\u{F0B7}', 'a', '\u{F161}'].map(|c| Signs::Symbol.private(c)), [Some('α'), Some('•'), None, None]);
         let named = |font: Signs, names: &[&str]| names.iter().map(|name| font.glyph_unicode(name).unwrap_or('?')).collect::<String>();
         assert_eq!(named(Signs::Symbol, &["alpha", "Delta", "Omega", "mu", "copyrightsans", "a20"]), "αΔΩμ©?");
         assert_eq!(named(Signs::ZapfDingbats, &["a20", "a71", "a35", "a120", "a161", "a89", "space", "a113", "a999"]), "✔●★①→❨ ??");

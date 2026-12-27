@@ -1035,6 +1035,71 @@ mod tests {
         }
     }
 
+    /// The TrueType program of a symbol font as many programs write it into a file: its glyphs go by the
+    /// font's own codes, `a` and `b` here, written as private characters.
+    fn symbol_program() -> Vec<u8> {
+        let mut program = programs::opentype(None);
+        let map = [0, 0, 0, 1, 0, 3, 0, 10, 0, 0, 0, 12, 0, 12];
+        let at = program.windows(map.len()).position(|bytes| bytes == map).expect("the character map");
+        program[at + 7] = 0;
+        for (from, code) in [(28, 0xF061_u32), (32, 0xF062)] {
+            program[at + from..at + from + 4].copy_from_slice(&code.to_be_bytes());
+        }
+        program
+    }
+
+    /// A page showing `codes` (in hex) in Symbol, drawn by `symbol_program` when it is `held`.
+    fn symbol_page(font: &str, held: bool, unicode: &str, codes: &str) -> PageText {
+        use lopdf::{Document, Object, Stream, dictionary};
+        let mut doc = Document::with_version("1.7");
+        let mut described = dictionary! { "Type" => "FontDescriptor", "FontName" => "ABCDEF+SymbolMT", "Flags" => 4 };
+        if held {
+            let program = doc.add_object(Stream::new(dictionary! {}, symbol_program()));
+            described.set("FontFile2", program);
+        }
+        let described = doc.add_object(described);
+        let info = dictionary! { "Registry" => Object::string_literal("Adobe"), "Ordering" => Object::string_literal("Identity"), "Supplement" => 0 };
+        let mut dict = if font == "Type0" {
+            let cid = doc.add_object(dictionary! { "Type" => "Font", "Subtype" => "CIDFontType2", "BaseFont" => "ABCDEF+SymbolMT", "CIDSystemInfo" => info, "FontDescriptor" => described, "DW" => 1000, "CIDToGIDMap" => "Identity" });
+            dictionary! { "Type" => "Font", "Subtype" => "Type0", "BaseFont" => "ABCDEF+SymbolMT", "Encoding" => "Identity-H", "DescendantFonts" => vec![Object::Reference(cid)] }
+        } else {
+            dictionary! { "Type" => "Font", "Subtype" => font, "BaseFont" => "ABCDEF+SymbolMT", "FontDescriptor" => described }
+        };
+        if unicode.is_empty() {
+            dict.set("Encoding", "WinAnsiEncoding");
+        } else {
+            let space = if font == "Type0" { "<0000> <FFFF>" } else { "<00> <FF>" };
+            let map = format!(
+                "/CIDInit /ProcSet findresource begin 12 dict begin begincmap /CIDSystemInfo << /Registry (Adobe) /Ordering (UCS) /Supplement 0 >> def /CMapName /TestSigns def /CMapType 2 def 1 begincodespacerange {space} endcodespacerange {unicode} endcmap CMapName currentdict /CMap defineresource pop end end"
+            );
+            let map = doc.add_object(Stream::new(dictionary! {}, map.into_bytes()));
+            dict.set("ToUnicode", map);
+        }
+        let dict = doc.add_object(dict);
+        let content = doc.add_object(Stream::new(dictionary! {}, format!("BT /F1 20 Tf 20 100 Td <{codes}> Tj ET").into_bytes()));
+        let pages = doc.new_object_id();
+        let page = doc.add_object(dictionary! { "Type" => "Page", "Parent" => pages, "MediaBox" => vec![Object::Integer(0), Object::Integer(0), Object::Integer(300), Object::Integer(300)], "Resources" => dictionary! {"Font" => dictionary! {"F1" => dict}}, "Contents" => content });
+        doc.objects.insert(pages, dictionary! {"Type" => "Pages", "Kids" => vec![Object::Reference(page)], "Count" => 1}.into());
+        let catalog = doc.add_object(dictionary! {"Type" => "Catalog", "Pages" => pages});
+        doc.trailer.set("Root", catalog);
+        let mut bytes = Vec::new();
+        doc.save_to(&mut bytes).unwrap();
+        extract_page(&Pdf::new(std::sync::Arc::new(bytes)).unwrap(), 0, &InterpreterSettings::default()).unwrap()
+    }
+
+    /// A symbol font in the file, whose program has the font's own codes and no letters, is read as its
+    /// signs whatever encoding the file says; and so is a sign the file names by a private character.
+    #[test]
+    fn a_symbol_font_in_the_file_is_read_as_its_signs() {
+        let read = symbol_page("TrueType", true, "", "6162");
+        assert_eq!((read.plain_text().as_str(), read.find("β")), ("αβ", vec![1..2]));
+        for font in ["Type1", "TrueType"] {
+            assert_eq!(symbol_page(font, false, "2 beginbfchar <62> <F0B7> <63> <0041> endbfchar", "6263").plain_text(), "•A", "{font}");
+        }
+        assert_eq!(symbol_page("TrueType", true, "2 beginbfchar <61> <F0B7> <62> <F062> endbfchar", "6162").plain_text(), "•β");
+        assert_eq!(symbol_page("Type0", true, "1 beginbfrange <0001> <0002> <F061> endbfrange", "00010002").plain_text(), "αβ");
+    }
+
     /// The renderer picks a glyph of Symbol or ZapfDingbats by its name and this kit reads its code: the
     /// two agree about every one, in every name a font of signs goes by.
     #[test]

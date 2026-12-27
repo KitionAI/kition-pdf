@@ -561,7 +561,7 @@ features:
     paths: [crates/engine/automation/src/text_selection.rs]
     target: "Adobe Acrobat"
     gap: "The engine has these commands; no case yet shows the area working end to end in the editor and surviving save and reopen."
-    cases: [regressions/issue-symbol-read-as-latin, pdf.text/save-reopen]
+    cases: [regressions/issue-symbol-read-as-latin, pdf.text/save-reopen, regressions/issue-embedded-symbol-font]
     since: "2026-11-17"
   - id: pdf.pages
     title: "Pages: rotate, delete, move, insert blank, duplicate, page boxes and numbering"

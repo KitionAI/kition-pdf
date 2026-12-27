@@ -140,6 +140,9 @@ fn descriptor_flags(doc: &Document, descriptor: &Dict) -> u32 {
     u32::try_from(value).unwrap_or(0)
 }
 
+/// The flag of a font descriptor that says the font has letters of the standard Latin set only.
+const NONSYMBOLIC: u32 = 1 << 5;
+
 /// Most mappings a CMap may add, where each `bfchar` or array-form entry counts one and each sequential
 /// range counts two (it covers at least two codes). So a CMap with at most this many codes is kept whole;
 /// mappings past the budget are ignored, so a stream of them can't take minutes or gigabytes.
@@ -209,11 +212,41 @@ impl Unicode {
         let range = self.covering(code);
         let explicit = if self.may_be_explicit(code) { self.explicit.get(&code) } else { None };
         if let Some((seq, text)) = explicit
-            && range.is_none_or(|r| r.seq < *seq)
+            && range.is_none_or(|r| r.seq <= *seq)
         {
             return Some(Cow::Borrowed(text.as_str()));
         }
         range.map(|r| Cow::Owned(r.text_at(code)))
+    }
+}
+
+impl Unicode {
+    /// Gives the codes that `ToUnicode` maps to a font's own codes in private characters (U+F0B7 for a
+    /// bullet of Symbol) what those mean in `signs`.
+    fn name_signs(&mut self, signs: Signs) {
+        for (_, text) in self.explicit.values_mut() {
+            if let Some(sign) = only_char(text).and_then(|c| signs.private(c)) {
+                *text = sign.to_string();
+            }
+        }
+        // More private codes than a font of signs can have are a broken map's: they stay as they are.
+        let mut left = 1_u32 << 16;
+        for range in &self.ranges {
+            let [first] = *range.units else { continue };
+            let before = 0xF000_u16.saturating_sub(first);
+            for (code, unit) in (range.lo..=range.hi).skip(usize::from(before)).zip(first.saturating_add(before)..=0xF0FF) {
+                left = left.saturating_sub(1);
+                if left == 0 {
+                    break;
+                }
+                let Some(sign) = char::from_u32(u32::from(unit)).and_then(|c| signs.private(c)) else { continue };
+                // An entry declared after the range is what the code means.
+                if self.explicit.get(&code).is_none_or(|(seq, _)| *seq < range.seq) {
+                    self.explicit.insert(code, (range.seq, sign.to_string()));
+                }
+            }
+        }
+        self.explicit_low = bit_set_below_64k(self.explicit.keys().copied());
     }
 }
 
@@ -1123,9 +1156,14 @@ fn unicode_map(doc: &Document, font: &Dict, composite: bool) -> Unicode {
             _ => &crate::encodings::STANDARD,
         };
         let latin = || (0..=u8::MAX).zip(table).map(|(code, u)| (code, char::from_u32(*u).filter(|_| *u != 0))).collect();
+        // A symbolic TrueType font is drawn by its program's own codes, whatever encoding the file says.
+        let symbolic = || dict(doc, font.get(b"FontDescriptor")).is_none_or(|descriptor| descriptor_flags(doc, &descriptor) & NONSYMBOLIC == 0);
         let meanings: Vec<(u8, Option<char>)> = match (signs, signs.and_then(|_| font_program(doc, font))) {
             // What such a font is drawn with has no letters, whatever encoding the file says.
             (Some(signs), None) => (0..=u8::MAX).map(|code| (code, signs.unicode(code))).collect(),
+            (Some(signs), Some(program)) if crate::program::has_codes_of_its_own(&program) && symbolic() => {
+                (0..=u8::MAX).map(|code| (code, signs.unicode(code))).collect()
+            }
             // The program in the file decides what is drawn, and a name is no evidence against it.
             (Some(_), Some(program)) if base_name.is_none() => {
                 let names = built_in_names(&program);
@@ -1163,6 +1201,9 @@ fn unicode_map(doc: &Document, font: &Dict, composite: bool) -> Unicode {
         && let Ok(data) = s.decoded()
     {
         parse_to_unicode(&data, &mut out);
+        if let Some(signs) = font.name(b"BaseFont").and_then(Signs::named) {
+            out.name_signs(signs);
+        }
     }
     out
 }
@@ -1431,13 +1472,58 @@ mod tests {
         // A Latin encoding picks the glyphs by the names of letters.
         let letters = read("ABCDEF+Symbol", b"FontFile3", &program(&["c", "b", "a"]), latin());
         assert_eq!((letters.decode(b"abc").as_str(), letters.encode("α")), ("abc", None));
-        // A TrueType program names no glyph by its code.
+        // Nor does a TrueType program, but one of a symbol font has the font's own codes, whatever the file says.
+        for encoding in [None, latin()] {
+            assert_eq!(read("ABCDEF+SymbolMT", b"FontFile2", &with_codes(&[0]), encoding).decode(b"abc\xB7"), "αβχ•");
+        }
+        for encodings in [&[1][..], &[0, 1], &[10]] {
+            assert_eq!(read("ABCDEF+SymbolMT", b"FontFile2", &with_codes(encodings), None).decode(b"abc"), "abc", "{encodings:?}");
+        }
+        assert_eq!(read("ABCDEF+Wingdings", b"FontFile2", &with_codes(&[0]), None).decode(b"abc"), "abc", "its signs are in no standard");
         for encoding in [None, latin()] {
             assert_eq!(read("ABCDEF+SymbolMT", b"FontFile2", b"\0\x01\0\0", encoding).decode(b"abc"), "abc");
         }
         assert_eq!(read("ABCDEF+SymbolMT", b"FontFile2", b"\0\x01\0\0", beta()).decode(b"abc"), "βbc");
         // No program is there: the page is drawn with the standard font.
         assert_eq!(read("ABCDEF+SymbolMT", b"FontFile2", b"", latin()).decode(b"abc"), "αβχ");
+    }
+
+    /// The font file of a TrueType font with a character map of each of the Windows `encodings` and nothing in them.
+    fn with_codes(encodings: &[u16]) -> Vec<u8> {
+        let mut map = [0, u16::try_from(encodings.len()).unwrap()].map(u16::to_be_bytes).concat();
+        let tables = u32::try_from(map.len() + encodings.len() * 8).unwrap();
+        for encoding in encodings {
+            map.extend([3, *encoding].map(u16::to_be_bytes).concat());
+            map.extend(tables.to_be_bytes());
+        }
+        // Format 6: codes from 0 on, none of them.
+        map.extend([6, 10, 0, 0, 0].map(u16::to_be_bytes).concat());
+        let mut font = [0, 1, 0, 0, 0, 1, 0, 16, 0, 0, 0, 0].to_vec();
+        font.extend(b"cmap");
+        font.extend([0, 28, u32::try_from(map.len()).unwrap()].map(u32::to_be_bytes).concat());
+        font.extend(map);
+        font
+    }
+
+    /// Some programs write a sign's character as a private one that holds the font's code. It reads as the sign, is
+    /// found by it when text is written, and stays as it is in a font whose signs are in no standard.
+    #[test]
+    fn private_characters_of_a_font_of_signs_are_its_signs() {
+        let mut doc = Document::new_empty();
+        let mut read = |name: &str, cmap: &[u8]| {
+            let map = doc.add(Object::Stream(Stream::from_raw(Dict::new(), cmap.to_vec())));
+            let f = font(&mut doc, vec![("Subtype", Object::name("TrueType")), ("BaseFont", Object::name(name)), ("ToUnicode", Object::Ref(map))]);
+            Metrics::from_dict(&doc, &f)
+        };
+        let chars = b"2 beginbfchar <01> <F0B7> <02> <0041> endbfchar";
+        let symbol = read("ABCDEF+SymbolMT", chars);
+        assert_eq!(symbol.decode(b"\x01\x02"), "•A");
+        assert_eq!(symbol.mapped_text_of(1).as_deref(), Some("•"));
+        assert_eq!(read("ABCDEF+Wingdings", chars).decode(b"\x01\x02"), "\u{F0B7}A");
+        // A range too, and what is declared after it goes before it.
+        let ranges = b"1 beginbfchar <12> <0042> endbfchar 1 beginbfrange <10> <14> <F061> endbfrange 1 beginbfchar <11> <0043> endbfchar";
+        assert_eq!(read("Symbol", ranges).decode(b"\x10\x11\x12\x13\x14"), "αCχδε");
+        assert_eq!(read("Symbol", b"1 beginbfrange <10> <12> <EFFF> endbfrange").decode(b"\x10\x11"), "\u{EFFF}\u{F000}", "no codes of signs");
     }
 
     fn composite(encoding: &str, w: Vec<Object>, w2: Option<Vec<Object>>) -> Metrics {

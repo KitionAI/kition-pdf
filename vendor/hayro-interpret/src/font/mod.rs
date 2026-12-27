@@ -110,13 +110,24 @@ impl Glyph<'_> {
     /// Kition PDF patch: the font and the glyph name of a sign, a glyph of Symbol or ZapfDingbats that
     /// the font's `ToUnicode` map does not name. The glyph list [`Self::as_unicode`] goes by does not
     /// have the names of `ZapfDingbats` (`a20` is a check mark in that font only), and gives some of
-    /// Symbol's a private character.
+    /// Symbol's a private character. A map that names a sign by a private character, which stands for
+    /// the font's own code of it, says only which sign it is: U+F0B7 in Symbol is its code B7, a bullet.
     pub fn sign(&self) -> Option<(StandardFont, &str)> {
         match self {
             Glyph::Outline(g) => g.font.sign(g.char_code),
             Glyph::Type3(_) => None,
         }
     }
+}
+
+/// Kition PDF patch: the name of the sign in `font` that the text `mapped` by a `ToUnicode` map stands
+/// for, when it is a private character for a code of the font.
+pub(crate) fn private_sign(font: StandardFont, mapped: &BfString) -> Option<(StandardFont, &'static str)> {
+    let BfString::Char(c) = mapped else {
+        return None;
+    };
+    let code = u32::from(*c).checked_sub(0xF000)?;
+    Some((font, font.code_to_name(u8::try_from(code).ok()?)?))
 }
 
 /// An identifier that uniquely identifies a glyph, for caching purposes.

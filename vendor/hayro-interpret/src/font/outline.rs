@@ -114,7 +114,7 @@ impl OutlineFont {
         match self {
             Self::Type1(t) => t.sign(char_code),
             Self::TrueType(t) => t.sign(char_code),
-            Self::Type0(_) => None,
+            Self::Type0(t) => t.sign(char_code),
         }
     }
 

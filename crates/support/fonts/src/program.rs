@@ -11,6 +11,8 @@ use std::collections::HashMap;
 use skrifa::raw::ps::cff::CffFontRef;
 use skrifa::raw::ps::string::STANDARD_STRINGS;
 use skrifa::raw::ps::type1::Type1Font;
+use skrifa::raw::tables::cmap::PlatformId;
+use skrifa::raw::{FontRef, TableProvider};
 
 /// The names of the glyphs a program draws for the codes of a simple font, when the font names no
 /// encoding: those of a Type 1 program, or of its compact form. A TrueType program has none, and one
@@ -25,6 +27,15 @@ pub(crate) fn built_in_names(program: &[u8]) -> Vec<(u8, String)> {
     let Ok(font) = Type1Font::new(program) else { return Vec::new() };
     let Some(encoding) = font.encoding() else { return Vec::new() };
     codes.filter_map(|code| Some((code, encoding.glyph_name(code)?.to_owned()))).collect()
+}
+
+/// Whether a TrueType program gives its glyphs by codes of its own (a character map of a symbol font,
+/// platform 3 and encoding 0, whose codes are often written U+F000 and up) and by no characters: what
+/// the codes mean is then known by the font's name alone, for the fonts of signs in the standard.
+pub(crate) fn has_codes_of_its_own(program: &[u8]) -> bool {
+    let Ok(cmap) = FontRef::new(program).and_then(|font| font.cmap()) else { return false };
+    let windows = |encoding: u16| cmap.encoding_records().iter().any(|r| r.platform_id() == PlatformId::Windows && r.encoding_id() == encoding);
+    windows(0) && !windows(1) && !windows(10)
 }
 
 /// A step of an outline, in thousandths of an em (y up). A contour is closed by the next `Move` or

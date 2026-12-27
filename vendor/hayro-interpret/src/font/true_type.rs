@@ -2,7 +2,7 @@ use crate::font::blob::{CffFontBlob, OpenTypeFontBlob};
 use crate::font::generated::{glyph_names, mac_os_roman, mac_roman, standard};
 use crate::font::standard_font::{StandardFont, StandardKind, select_standard_font};
 use crate::font::{
-    Encoding, FallbackFontQuery, FontFlags, glyph_name_to_unicode, read_to_unicode,
+    Encoding, FallbackFontQuery, FontFlags, glyph_name_to_unicode, private_sign, read_to_unicode,
     strip_subset_prefix, unicode_from_name,
 };
 use crate::util::OptionLog;
@@ -183,19 +183,26 @@ impl TrueTypeFont {
     }
 
     /// Kition PDF patch: see [`crate::font::Glyph::sign`]. What the codes of a `TrueType` program in
-    /// the file mean is not known by the name of the font, only what its `Differences` name is.
+    /// the file mean is known by the name of the font when the program has the font's own codes;
+    /// otherwise only what its `Differences` name is.
     pub(crate) fn sign(&self, code: u32) -> Option<(StandardFont, &str)> {
         let font = match &self.kind {
             Kind::Embedded(e) => e.signs?,
             Kind::Standard(s) => s.standard_font(),
         };
-        let mapped = |map: &CMap| map.lookup_bf_string(code).is_some();
-        if !font.has_signs() || self.to_unicode.as_ref().is_some_and(mapped) {
+        if !font.has_signs() {
             return None;
+        }
+        if let Some(mapped) = self.to_unicode.as_ref().and_then(|map| map.lookup_bf_string(code)) {
+            return private_sign(font, &mapped);
         }
         let code = code as u8;
         let name = match &self.kind {
-            Kind::Embedded(e) => e.differences.get(&code).map(String::as_str),
+            Kind::Embedded(e) => e
+                .differences
+                .get(&code)
+                .map(String::as_str)
+                .or_else(|| font.code_to_name(code).filter(|_| e.has_codes_of_its_own())),
             Kind::Standard(s) => s.code_to_ps_name(code),
         };
         Some((font, name?))
@@ -289,6 +296,20 @@ impl EmbeddedKind {
             .as_ref()
             .map(|f| f.contains(FontFlags::NON_SYMBOLIC))
             .unwrap_or(false)
+    }
+
+    /// Kition PDF patch: whether the program gives its glyphs by codes of its own, as symbol fonts do
+    /// (Windows encoding 0), and by no characters, and the glyphs are picked by those codes.
+    fn has_codes_of_its_own(&self) -> bool {
+        let Ok(cmap) = self.base_font.font_ref().cmap() else {
+            return false;
+        };
+        let windows = |encoding: u16| {
+            cmap.encoding_records().iter().any(|r| {
+                r.platform_id() == PlatformId::Windows && r.encoding_id() == encoding
+            })
+        };
+        !self.is_non_symbolic() && windows(0) && !windows(1) && !windows(10)
     }
 
     fn code_to_name(&self, code: u8) -> Option<&str> {

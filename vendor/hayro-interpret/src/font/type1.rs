@@ -2,7 +2,8 @@ use crate::font::blob::{CffFontBlob, Type1FontBlob};
 use crate::font::standard_font::{StandardFont, StandardKind, select_standard_font};
 use crate::font::true_type::{Width, read_encoding, read_widths};
 use crate::font::{
-    Encoding, FallbackFontQuery, glyph_name_to_unicode, normalized_glyph_name, read_to_unicode,
+    Encoding, FallbackFontQuery, glyph_name_to_unicode, normalized_glyph_name, private_sign,
+    read_to_unicode,
 };
 use crate::{CMapResolverFn, CacheKey, FontResolverFn};
 use hayro_cmap::{BfString, CMap};
@@ -120,8 +121,11 @@ impl Type1Font {
             Kind::Cff(c) => c.standard_font?,
             Kind::Type1(t) => t.standard_font?,
         };
-        if !font.has_signs() || self.mapped(char_code).is_some() {
+        if !font.has_signs() {
             return None;
+        }
+        if let Some(mapped) = self.mapped(char_code) {
+            return private_sign(font, &mapped);
         }
         let code = char_code as u8;
         let name = match &self.1 {

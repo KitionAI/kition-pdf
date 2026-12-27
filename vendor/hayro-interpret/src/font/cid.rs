@@ -1,8 +1,9 @@
 use crate::font::blob::{CffFontBlob, OpenTypeFontBlob, Type1FontBlob};
 use crate::font::generated::glyph_names;
-use crate::font::standard_font::select_standard_font;
+use crate::font::standard_font::{StandardFont, select_standard_font};
 use crate::font::{
-    FallbackFontQuery, FontFlags, FontQuery, read_to_unicode, stretch_glyph, strip_subset_prefix,
+    FallbackFontQuery, FontFlags, FontQuery, private_sign, read_to_unicode, stretch_glyph,
+    strip_subset_prefix,
 };
 use crate::{CMapResolverFn, CacheKey, FontResolverFn};
 use hayro_cmap::{BfString, CMap, CharacterCollection, CidFamily, WritingMode};
@@ -37,6 +38,8 @@ pub(crate) struct Type0Font {
     use_opentype_cid_charset: bool,
     /// PostScript name from the PDF.
     postscript_name: Option<String>,
+    /// Kition PDF patch: Symbol or `ZapfDingbats`, when it is one of them by its name.
+    signs: Option<StandardFont>,
     /// Font flags from the font descriptor.
     font_flags: Option<FontFlags>,
     /// Whether this font is using a fallback (non-embedded) font.
@@ -166,6 +169,9 @@ impl Type0Font {
             cid_to_gid_map,
             use_opentype_cid_charset,
             postscript_name,
+            signs: select_standard_font(dict, &font_descriptor)
+                .map(|(font, _)| font)
+                .filter(StandardFont::has_signs),
             font_flags,
             fallback,
             to_unicode_is_cid_indexed,
@@ -443,6 +449,12 @@ impl Type0Font {
         } else {
             Vec2::new(-self.horizontal_width(cid) as f64 / 2.0, -self.dw2.0 as f64)
         }
+    }
+
+    /// Kition PDF patch: see [`crate::font::Glyph::sign`]. What a glyph of a composite font is, only
+    /// its `ToUnicode` map says.
+    pub(crate) fn sign(&self, code: u32) -> Option<(StandardFont, &str)> {
+        private_sign(self.signs?, &self.char_code_to_unicode(code)?)
     }
 
     pub(crate) fn char_code_to_unicode(&self, code: u32) -> Option<BfString> {

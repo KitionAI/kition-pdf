@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Text of a Symbol or ZapfDingbats font held in the file is read as the signs it shows, also where the file names them by private characters, as many office programs do. A bullet or an alpha was read as a letter or as nothing readable, and was not found or copied.
 - Flattening comments leaves one nothing can be drawn of, such as a sound or another program's stamp without its picture, and says on which pages. It was removed with its text.
 - An agent's comments carry the agent's own identity beside the name it shows, so it can change its own words and no one else's of the same name. A step the editor runs for you is an agent's too: it no longer changes what you wrote yourself.
 - An agent that deletes a comment thread is refused when somebody has replied in it, or resolved it, since the agent read it. The new reply was deleted unread with the thread.
