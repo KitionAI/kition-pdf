@@ -1,0 +1,21 @@
+format: 1
+id: regressions/issue-delete-takes-new-reply
+feature: pdf.comments
+intent: >-
+  An agent that read a comment thread and deletes it after a colleague replied took the colleague's
+  reply along, unread. The deletion now rests on the replies the agent saw and on whether the thread
+  was resolved, and is refused as changed; a reply in another thread is no reason to refuse.
+layer: gate
+dimension: [data-safety, ai]
+source:
+  kind: synthetic
+  from: >-
+    kition-sdk docs/standards/commands.md (the shared comment commands)
+  license: owned
+input: []
+steps:
+  - cargo-test: { package: kition-pdf, test: premises, filter: a_stale_deletion_does_not_take_a_colleagues_new_reply }
+  - cargo-test: { package: kition-pdf-kit, test: declarations_independent }
+expected:
+  - { actual: "out:steps", compare: exit, value: 0 }
+since: "2026-12-26"

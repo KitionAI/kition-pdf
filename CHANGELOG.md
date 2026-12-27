@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- An agent that deletes a comment thread is refused when somebody has replied in it, or resolved it, since the agent read it. The new reply was deleted unread with the thread.
 - A change a host makes through the tools is in nobody's undo history: the person's Undo takes back their own last step and leaves the host's change, and their Redo stays. The host's change was undone in its place.
 - A PDF whose edits were all taken back has nothing unsaved, also when a person and an agent took theirs back in another order than they made them, and it is saved as the file it was, byte for byte. While nobody has said whether the last save reached the file, the document stays unsaved.
 - A PDF protected with an open password opens again: the editor asks for the password, once more after a wrong one, and tells a wrong password from a damaged file. The document stays under its password over edits, saves and a file read again, until the protection is removed. A file whose password only restricts printing, copying or changes opens without asking.

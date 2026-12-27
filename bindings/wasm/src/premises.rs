@@ -950,12 +950,17 @@ impl Holds<'_> {
     /// which holds `fields` while the thread must still be there. `geometry`: the write converts
     /// page coordinates (a move, a new rectangle).
     fn comment(&mut self, params: &Value, fields: &[&str], geometry: bool) {
-        let Some(id) = thread_named(params) else { return };
-        let target = comment_named(params).filter(|comment| *comment != id);
         // The thread itself (`thread:…`, the object the call names): it must still be there, and
         // a write that reads its review state holds whether it is resolved. Its anchor and its
         // list of comments are its annotations' (held below), not what the write reads.
         let thread: &[&str] = if fields.contains(&"reviewState") { &["resolved"] } else { &[] };
+        self.comment_of(params, thread, fields, geometry);
+    }
+
+    /// [`Self::comment`] with the fields of the `thread` the write rests on.
+    fn comment_of(&mut self, params: &Value, thread: &[&str], fields: &[&str], geometry: bool) {
+        let Some(id) = thread_named(params) else { return };
+        let target = comment_named(params).filter(|comment| *comment != id);
         self.premise(projection::thread_tool_id(id), thread, &[]);
         match target {
             Some(comment) => {
@@ -1346,7 +1351,9 @@ pub fn under(command: &str, params: &Value, objects: &Projection) -> Under {
         "comment.setReviewState" | "comment.resolve" => h.comment(params, &["reviewState", "frame", "color"], false),
         "comment.mark" => h.comment(params, &["marked", "frame"], false),
         "comment.lock" => h.comment(params, &["locked"], false),
-        "comment.delete" => h.comment(params, &[], false),
+        // The replies under the comment go with it: none may have come since, nor may the thread have
+        // been resolved (the rule of the shared comment commands, `kition_kit::comments::premise`).
+        "comment.delete" => h.comment_of(params, &["resolved", "comments"], &[], false),
         // ---- Form fields, by their fully qualified names.
         // `form.fill` converts the value by the field's type; the engine checks it against the
         // flags (read-only), maximum length, choices, check boxes' on states, and performs the

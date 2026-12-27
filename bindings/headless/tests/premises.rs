@@ -61,6 +61,24 @@ async fn comments_by_id_follow_the_comment() {
     f.shutdown().await;
 }
 
+/// A deleted comment takes the replies under it along, so its deletion rests on which are there: a colleague's new reply
+/// is not deleted unread.
+// regressions/issue-delete-takes-new-reply
+#[tokio::test(flavor = "multi_thread")]
+async fn a_stale_deletion_does_not_take_a_colleagues_new_reply() {
+    let f = Fixture::new(3);
+    let (two, three) = (comment_id(&f, 2), comment_id(&f, 3));
+    let delete = |id: &Value| step("comment.delete", json!({ "ids": [id] }));
+    let their_reply = |id: &Value| [("comment.reply", json!({ "id": id, "body": "theirs" }))];
+    case(&f, &their_reply(&two), delete(&two), CHANGED).await;
+    let kept = read_on_disk(&f.file(), "comment.list", json!({ "page": 2 }));
+    assert_eq!(kept["threads"][0]["comments"][1]["body"], "theirs", "{kept}");
+    // Read again, the thread goes, and a reply to another is no reason to refuse that.
+    case(&f, &their_reply(&three), delete(&two), Want::Applies).await;
+    assert_eq!(read_on_disk(&f.file(), "comment.list", json!({ "page": 2 }))["threads"], json!([]));
+    f.shutdown().await;
+}
+
 /// A fill rests on the value of the fields it fills.
 #[tokio::test(flavor = "multi_thread")]
 async fn form_fills_hold_the_values_they_set() {
