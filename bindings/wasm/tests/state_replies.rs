@@ -45,8 +45,9 @@ fn said(doc: &mut PdfDocument) -> Vec<(String, Option<String>)> {
 fn a_state_is_set_by_the_callers_own_name() {
     let plain = Origin::agent("person:local");
     let named = Origin::agent("person:local").with_label("claude-code-x3k9");
+    let person = Origin::person("person:local");
     for (command, state) in STATES {
-        for (origin, given, name) in [(&plain, None, None), (&named, None, Some("claude-code-x3k9")), (&plain, Some("Bob"), Some("Bob"))] {
+        for (origin, given, name) in [(&plain, None, None), (&named, None, Some("claude-code-x3k9")), (&person, Some("Bob"), Some("Bob"))] {
             let (mut doc, thread) = noted();
             set(&mut doc, command, &thread, given, origin);
             let text = name.map_or_else(|| state.to_owned(), |name| format!("{state} set by {name}"));
