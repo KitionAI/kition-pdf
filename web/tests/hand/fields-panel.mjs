@@ -6,7 +6,7 @@
 // do, takes pages as 3 and 2-4 and starts on the current page; a value it cannot use is refused at
 // its field, and a command that fails keeps the dialog and what was typed, the error under the
 // field it names. In Chinese the Comments tab and the dialog's fields are Chinese; a click on that
-// tab chooses it while its commands are still on their way, and they come into it by themselves.
+// tab chooses it with its commands in it, whatever the engine is asked for later and has not answered.
 // Real pointer and keys; a drop-down's option is picked with selectOption (a native list's popup is
 // the browser's own). Prints PASS or FAIL per step.
 import { COUNTRIES, PAGES, SIZES, handPdf } from './fixture.mjs'
@@ -23,12 +23,12 @@ const heading = async (n) => /Page (\d+) heading/.exec(JSON.stringify(await ask(
 const dialog = () => kit.getByTestId('pdf-params-dialog')
 
 /**
- * Runs in the editor's frame before it loads. The pages and their number come with the answer to
- * the open; the list of commands is asked for after it, and the engine answers one request at a
- * time (after waiting for fonts, if any are on their way): on a busy machine a tab can be chosen
- * well before its commands are known. Here the list always comes late, when the test calls
- * `letCommandsCome()`. `tabEvents` keeps what the pointer and the focus did and how the tabs
- * changed, each with its time, for a step that fails.
+ * Runs in the editor's frame before it loads. The list of commands comes with the answer to the
+ * open, as the pages do, so a tab has its commands from the first picture. The engine answers one
+ * request at a time (after waiting for fonts, if any are on their way), and a list asked for after
+ * the open may come late on a busy machine: here it always does, when the test calls
+ * `letCommandsCome()`, and no tab may wait for it. `tabEvents` keeps what the pointer and the
+ * focus did and how the tabs changed, each with its time, for a step that fails.
  */
 function holdCommands() {
   const events = []
@@ -48,15 +48,26 @@ function holdCommands() {
     }
   }).observe(document, { subtree: true, childList: true, attributes: true, attributeFilter: ['aria-selected', 'hidden'] })
   const held = []
+  let asked = 0
+  let answered = 0
   let holding = true
   const OriginalWorker = window.Worker
   window.Worker = class extends OriginalWorker {
     postMessage(message, ...rest) {
-      if (holding && message?.request?.method === 'commands') held.push(() => super.postMessage(message, ...rest))
-      else super.postMessage(message, ...rest)
+      if (!holding || message?.request?.method !== 'commands') return super.postMessage(message, ...rest)
+      asked += 1
+      const heard = ({ data }) => {
+        if (data?.id !== message.id) return
+        this.removeEventListener('message', heard)
+        if (data.ok) answered += 1
+      }
+      this.addEventListener('message', heard)
+      held.push(() => super.postMessage(message, ...rest))
     }
   }
   window.heldCommands = () => held.length
+  /** Whether every list held back was let go and has come. */
+  window.commandsCame = () => held.length === 0 && asked > 0 && answered === asked
   window.letCommandsCome = () => {
     holding = false
     note('the commands come')
@@ -167,20 +178,24 @@ try {
     const kitZh = zh.frameLocator('#kit')
     await kitZh.getByTestId('pdf-status').waitFor({ timeout: 30_000 })
     const inFrame = (read) => zh.frames().find((frame) => frame !== zh.mainFrame()).evaluate(read)
-    const commandButtons = () => inFrame(() => document.querySelectorAll('[data-testid^="pdf-cmd-comment"]').length)
+    const commandButtons = () => inFrame(() => [...document.querySelectorAll('[data-testid^="pdf-cmd-comment"]')].map((button) => button.getAttribute('data-testid')))
     const tabEvents = async () => (await inFrame(() => window.tabEvents)).slice(-40).join('; ')
     const chosen = kitZh.getByTestId('ribbon-tab-comment')
     const asked = await until(async () => (await inFrame(() => window.heldCommands())) > 0)
     const first = await kitZh.getByTestId('ribbon-tab-home').getAttribute('aria-selected')
-    await step('(setup) the Home tab is chosen, and the commands are asked for and not known', asked && first === 'true', `asked ${asked}, Home aria-selected ${first}`, zh)
+    await step('(setup) the Home tab is chosen, and a list of commands asked for after the open is not answered', asked && first === 'true', `asked ${asked}, Home aria-selected ${first}`, zh)
     await chosen.click()
     await zh.waitForTimeout(500)
     const selected = await chosen.getAttribute('aria-selected')
     const early = await commandButtons()
-    await step('a click chooses the Comments tab before the commands are known', selected === 'true' && early === 0, selected === 'true' && early === 0 ? '' : `aria-selected ${selected}, ${early} commands; ${await tabEvents()}`, zh)
+    await step('a click chooses the Comments tab, and its commands are in it without that list', selected === 'true' && early.length > 0, selected === 'true' && early.length > 0 ? '' : `aria-selected ${selected}, ${early.length} commands; ${await tabEvents()}`, zh)
     await inFrame(() => window.letCommandsCome())
-    const filled = await until(async () => (await commandButtons()) > 0)
-    await step('the commands come into the chosen tab by themselves', filled, filled ? '' : await tabEvents(), zh)
+    const came = await until(async () => inFrame(() => window.commandsCame()))
+    // What the editor makes of the list is drawn a moment after it came.
+    await zh.waitForTimeout(500)
+    const after = await commandButtons()
+    const stay = came && (await chosen.getAttribute('aria-selected')) === 'true' && after.join() === early.join()
+    await step('the commands stay in the chosen tab when that list has come', stay, stay ? '' : `came ${came}; ${early.join()}, then ${after.join()}; ${await tabEvents()}`, zh)
     const english = ['List comments', 'New Comment', 'Resolve a comment', "Set a comment's review state", 'Mark a comment with a checkmark', 'Lock a comment', 'Reply to a comment', 'Edit a comment', 'Delete a comment', 'Preview image signature layers']
     const shown = await inFrame(() => [...document.querySelectorAll('[data-testid^="pdf-cmd-comment"]')].map((button) => `${button.getAttribute('aria-label') ?? ''} ${button.getAttribute('title') ?? ''} ${button.textContent ?? ''}`))
     await step('the Comments tab\'s commands are Chinese', shown.length > 0 && !shown.some((text) => english.some((title) => text.includes(title))), JSON.stringify(shown.slice(0, 12)), zh)

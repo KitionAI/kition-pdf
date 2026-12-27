@@ -3,12 +3,12 @@ id: regressions/issue-hand-tab-before-commands
 feature: pdf.editor.params-and-fields
 intent: >-
   Once in many runs the Comments tab, clicked as soon as the pages showed, had no commands half a
-  second later. The number of pages comes with the answer to the open; the commands are asked for
-  after it, and the engine answers one request at a time, so on a busy machine a tab can be chosen
-  before its commands are known.
-  web/tests/hand/fields-panel.mjs now holds the list back every time: the click chooses the tab at
-  once, and the commands come into it by themselves when the list does. A step that fails keeps a
-  picture of the page it looked at and what the pointer and the tabs did.
+  second later: they were asked for after the open, and the engine answers one request at a time, so
+  on a busy machine a tab could be chosen before its commands were known. The list now comes with
+  the opened document.
+  web/tests/hand/fields-panel.mjs holds back every list asked for after the open: the click chooses
+  the tab with its commands in it all the same, and they stay when that list comes. A step that
+  fails keeps a picture of the page it looked at and what the pointer and the tabs did.
 layer: gate
 dimension: function
 source:
