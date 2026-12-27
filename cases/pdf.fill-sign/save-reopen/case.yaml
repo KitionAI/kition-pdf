@@ -1,0 +1,18 @@
+format: 1
+id: pdf.fill-sign/save-reopen
+feature: pdf.fill-sign
+intent: >-
+  Fill and Sign text, dates, marks, a typed signature and initials survive saving and reopening, with
+  each date in the format it was written in.
+layer: unit
+source:
+  kind: synthetic
+  from: bindings/wasm/tests/round_trip.rs (fill_and_sign_marks_survive_save_and_reopen)
+  license: Apache-2.0
+input: []
+steps:
+  - cargo-test: { package: kition-pdf-kit, test: round_trip, filter: fill_and_sign_marks_survive_save_and_reopen }
+expected:
+  - actual: out:exit
+    compare: exit
+since: "2026-12-18"

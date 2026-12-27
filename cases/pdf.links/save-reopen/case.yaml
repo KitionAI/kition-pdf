@@ -1,0 +1,19 @@
+format: 1
+id: pdf.links/save-reopen
+feature: pdf.links
+intent: >-
+  Edited and deleted links, links made from the web addresses in the text, and removing every link
+  survive saving and reopening.
+layer: unit
+source:
+  kind: synthetic
+  from: bindings/wasm/tests/round_trip.rs (edited_and_detected_links_survive_save_and_reopen, removed_links_survive_save_and_reopen)
+  license: Apache-2.0
+input: []
+steps:
+  - cargo-test: { package: kition-pdf-kit, test: round_trip, filter: edited_and_detected_links_survive_save_and_reopen }
+  - cargo-test: { package: kition-pdf-kit, test: round_trip, filter: removed_links_survive_save_and_reopen }
+expected:
+  - actual: out:exit
+    compare: exit
+since: "2026-12-18"

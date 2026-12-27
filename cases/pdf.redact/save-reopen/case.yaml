@@ -1,0 +1,18 @@
+format: 1
+id: pdf.redact/save-reopen
+feature: pdf.redact
+intent: >-
+  Cleared redaction marks stay cleared after saving and reopening: no mark comes back and the marked
+  text is still there.
+layer: unit
+source:
+  kind: synthetic
+  from: bindings/wasm/tests/round_trip.rs (cleared_redaction_marks_survive_save_and_reopen)
+  license: Apache-2.0
+input: []
+steps:
+  - cargo-test: { package: kition-pdf-kit, test: round_trip, filter: cleared_redaction_marks_survive_save_and_reopen }
+expected:
+  - actual: out:exit
+    compare: exit
+since: "2026-12-18"

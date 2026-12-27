@@ -1,0 +1,19 @@
+format: 1
+id: pdf.measure/save-reopen
+feature: pdf.measure
+intent: >-
+  Distance, perimeter and area measurements and the measurement scale they use survive saving and
+  reopening: the measurements list the same values, labels and scale, and the scale, a live reading
+  and a snap read the same afterwards.
+layer: unit
+source:
+  kind: synthetic
+  from: bindings/wasm/tests/round_trip.rs (measurements_and_scale_survive_save_and_reopen)
+  license: Apache-2.0
+input: []
+steps:
+  - cargo-test: { package: kition-pdf-kit, test: round_trip, filter: measurements_and_scale_survive_save_and_reopen }
+expected:
+  - actual: out:exit
+    compare: exit
+since: "2026-12-18"

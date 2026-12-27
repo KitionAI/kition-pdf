@@ -1,0 +1,19 @@
+format: 1
+id: pdf.forms/save-reopen
+feature: pdf.forms
+intent: >-
+  Field properties, values reset to their defaults, deleted fields, field actions, the tab order and
+  detected fields survive saving and reopening.
+layer: unit
+source:
+  kind: synthetic
+  from: bindings/wasm/tests/round_trip.rs (form_properties_actions_and_tab_order_survive_save_and_reopen, detected_form_fields_survive_save_and_reopen)
+  license: Apache-2.0
+input: []
+steps:
+  - cargo-test: { package: kition-pdf-kit, test: round_trip, filter: form_properties_actions_and_tab_order_survive_save_and_reopen }
+  - cargo-test: { package: kition-pdf-kit, test: round_trip, filter: detected_form_fields_survive_save_and_reopen }
+expected:
+  - actual: out:exit
+    compare: exit
+since: "2026-12-18"

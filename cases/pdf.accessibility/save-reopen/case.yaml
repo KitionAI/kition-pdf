@@ -1,0 +1,18 @@
+format: 1
+id: pdf.accessibility/save-reopen
+feature: pdf.accessibility
+intent: >-
+  The fixes for the primary language, the title and the tab order survive saving and reopening: the
+  accessibility check, the figures, the title and the document language read the same afterwards.
+layer: unit
+source:
+  kind: synthetic
+  from: bindings/wasm/tests/round_trip.rs (accessibility_fixes_survive_save_and_reopen)
+  license: Apache-2.0
+input: []
+steps:
+  - cargo-test: { package: kition-pdf-kit, test: round_trip, filter: accessibility_fixes_survive_save_and_reopen }
+expected:
+  - actual: out:exit
+    compare: exit
+since: "2026-12-18"

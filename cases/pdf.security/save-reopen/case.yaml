@@ -1,0 +1,21 @@
+format: 1
+id: pdf.security/save-reopen
+feature: pdf.security
+intent: >-
+  Password security survives saving and reopening: the reopened file keeps every restriction set with
+  file.protect and refuses to change security without the permissions password, and its signature
+  field lists the same. Security removed with file.unprotect stays removed: the saved file is not
+  encrypted.
+layer: unit
+source:
+  kind: synthetic
+  from: bindings/wasm/tests/round_trip.rs (permissions_and_signature_fields_survive_save_and_reopen, security_removals_survive_save_and_reopen)
+  license: Apache-2.0
+input: []
+steps:
+  - cargo-test: { package: kition-pdf-kit, test: round_trip, filter: permissions_and_signature_fields_survive_save_and_reopen }
+  - cargo-test: { package: kition-pdf-kit, test: round_trip, filter: security_removals_survive_save_and_reopen }
+expected:
+  - actual: out:exit
+    compare: exit
+since: "2026-12-18"
