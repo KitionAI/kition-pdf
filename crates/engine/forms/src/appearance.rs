@@ -12,7 +12,7 @@
 //! of `kition-pdf-fonts` (Helvetica, or one em per full-width character in composite fonts).
 //! Characters a WinAnsi font can't draw (Chinese in a Helvetica field) come from the document
 //! faces as Type 3 glyphs of their outlines, as page text does; only a character no face has is
-//! drawn as `?`.
+//! drawn as `?`, and the appearance records it (`kition_pdf_fonts::undrawn`).
 //!
 //! `/MK /R` (0, 90, 180, 270, counterclockwise) lays the content out in the upright box and sets
 //! the appearance `/Matrix` so that box lands on the widget rectangle. Any other value is 0, and
@@ -187,6 +187,13 @@ impl DaText {
 
     pub(crate) fn width(&self, s: &str, size: f64) -> f64 {
         self.enc.width(s, size)
+    }
+
+    /// Record on an appearance's stream dictionary what of `s` [`Self::encode`] writes as `?`.
+    pub(crate) fn mark_undrawn(&self, s: &str, stream: &mut Dict) {
+        if self.enc == FontText::WinAnsi {
+            Outlined::default().mark_undrawn(&[s], stream);
+        }
     }
 }
 
@@ -434,6 +441,9 @@ pub fn field_appearance(doc: &mut Document, f: &Field, w: &Widget, values: &[Str
     d.set(b"Subtype".to_vec(), Object::name("Form"));
     set_form_box(&mut d, place);
     d.set(b"Resources".to_vec(), Object::Dict(res));
+    if enc == FontText::WinAnsi {
+        outlined.mark_undrawn(&shown, &mut d);
+    }
     Stream::flate(d, &content)
 }
 

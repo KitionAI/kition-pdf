@@ -27,7 +27,7 @@ pub use kition_fonts::{
     document_japanese_font, document_japanese_font_for_style, document_japanese_fonts_for_style, ui_arabic_fonts, ui_chinese_fonts, ui_cjk_fonts,
     ui_japanese_fonts, ui_telugu_fonts,
 };
-pub use outlined::{HostFont, Outlined, needs_shaping};
+pub use outlined::{HostFont, Outlined, name_characters, needs_shaping, undrawn};
 pub use package::fonts_from_package;
 pub use pdf::standard_width;
 pub use program::{ProgramGlyph, Segment, StandIn, bounds, type1c};

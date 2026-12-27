@@ -748,13 +748,16 @@ fn draw(d: &Dict, doc: Option<&mut Document>) -> Option<Stream> {
                 outlined.write(doc, &mut fonts);
             }
             res.set(b"Font".to_vec(), Object::Dict(fonts));
-            return Some(form(full, &out, res));
+            let mut stream = form(full, &out, res);
+            outlined.mark_undrawn(&[text.as_str()], &mut stream.dict);
+            return Some(stream);
         }
         _ => return None,
     }
     // Kition PDF measurement captions are kept separate from the comment's free-form text.
     // A restyle regenerates the path and its value together.
     let mut out = c.into_bytes();
+    let mut caption = String::new();
     if let Some(value) = d.get(b"PCMeasureValue").and_then(Object::as_string) {
         let label = d.get(b"PCMeasureLabel").and_then(Object::as_string).map(PdfString::to_text).unwrap_or_default();
         let value = crate::measure_caption(&label, &value.to_text());
@@ -776,6 +779,7 @@ fn draw(d: &Dict, doc: Option<&mut Document>) -> Option<Stream> {
                 outlined.show(&mut out, (x, y), &value, size, &HostFont { name: "Helv", encode: &win_ansi, measure: &text_width });
                 out.extend_from_slice(b"ET\n");
             }
+            caption = value;
             let mut font = Dict::new();
             font.set(b"Type".to_vec(), Object::name("Font"));
             font.set(b"Subtype".to_vec(), Object::name("Type1"));
@@ -789,7 +793,9 @@ fn draw(d: &Dict, doc: Option<&mut Document>) -> Option<Stream> {
             res.set(b"Font".to_vec(), Object::Dict(fonts));
         }
     }
-    Some(form(rect, &out, res))
+    let mut stream = form(rect, &out, res);
+    Outlined::default().mark_undrawn(&[caption.as_str()], &mut stream.dict);
+    Some(stream)
 }
 
 /// A rubber stamp: a rounded frame (a pointed tag for sign-here stamps) with the label in bold
@@ -921,7 +927,9 @@ fn stamp(kind: crate::StampKind, rect: [f64; 4], col: Rgb, by: Option<&str>, opa
         outlined.write(doc, &mut fonts);
     }
     res.set(b"Font".to_vec(), Object::Dict(fonts));
-    form(rect, &out, res)
+    let mut stream = form(rect, &out, res);
+    Outlined::default().mark_undrawn(&[by.unwrap_or_default()], &mut stream.dict);
+    stream
 }
 
 /// An ellipse inscribed in a rectangle, as four Bézier arcs.

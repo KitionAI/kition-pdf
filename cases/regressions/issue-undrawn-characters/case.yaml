@@ -1,0 +1,22 @@
+format: 1
+id: regressions/issue-undrawn-characters
+feature: pdf.forms.fill
+intent: >-
+  Text no font here can draw (Chinese in a Helvetica field of a headless process) showed as "??"
+  while every tool answered success, and flattening then left only the "??" on the page: the value
+  was gone. Now form.fill, comment.add, fillSign.add, form.addField and redaction.mark answer a
+  warning naming the characters, and flattening refuses, leaving the field and its value as they
+  were; a value that can be drawn again flattens.
+layer: unit
+tags: [cjk, data-safety]
+source:
+  kind: issue
+  from: a form filled with a Chinese name through the headless tools and flattened
+  license: owned
+input: []
+steps:
+  - cargo-test: { package: kition-pdf-automation, test: undrawn_characters }
+expected:
+  - actual: out:exit
+    compare: exit
+since: "2026-12-25"
