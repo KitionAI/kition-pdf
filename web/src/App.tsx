@@ -72,6 +72,7 @@ import { PdfCollaboration } from './Collaboration'
 import { holdItem, holdPages, usePdfCollaboration } from './liveLeases'
 import { withRewriteLease } from './rewriteLease'
 import { newlyDropped } from './droppedEdits'
+import { newlyUndrawn, readUndrawn } from './undrawn'
 import { focusPages, keyboardLost, pagesRegion, returnKeyboardLater } from './focus'
 import { isTextControl } from './textSelection'
 import { KEY_LINE, MAX_ZOOM, MIN_ZOOM, WHEEL_NOTCH_ZOOM, ZOOM_LADDER, clampZoom, formatZoom, ladderStep, screenStep, scrollView, wheelNotches, zoomAround } from './view'
@@ -393,6 +394,21 @@ export function App({ host, phrase }: { host: HostConnection; phrase: Phrases })
       dropped.current = { doc, count: now }
       const lost = newlyDropped(seen, now)
       if (lost > 0) toast('warning', t('droppedEdits', { count: String(lost) }))
+    }).catch(() => undefined)
+    return () => { live = false }
+  }, [doc, session.change.revision, t])
+  // Characters an edit drew as "?" because no font here has them (`undrawn.ts`): the person is told.
+  const undrawn = useRef<{ doc: unknown; edits: number }>({ doc: null, edits: 0 })
+  useEffect(() => {
+    if (!doc) return
+    let live = true
+    doc.invoke<string>('undrawn').then((answer) => {
+      if (!live) return
+      const now = readUndrawn(answer)
+      const seen = undrawn.current.doc === doc ? undrawn.current.edits : 0
+      undrawn.current = { doc, edits: now.edits }
+      const characters = newlyUndrawn(seen, now)
+      if (characters) toast('warning', t('undrawnCharacters', { characters }))
     }).catch(() => undefined)
     return () => { live = false }
   }, [doc, session.change.revision, t])

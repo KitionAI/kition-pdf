@@ -48,8 +48,10 @@
 - `comment.mark`, `comment.resolve` and `comment.setReviewState` write the caller's name, and without one the state alone. They wrote `set by unknown`.
 - `pdfa.verify` and `pdfa.convert` name the fonts not embedded that a page or an appearance has in its own resources, such as Helvetica of added text; such a file was called compliant.
 - A page keeps its label (i, ii, A-1 …) when pages are moved, deleted, inserted, duplicated, extracted or combined, and a page of another file brings its own. The labels stayed where they were, so without one page of the front matter the first page of the body became `iii`. A new blank page has none, a file that counts from 1 goes on counting, and `page.number` renumbers.
-- Text that no font here can draw (Chinese in a headless process, say) no longer goes to `?` in silence: `form.fill`, `form.addField`, `comment.add`, `fillSign.add`, `redaction.mark` and every other edit that draws it answer a warning that names the characters.
-- Flattening refuses while a field, text box or stamp it would merge into the page shows `?` for some of its text, and changes nothing. It kept only the `?`: the value was gone.
+- Text that no font here can draw (Chinese in a headless process, say) no longer goes to `?` in silence: `form.fill`, `form.setProps`, `form.addField`, `comment.add`, `fillSign.add`, `measure.distance` and every other edit that draws it answer a warning that names the characters, and the editor shows them in a notice.
+- Flattening refuses while a field, text box, stamp or measurement it would merge into the page shows `?` for a character of its text, whichever program drew it, and changes nothing; so does removing the form with the hidden information. It kept only the `?`: the value was gone. Where a font for it came since, the text is drawn again and flattened.
+- A button's caption is drawn from the kit's document fonts, as a field's value is. Chinese in it showed as `?`.
+- A field of one line shows the line breaks of its value as spaces. It showed `?`.
 
 ## 0.2.8
 

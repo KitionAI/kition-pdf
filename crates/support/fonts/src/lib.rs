@@ -19,6 +19,7 @@ mod program;
 mod script;
 mod signs;
 mod type3;
+pub mod undrawn;
 pub use arabic::{ShapedCluster, arabic_glyph, arabic_has, shape_arabic};
 pub use document::{DocumentFace, add_document_font, breaks_around, document_font, document_fonts, face_for, is_japanese, lent_fonts, metric_face};
 pub(crate) use kition_fonts::kition_faces;
@@ -27,7 +28,7 @@ pub use kition_fonts::{
     document_japanese_font, document_japanese_font_for_style, document_japanese_fonts_for_style, ui_arabic_fonts, ui_chinese_fonts, ui_cjk_fonts,
     ui_japanese_fonts, ui_telugu_fonts,
 };
-pub use outlined::{HostFont, Outlined, name_characters, needs_shaping, undrawn};
+pub use outlined::{HostFont, Outlined, needs_shaping};
 pub use package::fonts_from_package;
 pub use pdf::standard_width;
 pub use program::{ProgramGlyph, Segment, StandIn, bounds, type1c};
@@ -171,6 +172,11 @@ impl UnicodeCMap {
         })
     }
 
+    /// Whether [`Self::encode`] keeps `c` rather than writing `?`.
+    pub fn has(self, c: char) -> bool {
+        self != Self::Ucs2 || u16::try_from(u32::from(c)).is_ok()
+    }
+
     /// Encode `s`; tabs become spaces, and characters UCS-2 can't hold become `?`.
     pub fn encode(self, s: &str) -> Vec<u8> {
         let mut out = Vec::with_capacity(s.len().saturating_mul(2));
@@ -193,6 +199,18 @@ impl UnicodeCMap {
             }
         }
         out
+    }
+
+    /// The text of `codes`, as [`Self::encode`] writes it.
+    pub fn decode(self, codes: &[u8]) -> String {
+        match self {
+            Self::Ucs2 | Self::Utf16 => {
+                let units: Vec<u16> = codes.as_chunks().0.iter().map(|unit| u16::from_be_bytes(*unit)).collect();
+                String::from_utf16_lossy(&units)
+            }
+            Self::Utf8 => String::from_utf8_lossy(codes).into_owned(),
+            Self::Utf32 => codes.as_chunks().0.iter().filter_map(|c| char::from_u32(u32::from_be_bytes(*c))).collect(),
+        }
     }
 }
 
@@ -281,8 +299,13 @@ mod tests {
         assert_eq!(UnicodeCMap::Utf16.encode("令A"), [0x4e, 0xe4, 0x00, 0x41]);
         assert_eq!(UnicodeCMap::Utf16.encode("𠀋"), [0xd8, 0x40, 0xdc, 0x0b]);
         assert_eq!(UnicodeCMap::Ucs2.encode("𠀋\t"), [0x00, b'?', 0x00, b' ']);
+        assert!(!UnicodeCMap::Ucs2.has('𠀋') && UnicodeCMap::Ucs2.has('令') && UnicodeCMap::Utf16.has('𠀋'));
         assert_eq!(UnicodeCMap::Utf8.encode("令"), "令".as_bytes());
         assert_eq!(UnicodeCMap::Utf32.encode("令"), [0, 0, 0x4e, 0xe4]);
+        for cmap in [UnicodeCMap::Utf16, UnicodeCMap::Utf8, UnicodeCMap::Utf32] {
+            assert_eq!(cmap.decode(&cmap.encode("𠀋令A")), "𠀋令A", "{cmap:?}");
+        }
+        assert_eq!(UnicodeCMap::Ucs2.decode(&UnicodeCMap::Ucs2.encode("𠀋令")), "?令");
         assert_eq!(cjk_width("令和", 10.0), 20.0);
         assert_eq!(cjk_width("ｱ", 10.0), 5.0);
         assert_eq!(cjk_width("A", 10.0), helvetica_width("A", 10.0));

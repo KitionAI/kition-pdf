@@ -10,10 +10,11 @@
 //! Helvetica font with WinAnsi encoding; line breaking uses [`text_width`], an approximation of
 //! Helvetica's proportions by character class (no font program or metrics file is bundled).
 //! Characters WinAnsi can't encode (Chinese, say) are drawn by [`build_in`] from the document
-//! faces as Type 3 glyphs of their outlines, as form fields and added page text draw them.
+//! faces as Type 3 glyphs of their outlines, as form fields and added page text draw them. What no
+//! face has either is drawn as `?`, and noted ([`undrawn`]).
 
 use kition_pdf_cos::{Dict, Document, Object, PdfString, Stream};
-use kition_pdf_fonts::{HostFont, Outlined, cjk_width, literal, win_ansi, wrap_with};
+use kition_pdf_fonts::{HostFont, Outlined, cjk_width, literal, undrawn, win_ansi, wrap_with};
 pub use kition_pdf_fonts::{helvetica_width as text_width, wrap};
 
 use crate::{NOTE_SIZE, Rgb, n};
@@ -721,6 +722,9 @@ fn draw(d: &Dict, doc: Option<&mut Document>) -> Option<Stream> {
                 if y < rect[1] - size {
                     break;
                 }
+                if doc.is_some() {
+                    undrawn::note(outlined.missing(&line));
+                }
                 let lw = measure(&line, size);
                 let x = match q {
                     1 => rect[0] + pad + (width - lw) / 2.0,
@@ -748,54 +752,72 @@ fn draw(d: &Dict, doc: Option<&mut Document>) -> Option<Stream> {
                 outlined.write(doc, &mut fonts);
             }
             res.set(b"Font".to_vec(), Object::Dict(fonts));
-            let mut stream = form(full, &out, res);
-            outlined.mark_undrawn(&[text.as_str()], &mut stream.dict);
-            return Some(stream);
+            return Some(form(full, &out, res));
         }
         _ => return None,
     }
     // Kition PDF measurement captions are kept separate from the comment's free-form text.
     // A restyle regenerates the path and its value together.
     let mut out = c.into_bytes();
-    let mut caption = String::new();
-    if let Some(value) = d.get(b"PCMeasureValue").and_then(Object::as_string) {
-        let label = d.get(b"PCMeasureLabel").and_then(Object::as_string).map(PdfString::to_text).unwrap_or_default();
-        let value = crate::measure_caption(&label, &value.to_text());
-        if value.chars().count() <= 256 && matches!(subtype.as_slice(), b"Line" | b"PolyLine" | b"Polygon") {
-            let size = 10.0;
-            // As in a text box: what Helvetica can't draw (a Chinese label) comes from the document
-            // faces when there is a document to add their fonts to.
-            let outlined = if doc.is_some() { Outlined::plan(&[value.as_str()], "Helv") } else { Outlined::default() };
-            let x = (rect[0] + rect[2] - outlined.width(&value, size, text_width)) * 0.5;
-            let y = rect[3] - 12.0;
-            let col = stroke.unwrap_or([0.0, 0.47, 0.84]);
-            if outlined.is_empty() {
-                out.extend(format!("{}BT /Helv {} Tf {} {} Td ", rg(col), n(size), n(x), n(y)).bytes());
-                // WinAnsi bytes (e.g. 0xB2 for "²") go into the stream as-is, not through UTF-8.
-                out.extend(literal(&win_ansi(&value)));
-                out.extend_from_slice(b" Tj ET\n");
-            } else {
-                out.extend(format!("{}BT\n", rg(col)).bytes());
-                outlined.show(&mut out, (x, y), &value, size, &HostFont { name: "Helv", encode: &win_ansi, measure: &text_width });
-                out.extend_from_slice(b"ET\n");
-            }
-            caption = value;
-            let mut font = Dict::new();
-            font.set(b"Type".to_vec(), Object::name("Font"));
-            font.set(b"Subtype".to_vec(), Object::name("Type1"));
-            font.set(b"BaseFont".to_vec(), Object::name("Helvetica"));
-            font.set(b"Encoding".to_vec(), Object::name("WinAnsiEncoding"));
-            let mut fonts = Dict::new();
-            fonts.set(b"Helv".to_vec(), Object::Dict(font));
-            if let Some(doc) = doc {
-                outlined.write(doc, &mut fonts);
-            }
-            res.set(b"Font".to_vec(), Object::Dict(fonts));
+    if let Some(value) = measure_text(d) {
+        let size = 10.0;
+        // As in a text box: what Helvetica can't draw (a Chinese label) comes from the document
+        // faces when there is a document to add their fonts to.
+        let outlined = if doc.is_some() { Outlined::plan(&[value.as_str()], "Helv") } else { Outlined::default() };
+        if doc.is_some() {
+            undrawn::note(outlined.missing(&value));
         }
+        let x = (rect[0] + rect[2] - outlined.width(&value, size, text_width)) * 0.5;
+        let y = rect[3] - 12.0;
+        let col = stroke.unwrap_or([0.0, 0.47, 0.84]);
+        if outlined.is_empty() {
+            out.extend(format!("{}BT /Helv {} Tf {} {} Td ", rg(col), n(size), n(x), n(y)).bytes());
+            // WinAnsi bytes (e.g. 0xB2 for "²") go into the stream as-is, not through UTF-8.
+            out.extend(literal(&win_ansi(&value)));
+            out.extend_from_slice(b" Tj ET\n");
+        } else {
+            out.extend(format!("{}BT\n", rg(col)).bytes());
+            outlined.show(&mut out, (x, y), &value, size, &HostFont { name: "Helv", encode: &win_ansi, measure: &text_width });
+            out.extend_from_slice(b"ET\n");
+        }
+        let mut font = Dict::new();
+        font.set(b"Type".to_vec(), Object::name("Font"));
+        font.set(b"Subtype".to_vec(), Object::name("Type1"));
+        font.set(b"BaseFont".to_vec(), Object::name("Helvetica"));
+        font.set(b"Encoding".to_vec(), Object::name("WinAnsiEncoding"));
+        let mut fonts = Dict::new();
+        fonts.set(b"Helv".to_vec(), Object::Dict(font));
+        if let Some(doc) = doc {
+            outlined.write(doc, &mut fonts);
+        }
+        res.set(b"Font".to_vec(), Object::Dict(fonts));
     }
-    let mut stream = form(rect, &out, res);
-    Outlined::default().mark_undrawn(&[caption.as_str()], &mut stream.dict);
-    Some(stream)
+    Some(form(rect, &out, res))
+}
+
+/// The words the annotation `d` shows on its page, in the order [`build_in`] draws them: a text box's
+/// text, a measurement's caption, the line of a stamp that says who and when. Empty for the others.
+pub fn shown_text(d: &Dict) -> String {
+    let text = |key: &[u8]| d.get(key).and_then(Object::as_string).map(PdfString::to_text).unwrap_or_default();
+    match d.name(b"Subtype") {
+        Some(b"FreeText") => text(b"Contents"),
+        Some(b"Stamp") => {
+            let by = text(b"PCByLine");
+            let label = d.name(b"Name").and_then(crate::StampKind::from_name).map(crate::StampKind::label);
+            label.filter(|_| !by.is_empty()).map(|label| format!("{label}\n{by}")).unwrap_or_default()
+        }
+        _ => measure_text(d).unwrap_or_default(),
+    }
+}
+
+/// The caption a measured line, path or area shows, unless it is too long to be drawn.
+fn measure_text(d: &Dict) -> Option<String> {
+    if !matches!(d.name(b"Subtype")?, b"Line" | b"PolyLine" | b"Polygon") {
+        return None;
+    }
+    let value = d.get(b"PCMeasureValue").and_then(Object::as_string)?.to_text();
+    let label = d.get(b"PCMeasureLabel").and_then(Object::as_string).map(PdfString::to_text).unwrap_or_default();
+    Some(crate::measure_caption(&label, &value)).filter(|caption| caption.chars().count() <= 256)
 }
 
 /// A rubber stamp: a rounded frame (a pointed tag for sign-here stamps) with the label in bold
@@ -896,6 +918,9 @@ fn stamp(kind: crate::StampKind, rect: [f64; 4], col: Rgb, by: Option<&str>, opa
     out.extend_from_slice(b" Tj\n");
     let outlined = by.filter(|_| doc.is_some()).map(|b| Outlined::plan(&[b], "Helv")).unwrap_or_default();
     if let Some(b) = by {
+        if doc.is_some() {
+            undrawn::note(outlined.missing(b));
+        }
         let mut s = by_h;
         let bw = outlined.width(b, s, text_width);
         if bw > text_area.1 - text_area.0 - 4.0 {
@@ -927,9 +952,7 @@ fn stamp(kind: crate::StampKind, rect: [f64; 4], col: Rgb, by: Option<&str>, opa
         outlined.write(doc, &mut fonts);
     }
     res.set(b"Font".to_vec(), Object::Dict(fonts));
-    let mut stream = form(rect, &out, res);
-    Outlined::default().mark_undrawn(&[by.unwrap_or_default()], &mut stream.dict);
-    stream
+    form(rect, &out, res)
 }
 
 /// An ellipse inscribed in a rectangle, as four Bézier arcs.

@@ -1292,6 +1292,15 @@ impl PdfDocument {
         Ok(if out.len() == 1 { out.remove(0) } else { Value::Array(out) })
     }
 
+    /// What the edits of this session drew as `?`, a character no font here has: how many edits did
+    /// (`edits`, which only grows) and the characters of the last (`characters`). An edit answers it in
+    /// `warnings`; the editor, whose controls run commands without reading their answers, tells the
+    /// person when the count grows (`web/src/undrawn.ts`).
+    pub fn undrawn(&self) -> Value {
+        let undrawn = self.doc().map(|doc| doc.undrawn().clone()).unwrap_or_default();
+        json!({ "edits": undrawn.edits, "characters": undrawn.characters.iter().collect::<String>() })
+    }
+
     /// Runs `command` for an agent ([`agent`]): the ids the agent names turned into what the tool
     /// reads, and the tool's answer naming every object by its id, with the ids of what the
     /// command made. Kition's tools keep the editor's own commands from agents (`kit.json`'s
@@ -1327,7 +1336,7 @@ impl PdfDocument {
         // named (the document, `pdf`, for a write over all of it).
         if mutates
             && let Some(map) = out.as_object_mut()
-            && map.is_empty()
+            && map.keys().all(|key| key == "warnings")
         {
             let changed = if named.is_empty() { vec!["pdf".to_owned()] } else { named };
             map.insert("changed".into(), json!(changed));
@@ -1535,6 +1544,12 @@ pub mod web {
         #[wasm_bindgen(js_name = kdmDropped)]
         pub fn kdm_dropped(&self) -> u32 {
             self.0.kdm_dropped()
+        }
+
+        /// What the edits drew as `?`, as JSON (`{"edits", "characters"}`: how many edits did, and the
+        /// characters of the last one; the editor tells the person when `edits` grows).
+        pub fn undrawn(&self) -> String {
+            self.0.undrawn().to_string()
         }
 
         /// A draft's changes taken in as one undo step of the person, recorded with `origin`

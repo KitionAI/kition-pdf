@@ -58,13 +58,15 @@ fn written_again<'a>(doc: &'a Document, captions: &'a [String], command: &str, f
     let group = command.split_once('.').map_or(command, |(group, _)| group);
     // What an object model batch or a flatten touches is not told by its parameters.
     let all = matches!(command, "model.batch" | "file.flatten");
+    // Taking hidden information away makes the fields page content.
+    let fields = all || matches!(group, "form" | "fillSign") || command == "file.removeHidden";
     if all || group == "content" {
         found.extend(doc.added.iter().filter_map(|item| match &item.content {
             AddedContent::Text(text) => Some(text.text.as_str()),
             AddedContent::Image(_) => None,
         }));
     }
-    if all || matches!(group, "form" | "fillSign") {
+    if fields {
         for field in doc.form.iter() {
             found.extend(field.value.iter().chain(&field.default).map(String::as_str));
             found.extend(field.options.iter().map(|(_, shown)| shown.as_str()));
@@ -78,10 +80,11 @@ fn written_again<'a>(doc: &'a Document, captions: &'a [String], command: &str, f
 }
 
 /// Whether `command` may draw the document's captions again ([`Document::captions`]): a measurement's
-/// label and a stamp's name are drawn with their comment, and what a redaction mark says once it is
-/// applied.
+/// label and a stamp's name are drawn with their comment, what a redaction mark says once it is
+/// applied, and a button's caption with its field.
 fn draws_captions(command: &str) -> bool {
-    matches!(command, "model.batch" | "file.flatten" | "redaction.apply") || command.starts_with("comment.") || command.starts_with("measure.")
+    matches!(command, "model.batch" | "file.flatten" | "file.removeHidden" | "redaction.apply")
+        || ["comment.", "form.", "measure."].iter().any(|group| command.starts_with(group))
 }
 
 /// Commands that draw pages while they run, which their answer or their file holds.

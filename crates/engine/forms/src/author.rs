@@ -6,7 +6,6 @@
 //! immediately so every viewer shows the empty field.
 
 use kition_pdf_cos::{Dict, Document, ObjRef, Object, PdfString, Stream};
-use kition_pdf_fonts::literal;
 
 use crate::{Field, FieldKind, FormError, Widget, appearance, fields, flags, page_refs};
 
@@ -696,6 +695,12 @@ pub fn draw_missing(doc: &mut Document) -> Result<(), FormError> {
     Ok(())
 }
 
+/// Draws the widget `w` of the field `f` again, from the field's value and settings and with the fonts
+/// there are now.
+pub fn redraw_widget(doc: &mut Document, f: &Field, w: &Widget) -> Result<(), FormError> {
+    redraw_widgets(doc, f, |other| other.obj == w.obj)
+}
+
 fn redraw_widgets(doc: &mut Document, f: &Field, which: impl Fn(&Widget) -> bool) -> Result<(), FormError> {
     for w in f.widgets.iter().filter(|w| which(w)) {
         // What the state of a button without an appearance is called: a check box's value names it.
@@ -774,16 +779,25 @@ fn form_stream(place: crate::appearance::Placement, content: Vec<u8>, resources:
     Stream::flate(d, &content)
 }
 
+/// The caption a push button's widget `wd` shows; `None` when its layout is icon only (`/TP 1`).
+pub(crate) fn button_caption(doc: &Document, wd: &Dict) -> Option<String> {
+    let mk = wd.get(b"MK").map(|m| doc.resolve(m))?;
+    let mk = mk.as_dict()?;
+    if mk.get(b"TP").and_then(|t| doc.resolve(t).as_int()) == Some(1) {
+        return None;
+    }
+    mk.get(b"CA").and_then(|c| doc.resolve(c).as_string().map(|s| s.to_text()))
+}
+
 /// A push button: background, border, its icon (`/MK /I`, scaled to fit and centred) and its
 /// centred caption (unless the layout is icon only, `/TP 1`) in the font, size and colour of its
-/// `/DA` (auto size: fits the height).
-fn button_appearance(doc: &Document, f: &Field, w: &Widget) -> Stream {
+/// `/DA` (auto size: fits the height), what that font can't draw from the document faces.
+fn button_appearance(doc: &mut Document, f: &Field, w: &Widget) -> Stream {
     let (mut c, place) = frame_only(doc, w);
     let (width, height) = (place.layout_w, place.layout_h);
     let wobj = doc.get(w.obj);
     let mk = wobj.as_dict().and_then(|d| d.get(b"MK")).map(|m| doc.resolve(m)).and_then(|m| m.as_dict().cloned()).unwrap_or_default();
-    let caption = mk.get(b"CA").map(|c| doc.resolve(c)).and_then(|c| c.as_string().map(|s| s.to_text())).unwrap_or_default();
-    let icon_only = mk.get(b"TP").and_then(|t| doc.resolve(t).as_int()) == Some(1);
+    let caption = wobj.as_dict().and_then(|wd| button_caption(doc, wd)).unwrap_or_default();
     let mut content = std::mem::take(&mut c).into_bytes();
     let mut xobjects = Dict::new();
     if let Some(icon) = mk.get(b"I").and_then(Object::as_ref)
@@ -802,28 +816,23 @@ fn button_appearance(doc: &Document, f: &Field, w: &Widget) -> Stream {
         }
     }
     let text = appearance::DaText::of(doc, f, wobj.as_dict().unwrap_or(&Dict::new()));
-    if !icon_only && !caption.is_empty() {
+    let outlined = text.plan(&caption);
+    if !caption.is_empty() {
         let size = if text.size > 0.0 { text.size } else { ((height - 4.0) * 0.6).clamp(4.0, 14.0) };
-        let tw = text.width(&caption, size);
-        content.extend(
-            format!("BT /{} {size:.2} Tf {} 1 0 0 1 {:.3} {:.3} Tm ", text.font_name, text.color, (width - tw) / 2.0, (height - size * 0.7) / 2.0)
-                .bytes(),
-        );
-        content.extend(literal(&text.encode(&caption)));
-        content.extend_from_slice(b" Tj ET\n");
+        let tw = text.width(&caption, size, &outlined);
+        content.extend(format!("BT /{} {size:.2} Tf {} ", text.font_name, text.color).bytes());
+        text.show(&mut content, ((width - tw) / 2.0, (height - size * 0.7) / 2.0), &caption, size, &outlined);
+        content.extend_from_slice(b"ET\n");
     }
     let mut fonts = Dict::new();
-    fonts.set(text.font_name.clone().into_bytes(), text.font.clone());
+    fonts.set(text.font_name.into_bytes(), text.font);
+    outlined.write(doc, &mut fonts);
     let mut res = Dict::new();
     res.set(b"Font".to_vec(), Object::Dict(fonts));
     if !xobjects.is_empty() {
         res.set(b"XObject".to_vec(), Object::Dict(xobjects));
     }
-    let mut stream = form_stream(place, content, res);
-    if !icon_only {
-        text.mark_undrawn(&caption, &mut stream.dict);
-    }
-    stream
+    form_stream(place, content, res)
 }
 
 /// Give a push button (an image field) the picture `image` (an image XObject of `px` pixels):

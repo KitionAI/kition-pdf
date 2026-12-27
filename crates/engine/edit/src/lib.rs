@@ -25,6 +25,11 @@ pub enum EditError {
     NoSuchPage(usize),
     #[error("{0}")]
     Invalid(String),
+    /// An appearance to merge shows `?` for `characters` (as a message names them) of its text.
+    #[error(
+        "page {page} shows \"?\" for {characters}, which no font here can draw there, and flattening would keep the \"?\" alone, so nothing was changed; use other characters, or a font that has them"
+    )]
+    Undrawn { page: usize, characters: String },
     #[error("{0}")]
     Cos(#[from] kition_pdf_cos::CosError),
 }
@@ -689,6 +694,7 @@ pub mod objects;
 pub use objects::{EditableObject, MAX_MOVE_OBJECTS, ObjectKind, ObjectTarget, editable_objects, move_objects};
 
 mod flatten;
+mod shown;
 pub use flatten::{appearance_placement, flatten, flatten_fill_sign};
 pub mod images;
 pub use images::{ImageChange, PageImage, change_image, page_images, reading_images, rect_to_rect, turn_about_centre};

@@ -3,34 +3,14 @@
 //! their outlines, so a generated appearance carries only the glyphs it shows. Form-field and
 //! comment (text box, measurement, stamp) appearances share it, and so do header, footer,
 //! watermark and redaction text on pages; a character no face has stays with the host font (WinAnsi
-//! writes it as `?`), unless the caller refuses it ([`Outlined::undrawn`]), and the
-//! appearance records which ([`undrawn`]).
+//! writes it as `?`, [`Outlined::missing`]), unless the caller refuses it ([`Outlined::undrawn`]).
 
 use std::collections::{HashMap, HashSet};
 
-use kition_pdf_cos::{Dict, Document, Object, PdfString};
+use kition_pdf_cos::{Dict, Document, Object};
 
 use crate::type3::n;
 use crate::{DocumentFace, GlyphOutline, TYPE3_GLYPHS, face_for, is_japanese, literal, type3_font, win_ansi_encodable};
-
-/// The private key of a generated appearance's stream that holds the characters it shows as `?`.
-const UNDRAWN: &[u8] = b"PCUndrawn";
-
-/// The characters that the appearance with the stream dictionary `stream` shows as `?` because no
-/// font here could draw them: a tool says so, and flattening does not take it for the text.
-pub fn undrawn(stream: &Dict) -> Option<String> {
-    stream.get(UNDRAWN).and_then(Object::as_string).map(PdfString::to_text)
-}
-
-/// `chars` as a message names them: the first few, and how many more.
-pub fn name_characters(chars: &str) -> String {
-    let mut named: Vec<String> = chars.chars().take(8).map(|c| format!("“{c}” (U+{:04X})", u32::from(c))).collect();
-    let more = chars.chars().count().saturating_sub(named.len());
-    if more > 0 {
-        named.push(format!("{more} more"));
-    }
-    named.join(", ")
-}
 
 /// The characters of some texts that come from document faces, and the Type 3 fonts they go in.
 #[derive(Default)]
@@ -96,25 +76,17 @@ impl Outlined {
         out
     }
 
+    /// The characters of `text` that show as `?`: neither a WinAnsi host font nor a document face has
+    /// them.
+    pub fn missing<'t>(&'t self, text: &'t str) -> impl Iterator<Item = char> + 't {
+        text.chars().filter(|c| !win_ansi_encodable(*c) && !self.codes.contains_key(c))
+    }
+
     /// The first character of `texts` that can't be written right: neither a WinAnsi host font nor a
     /// document face has it (it would show as `?`), or its script needs shaping. For text that goes
     /// on pages, which is refused rather than written wrong.
     pub fn undrawn(&self, texts: &[&str]) -> Option<char> {
         texts.iter().flat_map(|t| t.chars()).find(|c| !win_ansi_encodable(*c) && (needs_shaping(*c) || !self.codes.contains_key(c)))
-    }
-
-    /// Record on an appearance's stream dictionary the characters of `texts`, drawn beside a
-    /// WinAnsi font, that come out as `?`: those WinAnsi can't write and no document face draws.
-    pub fn mark_undrawn(&self, texts: &[&str], stream: &mut Dict) {
-        let mut chars = String::new();
-        for c in texts.iter().flat_map(|t| t.chars()) {
-            if !win_ansi_encodable(c) && !c.is_control() && !self.codes.contains_key(&c) && !chars.contains(c) {
-                chars.push(c);
-            }
-        }
-        if !chars.is_empty() {
-            stream.set(UNDRAWN.to_vec(), Object::String(PdfString::text(&chars)));
-        }
     }
 
     /// Nothing is outlined: the host font draws everything.

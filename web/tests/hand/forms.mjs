@@ -10,7 +10,8 @@
 // and gives the keyboard to the pages, not the body; a letter or an arrow typed in a field is the
 // field's; Tab goes on across pages, round to the first field, and Tab from the pages comes into
 // the form; an undo shows the field's value on the page and in the Fields panel at once; a
-// read-only field takes nothing and says so; with the hand the fields take no press. Real pointer
+// read-only field takes nothing and says so; a character no font has is named in a notice (the page
+// shows "?" for it); with the hand the fields take no press. Real pointer
 // and keys; a drop-down's option is picked with selectOption (a native list's popup is the
 // browser's own). Results are read back with form.listFields. Prints PASS or FAIL per step.
 import { READ_ONLY, handPdf } from './fixture.mjs'
@@ -192,6 +193,26 @@ try {
     await step('a press on a read-only field says so', said > 0, String(said))
     await step('its value is unchanged', (await value(READ_ONLY.name)) === READ_ONLY.value, String(await value(READ_ONLY.name)))
     await step('the bar counts it with the others', (await kit.getByTestId('pdf-form-bar-text').textContent()) === 'This document contains 6 interactive form fields.')
+  })
+
+  await part('a character no font has', async () => {
+    await openFixture()
+    await showPage(4)
+    const notice = kit.getByText('No font here can draw these characters')
+    const fill = async (text) => {
+      await click(4, CITY)
+      await page.keyboard.press(`${mod}+a`)
+      await page.keyboard.insertText(text)
+      await page.keyboard.press('Enter')
+      await until(async () => (await value('city')) === text, 60)
+    }
+    await fill('Oslo')
+    await settle(400)
+    await step('a value the fonts have says nothing', (await notice.count()) === 0)
+    await fill('A\u{E123}')
+    const told = await until(async () => (await notice.count()) > 0, 40)
+    await step('a character no font has is named to the person (issue-undrawn-characters)', told && (await notice.first().textContent()).includes('\u{E123}'), told ? await notice.first().textContent() : 'no notice')
+    await step('and the value is kept', (await value('city')) === 'A\u{E123}', String(await value('city')))
   })
 } catch (error) {
   await step('ran to the end', false, error instanceof Error ? error.message.split('\n').slice(0, 6).join(' / ') : String(error))

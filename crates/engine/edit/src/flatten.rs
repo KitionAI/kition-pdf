@@ -7,12 +7,17 @@
 //! annotations are left alone; links are kept (they have no ink and stay clickable). Flattened
 //! comments take their pop-ups and replies with them; flattened widgets are removed from the
 //! form's field tree.
+//!
+//! What is merged is all that is left of the text of a field, a text box or a stamp. An appearance
+//! that shows `?` for some of it (no font had the character when it was drawn) is drawn again with the
+//! fonts there are now, and when one still shows `?` the flattening is refused ([`undrawn`]).
 
-use std::collections::HashSet;
+use std::collections::{BTreeSet, HashMap, HashSet};
 
 use kition_pdf_cos::{Dict, Document, ObjRef, Object};
+use kition_pdf_forms::{Field, Widget};
 
-use crate::{EditError, check, n, page_list, place_tagged};
+use crate::{EditError, check, n, page_list, place_tagged, shown};
 
 const HIDDEN: i64 = 2;
 const NO_VIEW: i64 = 32;
@@ -90,6 +95,43 @@ fn xobject_name(existing: &Dict, pending: &Dict, n: &mut u32) -> String {
     }
 }
 
+/// The form's fields, found by the objects of their widgets.
+#[derive(Default)]
+struct Fields {
+    fields: Vec<Field>,
+    /// A widget's field and its place among the field's widgets.
+    widgets: HashMap<ObjRef, (usize, usize)>,
+}
+
+impl Fields {
+    fn of(doc: &Document) -> Self {
+        let fields = kition_pdf_forms::fields(doc);
+        let places = |(at, field): (usize, &Field)| field.widgets.iter().enumerate().map(move |(k, w)| (w.obj, (at, k))).collect::<Vec<_>>();
+        Self { widgets: fields.iter().enumerate().flat_map(places).collect(), fields }
+    }
+
+    fn get(&self, widget: ObjRef) -> Option<(&Field, &Widget)> {
+        let (at, k) = self.widgets.get(&widget)?;
+        let field = self.fields.get(*at)?;
+        Some((field, field.widgets.get(*k)?))
+    }
+}
+
+/// The characters of its text that the annotation `d` shows as `?`: a widget's as its field in
+/// `fields` has it, another's as the annotation has it. Judged by what the appearance shows, whoever
+/// drew it.
+fn undrawn(doc: &Document, r: Option<ObjRef>, d: &Dict, fields: &Fields) -> BTreeSet<char> {
+    let text = match r.and_then(|r| fields.get(r)) {
+        Some((f, w)) => kition_pdf_forms::appearance::shown_text(doc, f, w),
+        None => kition_pdf_annot::appearance::shown_text(d),
+    };
+    // Every font writes these: nothing of them is lost.
+    if text.chars().all(|c| c.is_whitespace() || kition_pdf_fonts::win_ansi_encodable(c)) {
+        return BTreeSet::new();
+    }
+    appearance(doc, d).map(|form| shown::question_marks(&text, &shown::text(doc, form))).unwrap_or_default()
+}
+
 /// Flatten comments and/or form fields on `pages`. Returns how many annotations were merged
 /// into page content.
 ///
@@ -112,6 +154,10 @@ pub fn flatten_fill_sign(doc: &mut Document, pages: &[usize]) -> Result<usize, E
 fn flatten_which(doc: &mut Document, pages: &[usize], which: Which) -> Result<usize, EditError> {
     let all = page_list(doc);
     check(pages, all.len())?;
+    let fields = match which {
+        Which::Comments { fields: true, .. } => Fields::of(doc),
+        _ => Fields::default(),
+    };
     let mut drawn = 0;
     let mut removed_widgets: HashSet<ObjRef> = HashSet::new();
     for &i in pages {
@@ -147,6 +193,32 @@ fn flatten_which(doc: &mut Document, pages: &[usize], which: Which) -> Result<us
             // A subtype this build cannot draw only fails here; it is still removed below.
             let _ = kition_pdf_annot::set_appearance(doc, r);
         }
+        for entry in &list {
+            let d = doc.resolve(entry).as_dict().cloned().unwrap_or_default();
+            let flags = d.get(b"F").and_then(|f| doc.resolve(f).as_int()).unwrap_or(0);
+            if !selected(doc, &d, which) || flags & (HIDDEN | NO_VIEW) != 0 {
+                continue;
+            }
+            let r = entry.as_ref();
+            let mut lost = undrawn(doc, r, &d, &fields);
+            if lost.is_empty() {
+                continue;
+            }
+            // A font may have come since it was drawn. What can't be drawn again shows as it did.
+            if let Some(r) = r {
+                match fields.get(r) {
+                    Some((f, w)) => kition_pdf_forms::redraw_widget(doc, f, w).map_err(|e| EditError::Invalid(e.to_string()))?,
+                    None => {
+                        let _ = kition_pdf_annot::set_appearance(doc, r);
+                    }
+                }
+                let d = doc.resolve(entry).as_dict().cloned().unwrap_or_default();
+                lost = undrawn(doc, Some(r), &d, &fields);
+            }
+            if !lost.is_empty() {
+                return Err(EditError::Undrawn { page: i + 1, characters: kition_pdf_fonts::undrawn::name(&lost) });
+            }
+        }
         for (k, entry) in list.iter().enumerate() {
             let obj = doc.resolve(entry);
             let Some(d) = obj.as_dict() else { continue };
@@ -162,15 +234,6 @@ fn flatten_which(doc: &mut Document, pages: &[usize], which: Which) -> Result<us
             let rect = nums(doc, d.get(b"Rect")).filter(|r| r.len() == 4).map(|r| [r[0].min(r[2]), r[1].min(r[3]), r[0].max(r[2]), r[1].max(r[3])]);
             if let (Some(ap), Some(rect)) = (appearance(doc, d), rect) {
                 let form = doc.get(ap).as_dict().cloned().unwrap_or_default();
-                // An appearance that shows `?` for some of its text is not the text: flattening
-                // would keep the `?` and nothing else.
-                if let Some(chars) = kition_pdf_fonts::undrawn(&form) {
-                    return Err(EditError::Invalid(format!(
-                        "flattening would keep only \"?\" for {} on page {}, which no font here can draw, so nothing was changed",
-                        kition_pdf_fonts::name_characters(&chars),
-                        i + 1
-                    )));
-                }
                 if let Some(placement) = appearance_placement(doc, &form, rect) {
                     let name = xobject_name(&existing_xo, &xobjects, &mut name_n);
                     content.push_str(&format!("{placement} /{name} Do Q\n"));

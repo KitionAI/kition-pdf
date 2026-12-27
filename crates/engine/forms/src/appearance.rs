@@ -12,14 +12,14 @@
 //! of `kition-pdf-fonts` (Helvetica, or one em per full-width character in composite fonts).
 //! Characters a WinAnsi font can't draw (Chinese in a Helvetica field) come from the document
 //! faces as Type 3 glyphs of their outlines, as page text does; only a character no face has is
-//! drawn as `?`, and the appearance records it (`kition_pdf_fonts::undrawn`).
+//! drawn as `?`, and is noted ([`undrawn`]). A line break in a field of one line is drawn as a space.
 //!
 //! `/MK /R` (0, 90, 180, 270, counterclockwise) lays the content out in the upright box and sets
 //! the appearance `/Matrix` so that box lands on the widget rectangle. Any other value is 0, and
 //! rotation 0 leaves `/Matrix` off.
 
 use kition_pdf_cos::{Dict, Document, Object, Stream};
-use kition_pdf_fonts::{HostFont, Outlined, UnicodeCMap, cjk_width, helvetica_width, literal, win_ansi, wrap_with};
+use kition_pdf_fonts::{HostFont, Outlined, UnicodeCMap, cjk_width, helvetica_width, literal, undrawn, win_ansi, wrap_with};
 
 use crate::{Field, FieldKind, Widget, acroform, flags};
 
@@ -135,6 +135,20 @@ impl FontText {
             Self::Unicode(_) => cjk_width(s, size),
         }
     }
+
+    /// What `texts` need from the document faces beside the font named `font`: what a WinAnsi font
+    /// can't draw. A composite font draws its own text.
+    fn plan(self, texts: &[&str], font: &str) -> Outlined {
+        if self == Self::WinAnsi { Outlined::plan(texts, font) } else { Outlined::default() }
+    }
+
+    /// Notes the characters of `text` that are drawn as `?`, `outlined` drawing what it can.
+    fn note_undrawn(self, text: &str, outlined: &Outlined) {
+        match self {
+            Self::WinAnsi => undrawn::note(outlined.missing(text)),
+            Self::Unicode(cmap) => undrawn::note(text.chars().filter(|c| !cmap.has(*c))),
+        }
+    }
 }
 
 /// The font resource for `name` from the form's `/DR`, if it is a font we can encode for.
@@ -181,19 +195,27 @@ impl DaText {
         Self { font_name, font, size: da.size, color: da.color, enc }
     }
 
-    pub(crate) fn encode(&self, s: &str) -> Vec<u8> {
-        self.enc.encode(s)
+    /// What `text` needs from the document faces beside this font.
+    pub(crate) fn plan(&self, text: &str) -> Outlined {
+        self.enc.plan(&[text], &self.font_name)
     }
 
-    pub(crate) fn width(&self, s: &str, size: f64) -> f64 {
-        self.enc.width(s, size)
+    pub(crate) fn width(&self, s: &str, size: f64, outlined: &Outlined) -> f64 {
+        outlined.width(s, size, |t, s| self.enc.width(t, s))
     }
 
-    /// Record on an appearance's stream dictionary what of `s` [`Self::encode`] writes as `?`.
-    pub(crate) fn mark_undrawn(&self, s: &str, stream: &mut Dict) {
-        if self.enc == FontText::WinAnsi {
-            Outlined::default().mark_undrawn(&[s], stream);
+    /// Shows `text` at `at` inside `BT … ET`, where this font is set at `size`: what it can't draw in
+    /// `outlined`'s fonts.
+    pub(crate) fn show(&self, out: &mut Vec<u8>, at: (f64, f64), text: &str, size: f64, outlined: &Outlined) {
+        self.enc.note_undrawn(text, outlined);
+        if outlined.is_empty() {
+            out.extend(format!("1 0 0 1 {:.3} {:.3} Tm ", at.0, at.1).bytes());
+            out.extend(literal(&self.enc.encode(text)));
+            out.extend_from_slice(b" Tj ");
+            return;
         }
+        let (encode, measure) = (|run: &str| self.enc.encode(run), |t: &str, s: f64| self.enc.width(t, s));
+        outlined.show(out, at, text, size, &HostFont { name: &self.font_name, encode: &encode, measure: &measure });
     }
 }
 
@@ -295,18 +317,50 @@ fn frame(doc: &Document, wd: &Dict, w: f64, h: f64) -> (String, f64) {
     (c, 0.0)
 }
 
+/// The text a text field or a combo box shows for `values`: a combo box's options by what they
+/// display, through the field's standard format when it has one, `*` for each character of a
+/// password. A field of one line shows its line breaks as spaces.
+fn shown_value(f: &Field, values: &[String]) -> String {
+    // The standard format: what is shown, not what is stored.
+    let formatted = matches!(values, [_]) && f.actions.format != crate::af::Format::None;
+    let show = |v: &String| if formatted { crate::af::format_value(&f.actions.format, v) } else { v.clone() };
+    let text = match f.kind {
+        FieldKind::Combo => values
+            .iter()
+            .map(show)
+            .map(|v| f.options.iter().find(|(e, _)| *e == v).map_or_else(|| v.clone(), |(_, d)| d.clone()))
+            .collect::<Vec<_>>()
+            .join(", "),
+        _ => values.first().map(show).unwrap_or_default(),
+    };
+    if f.has(flags::PASSWORD) {
+        return "*".repeat(text.chars().count());
+    }
+    if f.kind == FieldKind::Text && f.has(flags::MULTILINE) { text } else { text.replace("\r\n", " ").replace(['\r', '\n'], " ") }
+}
+
+/// The first of a list box's options that shows (`/TI`).
+fn top_option(doc: &Document, wd: &Dict) -> usize {
+    wd.get(b"TI").and_then(|o| doc.resolve(o).as_int()).unwrap_or(0).max(0) as usize
+}
+
+/// The text widget `w` of the field `f` shows for its value, in the order it is drawn: a text field's
+/// or a combo box's value, a list box's options from the first that shows (its box may end before the
+/// last), a push button's caption. Empty for a field that shows no text.
+pub fn shown_text(doc: &Document, f: &Field, w: &Widget) -> String {
+    let object = doc.get(w.obj);
+    let Some(wd) = object.as_dict() else { return String::new() };
+    match f.kind {
+        FieldKind::Text | FieldKind::Combo => shown_value(f, &f.value),
+        FieldKind::List => f.options.iter().skip(top_option(doc, wd)).map(|(_, shown)| shown.as_str()).collect::<Vec<_>>().join("\n"),
+        FieldKind::PushButton => crate::author::button_caption(doc, wd).unwrap_or_default(),
+        FieldKind::CheckBox | FieldKind::Radio | FieldKind::Signature => String::new(),
+    }
+}
+
 /// The appearance of a text or choice field's widget showing `values` (through the field's
 /// standard format, when it has one; a format script that is not standard is not run).
 pub fn field_appearance(doc: &mut Document, f: &Field, w: &Widget, values: &[String]) -> Stream {
-    // The standard format: what is shown, not what is stored.
-    let formatted: Vec<String>;
-    let values =
-        if matches!(f.kind, crate::FieldKind::Text | crate::FieldKind::Combo) && values.len() == 1 && f.actions.format != crate::af::Format::None {
-            formatted = vec![crate::af::format_value(&f.actions.format, &values[0])];
-            &formatted[..]
-        } else {
-            values
-        };
     let wobj = doc.get(w.obj);
     let wd = wobj.as_dict().cloned().unwrap_or_default();
     let (page_w, page_h) = ((w.rect[2] - w.rect[0]).max(1.0), (w.rect[3] - w.rect[1]).max(1.0));
@@ -318,17 +372,10 @@ pub fn field_appearance(doc: &mut Document, f: &Field, w: &Widget, values: &[Str
         None => ("Helv".to_string(), helvetica(), FontText::WinAnsi),
     };
     // What the widget shows: a list's options, or one line (or block) of text.
-    let text: String = match f.kind {
-        FieldKind::List => String::new(),
-        FieldKind::Combo => {
-            values.iter().map(|v| f.options.iter().find(|(e, _)| e == v).map_or(v.clone(), |(_, d)| d.clone())).collect::<Vec<_>>().join(", ")
-        }
-        _ => values.first().cloned().unwrap_or_default(),
-    };
-    let text = if f.kind != FieldKind::List && f.has(flags::PASSWORD) { "*".repeat(text.chars().count()) } else { text };
+    let text = if f.kind == FieldKind::List { String::new() } else { shown_value(f, values) };
     let shown: Vec<&str> = if f.kind == FieldKind::List { f.options.iter().map(|(_, d)| d.as_str()).collect() } else { vec![text.as_str()] };
     // Characters a WinAnsi field font can't draw come from the document faces (`Outlined`).
-    let outlined = if enc == FontText::WinAnsi { Outlined::plan(&shown, &font_name) } else { Outlined::default() };
+    let outlined = enc.plan(&shown, &font_name);
     let width_of = |text: &str, size: f64| outlined.width(text, size, |t, s| enc.width(t, s));
     let (mut c, bw) = frame(doc, &wd, width, height);
     let pad = 2.0 + bw;
@@ -336,6 +383,7 @@ pub fn field_appearance(doc: &mut Document, f: &Field, w: &Widget, values: &[Str
     let q = wd.get(b"Q").and_then(|o| doc.resolve(o).as_int()).unwrap_or(f.quadding);
     let mut body: Vec<u8> = Vec::new();
     let show = |body: &mut Vec<u8>, x: f64, y: f64, text: &str, size: f64| {
+        enc.note_undrawn(text, &outlined);
         if outlined.is_empty() {
             body.extend(format!("1 0 0 1 {} {} Tm ", n(x), n(y)).bytes());
             body.extend(literal(&enc.encode(text)));
@@ -361,7 +409,7 @@ pub fn field_appearance(doc: &mut Document, f: &Field, w: &Widget, values: &[Str
                 size = 12.0;
             }
             let line = size * 1.15;
-            let top = wd.get(b"TI").and_then(|o| doc.resolve(o).as_int()).unwrap_or(0).max(0) as usize;
+            let top = top_option(doc, &wd);
             let mut y = height - pad;
             for (export, display) in f.options.iter().skip(top) {
                 if y - line < 0.0 {
@@ -441,9 +489,6 @@ pub fn field_appearance(doc: &mut Document, f: &Field, w: &Widget, values: &[Str
     d.set(b"Subtype".to_vec(), Object::name("Form"));
     set_form_box(&mut d, place);
     d.set(b"Resources".to_vec(), Object::Dict(res));
-    if enc == FontText::WinAnsi {
-        outlined.mark_undrawn(&shown, &mut d);
-    }
     Stream::flate(d, &content)
 }
 
@@ -472,7 +517,7 @@ pub fn text_overflow(doc: &Document, f: &Field, w: &Widget) -> Option<f64> {
     let place = placement(mk_rotation(doc, wd), (w.rect[2] - w.rect[0]).max(1.0), (w.rect[3] - w.rect[1]).max(1.0));
     let (width, height) = (place.layout_w, place.layout_h);
     let da = DaText::of(doc, f, wd);
-    let outlined = if da.enc == FontText::WinAnsi { Outlined::plan(&[text.as_str()], &da.font_name) } else { Outlined::default() };
+    let outlined = da.plan(&text);
     let width_of = |text: &str, size: f64| outlined.width(text, size, |t, s| da.enc.width(t, s));
     let (_, border) = frame(doc, wd, width, height);
     let pad = 2.0 + border;

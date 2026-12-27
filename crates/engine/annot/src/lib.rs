@@ -2016,8 +2016,9 @@ pub fn is_comment_subtype(subtype: &str) -> bool {
 }
 
 /// The words of the document's annotations that are drawn on its pages and are not a comment's text:
-/// a measurement's label, the line of a stamp that says who and when, and what a redaction mark puts
-/// over its area once applied. What draws them again needs the fonts they are written with.
+/// a measurement's label, the line of a stamp that says who and when, what a redaction mark puts over
+/// its area once applied, and a button's caption. What draws them again needs the fonts they are
+/// written with.
 pub fn captions(doc: &Document) -> Vec<String> {
     let mut out = Vec::new();
     for page in page_refs(doc).unwrap_or_default() {
@@ -2025,6 +2026,7 @@ pub fn captions(doc: &Document) -> Vec<String> {
             let annot = doc.resolve(&entry);
             let Some(d) = annot.as_dict() else { continue };
             out.extend([&b"PCMeasureLabel"[..], b"PCByLine", b"OverlayText"].iter().filter_map(|key| text_value(doc, d, key)));
+            out.extend(d.get(b"MK").map(|mk| doc.resolve(mk)).and_then(|mk| text_value(doc, mk.as_dict()?, b"CA")));
         }
     }
     out

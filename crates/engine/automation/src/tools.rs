@@ -449,7 +449,7 @@ pub fn tools() -> Vec<ToolDef> {
         t(
             "form.fill",
             "Fill in form fields",
-            "Set several fields at once (one undo step). values maps field names (form.listFields' name, matched exactly) to a value of the field's valueKind: text a string, number a JSON number, date an ISO 8601 date (\"2026-12-18\", shown in the field's format), boolean true/false, choice one option's value, choices a list of option values, image an attachment reference {asset: \"kition-asset:<sha256>\", mime, name?, size?} whose bytes the document holds. Appearances are regenerated so every viewer shows the values. Answers the receipt: entered (the fields written), unmatched (keys that name no field), omitted (fields given no value), requiredEmpty (required fields still empty) and rejected ([{name, reason}], reason wrongKind, notAnOption, locked, noValue, tooLong or missingAsset); a refused value leaves the others to be written.",
+            "Set several fields at once (one undo step). values maps field names (form.listFields' name, matched exactly) to a value of the field's valueKind: text a string, number a JSON number, date an ISO 8601 date (\"2026-12-18\", shown in the field's format), boolean true/false, choice one option's value, choices a list of option values, image an attachment reference {asset: \"kition-asset:<sha256>\", mime, name?, size?} whose bytes the document holds. Appearances are regenerated so every viewer shows the values. Answers the receipt: entered (the fields written), unmatched (keys that name no field), omitted (fields given no value), requiredEmpty (required fields still empty) and rejected ([{name, reason}], reason wrongKind, notAnOption, locked, noValue, tooLong or missingAsset); a refused value leaves the others to be written. warnings names the characters no font here can draw, which show as \"?\" on the page (their text is kept).",
         )
         .with(schema(json!({ "doc": doc(), "values": { "type": "object", "description": "Field name → value, of the field's valueKind." } }), &["doc", "values"])),
         t("form.reset", "Clear form", "Reset fields to their default values: all of them, or only those listed. Undoable.")
@@ -458,7 +458,7 @@ pub fn tools() -> Vec<ToolDef> {
         t(
             "form.addField",
             "Prepare form: add a field",
-            "Add a form field on a page. kind: text, date, checkbox, radio, comboBox, listBox, button, image (a picture placeholder; fill it with form.fill), signature. frame {x, y, width, height} in points from the top-left of the displayed page. name defaults to the next free name (Text1, Check Box1, Group1, Dropdown1, List Box1, Button1, Image1, Signature1, Date1). Radio buttons join the radio group named by group (a new group otherwise) with the export value export. Returns the field's name. Undoable.",
+            "Add a form field on a page. kind: text, date, checkbox, radio, comboBox, listBox, button, image (a picture placeholder; fill it with form.fill), signature. frame {x, y, width, height} in points from the top-left of the displayed page. name defaults to the next free name (Text1, Check Box1, Group1, Dropdown1, List Box1, Button1, Image1, Signature1, Date1). Radio buttons join the radio group named by group (a new group otherwise) with the export value export. Returns the field's name. warnings names the characters no font here can draw, which show as \"?\" on the page (their text is kept). Undoable.",
         )
         .with(schema(
             json!({
@@ -496,7 +496,7 @@ pub fn tools() -> Vec<ToolDef> {
         t(
             "form.setProps",
             "Field properties",
-            "Change field properties: give field for one field, or fields for a list of unique field names (1–1000). A bulk change is atomic and one Undo step; an invalid or locked field leaves every field unchanged. Only the given properties change, and partial appearance changes preserve each field's other colours and font. name (rename), frame (position and size) and rotation require a single field. General and Options: label, readOnly, required, multiline, maxLength (0 = no limit), options (combo box and list box items), fontSize (0 = auto), format, validate, calculate (the standard AF rules). Options: align (left, center, right), default (Reset form's value; check boxes/radio buttons use their on state, \"\" for off), flags { scroll, richText, password, fileSelect, spellCheck, comb (needs maxLength), sort, editable, multiSelect, commitImmediately }, checkStyle (check boxes/radio buttons: check, circle, cross, diamond, square, star). rotation is 0, 90, 180 or 270 degrees, clockwise, and swaps width/height when the axis changes. Undoable.",
+            "Change field properties: give field for one field, or fields for a list of unique field names (1–1000). A bulk change is atomic and one Undo step; an invalid or locked field leaves every field unchanged. Only the given properties change, and partial appearance changes preserve each field's other colours and font. name (rename), frame (position and size) and rotation require a single field. General and Options: label, readOnly, required, multiline, maxLength (0 = no limit), options (combo box and list box items), fontSize (0 = auto), format, validate, calculate (the standard AF rules). Options: align (left, center, right), default (Reset form's value; check boxes/radio buttons use their on state, \"\" for off), flags { scroll, richText, password, fileSelect, spellCheck, comb (needs maxLength), sort, editable, multiSelect, commitImmediately }, checkStyle (check boxes/radio buttons: check, circle, cross, diamond, square, star). rotation is 0, 90, 180 or 270 degrees, clockwise, and swaps width/height when the axis changes. warnings names the characters no font here can draw, which show as \"?\" on the page (their text is kept). Undoable.",
         )
         .with({
             let mut input = schema(
@@ -625,7 +625,7 @@ pub fn tools() -> Vec<ToolDef> {
         t(
             "file.removeHidden",
             "Remove hidden information / Sanitize",
-            "Remove the listed categories (see file.getHiddenInfo), or every category when none are listed (Sanitize Document). Form fields are flattened so their values stay visible. The next save rewrites the whole file. Undoable until saved.",
+            "Remove the listed categories (see file.getHiddenInfo), or every category when none are listed (Sanitize Document). Form fields are flattened so their values stay visible (refused as file.flatten is while one shows \"?\" for a character of its value). The next save rewrites the whole file. Undoable until saved.",
         )
         .destructive()
         .with(schema(
@@ -787,7 +787,7 @@ pub fn tools() -> Vec<ToolDef> {
             "Start a comment thread: by default a note (kind note) with `body` at `anchor` { page, point }; `page` and `at` say the same. `mentions` are the people `body` mentions, each where it says \"@\" + their name. kind picks another kind of markup this kit makes. Geometry is in points with the origin at the top-left of the displayed page, y down (as in page.render images at 72 dpi and text.find areas). \
              note: `at` [x, y] (icon top-left). stamp: `at` [x, y] (its centre) and `stamp`: approved, completed, confidential, draft, final, forComment, forPublicRelease, informationOnly, notApproved, notForPublicRelease, preliminaryResults, void, accepted, initialHere, rejected, signHere, witness; dynamic: true for the dynamic approved/confidential/received/reviewed/revised stamps with a By … at … line. highlight/underline/strikeout/squiggly: `find` (text on the page to mark; every match with all: true) or `quads`. \
              rectangle/oval/textbox: `frame` {x, y, width, height}. line/arrow: `from`, `to`. Optional `endings` (two names: start, end) for a line, arrow or polyline, or one name for a callout: none, square, circle, diamond, openArrow, closedArrow, butt, reverseOpenArrow, reverseClosedArrow, slash. An arrow without endings is none then openArrow. ink: `strokes` [[[x, y], …], …]. \
-             polygon/cloud/polyline (connected lines): `points` [[x, y], …]. callout: `frame` (its text box), `to` (the point the arrow touches), optional `knee` (where the leader bends before it runs into the side of the box facing it; outside the box, else placed for you). caret (inserted text): `at`, the insertion point on the baseline. replace (Replace Text): `find` or `quads` like highlight, `body` the replacement. attachment: `path` (the file), `at`, optional `icon` (pushPin, paperclip, graph, tag). Undoable.",
+             polygon/cloud/polyline (connected lines): `points` [[x, y], …]. callout: `frame` (its text box), `to` (the point the arrow touches), optional `knee` (where the leader bends before it runs into the side of the box facing it; outside the box, else placed for you). caret (inserted text): `at`, the insertion point on the baseline. replace (Replace Text): `find` or `quads` like highlight, `body` the replacement. attachment: `path` (the file), `at`, optional `icon` (pushPin, paperclip, graph, tag). warnings names the characters no font here can draw, which show as \"?\" on the page (their text is kept). Undoable.",
         )
         .with(schema(
             json!({
@@ -904,7 +904,7 @@ pub fn tools() -> Vec<ToolDef> {
                 json!({ "doc": doc(), "sort": { "type": "string", "enum": ["page", "author", "date", "type"] }, "out": save_out, "open": open }),
                 &["doc"],
             )),
-        t("comment.edit", "Edit a comment", "Change a comment's text (`body`; `comment` names a reply of the thread, else the thread's first comment) or the people it mentions (`mentions`), or the thread's colour, opacity, line width, fill (rectangle/oval/polygon; null removes it) or frame (rectangle/oval/text box/stamp). Stamps keep their original appearance when resized. comment.move moves a thread. One undo step.").with(schema(
+        t("comment.edit", "Edit a comment", "Change a comment's text (`body`; `comment` names a reply of the thread, else the thread's first comment) or the people it mentions (`mentions`), or the thread's colour, opacity, line width, fill (rectangle/oval/polygon; null removes it) or frame (rectangle/oval/text box/stamp). Stamps keep their original appearance when resized. comment.move moves a thread. warnings names the characters no font here can draw, which show as \"?\" on the page (their text is kept). One undo step.").with(schema(
             comment_ref(json!({
                 "comment": comment_in_thread(),
                 "body": { "type": "string" },
@@ -1185,7 +1185,7 @@ pub fn tools() -> Vec<ToolDef> {
         t(
             "fillSign.add",
             "Fill & Sign: type text or place a mark",
-            "Fill in a form that has no fields: type text (`text`, 10 pt), place a check, cross, dot or line, today's date (in Preferences ▸ Date format, see fillSign.setDateFormat, or `format`), or a signature or initials (either `text` drawn in a script font, or `path` to a local PNG/JPEG image up to 4 MiB and 4 megapixels, preserving transparency). `at` [x, y] is in points from the top-left of the page: text's top-left, mark's centre, signature's left edge centred vertically. Image signatures fit within 150 pt wide and 32 pt tall (24 pt for initials). Creates movable, undoable annotations.",
+            "Fill in a form that has no fields: type text (`text`, 10 pt), place a check, cross, dot or line, today's date (in Preferences ▸ Date format, see fillSign.setDateFormat, or `format`), or a signature or initials (either `text` drawn in a script font, or `path` to a local PNG/JPEG image up to 4 MiB and 4 megapixels, preserving transparency). `at` [x, y] is in points from the top-left of the page: text's top-left, mark's centre, signature's left edge centred vertically. Image signatures fit within 150 pt wide and 32 pt tall (24 pt for initials). warnings names the characters no font here can draw, which show as \"?\" on the page (their text is kept). Creates movable, undoable annotations.",
         )
         .cmd("sign.fill.text")
         .with(schema(
@@ -1328,7 +1328,7 @@ pub fn tools() -> Vec<ToolDef> {
                 }),
                 &["doc", "path"],
             )),
-        t("file.flatten", "Flatten", "Merge comment and/or form field appearances into the page content, so they print and display everywhere but can no longer be edited. Undoable until saved.")
+        t("file.flatten", "Flatten", "Merge comment and/or form field appearances into the page content, so they print and display everywhere but can no longer be edited. Refused, changing nothing, while one of them shows \"?\" for a character of its text no font here can draw. Undoable until saved.")
             .destructive()
             .with(schema(json!({ "doc": doc(), "comments": { "type": "string", "enum": ["keep", "flatten"], "description": "What becomes of the comments: flatten (merged into the page) or keep. Default: flatten, or the opposite of fields when only fields is given." }, "fields": { "type": "string", "enum": ["keep", "flatten"], "description": "What becomes of the form fields: flatten (merged into the page) or keep. Default: flatten, or the opposite of comments when only comments is given." } }), &["doc"])),
         t("edit_undo", "Undo", "Undo the last edit of a document in one undo history: the person's or the agents' (scope), else that of who runs the tool.")

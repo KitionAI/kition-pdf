@@ -257,9 +257,17 @@ impl Automation {
         if let (Some(doc), Some(author)) = (doc, author) {
             self.session.set_comment_author(doc, Some(author)).map_err(failed)?;
         }
-        let answer = self.dispatch(name, a, params_of);
+        let edited = self.doc(&a).ok().map(|doc| (doc.id, doc.undrawn().edits));
+        let (mut answer, undrawn) = kition_pdf_fonts::undrawn::during(|| self.dispatch(name, a, params_of));
         if let Some(doc) = doc {
             let _ = self.session.set_comment_author(doc, None);
+        }
+        // An edit that drew some of its text as `?` says so. A batch's steps say it themselves.
+        if let (Ok(content), Some((id, edits))) = (&mut answer, edited)
+            && !matches!(name, "edit.batch" | "command_run" | "command_batch")
+            && self.session.get(id).is_some_and(|doc| doc.undrawn().edits > edits)
+        {
+            conventions::warn(content, vec![undrawn_warning(&undrawn)]);
         }
         answer
     }
@@ -1165,17 +1173,8 @@ impl Automation {
 
     fn apply(&mut self, a: &Args, edit: Edit) -> Result<Value> {
         let id = self.doc(a)?.id;
-        let mark = self.session.next_object(id);
         self.session.apply(id, edit).map_err(failed)?;
-        let undrawn = self.session.undrawn_since(id, mark);
-        let mut out = summary(self.doc(a)?);
-        if !undrawn.is_empty() {
-            out["warnings"] = json!([format!(
-                "No font here can draw {}: the page shows \"?\" for each. The text is kept as given, but flattening it is refused.",
-                kition_pdf_fonts::name_characters(&undrawn)
-            )]);
-        }
-        Ok(out)
+        Ok(summary(self.doc(a)?))
     }
 
     fn marks(&mut self, tool: &str, a: &Args) -> Result<Value> {
@@ -2086,6 +2085,14 @@ fn security(d: &Document) -> Value {
             })
         }
     }
+}
+
+/// What a tool answers when its edit drew `characters` of its text as `?`.
+fn undrawn_warning(characters: &std::collections::BTreeSet<char>) -> String {
+    format!(
+        "the page shows \"?\" for {}, which no font here can draw there; the text itself is kept as given, and flattening it is refused while it shows so",
+        kition_pdf_fonts::undrawn::name(characters)
+    )
 }
 
 /// What every tool that changes a document returns.

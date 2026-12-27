@@ -4,9 +4,12 @@ feature: pdf.forms.fill
 intent: >-
   Text no font here can draw (Chinese in a Helvetica field of a headless process) showed as "??"
   while every tool answered success, and flattening then left only the "??" on the page: the value
-  was gone. Now form.fill, comment.add, fillSign.add, form.addField and redaction.mark answer a
-  warning naming the characters, and flattening refuses, leaving the field and its value as they
-  were; a value that can be drawn again flattens.
+  was gone. Now each command that draws such text (form.fill, form.setProps, form.addField,
+  comment.add, measure.distance, fillSign.add, a step of a batch) answers a warning naming the
+  characters, also for a field in a font of two-byte characters, and the editor tells the person.
+  Flattening, and removing the form with the hidden information, refuses while the page shows "?"
+  for a character of the text, whichever program drew it, and changes nothing; a font that came
+  since draws the text again, and then it flattens. The file says nothing of any of this.
 layer: unit
 tags: [cjk, data-safety]
 source:
@@ -16,6 +19,9 @@ source:
 input: []
 steps:
   - cargo-test: { package: kition-pdf-automation, test: undrawn_characters }
+  - cargo-test: { package: kition-pdf-kit, test: undrawn_characters }
+  - exec: { cmd: [pnpm, --dir, web, exec, node, --test, src/undrawn.test.mjs] }
+  - exec: { cmd: [pnpm, --dir, web, exec, node, tests/hand/forms.mjs, chromium] }
 expected:
   - actual: out:exit
     compare: exit

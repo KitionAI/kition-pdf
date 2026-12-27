@@ -388,6 +388,17 @@ pub struct Document {
     /// [`Document::projection`] and the comment list show when the document's objects do not
     /// hold them (opened again from its file, or saved since).
     comment_ids: kition_pdf_annot::CommentIds,
+    undrawn: Undrawn,
+}
+
+/// What the edits of this session drew as `?`: characters neither the font of the text nor any other
+/// font here has. It is told when they draw and kept by the session, never in the file.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Undrawn {
+    /// How many edits did. The count only grows (an undo draws nothing).
+    pub edits: u64,
+    /// The characters of the last one that did.
+    pub characters: std::collections::BTreeSet<char>,
 }
 
 /// A composite font a document names and does not embed ([`Document::cjk_fonts_not_embedded`]).
@@ -416,6 +427,11 @@ impl Document {
             projection::with_comment_ids(&mut projection, &self.comment_ids);
             projection
         })
+    }
+
+    /// What this session's edits drew as `?`.
+    pub fn undrawn(&self) -> &Undrawn {
+        &self.undrawn
     }
 
     /// The comments' user ids the session keeps beside the document (author, mentions), which no
@@ -2729,6 +2745,7 @@ impl Session {
             comments_panel: false,
             comment_author: None,
             comment_ids: kition_pdf_annot::CommentIds::default(),
+            undrawn: Undrawn::default(),
         });
         Ok(id)
     }
@@ -2768,35 +2785,14 @@ impl Session {
         doc.renderer = RenderPool::new(doc.display.clone(), render_threads(), doc.config.clone());
     }
 
-    /// The number the document's next new object takes, for [`Session::undrawn_since`].
-    pub fn next_object(&self, id: DocId) -> u32 {
-        self.get(id).and_then(|doc| doc.editor.as_ref()).map_or(0, |editor| editor.cos.next_num())
-    }
-
-    /// The characters that the appearances made since [`Session::next_object`] answered `mark`
-    /// show as `?`, because no font here can draw them.
-    pub fn undrawn_since(&self, id: DocId, mark: u32) -> String {
-        let mut chars = String::new();
-        let Some(editor) = self.get(id).and_then(|doc| doc.editor.as_ref()) else { return chars };
-        for num in mark..editor.cos.next_num() {
-            let object = editor.cos.get(kition_pdf_cos::ObjRef::new(num, editor.cos.generation(num)));
-            let kition_pdf_cos::Object::Stream(stream) = &*object else { continue };
-            for c in kition_pdf_fonts::undrawn(&stream.dict).unwrap_or_default().chars() {
-                if !chars.contains(c) {
-                    chars.push(c);
-                }
-            }
-        }
-        chars
-    }
-
     /// Apply an edit. On success the previous state is undoable and the view data is refreshed.
     pub fn apply(&mut self, id: DocId, edit: Edit) -> Result<(), EditError> {
         let moment = self.moment();
         let origin = self.origin();
         let history = UndoScope::of(origin.kind).unwrap_or(UndoScope::Person);
         let doc = self.doc_mut(id)?;
-        let Some(PreparedEdit { cos: next, keys, scope, xfa_notes }) = Self::prepare_edit(doc, &edit, moment)? else {
+        let (prepared, undrawn) = kition_pdf_fonts::undrawn::during(|| Self::prepare_edit(doc, &edit, moment));
+        let Some(PreparedEdit { cos: next, keys, scope, xfa_notes }) = prepared? else {
             return Ok(());
         };
         let editor = doc.editor.as_mut().ok_or_else(|| EditError::ReadOnly(doc.read_only_reason.clone().unwrap_or_default()))?;
@@ -2846,6 +2842,9 @@ impl Session {
         }
         doc.dirty = true;
         doc.generation += 1;
+        if !undrawn.is_empty() {
+            doc.undrawn = Undrawn { edits: doc.undrawn.edits.saturating_add(1), characters: undrawn };
+        }
         note_warnings(&mut doc.xfa_warnings, &xfa_notes);
         let notes = doc.xfa_warnings.clone();
         note_warnings(&mut doc.info.warnings, &notes);

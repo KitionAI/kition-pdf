@@ -27,7 +27,7 @@ pub mod detect;
 pub use actions::{FieldAction, SCRIPT_REFUSED, Trigger, field_actions, set_field_actions};
 pub use author::{
     BorderStyle, CheckStyle, FieldFont, FieldProps, Look, LookPatch, NewField, add_field, check_style, delete_field, delete_field_at, draw_missing,
-    duplicate_field, look, redraw_field, set_button_icon, set_props,
+    duplicate_field, look, redraw_field, redraw_widget, set_button_icon, set_props,
 };
 
 #[cfg(test)]

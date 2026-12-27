@@ -34,6 +34,27 @@ const BATCH_REFUSED: &[&str] = &[
     "doc_open_revision",
 ];
 
+/// Adds `warnings` to those an answer has.
+pub(crate) fn warn(content: &mut Vec<Content>, warnings: Vec<String>) {
+    if warnings.is_empty() {
+        return;
+    }
+    if let Some(object) = content.iter_mut().find_map(|c| match c {
+        Content::Json(v) => v.as_object_mut(),
+        _ => None,
+    }) {
+        let mut all = match object.remove("warnings") {
+            Some(Value::Array(old)) => old,
+            Some(old) => vec![old],
+            None => Vec::new(),
+        };
+        all.extend(warnings.into_iter().map(Value::String));
+        object.insert("warnings".into(), Value::Array(all));
+    } else {
+        content.push(Content::Json(json!({"warnings":warnings})));
+    }
+}
+
 impl Automation {
     pub(crate) fn command_run(&mut self, args: &Args) -> Result<Vec<Content>> {
         let id = args.str("id")?;
@@ -56,22 +77,7 @@ impl Automation {
         });
         // This preserves the task tool's validation, atomic writes and root confinement.
         let mut content = self.call(tool, &Value::Object(params))?;
-        if !warnings.is_empty() {
-            if let Some(object) = content.iter_mut().find_map(|c| match c {
-                Content::Json(v) => v.as_object_mut(),
-                _ => None,
-            }) {
-                let mut all = match object.remove("warnings") {
-                    Some(Value::Array(old)) => old,
-                    Some(old) => vec![old],
-                    None => Vec::new(),
-                };
-                all.extend(warnings.into_iter().map(Value::String));
-                object.insert("warnings".into(), Value::Array(all));
-            } else {
-                content.push(Content::Json(json!({"warnings":warnings})));
-            }
-        }
+        warn(&mut content, warnings);
         Ok(content)
     }
 
