@@ -217,13 +217,12 @@ fn a_full_rewrite_is_a_rebase_the_other_session_follows_and_its_undo_brings_the_
     assert_eq!(field(&a, aid).as_deref(), Some(""));
 }
 
-/// The one way edits of another base still reach the KDM state: the person undoes a full rewrite
-/// (sanitizing) under an agent's later comment. The undo brings the old base back and keeps the
-/// agent's entries, written against the rewritten one, so the repair deletes them: the agent's
-/// comment goes with the rewrite, and the document counts every entry it wrote
-/// (`kdm_dropped`, which the editor shows).
+/// The person's undo of a full rewrite (sanitizing) under an agent's later comment would bring the old base back,
+/// which has no place for the comment, written against the rewritten one: it is refused, and nothing changes. It
+/// works once the agent's comment is taken back.
+// regressions/issue-undo-of-a-rewrite-loses-no-edit
 #[test]
-fn the_persons_undo_of_a_full_rewrite_drops_the_agents_later_comment_and_counts_it() {
+fn the_persons_undo_of_a_full_rewrite_under_the_agents_later_comment_is_refused() {
     let (mut s, id) = open(fixture(2));
     let agent = Origin::agent("agent:test");
     s.apply(id, note(0, "before")).unwrap_or_else(|e| panic!("{e}"));
@@ -232,10 +231,15 @@ fn the_persons_undo_of_a_full_rewrite_drops_the_agents_later_comment_and_counts_
     s.apply_as(id, note(1, "the agent's"), &agent).unwrap_or_else(|e| panic!("{e}"));
     let written = s.kdm(id).map_or(0, |k| k.last_written().keys.len());
     assert!(written > 0, "the agent's comment wrote overlay entries");
-    assert_eq!(s.kdm_dropped(id), 0);
+    let version = s.version(id).unwrap_or_else(|e| panic!("{e}"));
+    let refused = s.undo(id).err().map(|e| e.to_string()).unwrap_or_default();
+    assert!(refused.contains(kdm_model::UNDER_LATER_EDITS), "{refused}");
+    assert_eq!(comments(&s, id), [(1, "the agent's".to_string())], "the agent's comment stays");
+    assert_eq!(s.version(id).ok(), Some(version));
+    s.undo_as(id, &agent).unwrap_or_else(|e| panic!("{e}"));
     s.undo(id).unwrap_or_else(|e| panic!("{e}"));
-    assert_eq!(comments(&s, id), [(0, "before".to_string())], "the old base and the person's comment are back; the agent's comment is gone");
-    assert_eq!(s.kdm_dropped(id), written as u64, "every entry the agent's comment wrote was dropped and counted");
+    assert_eq!(comments(&s, id), [(0, "before".to_string())], "the old base and the person's comment are back");
+    assert_eq!(s.kdm_dropped(id), 0);
     assert_eq!(s.kdm_resets(id), 0);
 }
 
