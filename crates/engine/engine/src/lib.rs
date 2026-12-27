@@ -746,6 +746,12 @@ impl Document {
         self.info.annotations.iter().filter(|a| a.subtype == "Redact").count()
     }
 
+    /// The page of each comment a flattening leaves because nothing of it can be drawn
+    /// ([`kition_pdf_edit::unflattened`]).
+    pub fn unflattened_comments(&self) -> Vec<usize> {
+        self.editor.as_ref().map(|editor| kition_pdf_edit::unflattened(&editor.cos)).unwrap_or_default()
+    }
+
     /// Changes to content and document information are allowed.
     pub fn allows_modification(&self) -> bool {
         self.editable() && self.permissions().is_none_or(|p| p.modify())

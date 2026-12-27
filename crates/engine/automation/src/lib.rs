@@ -447,7 +447,11 @@ impl Automation {
                 if !comments && !fields {
                     return Err(ToolError::InvalidArgs("nothing to flatten".into()));
                 }
-                self.apply(&a, Edit::Flatten { comments, fields })?
+                let mut out = self.apply(&a, Edit::Flatten { comments, fields })?;
+                if comments && let Some(warning) = unflattened_warning(&self.doc(&a)?.unflattened_comments()) {
+                    out["warnings"] = json!([warning]);
+                }
+                out
             }
             "doc_reduce" => {
                 let id = self.doc(&a)?.id;
@@ -2093,6 +2097,19 @@ fn undrawn_warning(characters: &std::collections::BTreeSet<char>) -> String {
         "the page shows \"?\" for {}, which no font here can draw there; the text itself is kept as given, and flattening it is refused while it shows so",
         kition_pdf_fonts::undrawn::name(characters)
     )
+}
+
+/// What `file.flatten` answers of the comments it left, by the pages they are on.
+fn unflattened_warning(pages: &[usize]) -> Option<String> {
+    let on: std::collections::BTreeSet<usize> = pages.iter().map(|page| page + 1).collect();
+    let on: Vec<String> = on.iter().map(usize::to_string).collect();
+    let (count, stay) = match pages.len() {
+        0 => return None,
+        1 => ("1 comment".to_owned(), "stays a comment"),
+        many => (format!("{many} comments"), "stay comments"),
+    };
+    let label = if on.len() == 1 { "page" } else { "pages" };
+    Some(format!("{count} on {label} {} {stay}: the file has no picture of what they show, and this kind can't be drawn", on.join(", ")))
 }
 
 /// What every tool that changes a document returns.

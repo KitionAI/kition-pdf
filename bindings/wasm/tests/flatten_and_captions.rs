@@ -54,6 +54,50 @@ fn flatten_flattens_only_what_it_names() {
     assert_eq!(counts(&mut doc), (0, 0), "naming neither flattens both");
 }
 
+/// A page with a rectangle, a reply to it, a reply to that reply (which stands first) and a sound, none of them with a
+/// picture of its own in the file.
+fn commented() -> PdfDocument {
+    let objects = [
+        "<< /Type /Catalog /Pages 2 0 R >>",
+        "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+        "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 200] /Resources << >> /Annots [6 0 R 5 0 R 4 0 R 7 0 R] >>",
+        "<< /Type /Annot /Subtype /Square /Rect [10 10 60 60] /C [1 0 0] /NM (a) /Contents (Here) >>",
+        "<< /Type /Annot /Subtype /Text /Rect [10 10 30 30] /IRT 4 0 R /NM (b) /Contents (Where) >>",
+        "<< /Type /Annot /Subtype /Text /Rect [10 10 30 30] /IRT 5 0 R /NM (c) /Contents (There) >>",
+        "<< /Type /Annot /Subtype /Sound /Rect [100 100 120 120] /Sound 8 0 R /NM (d) /Contents (Listen) >>",
+        "<< /Type /Sound /R 8000 /Length 2 >>\nstream\nab\nendstream",
+    ];
+    let mut bytes = b"%PDF-1.7\n".to_vec();
+    let mut table = format!("xref\n0 {}\n0000000000 65535 f \n", objects.len() + 1);
+    for (at, object) in objects.iter().enumerate() {
+        table.push_str(&format!("{:010} 00000 n \n", bytes.len()));
+        bytes.extend_from_slice(format!("{} 0 obj\n{object}\nendobj\n", at + 1).as_bytes());
+    }
+    let xref = bytes.len();
+    bytes.extend_from_slice(format!("{table}trailer\n<< /Size {} /Root 1 0 R >>\nstartxref\n{xref}\n%%EOF\n", objects.len() + 1).as_bytes());
+    PdfDocument::open("commented.pdf", &bytes).unwrap()
+}
+
+/// Flattening takes away the comments it drew into the page, with the whole talk under them, and leaves one it can draw
+/// nothing of: its text and its sound would be gone otherwise.
+// regressions/issue-flatten-drops-comment
+#[test]
+fn a_comment_nothing_can_be_drawn_of_stays_when_the_others_are_flattened() {
+    let mut doc = commented();
+    let answer = run(&mut doc, "file.flatten", json!({ "comments": "flatten" }));
+    let left = run(&mut doc, "comment.list", json!({}));
+    let said: Vec<&Value> = left["threads"].as_array().unwrap().iter().map(|thread| &thread["comments"][0]["body"]).collect();
+    assert_eq!(said, [&json!("Listen")], "{left}");
+    let warnings = answer["warnings"].as_array().unwrap_or_else(|| panic!("the answer says so: {answer}"));
+    assert_eq!(warnings.len(), 1, "{answer}");
+    assert!(warnings[0].as_str().unwrap().starts_with("1 comment on page 1 stays a comment"), "{answer}");
+    let saved = doc.save(None).unwrap();
+    assert!(String::from_utf8_lossy(&saved).contains("/Subtype /Sound"));
+
+    // One that is drawn is no reason to warn.
+    assert!(run(&mut form(), "file.flatten", json!({})).get("warnings").is_none());
+}
+
 /// The page's pixels (RGBA) and its width.
 fn page(doc: &PdfDocument) -> (Vec<u8>, usize, f64, f64) {
     let pages = doc.inspect().unwrap()["pages"].as_array().unwrap().clone();

@@ -1,0 +1,21 @@
+format: 1
+id: regressions/issue-flatten-drops-comment
+feature: pdf.comments
+intent: >-
+  Flattening the comments removed one nothing could be drawn of (a sound, a movie, another program's
+  stamp whose picture the file lacks) without a word: its text and its attachment were gone. It
+  stays a comment now and the answer says on which pages; the comments that were drawn into the page
+  go with all their replies.
+layer: gate
+dimension: [data-safety]
+source:
+  kind: synthetic
+  from: >-
+    ISO 32000-2 12.5.5
+  license: owned
+input: []
+steps:
+  - cargo-test: { package: kition-pdf-kit, test: flatten_and_captions }
+expected:
+  - { actual: "out:steps", compare: exit, value: 0 }
+since: "2026-12-26"

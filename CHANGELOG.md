@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Flattening comments leaves one nothing can be drawn of, such as a sound or another program's stamp without its picture, and says on which pages. It was removed with its text.
 - An agent's comments carry the agent's own identity beside the name it shows, so it can change its own words and no one else's of the same name. A step the editor runs for you is an agent's too: it no longer changes what you wrote yourself.
 - An agent that deletes a comment thread is refused when somebody has replied in it, or resolved it, since the agent read it. The new reply was deleted unread with the thread.
 - A change a host makes through the tools is in nobody's undo history: the person's Undo takes back their own last step and leaves the host's change, and their Redo stays. The host's change was undone in its place.

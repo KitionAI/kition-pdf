@@ -695,7 +695,7 @@ pub use objects::{EditableObject, MAX_MOVE_OBJECTS, ObjectKind, ObjectTarget, ed
 
 mod flatten;
 mod shown;
-pub use flatten::{appearance_placement, flatten, flatten_fill_sign};
+pub use flatten::{appearance_placement, flatten, flatten_fill_sign, unflattened};
 pub mod images;
 pub use images::{ImageChange, PageImage, change_image, page_images, reading_images, rect_to_rect, turn_about_centre};
 pub mod text;

@@ -6,7 +6,8 @@
 //! the appearance's bounding box, transformed by its `/Matrix`, mapped onto `/Rect`). Hidden
 //! annotations are left alone; links are kept (they have no ink and stay clickable). Flattened
 //! comments take their pop-ups and replies with them; flattened widgets are removed from the
-//! form's field tree.
+//! form's field tree. A comment of which nothing can be drawn (a sound, a movie, a stamp of another
+//! program without its appearance) stays a comment: removed, it would be gone without a trace.
 //!
 //! What is merged is all that is left of the text of a field, a text box or a stamp. An appearance
 //! that shows `?` for some of it (no font had the character when it was drawn) is drawn again with the
@@ -190,7 +191,7 @@ fn flatten_which(doc: &mut Document, pages: &[usize], which: Which) -> Result<us
             if flags & (HIDDEN | NO_VIEW) != 0 || appearance(doc, &d).is_some() {
                 continue;
             }
-            // A subtype this build cannot draw only fails here; it is still removed below.
+            // A subtype this build cannot draw only fails here, and stays below.
             let _ = kition_pdf_annot::set_appearance(doc, r);
         }
         for entry in &list {
@@ -232,6 +233,8 @@ fn flatten_which(doc: &mut Document, pages: &[usize], which: Which) -> Result<us
                 continue;
             }
             let rect = nums(doc, d.get(b"Rect")).filter(|r| r.len() == 4).map(|r| [r[0].min(r[2]), r[1].min(r[3]), r[0].max(r[2]), r[1].max(r[3])]);
+            // A field's widget may show nothing (a check box that is off); a comment that does stays.
+            let mut goes = widget;
             if let (Some(ap), Some(rect)) = (appearance(doc, d), rect) {
                 let form = doc.get(ap).as_dict().cloned().unwrap_or_default();
                 if let Some(placement) = appearance_placement(doc, &form, rect) {
@@ -239,7 +242,11 @@ fn flatten_which(doc: &mut Document, pages: &[usize], which: Which) -> Result<us
                     content.push_str(&format!("{placement} /{name} Do Q\n"));
                     xobjects.set(name.into_bytes(), Object::Ref(ap));
                     drawn += 1;
+                    goes = true;
                 }
+            }
+            if !goes {
+                continue;
             }
             match entry.as_ref() {
                 Some(r) => {
@@ -256,14 +263,21 @@ fn flatten_which(doc: &mut Document, pages: &[usize], which: Which) -> Result<us
         if gone.is_empty() && gone_inline.is_empty() {
             continue;
         }
-        // Pop-ups and replies of what was flattened go too.
-        for entry in &list {
-            let Some(r) = entry.as_ref() else { continue };
-            let obj = doc.get(r);
-            let Some(d) = obj.as_dict() else { continue };
-            let points_at = |k: &[u8]| d.reference(k).is_some_and(|t| gone.contains(&t));
-            if points_at(b"Parent") && d.name(b"Subtype") == Some(b"Popup") || points_at(b"IRT") {
-                gone.insert(r);
+        // Pop-ups and replies of what was flattened go too, and the replies to those replies, which may
+        // stand before them.
+        loop {
+            let before = gone.len();
+            for entry in &list {
+                let Some(r) = entry.as_ref() else { continue };
+                let obj = doc.get(r);
+                let Some(d) = obj.as_dict() else { continue };
+                let points_at = |k: &[u8]| d.reference(k).is_some_and(|t| gone.contains(&t));
+                if points_at(b"Parent") && d.name(b"Subtype") == Some(b"Popup") || points_at(b"IRT") {
+                    gone.insert(r);
+                }
+            }
+            if gone.len() == before {
+                break;
             }
         }
         let kept: Vec<Object> = list
@@ -300,6 +314,24 @@ fn flatten_which(doc: &mut Document, pages: &[usize], which: Which) -> Result<us
         prune_fields(doc, &removed_widgets)?;
     }
     Ok(drawn)
+}
+
+/// The page of each comment [`flatten`] left because nothing of it can be drawn. Hidden ones, which it
+/// leaves alone, and replies, which stay with what they reply to, are not among them.
+pub fn unflattened(doc: &Document) -> Vec<usize> {
+    let mut left = Vec::new();
+    for (i, page) in page_list(doc).iter().enumerate() {
+        let list = page.dict.get(b"Annots").map(|a| doc.resolve(a)).and_then(|a| a.as_array().cloned()).unwrap_or_default();
+        for entry in &list {
+            let entry = doc.resolve(entry);
+            let Some(d) = entry.as_dict() else { continue };
+            let flags = d.get(b"F").and_then(|f| doc.resolve(f).as_int()).unwrap_or(0);
+            if selected(doc, d, Which::Comments { comments: true, fields: false }) && flags & (HIDDEN | NO_VIEW) == 0 && !d.contains(b"IRT") {
+                left.push(i);
+            }
+        }
+    }
+    left
 }
 
 /// Remove flattened widgets from the AcroForm field tree, and fields left without widgets.
