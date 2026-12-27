@@ -41,7 +41,7 @@ fn run(doc: &mut PdfDocument, command: &str, params: Value) -> Value {
 fn run_with_font(doc: &mut PdfDocument, command: &str, params: Value) -> Value {
     let _ = doc.command_fonts(command, &params);
     let path = format!("{}/{FILE}", kition_kit::resources::FONTS);
-    assert_eq!(doc.package_resources(), [path.clone()], "{command} {params}");
+    assert_eq!(doc.package_resources(), std::slice::from_ref(&path), "{command} {params}");
     assert!(PdfDocument::add_package_resource(&path, read(FILE)));
     doc.resources_came();
     run(doc, command, params)

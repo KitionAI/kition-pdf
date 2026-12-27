@@ -81,7 +81,7 @@ Defaults the engine states in its schemas (other defaults are named in the param
 - `file.properties` (reads, writes with `set`): The file's facts and metadata; a new PDF file is made with the pdf_create tool, not a command. Without set, answers facts (file size, PDF version, pages, page size, tagged, security, producer, creator and what the document holds), metadata (title, author, subject and keywords), how the document opens (initialView, in the words file.setInitialView takes) and the document's details; with set, changes the metadata it names as one undo step and answers the new properties.
   - `set` object, The metadata to change, each a string: title, author, subject, keywords (as metadata names them). Other keys are refused.
 - `file.getHiddenInfo` (reads): What Remove Hidden Information would remove, by category (metadata, attachments, comments, formFields, hiddenText, hiddenLayers, bookmarks, linksActionsScripts, privateData) with counts. No parameters.
-- `file.removeHidden` (writes): Remove the listed categories (see file.getHiddenInfo), or every category when none are listed (Sanitize Document). Form fields are flattened so their values stay visible. The next save rewrites the whole file. Undoable until saved.
+- `file.removeHidden` (writes): Remove the listed categories (see file.getHiddenInfo), or every category when none are listed (Sanitize Document). Form fields are flattened so their values stay visible (refused as file.flatten is while one shows "?" for a character of its value). The next save rewrites the whole file. Undoable until saved.
   - `categories` string[]
 - `file.protect` (writes): Encrypt the document (written when the document is next saved, as a full rewrite). openPassword is needed to open it. permissionsPassword is needed to change security and lifts the restrictions given by printing/changes/copy/accessibility; those restrictions (and their defaults) apply only when permissionsPassword is given. With openPassword alone the document is encrypted and everything stays allowed, so passing a restriction without permissionsPassword is an error. Passwords are never echoed back. Undoable.
   - `accessibility` boolean, Allow screen readers to read the text (needs permissionsPassword; default true).
@@ -149,7 +149,7 @@ Defaults the engine states in its schemas (other defaults are named in the param
   - `page` string, The page: a page's id ("page:…"), as pdf_inspect lists the pages.
 - `file.auditSpace` (reads): How many bytes each kind of content takes and its share of the file (from 0 to 1) (PDF Optimizer ▸ Audit space usage): images, content streams, fonts, forms, comments, structure, bookmarks, … and document overhead. No parameters.
 - `file.listRevisions` (reads): List the document's saved revisions (oldest first): each incremental update is one. Returns revision number, where it ends in the file and its size, and which signatures sign exactly that revision. No parameters.
-- `file.flatten` (writes): Merge comment and/or form field appearances into the page content, so they print and display everywhere but can no longer be edited. Undoable until saved.
+- `file.flatten` (writes): Merge comment and/or form field appearances into the page content, so they print and display everywhere but can no longer be edited. Refused, changing nothing, while one of them shows "?" for a character of its text no font here can draw. Undoable until saved.
   - `comments` string, one of `keep` | `flatten`, What becomes of the comments: flatten (merged into the page) or keep. Default: flatten, or the opposite of fields when only fields is given.
   - `fields` string, one of `keep` | `flatten`, What becomes of the form fields: flatten (merged into the page) or keep. Default: flatten, or the opposite of comments when only comments is given.
 
@@ -192,7 +192,7 @@ Defaults the engine states in its schemas (other defaults are named in the param
 - `text.extract` (reads): Extract the text of some or all pages, in reading order. With area, only the text inside that rectangle on each page, as Column select takes it: one row per visual line, side-by-side pieces (table cells) separated by a tab.
   - `area` object, Column select; a glyph counts when its centre is inside. {x, y, width, height} in points from the top-left of the displayed page (y down).
   - `pages` string[], The pages to extract (default: all). (minItems 1): page ids ("page:…"), as pdf_inspect lists the pages.
-- `text.find` (reads): Find text (whitespace-normalised; case-insensitive unless matchCase) and return each match with its page and line rectangles in points (origin top-left). With wholeWord, a match may not touch a letter or digit on either side.
+- `text.find` (reads): Find text (whitespace-normalised; case-insensitive unless matchCase) and return each match with its page and line rectangles in points (origin top-left). With wholeWord, a match may not touch a letter or digit on either side. Signs that look the same find each other, with matchCase too: µ (micro sign) and μ (Greek), ∆ (increment) and Δ, Ω (ohm) and Ω.
   - `context` integer, With each match, up to this many characters of the page's text before it (before) and after it (after), for a list of results. (maximum 80, minimum 0)
   - `limit` integer, Maximum matches (default 500). (minimum 1)
   - `matchCase` boolean, default `false`, Match upper and lower case as written.
@@ -224,12 +224,12 @@ Defaults the engine states in its schemas (other defaults are named in the param
   - `orientation` string, one of `all` | `landscape` | `portrait`
   - `pages` string[], The pages to rotate (default: all). (minItems 1): page ids ("page:…"), as pdf_inspect lists the pages.
   - `subset` string, one of `all` | `even` | `odd`
-- `page.delete` (writes): Delete pages. Undoable until saved.
+- `page.delete` (writes): Delete pages. The others keep their labels (page.number renumbers). Undoable until saved.
   - `pages` string[], required, The pages to delete. (minItems 1): page ids ("page:…"), as pdf_inspect lists the pages.
-- `page.move` (writes): Move pages so the first of them lands at position `to` (1-based, counted before the move). Undoable.
+- `page.move` (writes): Move pages so the first of them lands at position `to` (1-based, counted before the move). Every page keeps its label (page.number renumbers). Undoable.
   - `pages` string[], required, The pages to move. (minItems 1): page ids ("page:…"), as pdf_inspect lists the pages.
   - `to` integer, required, (minimum 1)
-- `page.insertBlank` (writes): Insert a blank page so it becomes page `at`. Size defaults to the neighbouring page. Undoable.
+- `page.insertBlank` (writes): Insert a blank page so it becomes page `at`. Size defaults to the neighbouring page. It has no label, and the others keep theirs (page.number renumbers). Undoable.
   - `at` integer, required, (minimum 1)
   - `height` number
   - `width` number
@@ -251,7 +251,7 @@ Defaults the engine states in its schemas (other defaults are named in the param
   - `page` string, required, The page: a page's id ("page:…"), as pdf_inspect lists the pages.
   - `text` string, required, (minLength 1)
   - `width` number
-- `page.duplicate` (writes): Insert copies of pages after the last of them (fonts and images are shared, not copied). Undoable.
+- `page.duplicate` (writes): Insert copies of pages after the last of them (fonts and images are shared, not copied). A copy has the label of its page (page.number renumbers). Undoable.
   - `pages` string[], required, The pages to duplicate. (minItems 1): page ids ("page:…"), as pdf_inspect lists the pages.
 - `page.setBox` (writes): Set a page box (crop by default; also trim, bleed, art, media) on pages: either margins {left, top, right, bottom} in points from the media box (in the page's own space, before its rotation), or an absolute frame {x, y, width, height} in points from the top-left of the displayed page. Omit both to reset the box to its default. Undoable.
   - `frame` object, The box, on a single page. {x, y, width, height} in points from the top-left of the displayed page (y down).
@@ -288,11 +288,11 @@ Defaults the engine states in its schemas (other defaults are named in the param
 ### Forms
 
 - `form.listFields` (reads): Every interactive form field: its id (the commands that change a field take it), name (form.fill and form.reset take it), label (what a person knows it by), kind (the control: text, checkbox, radio, comboBox, listBox, button, signature, date, image), valueKind (what form.fill takes: text, number, date, boolean, choice, choices, image; none for a button or signature), value (in its value kind; left out when empty), required, options ({value, label} each), page (its id), frame ({x, y, width, height}, top-left-origin points) and rotation of its first widget, readOnly, the flags of its kind as booleans (a text field's multiline, scroll, richText, password, fileSelect, spellCheck, comb; a choice field's sort, editable, multiSelect, spellCheck, commitImmediately; a radio group's radiosInUnison), fontSize (0: auto), align (left, center or right), and widgets: every widget's page, frame, rotation, tab (its place in the tab order), appearance and, for check boxes and radio buttons, its export value and whether it is on. No parameters.
-- `form.fill` (writes): Fill in fields, one undo step. values maps field names (form.listFields' name, matched exactly) to a value of the field's valueKind: text a string, number a JSON number, date an ISO 8601 date ("2026-12-18", shown in the field's format), boolean true/false, choice one option's value, choices a list of option values, image an attachment reference {asset: "kition-asset:<sha256>", mime, name?, size?} whose bytes the document holds. Answers the receipt: entered (the fields written), unmatched (keys that name no field), omitted (fields given no value), requiredEmpty (required fields still empty) and rejected ([{name, reason}], reason wrongKind, notAnOption, locked, noValue, tooLong or missingAsset); a refused value leaves the others to be written.
+- `form.fill` (writes): Fill in fields, one undo step. values maps field names (form.listFields' name, matched exactly) to a value of the field's valueKind: text a string, number a JSON number, date an ISO 8601 date ("2026-12-18", shown in the field's format), boolean true/false, choice one option's value, choices a list of option values, image an attachment reference {asset: "kition-asset:<sha256>", mime, name?, size?} whose bytes the document holds. Answers the receipt: entered (the fields written), unmatched (keys that name no field), omitted (fields given no value), requiredEmpty (required fields still empty) and rejected ([{name, reason}], reason wrongKind, notAnOption, locked, noValue, tooLong or missingAsset); a refused value leaves the others to be written. warnings names the characters no font here can draw, which show as "?" on the page (their text is kept).
   - `values` object, required, Field name → value, of the field's valueKind.
 - `form.reset` (writes): Reset fields to their default values: every field, or those whose names `fields` lists. Undoable.
   - `fields` string[]
-- `form.addField` (writes): Add a form field on page (a page's id) at frame {x, y, width, height} (points from the top-left of the displayed page); answers the new field's id. kind: text, checkbox, radio, comboBox, listBox, button, signature; a date is a text field with a date format (form.setProps' `format`). name defaults to the next free name (Text1, Check Box1, …). Radio buttons join the radio group named by group (a new group otherwise) with the export value export. Undoable.
+- `form.addField` (writes): Add a form field on page (a page's id) at frame {x, y, width, height} (points from the top-left of the displayed page); answers the new field's id. kind: text, checkbox, radio, comboBox, listBox, button, signature; a date is a text field with a date format (form.setProps' `format`). name defaults to the next free name (Text1, Check Box1, …). Radio buttons join the radio group named by group (a new group otherwise) with the export value export. warnings names the characters no font here can draw, which show as "?" on the page (their text is kept). Undoable.
   - `caption` string, Button label.
   - `editable` boolean, Combo box accepts typed text.
   - `export` string, Radio button export value (default Choice1).
@@ -304,7 +304,7 @@ Defaults the engine states in its schemas (other defaults are named in the param
   - `name` string
   - `options` object[], Combo box / list box items: each {value, label}, its export value and the text it shows, as form.listFields reads them.
   - `page` string, required, The page: a page's id ("page:…"), as pdf_inspect lists the pages.
-- `form.setProps` (writes): Change properties of the fields whose ids `ids` lists (1–1000) in one atomic, undoable edit; an invalid or locked field leaves every field unchanged. Only the given properties change. name (rename), frame (position and size) and rotation (0, 90, 180 or 270, clockwise) change one field. label, readOnly, required, multiline, maxLength (0 = no limit), options, fontSize (0 = auto), format, validate, calculate (each an object as described, or null to remove it), align, default, flags, checkStyle, locked, appearance.
+- `form.setProps` (writes): Change properties of the fields whose ids `ids` lists (1–1000) in one atomic, undoable edit; an invalid or locked field leaves every field unchanged. Only the given properties change. name (rename), frame (position and size) and rotation (0, 90, 180 or 270, clockwise) change one field. label, readOnly, required, multiline, maxLength (0 = no limit), options, fontSize (0 = auto), format, validate, calculate (each an object as described, or null to remove it), align, default, flags, checkStyle, locked, appearance. warnings names the characters no font here can draw, which show as "?" on the page (their text is kept).
   - `align` string, one of `left` | `center` | `right`
   - `appearance` object, Appearance tab: border, fill, textColor ({"rgb": "#RRGGBB"}, or null for none), width (0–12 points; 1 thin, 2 medium, 3 thick), style (solid, dashed, beveled, inset, underline), font (helvetica, times, courier).
   - `calculate` object or object or null, Calculate tab: {"operation": "sum"|"product"|"average"|"minimum"|"maximum", "fields": ["a", "b"]}, {"notation": "Price * Qty"} (simplified field notation), or null to remove it. fields are the names form.listFields reads.
@@ -350,7 +350,7 @@ Defaults the engine states in its schemas (other defaults are named in the param
 - `form.setActions` (writes): Field Properties ▸ Actions: replace the field's actions. Each item: trigger (mouseUp, mouseDown, mouseEnter, mouseExit, onFocus, onBlur) and one of url, reset (field names; [] for all), menu (Print, NextPage, PrevPage, FirstPage, LastPage), page (1-based), show / hide (field names), submit (URL). Triggers not listed lose their action, except a script the file holds, which stays as it is; a script is never written. Undoable.
   - `actions` object[], required
   - `id` string, required, The form field's id ("field:…"), as form.listFields gives it.
-- `fillSign.add` (writes): Fill in a form that has no fields, on page (a page's id): type text (text, 10 pt), place a check, cross, dot or line, today's date (in the date format of fillSign.setDateFormat, or format), or a signature or initials drawn from text in a script font. at [x, y] is in points from the top-left of the page: text's top-left, a mark's centre, a signature's left edge centred vertically. Answers the new annotation's id; comment.list lists it. Undoable.
+- `fillSign.add` (writes): Fill in a form that has no fields, on page (a page's id): type text (text, 10 pt), place a check, cross, dot or line, today's date (in the date format of fillSign.setDateFormat, or format), or a signature or initials drawn from text in a script font. at [x, y] is in points from the top-left of the page: text's top-left, a mark's centre, a signature's left edge centred vertically. Answers the new annotation's id; comment.list lists it. warnings names the characters no font here can draw, which show as "?" on the page (their text is kept). Undoable.
   - `at` number[], required, [x, y] in points from the top-left of the displayed page. (maxItems 2, minItems 2)
   - `author` string
   - `format` string, For kind date: this pattern instead of the date-format preference, e.g. "dd.mm.yyyy".
@@ -365,7 +365,7 @@ Defaults the engine states in its schemas (other defaults are named in the param
 
 ### Redact
 
-- `redaction.mark` (writes): Mark content for redaction (nothing is removed until redaction.apply). One of: frame {x, y, width, height} (points from the top-left of the displayed page) with page; quads (selected text: one mark over its lines, each [x1, y1, x2, y2, x3, y3, x4, y4], the corners upper-left, upper-right, lower-left, lower-right in the same space, as comment.add takes quads) with page; find (text, every match); words (a list of words or phrases, every match of each; the result's matchedWords says how many marks each made); pattern (phone, email, creditCard, ssn, date: every match, the Search & Redact patterns); wholePages: true. find, words, pattern and wholePages work on pages (default all). overlay: text shown on the box once applied, or codeSet (foia: U.S. FOIA (b)(1)(A)…(b)(9); privacyAct: U.S. Privacy Act (d)(5), (j)(1)…(k)(7)) with codes, shown as "(b)(6), (b)(7)(C)"; fill: box colour (default black). Undoable.
+- `redaction.mark` (writes): Mark content for redaction (nothing is removed until redaction.apply). One of: frame {x, y, width, height} (points from the top-left of the displayed page) with page; quads (selected text: one mark over its lines, each [x1, y1, x2, y2, x3, y3, x4, y4], the corners upper-left, upper-right, lower-left, lower-right in the same space, as comment.add takes quads) with page; find (text, every match); words (a list of words or phrases, every match of each; the result's matchedWords says how many marks each made); pattern (phone, email, creditCard, ssn, date: every match, the Search & Redact patterns); wholePages: true. find, words, pattern and wholePages work on pages (default all). find and words mark a sign with the one that looks the same too: µ (micro sign) with μ (Greek), ∆ (increment) with Δ, Ω (ohm) with Ω. overlay: text shown on the box once applied, or codeSet (foia: U.S. FOIA (b)(1)(A)…(b)(9); privacyAct: U.S. Privacy Act (d)(5), (j)(1)…(k)(7)) with codes, shown as "(b)(6), (b)(7)(C)"; fill: box colour (default black). Undoable.
   - `author` string
   - `codeSet` string, one of `foia` | `privacyAct`
   - `codes` string[], Redaction codes from codeSet, e.g. ["(b)(6)"]. (minItems 1)
@@ -450,7 +450,7 @@ Defaults the engine states in its schemas (other defaults are named in the param
   - `author` string, Only threads with a comment by this author.
   - `page` string, The page: a page's id ("page:…"), as pdf_inspect lists the pages.
   - `resolved` boolean, Only resolved threads (true) or only open ones (false). Default: both.
-- `comment.add` (writes): Start a comment thread; answers its id. kind (default note) picks the markup. A note: anchor {page (the page's id), point {x, y}} and body, as comment.list reads it back. Every other kind: page (the page's id) and its geometry, in points from the top-left of the displayed page, y down. stamp: at [x, y] (its centre) and stamp (approved, completed, confidential, draft, final, forComment, forPublicRelease, informationOnly, notApproved, notForPublicRelease, preliminaryResults, void, accepted, initialHere, rejected, signHere, witness), dynamic for a By … at … line. highlight, underline, strikethrough, squiggly, replace: find (text on the page; every match) or quads; replace also body, the new text. rectangle, ellipse, textBox: frame. line, arrow: from, to, optional endings [start, end]. ink: strokes [[[x, y], …], …]. polygon, cloud, polyline: points [[x, y], …]. callout: frame (its text box), to, optional knee. caret: at, the insertion point. Style: color, fill, opacity, strokeWidth, fontSize, icon (a note's: comment, note, help, insert, key, newParagraph, paragraph). mentions: the people body mentions, [{person, name, start, length}], each where body says "@" + their name (UTF-16 units). Undoable.
+- `comment.add` (writes): Start a comment thread; answers its id. kind (default note) picks the markup. A note: anchor {page (the page's id), point {x, y}} and body, as comment.list reads it back. Every other kind: page (the page's id) and its geometry, in points from the top-left of the displayed page, y down. stamp: at [x, y] (its centre) and stamp (approved, completed, confidential, draft, final, forComment, forPublicRelease, informationOnly, notApproved, notForPublicRelease, preliminaryResults, void, accepted, initialHere, rejected, signHere, witness), dynamic for a By … at … line. highlight, underline, strikethrough, squiggly, replace: find (text on the page; every match) or quads; replace also body, the new text. rectangle, ellipse, textBox: frame. line, arrow: from, to, optional endings [start, end]. ink: strokes [[[x, y], …], …]. polygon, cloud, polyline: points [[x, y], …]. callout: frame (its text box), to, optional knee. caret: at, the insertion point. Style: color, fill, opacity, strokeWidth, fontSize, icon (a note's: comment, note, help, insert, key, newParagraph, paragraph). mentions: the people body mentions, [{person, name, start, length}], each where body says "@" + their name (UTF-16 units). warnings names the characters no font here can draw, which show as "?" on the page (their text is kept). Undoable.
   - `anchor` object, Where the thread is: page (the page's id, "page:…") and point {x, y} (points from the top-left of the displayed page), as comment.list reads it back.
   - `at` number[], [x, y] in points from the top-left of the displayed page. (maxItems 2, minItems 2)
   - `body` string, The comment's text (what a text box shows).
@@ -499,7 +499,7 @@ Defaults the engine states in its schemas (other defaults are named in the param
 - `comment.lock` (writes): Lock or unlock a thread's annotation (Properties ▸ Locked). Locked comments can't be moved, resized, restyled or deleted; their text stays editable. Undoable.
   - `id` string, required, The thread's id ("thread:…"), as comment.list gives it.
   - `locked` boolean, Default true.
-- `comment.edit` (writes): Change a comment's text (`body`; `comment` names a reply of the thread, else the thread's first comment) or the people it mentions (`mentions`), or the thread's colour, opacity, line width, fill (rectangle/oval/polygon; null removes it) or frame (rectangle/oval/text box/stamp). Stamps keep their original appearance when resized. comment.move moves a thread. One undo step.
+- `comment.edit` (writes): Change a comment's text (`body`; `comment` names a reply of the thread, else the thread's first comment) or the people it mentions (`mentions`), or the thread's colour, opacity, line width, fill (rectangle/oval/polygon; null removes it) or frame (rectangle/oval/text box/stamp). Stamps keep their original appearance when resized. comment.move moves a thread. warnings names the characters no font here can draw, which show as "?" on the page (their text is kept). One undo step.
   - `baseBody` string, Original text of an open draft. Preserve edits received since it opened when posting body.
   - `body` string
   - `color` object or object or object, {"rgb": "#RRGGBB"}, {"gray": g} or {"cmyk": [c, m, y, k]} (fractions from 0 to 1), as comment.list, link.list and the object model read a colour; it is written in the colour space it is given.
@@ -543,23 +543,23 @@ Defaults the engine states in its schemas (other defaults are named in the param
 - `pdfa.convert` (writes): Standards ▸ Save as PDF/A: fix what can be fixed for PDF/A-2b or 3b (fonts that aren't embedded, XMP identification and metadata, an sRGB output intent, forbidden actions and JavaScript, annotation print flags, image interpolation, encryption). Returns what remains (e.g. a font whose characters the kit has no shapes for). Undoable; save the document to keep it.
   - `level` string, one of `2b` | `3b`
 - `action.list` (reads): Action Wizard: the built-in actions (name, description, steps) and every step an action can use (id, label, whether it takes a text argument). No parameters.
+
+### (no menu)
+
 - `ocr.recognize` (writes): Scan & OCR ▸ Recognize text: render pages, read the words in them and add them as invisible text over the page image, so scanned pages become searchable and selectable (a searchable image; the image is not changed). Pages that already have text are skipped unless skipTextPages is false. Returns each page's recognised text, word count or why it was skipped. Needs the OCR models (ocr.status). Undoable as one step.
   - `dpi` number, Resolution pages are read at (default 300; a scanned page is read at most at its own resolution). (maximum 600, minimum 72)
   - `language` string, one of `en`, Document language (default en).
   - `pages` string[], The pages to recognise (default: all). (minItems 1): page ids ("page:…"), as pdf_inspect lists the pages.
   - `skipTextPages` boolean, Leave pages that already contain text alone (default true).
 - `ocr.status` (reads): Whether text recognition is available (its models are installed: the packages do not include them; a source build fetches them with `cargo xtask models`; KITION_PDF_MODELS overrides), where it looks for them, and the languages it reads. No parameters.
+- `edit.batch` (writes): Run several commands on one document as one undo step, all or nothing: steps (1-1000), each a command id (as the document's command list names it, e.g. comment.add) and its params (doc is the batch's). A step that fails takes back the steps before it, and the batch changes nothing and leaves no undo step. label names the undo step (default: the first step's name). Undo, redo, batches and commands that open, close or save documents cannot be steps.
+  - `label` string, The undo step's name.
+  - `steps` object[], required, (maxItems 1000, minItems 1)
 
 ### Edit
 
 - `edit.undo` (writes): Undo the last edit of a document in one undo history: the person's or the agents' (scope), else that of who runs the tool. No parameters.
 - `edit.redo` (writes): Redo the last undone edit of a document in one undo history: the person's or the agents' (scope), else that of who runs the tool. No parameters.
-
-### (no menu)
-
-- `edit.batch` (writes): Run several commands on one document as one undo step, all or nothing: steps (1-1000), each a command id (as the document's command list names it, e.g. comment.add) and its params (doc is the batch's). A step that fails takes back the steps before it, and the batch changes nothing and leaves no undo step. label names the undo step (default: the first step's name). Undo, redo, batches and commands that open, close or save documents cannot be steps.
-  - `label` string, The undo step's name.
-  - `steps` object[], required, (maxItems 1000, minItems 1)
 
 ## Examples
 
