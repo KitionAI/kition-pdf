@@ -414,12 +414,7 @@ impl Automation {
         let thread = self.comment_target(a)?;
         let Some(comment) = Self::comment_param(a)?.filter(|c| Some(*c) != Self::thread_named(a)) else { return Ok(thread) };
         let target = self.comment_by_id(a, comment)?;
-        let all = self.comments(a)?;
-        let at = |(page, index): (usize, usize)| all.iter().find(|c| c.page == page && c.index == index);
-        let root = at(thread).and_then(|c| c.name.clone());
-        if let (Some(root), Some(reply)) = (root, at(target))
-            && descends_from(&all, reply, &root)
-        {
+        if self.doc(a)?.with_replies(thread.0, thread.1).contains(&target) {
             return Ok(target);
         }
         Err(failed(format!("comment {comment:?} is not a reply in thread {:?} (see comment.list)", a.opt_str("id")?.unwrap_or_default())))
@@ -962,12 +957,12 @@ impl Automation {
 
     /// The review state a thread's latest state reply records (checkmarks aside), if any.
     fn review_state(&self, a: &Args, page: usize, index: usize) -> Result<Option<ReviewState>> {
-        let all = self.comments(a)?;
-        let Some(nm) = all.iter().find(|c| c.page == page && c.index == index).and_then(|c| c.name.clone()) else { return Ok(None) };
-        Ok(all
+        let thread = self.doc(a)?.with_replies(page, index);
+        Ok(self
+            .comments(a)?
             .iter()
             .rev()
-            .filter(|r| r.in_reply_to.is_some() && !r.is_mark() && descends_from(&all, r, &nm))
+            .filter(|r| (r.page, r.index) != (page, index) && !r.is_mark() && thread.contains(&(r.page, r.index)))
             .find_map(|r| r.state.as_deref())
             .and_then(ReviewState::from_name))
     }
@@ -1300,17 +1295,10 @@ impl Automation {
             return Ok(());
         }
         let all = self.comments(a)?;
-        let reply = Self::comment_param(a)?.filter(|c| Some(*c) != Self::thread_named(a));
-        let targets: Vec<&Annotation> = if command == "comment.edit" {
-            let (page, index) = self.comment_in_thread(a)?;
-            all.iter().filter(|c| c.page == page && c.index == index).collect()
-        } else if reply.is_some() {
-            let (page, index) = self.comment_in_thread(a)?;
-            with_replies(&all, all.iter().find(|c| c.page == page && c.index == index))
-        } else {
-            let (page, index) = self.comment_target(a)?;
-            with_replies(&all, all.iter().find(|c| c.page == page && c.index == index))
-        };
+        // What an edit changes, and what a delete takes with it: every reply under the comment, by the references the
+        // file threads them with, as the engine deletes them.
+        let (page, index) = self.comment_in_thread(a)?;
+        let places = if command == "comment.edit" { vec![(page, index)] } else { self.doc(a)?.with_replies(page, index) };
         // An identity beside the name is matched alone; a name-only comment (another program's, or
         // one written without an identity) by its name.
         let own = |c: &Annotation| {
@@ -1318,31 +1306,12 @@ impl Automation {
             let author = c.author_id.as_deref().filter(|id| !id.is_empty()).or(name).unwrap_or_default();
             !author.is_empty() && is_own(author, name, &who, caller.name.as_deref())
         };
-        if targets.iter().all(|c| own(c)) {
+        if places.iter().all(|(page, index)| all.iter().find(|c| (c.page, c.index) == (*page, *index)).is_some_and(own)) {
             return Ok(());
         }
         let what = if text { "its text is changed only by its author" } else { "only its author changes it" };
         Err(ToolError::InvalidArgs(format!("invalid-params: {command}: {what} (KitCommon CM-C12)")))
     }
-}
-
-/// The comment `at` and every reply under it, at any depth (what deleting it deletes).
-fn with_replies<'a>(all: &'a [Annotation], at: Option<&'a Annotation>) -> Vec<&'a Annotation> {
-    let top = at.and_then(|c| c.name.clone());
-    at.into_iter().chain(all.iter().filter(|c| top.as_deref().is_some_and(|top| descends_from(all, c, top)))).collect()
-}
-
-/// Whether `reply` is under the comment whose `/NM` is `root`, at any depth.
-fn descends_from(all: &[Annotation], reply: &Annotation, root: &str) -> bool {
-    let mut parent = reply.in_reply_to.as_deref();
-    for _ in 0..64 {
-        let Some(nm) = parent else { return false };
-        if nm == root {
-            return true;
-        }
-        parent = all.iter().find(|x| x.name.as_deref() == Some(nm)).and_then(|x| x.in_reply_to.as_deref());
-    }
-    false
 }
 
 /// A `KitCommon` anchor as this kit reads it: a page (from 1) and a point on it.

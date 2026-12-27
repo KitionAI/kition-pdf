@@ -14,6 +14,8 @@
 
 #![deny(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::unimplemented, clippy::todo, clippy::unreachable)]
 
+use std::collections::HashMap;
+
 use kition_pdf_cos::{Dict, Document, ObjRef, Object, PdfString};
 
 pub mod appearance;
@@ -1422,6 +1424,42 @@ fn touch(d: &mut Dict, meta: &Meta) {
     }
 }
 
+/// The comment at `index` of `page` and every reply under it at any depth, each by its page and its place in the page's
+/// `/Annots`: by the references that thread them in the file (`/IRT`), which need no `/NM`. What [`delete_annotation`]
+/// deletes is those of them on `page`.
+pub fn with_replies(doc: &Document, page: usize, index: usize) -> Vec<(usize, usize)> {
+    let mut found = vec![(page, index)];
+    let mut answers: HashMap<ObjRef, Vec<(usize, usize, Option<ObjRef>)>> = HashMap::new();
+    let mut open: Vec<ObjRef> = Vec::new();
+    for (p, page_ref) in page_refs(doc).unwrap_or_default().into_iter().enumerate() {
+        for (i, entry) in annots(doc, page_ref).iter().enumerate() {
+            if (p, i) == (page, index) {
+                open.extend(entry.as_ref());
+                continue;
+            }
+            let annot = doc.resolve(entry);
+            if let Some(d) = annot.as_dict().filter(|d| is_comment(d))
+                && let Some(parent) = d.reference(b"IRT")
+            {
+                answers.entry(parent).or_default().push((p, i, entry.as_ref()));
+            }
+        }
+    }
+    // Each comment's replies are taken once, so replies in a ring end.
+    while let Some(parent) = open.pop() {
+        for (p, i, reply) in answers.remove(&parent).unwrap_or_default() {
+            found.push((p, i));
+            open.extend(reply);
+        }
+    }
+    found
+}
+
+/// Whether the annotation `d` is a comment ([`is_comment_subtype`]).
+fn is_comment(d: &Dict) -> bool {
+    d.name(b"Subtype").is_some_and(|subtype| is_comment_subtype(&String::from_utf8_lossy(subtype)))
+}
+
 /// Delete a comment together with its pop-up and its replies (and theirs). What the edits made
 /// for them and nothing else uses is freed ([`Document::free_unreferenced_additions`]).
 pub fn delete_annotation(doc: &mut Document, page: usize, index: usize) -> Result<(), AnnotError> {
@@ -1432,7 +1470,9 @@ pub fn delete_annotation(doc: &mut Document, page: usize, index: usize) -> Resul
         unlocked(doc, r)?;
     }
     let mut doomed: Vec<ObjRef> = target.as_ref().into_iter().collect();
-    // Replies (`/IRT`) and pop-ups (`/Parent`) of anything doomed, to a fixpoint.
+    let is_popup = |d: &Dict| d.name(b"Subtype") == Some(b"Popup");
+    // Replies (`/IRT`, [`with_replies`]) and pop-ups (`/Parent`) of anything doomed, to a fixpoint. What is neither, such
+    // as a form field or a link that names a comment, stays.
     loop {
         let before = doomed.len();
         for e in &list {
@@ -1443,13 +1483,14 @@ pub fn delete_annotation(doc: &mut Document, page: usize, index: usize) -> Resul
             let obj = doc.get(r);
             let Some(d) = obj.as_dict() else { continue };
             let points_at = |k: &[u8]| d.reference(k).is_some_and(|t| doomed.contains(&t));
-            if points_at(b"IRT") || points_at(b"Parent") {
+            if (is_comment(d) && points_at(b"IRT")) || (is_popup(d) && points_at(b"Parent")) {
                 doomed.push(r);
             }
         }
         for r in doomed.clone() {
             if let Some(pop) = doc.get(r).as_dict().and_then(|d| d.reference(b"Popup"))
                 && !doomed.contains(&pop)
+                && doc.get(pop).as_dict().is_some_and(is_popup)
             {
                 doomed.push(pop);
             }

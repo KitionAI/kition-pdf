@@ -1,0 +1,20 @@
+format: 1
+id: regressions/issue-delete-takes-unseen-reply
+feature: pdf.comments
+intent: >-
+  Deleting a comment takes every reply under it, by the references that thread them in the file,
+  however deep and whether or not the comments have ids. The thread shows the same replies, and one
+  who may only comment deletes none that has somebody else's among them.
+layer: gate
+dimension: [data-safety, collaboration]
+source:
+  kind: synthetic
+  from: >-
+    ISO 32000-2 12.5.6.2 (IRT), KitCommon CM-C12
+  license: owned
+input: []
+steps:
+  - cargo-test: { package: kition-pdf-kit, test: deleted_comments, filter: unseen_descendant_refuses_delete }
+expected:
+  - { actual: "out:steps", compare: exit, value: 0 }
+since: "2026-12-27"

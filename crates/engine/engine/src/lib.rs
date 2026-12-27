@@ -828,6 +828,11 @@ impl Document {
         Some(SecuritySummary { method: method.into(), owner: h.auth() == kition_pdf_cos::Auth::Owner && !pending, permissions, pending })
     }
 
+    /// The comment at `(page, index)` and every reply under it, at any depth ([`kition_pdf_annot::with_replies`]).
+    pub fn with_replies(&self, page: usize, index: usize) -> Vec<(usize, usize)> {
+        self.editor.as_ref().map_or_else(|| vec![(page, index)], |e| kition_pdf_annot::with_replies(&e.cos, page, index))
+    }
+
     /// Comment properties of the comment at `(page, index)` (Comment Properties dialog).
     pub fn comment_props(&self, page: usize, index: usize) -> Option<kition_pdf_annot::Props> {
         self.editor.as_ref().and_then(|e| kition_pdf_annot::props(&e.cos, page, index))

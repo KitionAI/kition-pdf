@@ -13,6 +13,7 @@
 use std::io::Read;
 
 use kition_kit::KitDocument;
+use kition_kit::comments::{CommentMembers, Role};
 use kition_pdf_kit::PdfDocument;
 use serde_json::{Value, json};
 
@@ -203,4 +204,62 @@ fn undoing_a_deletion_after_a_save_brings_the_comment_back_into_the_next_save() 
     assert_eq!(mentioned, [&json!("user:quillon")], "a comment back by undo has its mentions: {listed}");
     let mut reopened = PdfDocument::open("Review.pdf", &again).unwrap();
     assert!(bodies(&mut reopened).iter().any(|b| b == "Zephyrine quokka 4417 for @Quillon Vex"));
+}
+
+/// A PDF with a comment of Ann's and `replies` replies, each to the one before and the last one Bo's, threaded by
+/// reference as any program threads them, and with an id of its own on each when `named`.
+fn threaded(replies: usize, named: bool) -> Vec<u8> {
+    use kition_pdf_cos::{Dict, ObjRef, Object, PdfString, SaveOptions, write_full};
+    let blank = PdfDocument::create("Threaded.pdf", 612, 792).unwrap().save(None).unwrap();
+    let mut cos = kition_pdf_cos::Document::open(std::sync::Arc::new(blank)).unwrap();
+    let mut entries = Vec::new();
+    let mut parent: Option<ObjRef> = None;
+    for at in 0..=replies {
+        let mut comment = Dict::new();
+        comment.set(b"Type".to_vec(), Object::name("Annot"));
+        comment.set(b"Subtype".to_vec(), Object::name("Text"));
+        comment.set(b"Rect".to_vec(), Object::Array([100, 600, 120, 620].map(Object::Int).to_vec()));
+        comment.set(b"Contents".to_vec(), PdfString::text(&format!("comment {at}")));
+        comment.set(b"T".to_vec(), PdfString::text(if at == replies { "Bo" } else { "Ann" }));
+        if named {
+            comment.set(b"NM".to_vec(), PdfString::text(&format!("n{at}")));
+        }
+        if let Some(parent) = parent {
+            comment.set(b"IRT".to_vec(), Object::Ref(parent));
+        }
+        let made = cos.add(Object::Dict(comment));
+        entries.push(Object::Ref(made));
+        parent = Some(made);
+    }
+    let catalog = cos.get(cos.root().unwrap()).as_dict().unwrap().clone();
+    let pages = cos.get(catalog.reference(b"Pages").unwrap()).as_dict().unwrap().clone();
+    let page = cos.resolve(pages.get(b"Kids").unwrap()).as_array().unwrap()[0].as_ref().unwrap();
+    cos.update_dict(page, |page| page.set(b"Annots".to_vec(), Object::Array(entries))).unwrap();
+    write_full(&cos, &SaveOptions::default()).unwrap()
+}
+
+/// Deleting a comment takes every reply under it, however deep and whether or not the comments have ids: so the thread
+/// shows them all, and one who may only comment deletes none that has somebody else's among them.
+#[test]
+fn unseen_descendant_refuses_delete() {
+    for (replies, named) in [(70, true), (70, false), (1, false)] {
+        let mut doc = PdfDocument::open("Threaded.pdf", &threaded(replies, named)).unwrap();
+        let listed = doc.execute("comment.list", json!({})).unwrap()["threads"].clone();
+        assert_eq!(listed.as_array().unwrap().len(), 1, "{listed}");
+        let bodies: Vec<&Value> = listed[0]["comments"].as_array().unwrap().iter().map(|comment| &comment["body"]).collect();
+        assert_eq!(bodies, (0..=replies).map(|at| json!(format!("comment {at}"))).collect::<Vec<_>>().iter().collect::<Vec<_>>());
+        doc.set_comment_name("Ann");
+        doc.set_comment_role(Role::Comment);
+        let refused = doc.execute("comment.delete", json!({ "id": listed[0]["id"] })).unwrap_err();
+        assert!(refused.contains("only its author changes it"), "{refused}");
+        let second = &listed[0]["comments"][1]["id"];
+        let refused = doc.execute("comment.delete", json!({ "id": listed[0]["id"], "comment": second })).unwrap_err();
+        assert!(refused.contains("only its author changes it"), "{refused}");
+        assert_eq!(doc.execute("comment.list", json!({})).unwrap()["threads"], listed, "every reply stays");
+        // One who may edit deletes the thread, with all of it.
+        doc.set_comment_role(Role::Edit);
+        doc.execute("comment.delete", json!({ "id": listed[0]["id"] })).unwrap();
+        let mut saved = PdfDocument::open("Threaded.pdf", &doc.save(None).unwrap()).unwrap();
+        assert_eq!(saved.execute("file.properties", json!({})).unwrap()["annotations"].as_array().map_or(0, Vec::len), 0);
+    }
 }

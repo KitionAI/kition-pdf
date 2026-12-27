@@ -962,29 +962,35 @@ fn state_word(state: &str) -> String {
 /// order is by page, then by the top edge (highest first), then by place in `/Annots`.
 fn threads(pages: &mut [PageView], mut entries: Vec<ThreadEntry>, parents: &HashMap<String, Option<String>>, page_ids: &[String]) -> Vec<ThreadView> {
     entries.sort_by(|a, b| a.page.cmp(&b.page).then(b.top.total_cmp(&a.top)));
-    // The thread an annotation is in: the top-level annotation above it (none for a reply chain
-    // that loops or runs deeper than 64).
-    let root_of = |id: &str| -> Option<String> {
-        let mut at = id.to_owned();
-        for _ in 0..64 {
-            match parents.get(&at).cloned().flatten() {
-                Some(up) => at = up,
-                None => return Some(at),
+    // The thread an annotation is in: the top-level annotation above it, at any depth, since deleting a comment takes
+    // every reply under it (none for replies in a ring, which are under no comment). Each reply on the way is told once.
+    let mut roots: HashMap<&str, Option<&str>> = HashMap::new();
+    let mut under: HashMap<&str, Vec<usize>> = HashMap::new();
+    for (at, entry) in entries.iter().enumerate().filter(|(_, entry)| entry.reply_to.is_some()) {
+        let mut way: Vec<&str> = Vec::new();
+        let mut up = entry.id.as_str();
+        let root = loop {
+            if let Some(known) = roots.get(up) {
+                break *known;
             }
+            // Until the way up is known it ends nowhere: so does one that comes back to itself.
+            roots.insert(up, None);
+            way.push(up);
+            match parents.get(up).and_then(Option::as_deref) {
+                Some(parent) => up = parent,
+                None => break Some(up),
+            }
+        };
+        for id in way {
+            roots.insert(id, root);
         }
-        None
-    };
-    let mut under: HashMap<String, Vec<usize>> = HashMap::new();
-    for (at, entry) in entries.iter().enumerate() {
-        if entry.reply_to.is_some()
-            && let Some(root) = root_of(&entry.id)
-        {
+        if let Some(root) = root {
             under.entry(root).or_default().push(at);
         }
     }
     let mut threads = Vec::new();
     for entry in entries.iter().filter(|entry| entry.reply_to.is_none()) {
-        let replies: Vec<&ThreadEntry> = under.get(&entry.id).into_iter().flatten().filter_map(|at| entries.get(*at)).collect();
+        let replies: Vec<&ThreadEntry> = under.get(entry.id.as_str()).into_iter().flatten().filter_map(|at| entries.get(*at)).collect();
         let review_state = replies.iter().rev().filter_map(|reply| reply.state.as_deref()).find(|state| !is_mark(state)).map(str::to_owned);
         let marked = replies.iter().rev().filter_map(|reply| reply.state.as_deref()).find(|state| is_mark(state)) == Some("Marked");
         let resolved = review_state
