@@ -1,0 +1,20 @@
+format: 1
+id: regressions/issue-root-link-windows
+feature: pdf.security
+intent: >-
+  No tool reads or writes through a link inside its root folder that leads out of it, on Windows
+  too. The test that says so plants the link it needs (a junction where a symbolic link may not
+  be made); it planted none there and counted paths inside the root as leaks.
+layer: gate
+tags: [security]
+source:
+  kind: probe
+  from: Windows run of hostile_args
+  license: Apache-2.0
+input: []
+steps:
+  - cargo-test: { package: kition-pdf-automation, test: hostile_args, filter: no_tool_escapes_the_root }
+expected:
+  - actual: out:exit
+    compare: exit
+since: "2026-12-25"

@@ -30,6 +30,7 @@
 - Ctrl+C copies the selected text in a browser built on WebKit on Linux while the pages have the keyboard. Only the Copy button did.
 - `pdfa.verify` names a file whose first line no comment of binary bytes follows, which PDF/A asks for, and `pdfa.convert` writes such a file anew. It was called compliant.
 - Today's date in Fill & Sign and the date and time on a dynamic stamp are the person's own in the editor, in the browser's time zone. They were UTC, so in Shanghai the morning's date was yesterday's. A stamp an agent puts on without the editor says `UTC` after its time.
+- The test that no tool leaves its root folder passes on Windows without Developer Mode. It planted no link there, so about 15 tools wrote inside the root and were counted as leaks; it now makes a junction. What the tools refuse is unchanged.
 
 ## 0.2.2026122601
 
