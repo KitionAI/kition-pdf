@@ -1225,13 +1225,13 @@ fn resolves(state: ReviewState) -> bool {
 }
 
 impl Automation {
-    /// The identity an agent's comment is written with when the call names no one and the agent
-    /// has no name of its own to write ([`Self::author_of`] is empty): the principal its origin
-    /// writes as (an agent of the person, `agent:<p>`), so the comment has an author and is the
-    /// agent's own (KitCommon CM-C12). `None` for any other caller or call.
-    pub(crate) fn agent_author(&self, a: &Args) -> Option<String> {
+    /// The identity an agent's comment is written with, beside the name it carries if any
+    /// ([`Self::author_of`]): the principal its origin writes as (an agent of the person,
+    /// `agent:<p>`). By it alone an agent's own comments are known (KitCommon CM-C12). `None` for
+    /// any other caller.
+    pub(crate) fn agent_author(&self) -> Option<String> {
         let origin = self.session.origin();
-        if origin.kind != OriginKind::Agent || !self.author_of(a).is_ok_and(|name| name.is_empty()) {
+        if origin.kind != OriginKind::Agent {
             return None;
         }
         Some(kition_pdf_engine::kdm_model::kition_kit::comments::author_of(&origin)).filter(|author| !author.is_empty())
@@ -1268,8 +1268,9 @@ impl Automation {
     /// (the editor passes the host's identity, CM-C5) or when it is the caller's own principal; any
     /// other caller naming another author is refused, and a `name` the call gives never makes a
     /// comment the caller's. A comment is the caller's by the identity it holds beside its name,
-    /// else by its name. A call that names no one (a host or agent with no display name) has
-    /// nothing a name-only comment is matched by, so it changes no such comment's text.
+    /// else by its name, but an agent's by the identity alone. A call that names no one (a host
+    /// with no display name) has nothing a name-only comment is matched by, so it changes no such
+    /// comment's text.
     pub(crate) fn comment_rights(&self, command: &str, a: &Args) -> Result<()> {
         if !COMMENT_WRITES.contains(&command) {
             return Ok(());
