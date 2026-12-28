@@ -397,7 +397,7 @@ export function App({ host, phrase }: { host: HostConnection; phrase: Phrases })
     }).catch(() => undefined)
     return () => { live = false }
   }, [doc, session.change.revision, t])
-  // Characters an edit drew as "?" because no font here has them (`undrawn.ts`): the person is told.
+  // Tell the person which characters a form or edit drew as "?".
   const undrawn = useRef<{ doc: unknown; edits: number }>({ doc: null, edits: 0 })
   useEffect(() => {
     if (!doc) return
@@ -405,10 +405,11 @@ export function App({ host, phrase }: { host: HostConnection; phrase: Phrases })
     doc.invoke<string>('undrawn').then((answer) => {
       if (!live) return
       const now = readUndrawn(answer)
-      const seen = undrawn.current.doc === doc ? undrawn.current.edits : 0
+      // Opening a form can draw text before the first edit.
+      const seen = undrawn.current.doc === doc ? undrawn.current.edits : -1
       undrawn.current = { doc, edits: now.edits }
       const characters = newlyUndrawn(seen, now)
-      if (characters) toast('warning', t('undrawnCharacters', { characters }))
+      if (characters) toast('warning', t(now.edits ? 'undrawnCharacters' : 'undrawnFormCharacters', { characters }))
     }).catch(() => undefined)
     return () => { live = false }
   }, [doc, session.change.revision, t])

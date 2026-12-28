@@ -2,10 +2,10 @@
 //! streams (standard-14 fonts, WinAnsi), image XObjects and AcroForm widgets. Widget appearance
 //! streams are left empty here; the forms layer regenerates them from the field dictionaries.
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 use kition_pdf_cos::{Dict, Document, ObjRef, Object, PdfString, Stream};
-use kition_pdf_fonts::{literal, win_ansi};
+use kition_pdf_fonts::{literal, undrawn, win_ansi, win_ansi_encodable};
 
 use crate::XfaError;
 use crate::layout::{Action, BorderShape, Form, Item, Page, Widget, WidgetKind};
@@ -491,7 +491,7 @@ impl Emitter<'_> {
         }
     }
 
-    fn page(&mut self, page: &Page, pages_ref: ObjRef) -> Result<ObjRef, XfaError> {
+    fn page(&mut self, page: &Page, pages_ref: ObjRef, missing: &mut BTreeSet<char>) -> Result<ObjRef, XfaError> {
         let page_ref = self.doc.add(Object::Dict(Dict::new()));
         let mut content: Vec<u8> = Vec::new();
         let mut fonts: BTreeMap<&'static str, &'static str> = BTreeMap::new();
@@ -524,6 +524,7 @@ impl Emitter<'_> {
                     content.extend(
                         format!("BT /{name} {} Tf {} rg 1 0 0 1 {} {} Tm ", n(s.face.size), rgb(s.face.color), n(s.x), n(h - s.baseline)).bytes(),
                     );
+                    missing.extend(s.text.chars().filter(|c| !win_ansi_encodable(*c)));
                     content.extend(literal(&win_ansi(&s.text)));
                     content.extend_from_slice(b" Tj ET\n");
                 }
@@ -619,9 +620,10 @@ pub fn write_form(doc: &mut Document, form: &Form) -> Result<Written, XfaError> 
         field_count: 0,
         warnings: Vec::new(),
     };
+    let mut missing = BTreeSet::new();
     let mut kids = Vec::new();
     for page in &form.pages {
-        kids.push(Object::Ref(em.page(page, pages_ref)?));
+        kids.push(Object::Ref(em.page(page, pages_ref, &mut missing)?));
     }
     let groups: Vec<(String, (ObjRef, Vec<ObjRef>))> = em.radio_groups.iter().map(|(k, v)| (k.clone(), v.clone())).collect();
     for (name, (parent, widgets)) in groups {
@@ -633,7 +635,7 @@ pub fn write_form(doc: &mut Document, form: &Form) -> Result<Written, XfaError> 
             }
         })?;
     }
-    let Emitter { doc, fields, field_count, warnings, .. } = em;
+    let Emitter { doc, fields, field_count, mut warnings, .. } = em;
     let count = kids.len();
     doc.update_dict(pages_ref, |d| {
         d.set(b"Type".to_vec(), Object::name("Pages"));
@@ -683,6 +685,11 @@ pub fn write_form(doc: &mut Document, form: &Form) -> Result<Written, XfaError> 
     }
     if catalog_changed {
         doc.set(catalog_ref, Object::Dict(catalog));
+    }
+    // Tell the caller without copying characters from the form into the file's layout notes.
+    if !missing.is_empty() {
+        warnings.push(format!("The form shows ? for {}.", undrawn::name(&missing)));
+        undrawn::note(missing);
     }
     Ok(Written { pages: count, fields: field_count, warnings })
 }

@@ -1507,7 +1507,7 @@ fn sign_inner(
         }
     }
     // The appearance.
-    let ap = appearance(rect, &name, &id.certificate, opts);
+    let ap = appearance(&mut doc, rect, &name, &id.certificate, opts)?;
     let ap_ref = doc.add(Object::Stream(ap));
     let mut apd = Dict::new();
     apd.set(b"N".to_vec(), Object::Ref(ap_ref));
@@ -1627,10 +1627,9 @@ pub fn display_date(pdf: &str) -> String {
     format!("{}.{}.{} {}:{}:{}{tz}", g(0..4), g(4..6), g(6..8), g(8..10), g(10..12), g(12..14))
 }
 
-/// The visible signature: the signer's name large on the left, the details on the right
-/// (the standard layout), in Helvetica.
-fn appearance(rect: [f64; 4], name: &str, cert: &Certificate, opts: &SignOptions) -> Stream {
-    use kition_pdf_fonts::{helvetica_width, literal, win_ansi, wrap};
+/// The signer's name on the left and the details on the right.
+fn appearance(doc: &mut Document, rect: [f64; 4], name: &str, cert: &Certificate, opts: &SignOptions) -> Result<Stream, SignError> {
+    use kition_pdf_fonts::{HostFont, Outlined, helvetica_width, needs_shaping, undrawn, win_ansi, wrap_with};
     let (w, h) = ((rect[2] - rect[0]).max(0.0), (rect[3] - rect[1]).max(0.0));
     let a = &opts.appearance;
     let mut lines: Vec<String> = Vec::new();
@@ -1657,7 +1656,21 @@ fn appearance(rect: [f64; 4], name: &str, cert: &Certificate, opts: &SignOptions
     }
     lines.retain(|l| !l.is_empty());
     let mut out = Vec::new();
+    let mut fonts = Dict::new();
     if w > 1.0 && h > 1.0 {
+        let texts: Vec<_> = lines.iter().flat_map(|line| line.split(['\r', '\n'])).collect();
+        let outlined = Outlined::plan(&texts, "Helv");
+        let missing: std::collections::BTreeSet<_> =
+            texts.iter().flat_map(|text| outlined.missing(text).chain(text.chars().filter(|c| needs_shaping(*c)))).collect();
+        if !missing.is_empty() {
+            return Err(SignError::Pdf(format!(
+                "The signature cannot show {}. Change the visible text or sign without a visible signature.",
+                undrawn::name(&missing)
+            )));
+        }
+        outlined.write(doc, &mut fonts);
+        let host = HostFont { name: "Helv", encode: &win_ansi, measure: &helvetica_width };
+        let measure = |s: &str, size| outlined.width(s, size, helvetica_width);
         let pad = (h * 0.06).clamp(1.0, 6.0);
         let (left_w, right_x) = if a.name { (w * 0.5, w * 0.5 + pad) } else { (0.0, pad) };
         let right_w = (w - right_x - pad).max(1.0);
@@ -1666,22 +1679,20 @@ fn appearance(rect: [f64; 4], name: &str, cert: &Certificate, opts: &SignOptions
             // The name fills the left half.
             let mut size = (h * 0.4).min(36.0);
             let fit = (left_w - 2.0 * pad).max(1.0);
-            let longest = helvetica_width(name, 1.0).max(0.01);
+            let longest = measure(name, 1.0).max(0.01);
             size = size.min(fit / longest).max(4.0);
-            let words = wrap(name, size, fit);
+            let words = wrap_with(name, size, fit, measure);
             let total = words.len() as f64 * size * 1.1;
             let mut y = (h + total) / 2.0 - size * 0.85;
             for l in &words {
-                out.extend(format!("/Helv {} Tf 1 0 0 1 {} {} Tm ", fmt(size), fmt(pad), fmt(y)).bytes());
-                out.extend(literal(&win_ansi(l)));
-                out.extend_from_slice(b" Tj\n");
+                outlined.show(&mut out, (pad, y), l, size, &host);
                 y -= size * 1.1;
             }
         }
         // The details, shrunk to fit the right side.
         let mut size = (h / (lines.len().max(1) as f64 * 1.15)).min(12.0);
         let wrapped = loop {
-            let all: Vec<String> = lines.iter().flat_map(|l| wrap(l, size, right_w)).collect();
+            let all: Vec<String> = lines.iter().flat_map(|l| wrap_with(l, size, right_w, measure)).collect();
             if all.len() as f64 * size * 1.15 <= h - 2.0 * pad || size <= 3.0 {
                 break all;
             }
@@ -1689,9 +1700,7 @@ fn appearance(rect: [f64; 4], name: &str, cert: &Certificate, opts: &SignOptions
         };
         let mut y = h - pad - size * 0.9;
         for l in &wrapped {
-            out.extend(format!("/Helv {} Tf 1 0 0 1 {} {} Tm ", fmt(size), fmt(right_x), fmt(y)).bytes());
-            out.extend(literal(&win_ansi(l)));
-            out.extend_from_slice(b" Tj\n");
+            outlined.show(&mut out, (right_x, y), l, size, &host);
             y -= size * 1.15;
         }
         out.extend_from_slice(b"ET\n");
@@ -1705,15 +1714,9 @@ fn appearance(rect: [f64; 4], name: &str, cert: &Certificate, opts: &SignOptions
     font.set(b"Subtype".to_vec(), Object::name("Type1"));
     font.set(b"BaseFont".to_vec(), Object::name("Helvetica"));
     font.set(b"Encoding".to_vec(), Object::name("WinAnsiEncoding"));
-    let mut fonts = Dict::new();
     fonts.set(b"Helv".to_vec(), Object::Dict(font));
     let mut res = Dict::new();
     res.set(b"Font".to_vec(), Object::Dict(fonts));
     d.set(b"Resources".to_vec(), Object::Dict(res));
-    Stream::flate(d, &out)
-}
-
-fn fmt(v: f64) -> String {
-    let s = format!("{v:.2}");
-    s.trim_end_matches('0').trim_end_matches('.').to_string()
+    Ok(Stream::flate(d, &out))
 }

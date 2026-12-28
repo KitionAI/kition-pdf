@@ -2387,6 +2387,20 @@ fn measurement_edits_are_transactional_and_honour_annotation_permissions() {
 }
 
 #[test]
+fn opening_a_form_names_undrawn_layout_text() {
+    let xml = kition_pdf_xfa::fixtures::template(1).replace("Sample Form", "Form? 張張").replace("never shown", "李");
+    let mut session = Session::new();
+    let id = session.open("form.pdf", None, Arc::new(kition_pdf_xfa::fixtures::shell(&xml)), None).unwrap();
+    let doc = session.get(id).unwrap();
+    let layout = doc.xfa.as_ref().unwrap();
+    assert!(layout.warnings.iter().any(|w| w.contains('張') && w.contains("U+5F35")), "{layout:?}");
+    assert_eq!(doc.undrawn().characters.iter().collect::<String>(), "張");
+    assert!(!doc.dirty && doc.undrawn().edits == 0);
+    let saved = kition_pdf_xfa::existing_layout(session.cos(id).unwrap()).unwrap();
+    assert!(saved.warnings.is_empty(), "the notice stays out of the file");
+}
+
+#[test]
 fn dynamic_xfa_forms_are_laid_out_on_open_filled_and_saved_incrementally() {
     let original = Arc::new(kition_pdf_xfa::fixtures::shell(&kition_pdf_xfa::fixtures::template(3)));
     let mut s = Session::new().with_clock(|| 1_700_000_000);

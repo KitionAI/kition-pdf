@@ -1,0 +1,16 @@
+format: 1
+id: regressions/issue-signature-and-xfa-characters
+feature: pdf.forms.fill
+intent: >-
+  A visible signature names characters it cannot draw before signing. A form names the
+  characters its layout draws as question marks when opened. Hidden text and a question
+  mark in the original need no warning.
+layer: gate
+source: { kind: synthetic, from: generated signatures and XFA forms, license: owned }
+input: []
+steps:
+  - cargo-test: { package: kition-pdf-sign, test: pdf, filter: a_visible_signature_names_undrawn_characters }
+  - cargo-test: { package: kition-pdf-engine, filter: opening_a_form_names_undrawn_layout_text }
+expected:
+  - { actual: "out:steps", compare: exit, value: 0 }
+since: "2026-12-27"

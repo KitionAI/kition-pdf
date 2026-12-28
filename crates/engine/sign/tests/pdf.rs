@@ -75,6 +75,20 @@ fn opts() -> SignOptions {
 }
 
 #[test]
+fn a_visible_signature_names_undrawn_characters() {
+    let id = pkcs12::open(&data("ec-p256.p12"), "test").unwrap();
+    let doc = open(&fixture());
+    let mut options = opts();
+    options.reason = Some("Why? \u{10fffd}\u{10fffe}".into());
+    options.appearance.reason = true;
+    let why = kition_pdf_sign::sign(&doc, &id, &options).unwrap_err().to_string();
+    assert!(why.contains("U+10FFFD") && why.contains("U+10FFFE") && !why.contains("U+003F"), "{why}");
+    assert!(kition_pdf_sign::sign(&doc, &id, &SignOptions { rect: None, ..options.clone() }).is_ok());
+    options.appearance.reason = false;
+    assert!(kition_pdf_sign::sign(&doc, &id, &options).is_ok());
+}
+
+#[test]
 fn signing_then_validating_with_and_without_trust() {
     for file in ["rsa-aes.p12", "ec-p256.p12", "ec-p384.p12", "chain.p12"] {
         let id = pkcs12::open(&data(file), "test").unwrap();

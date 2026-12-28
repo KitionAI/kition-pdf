@@ -442,7 +442,7 @@ pub struct Document {
 pub struct Undrawn {
     /// How many edits did. The count only grows (an undo draws nothing).
     pub edits: u64,
-    /// The characters of the last one that did.
+    /// The characters of the last one, or of the form laid out on open before any edits.
     pub characters: std::collections::BTreeSet<char>,
 }
 
@@ -2667,14 +2667,19 @@ impl Session {
             let new_cos = kition_pdf_cos::Document::open_with_password(new_bytes.clone(), password).map_err(|e| e.to_string())?;
             Ok((new_bytes, new_info, new_cos))
         };
+        let mut undrawn = Undrawn::default();
         let (bytes, info, cos, xfa) = match (info.xfa, cos) {
             (Some(kition_pdf_render::Xfa::Dynamic), Ok(Ok(cos))) if kition_pdf_xfa::existing_layout(&cos).is_none() => {
                 let mut work = cos.clone();
-                let laid_out = guard(|| xfa_layout(&mut work))
+                let (layout, characters) = kition_pdf_fonts::undrawn::during(|| guard(|| xfa_layout(&mut work)));
+                let laid_out = layout
                     .unwrap_or_else(|m| Err(format!("laying it out failed unexpectedly ({m})")))
                     .and_then(|report| rebase(&work).map(|(b, i, c)| (b, i, c, report)));
                 match laid_out {
-                    Ok((b, i, c, report)) => (b, i, Ok(Ok(c)), Some(report)),
+                    Ok((b, i, c, report)) => {
+                        undrawn.characters = characters;
+                        (b, i, Ok(Ok(c)), Some(report))
+                    }
                     Err(e) => {
                         let mut info = info;
                         info.warnings.push(format!("This dynamic XFA form could not be laid out: {e}"));
@@ -2724,6 +2729,7 @@ impl Session {
         let id = self.push_document(name, path, bytes, info, cos, render_password, password, xfa)?;
         if let Some(d) = self.docs.iter_mut().find(|d| d.id == id) {
             note_warnings(&mut d.xfa_warnings, &xfa_warnings);
+            d.undrawn = undrawn;
             d.comment_ids = kition_pdf_annot::CommentIds::for_file();
         }
         Ok(id)
