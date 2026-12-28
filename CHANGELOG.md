@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Changing fonts keeps each part of a line or paragraph visible, invisible or outlined as before.
 - In a document that others edit too, a step another app sends is read in the form the tools list, and refused when the document changed since the app read it. Both were dropped on the way to the engine.
 
 ## 0.2.2026122801

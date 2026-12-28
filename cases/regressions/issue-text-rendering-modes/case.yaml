@@ -1,0 +1,14 @@
+format: 1
+id: regressions/issue-text-rendering-modes
+feature: pdf.text
+intent: >-
+  Changing a font keeps the rendering mode of each run through a line replacement or
+  paragraph reflow. Invisible text stays invisible and visible letters keep their own mode.
+layer: gate
+source: { kind: synthetic, from: crates/engine/edit/src/tests.rs, license: owned }
+input: []
+steps:
+  - cargo-test: { package: kition-pdf-edit, filter: a_font_change_keeps_each_runs_rendering_mode }
+expected:
+  - { actual: "out:steps", compare: exit, value: 0 }
+since: "2026-12-27"

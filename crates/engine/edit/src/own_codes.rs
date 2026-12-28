@@ -340,21 +340,52 @@ pub(crate) fn moved(own: &[Unit], before: Option<&Piece>, piece: &Piece) -> f64 
     was.and_then(|at| own.get(at)).map_or(0.0, |unit| unit.moved)
 }
 
+/// A substitute font gives each character a new code. Keep the mode of the unit it replaces.
+pub(crate) fn render_modes(chars: &[char], own: &[Unit]) -> Result<Vec<i64>, &'static str> {
+    let first = own.first().map_or(0, |unit| unit.look.render_mode);
+    if own.iter().all(|unit| unit.look.render_mode == first) {
+        return Ok(vec![first; chars.len()]);
+    }
+    let letters: Vec<Vec<char>> = own.iter().map(|unit| unit.text.chars().collect()).collect();
+    let paired = places(&letters, chars, false).ok_or(TOO_LONG)?;
+    let mut modes = Vec::with_capacity(chars.len());
+    let mut mode = first;
+    for (unit, place) in own.iter().zip(paired) {
+        let Some(place) = place else { continue };
+        modes.resize(place.at, mode);
+        mode = unit.look.render_mode;
+        modes.resize(place.at + place.len, mode);
+    }
+    modes.resize(chars.len(), mode);
+    Ok(modes)
+}
+
+pub(crate) struct Code {
+    pub(crate) moved: f64,
+    pub(crate) bytes: Vec<u8>,
+    pub(crate) mode: i64,
+}
+
 /// The codes `pieces` as the bytes of each of the text's `chars`, with how far each stands from the one before
 /// it: a sign is with the character it stands after, or before when a space or nothing is there. The moves
 /// beside a space are the line's layout, which a paragraph makes anew.
-pub(crate) fn by_character(chars: &[char], own: &[Unit], pieces: &[Piece]) -> Vec<Vec<(f64, Vec<u8>)>> {
-    let mut out = vec![Vec::new(); chars.len()];
+pub(crate) fn by_character(chars: &[char], own: &[Unit], pieces: &[Piece]) -> Vec<Vec<Code>> {
+    let mut out: Vec<Vec<Code>> = (0..chars.len()).map(|_| Vec::new()).collect();
     let solid = |at: usize| chars.get(at).is_some_and(|c| !c.is_whitespace());
     let mut before: Option<&Piece> = None;
+    let mut mode = own.first().map_or(0, |unit| unit.look.render_mode);
     for piece in pieces {
+        if let Some(unit) = piece.like.and_then(|at| own.get(at)) {
+            mode = unit.look.render_mode;
+        }
         let to = match piece.at.checked_sub(1) {
             Some(last) if piece.sign && (solid(last) || piece.at >= chars.len()) => last,
             _ => piece.at,
         };
         let by_space = piece.blank || before.is_some_and(|before| before.blank);
         if let Some(codes) = out.get_mut(to) {
-            codes.push((if by_space { 0.0 } else { moved(own, before, piece) }, piece.bytes.clone()));
+            let moved = if by_space { 0.0 } else { moved(own, before, piece) };
+            codes.push(Code { moved, bytes: piece.bytes.clone(), mode });
         }
         before = Some(piece);
     }

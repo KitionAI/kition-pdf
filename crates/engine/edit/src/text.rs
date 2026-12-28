@@ -779,9 +779,6 @@ fn reading_lines(doc: &Document, page: usize) -> Result<Vec<TextLine>, EditError
     Ok(lines)
 }
 
-/// A piece of the text and where it starts (in characters) → the bytes that show it in the chosen font.
-type Encoder = Box<dyn Fn(Range<usize>) -> Option<Op>>;
-
 fn is_win_ansi_char(c: char) -> bool {
     c == '\t' || kition_pdf_fonts::win_ansi_byte(c).is_some()
 }
@@ -990,7 +987,7 @@ fn in_text_space(tm: [f64; 6], d: [f64; 2]) -> (f64, f64) {
 
 /// The codes of `line`, with the moves between them and the gaps that read as spaces, as [`text_lines`]
 /// reads them. `shown` are the page's operators in their order.
-fn units_of(line: &TextLine, shown: &[Shown], ops: &[Op], m: &Metrics) -> Vec<Unit> {
+fn units_of(line: &TextLine, shown: &[Shown], ops: &[Op]) -> Vec<Unit> {
     let mut out: Vec<Unit> = Vec::new();
     let of = |op: usize| shown.binary_search_by_key(&op, |s| s.op).ok().and_then(|at| shown.get(at));
     let Some(first) = line.ops.first().and_then(|op| of(*op)) else { return out };
@@ -998,6 +995,7 @@ fn units_of(line: &TextLine, shown: &[Shown], ops: &[Op], m: &Metrics) -> Vec<Un
     let mut moved = 0.0;
     let mut end: Option<(f64, f64)> = None;
     for s in line.ops.iter().filter_map(|op| of(*op)) {
+        let Some((_, m)) = &s.state.font else { continue };
         let em = s.state.size * s.state.scale;
         let per_em = |d: f64| if em.abs() > 1e-9 { d / em } else { 0.0 };
         let (x, y) = in_text_space(first.tm.0, [s.tm.0[4] - first.tm.0[4], s.tm.0[5] - first.tm.0[5]]);
@@ -1125,23 +1123,40 @@ fn show_line(pieces: &[own_codes::Piece], own: &[Unit], m: &Metrics, size: f64, 
     out
 }
 
-/// The operator that shows the codes of a part of a paragraph, the first of them where the part begins.
-fn show_part(codes: &[Vec<(f64, Vec<u8>)>]) -> Op {
-    let mut parts: Vec<Object> = Vec::new();
-    for (n, (moved, bytes)) in codes.iter().flatten().enumerate() {
-        if n > 0 && moved.abs() > 1e-6 {
-            parts.push(tj_number(*moved));
-        }
-        match parts.last_mut() {
-            Some(Object::String(shown)) => shown.bytes.extend_from_slice(bytes),
-            _ => parts.push(Object::String(PdfString::literal(bytes.clone()))),
-        }
-    }
-    match <[Object; 1]>::try_from(parts) {
+/// Start a new run when the rendering mode changes. A move still counts across that boundary.
+fn show_part<'a>(ops: &mut Vec<Op>, codes: impl Iterator<Item = (f64, &'a [u8], i64)>, mut mode: Option<i64>) {
+    let initial = mode;
+    let flush = |parts: Vec<Object>| match <[Object; 1]>::try_from(parts) {
         Ok([one]) => Op::new("Tj", vec![one]),
         Err(none) if none.is_empty() => Op::new("Tj", vec![Object::String(PdfString::literal(Vec::new()))]),
         Err(parts) => Op::new("TJ", vec![Object::Array(parts)]),
+    };
+    let mut parts: Vec<Object> = Vec::new();
+    for (n, (moved, bytes, next)) in codes.enumerate() {
+        if mode != Some(next) {
+            if !parts.is_empty() {
+                ops.push(flush(std::mem::take(&mut parts)));
+            }
+            ops.push(Op::new("Tr", vec![Object::Int(next)]));
+            mode = Some(next);
+        }
+        if n > 0 && moved.abs() > 1e-6 {
+            parts.push(tj_number(moved));
+        }
+        match parts.last_mut() {
+            Some(Object::String(shown)) => shown.bytes.extend_from_slice(bytes),
+            _ => parts.push(Object::String(PdfString::literal(bytes.to_vec()))),
+        }
     }
+    ops.push(flush(parts));
+    if let Some(restore) = initial.filter(|_| mode != initial) {
+        ops.push(Op::new("Tr", vec![Object::Int(restore)]));
+    }
+}
+
+/// Both substitute fonts use one byte per character.
+fn show_substitute(ops: &mut Vec<Op>, bytes: &[u8], modes: &[i64], initial: Option<i64>) {
+    show_part(ops, bytes.chunks_exact(1).zip(modes).map(|(byte, mode)| (0.0, byte, *mode)), initial);
 }
 
 /// What a rewritten text object starts from.
@@ -1226,7 +1241,7 @@ pub fn replace_line(doc: &mut Document, page: usize, line: usize, text: &str) ->
     let spaced = |width: f64, space: bool| (width * size + state.char_spacing + if space { state.word_spacing } else { 0.0 }) * state.scale;
     // The line's own font, when it can show every character.
     let font = fonts_res.get(target.font.as_bytes()).and_then(|f| doc.resolve(f).as_dict().cloned()).map(|d| Metrics::from_dict(doc, &d));
-    let mut own = font.as_ref().map(|m| units_of(&target, &shown, &ops, m)).unwrap_or_default();
+    let mut own = units_of(&target, &shown, &ops);
     // A line may begin with a gap, which reads as a space: it says where the line begins, not what it says.
     let mut wanted = text.as_str();
     if own.first().is_some_and(Unit::is_gap) {
@@ -1239,6 +1254,7 @@ pub fn replace_line(doc: &mut Document, page: usize, line: usize, text: &str) ->
     let lead = own.first().map_or(0.0, |unit| unit.moved);
     let was =
         font.as_ref().map_or_else(|| shown.iter().filter(|s| target.ops.contains(&s.op)).map(|s| s.advance).sum(), |m| text_advance(&own, m, size));
+    let initial = shown.iter().find(|s| s.op == first).map(|s| s.state.render_mode);
     let written = match font.as_ref().map(|m| own_codes::write(wanted, &own, m, true).map(|pieces| (m, pieces))) {
         Some(Ok((m, pieces))) => {
             let look = own.first().map(|_| Look {
@@ -1246,7 +1262,7 @@ pub fn replace_line(doc: &mut Document, page: usize, line: usize, text: &str) ->
                 word_spacing: state.word_spacing,
                 scale: state.scale,
                 rise: state.rise,
-                render_mode: shown.iter().find(|s| s.op == first).map_or(0, |s| s.state.render_mode),
+                render_mode: initial.unwrap_or(0),
             });
             look.map(|look| show_line(&pieces, &own, m, size, look, lead))
         }
@@ -1270,6 +1286,7 @@ pub fn replace_line(doc: &mut Document, page: usize, line: usize, text: &str) ->
             if lead.abs() > 1e-6 {
                 replacement.push(Op::new("TJ", vec![Object::Array(vec![tj_number(lead)])]));
             }
+            let modes = own_codes::render_modes(&wanted.chars().collect::<Vec<_>>(), &own).map_err(|why| EditError::Invalid(why.into()))?;
             let width = if needs_type3(wanted) {
                 let fallback = type3_font(doc, &mut fonts_res, wanted, source_family(&target.base_font), target.bold)?;
                 let bytes = type3_encode(&fallback, wanted)
@@ -1277,7 +1294,7 @@ pub fn replace_line(doc: &mut Document, page: usize, line: usize, text: &str) ->
                 let widths = |code: u8| fallback.codes.iter().find(|(_, known, _)| *known == code).map_or(0.0, |(_, _, width)| *width);
                 let width = bytes.iter().map(|code| spaced(widths(*code), *code == b' ')).sum::<f64>();
                 replacement.push(Op::new("Tf", vec![Object::name(&fallback.name), kition_pdf_content::num(size)]));
-                replacement.push(Op::new("Tj", vec![Object::String(PdfString::literal(bytes))]));
+                show_substitute(&mut replacement, &bytes, &modes, initial);
                 replacement.push(Op::new("Tf", vec![Object::name(&target.font), kition_pdf_content::num(size)]));
                 substituted = Some(format!("{} Type3", fallback.family));
                 width
@@ -1292,7 +1309,7 @@ pub fn replace_line(doc: &mut Document, page: usize, line: usize, text: &str) ->
                 let base = family.base_font(target.bold, target.italic);
                 let substitute_name = format!("PCEd{}", base.replace('-', ""));
                 replacement.push(Op::new("Tf", vec![Object::name(&substitute_name), kition_pdf_content::num(size)]));
-                replacement.push(Op::new("Tj", vec![Object::String(PdfString::literal(win))]));
+                show_substitute(&mut replacement, &win, &modes, initial);
                 replacement.push(Op::new("Tf", vec![Object::name(&target.font), kition_pdf_content::num(size)]));
                 substituted = Some(base.to_string());
                 let mut f = Dict::new();
@@ -1542,7 +1559,7 @@ pub fn rewrite_block(doc: &mut Document, page: usize, block: usize, text: Option
     let metrics = fonts_res.get(font_name.as_bytes()).and_then(|f| doc.resolve(f).as_dict().cloned()).map(|d| Metrics::from_dict(doc, &d));
     let mut units: Vec<Unit> = Vec::new();
     for line in &members {
-        let line = metrics.as_ref().map(|m| units_of(line, &shown, &ops, m)).unwrap_or_default();
+        let line = units_of(line, &shown, &ops);
         if let Some(look) = units.last().map(|unit| unit.look).filter(|_| !own_codes::drop_hyphen(&mut units)) {
             units.push(Unit::line_end(look));
         }
@@ -1566,6 +1583,7 @@ pub fn rewrite_block(doc: &mut Document, page: usize, block: usize, text: Option
         return Err(EditError::Invalid(SIGNS_LOST.into()));
     }
     let reuse = own.is_some();
+    let modes = if reuse { Vec::new() } else { own_codes::render_modes(&chars, &units).map_err(|why| EditError::Invalid(why.into()))? };
     // The chosen style also determines the real Japanese fallback outlines and advances.
     let (family, bold, italic) = style.family.unwrap_or((source_family(&b.base_font), b.bold, b.italic));
     let bold = style.bold.unwrap_or(bold);
@@ -1592,8 +1610,8 @@ pub fn rewrite_block(doc: &mut Document, page: usize, block: usize, text: Option
         let before = ends.last().map_or(0.0, |end| end.1);
         let (moved, advance) = match (own.as_ref().and_then(|codes| codes.get(at)).zip(metrics.as_ref()), &type3) {
             (Some((codes, m)), _) => {
-                let moved = codes.first().map_or(0.0, |code| code.0 * size);
-                (moved, codes.iter().map(|(moved, bytes)| moved * size + code_advance(m, bytes, size, &look)).sum::<f64>() - moved)
+                let moved = codes.first().map_or(0.0, |code| code.moved * size);
+                (moved, codes.iter().map(|code| code.moved * size + code_advance(m, &code.bytes, size, &look)).sum::<f64>() - moved)
             }
             (None, Some(fallback)) => {
                 (0.0, fallback.codes.iter().find(|(known, ..)| known == c).map_or(0.0, |(_, _, width)| width * size) + o_state.char_spacing)
@@ -1614,22 +1632,12 @@ pub fn rewrite_block(doc: &mut Document, page: usize, block: usize, text: Option
     }
     let mut substituted = None;
     let new_font = !reuse;
-    let in_line = |encode: fn(&str) -> Option<Vec<u8>>| -> Encoder {
-        let chars = chars.clone();
-        Box::new(move |line| Some(Op::new("Tj", vec![Object::String(PdfString::literal(encode(&chars.get(line)?.iter().collect::<String>())?))])))
-    };
-    let (show_font, encode): (String, Encoder) = if let Some(codes) = own {
-        (font_name.clone(), Box::new(move |line| Some(show_part(codes.get(line)?))))
-    } else if let Some(fallback) = type3.clone() {
-        let name = fallback.name.clone();
-        let encoder = fallback.clone();
+    let (show_font, bytes) = if reuse {
+        (font_name, Vec::new())
+    } else if let Some(fallback) = type3 {
         substituted = Some(format!("{} Type3", fallback.family));
-        let chars = chars.clone();
-        let show = move |line| {
-            let bytes = type3_encode(&encoder, &chars.get::<Range<usize>>(line)?.iter().collect::<String>())?;
-            Some(Op::new("Tj", vec![Object::String(PdfString::literal(bytes))]))
-        };
-        (name, Box::new(show))
+        let bytes = type3_encode(&fallback, &text).ok_or_else(|| EditError::Invalid(format!("\"{text}\" can't be shown")))?;
+        (fallback.name, bytes)
     } else {
         let win = kition_pdf_fonts::win_ansi(&text);
         let back: String = win.iter().map(|c| char::from_u32(u32::from(*c)).unwrap_or('?')).collect();
@@ -1646,7 +1654,7 @@ pub fn rewrite_block(doc: &mut Document, page: usize, block: usize, text: Option
         if style.family.is_none() {
             substituted = Some(base.to_string());
         }
-        (name, in_line(|line| Some(kition_pdf_fonts::win_ansi(line))))
+        (name, win)
     };
     // Line spacing in text space: the paragraph's own (scaled with the size), or 1.2 × the size.
     let lead = match style.line_spacing {
@@ -1705,7 +1713,14 @@ pub fn rewrite_block(doc: &mut Document, page: usize, block: usize, text: Option
             block_ops.push(Op::new("Tw", vec![n(tw)]));
             tw_set = tw;
         }
-        block_ops.push(encode(line.clone()).ok_or_else(|| EditError::Invalid(format!("\"{}\" can't be shown", line_text(line))))?);
+        let unfit = || EditError::Invalid(format!("\"{}\" can't be shown", line_text(line)));
+        if let Some(codes) = &own {
+            let run = codes.get(line.clone()).ok_or_else(unfit)?.iter().flatten().map(|code| (code.moved, code.bytes.as_slice(), code.mode));
+            show_part(&mut block_ops, run, None);
+        } else {
+            let (bytes, modes) = bytes.get(line.clone()).zip(modes.get(line.clone())).ok_or_else(unfit)?;
+            show_substitute(&mut block_ops, bytes, modes, None);
+        }
         let w = (wide + tw * spaces as f64 * o_state.scale * k) / k;
         underlines.push((dx, dx + w, -(i as f64) * lead - size * 0.12));
     }

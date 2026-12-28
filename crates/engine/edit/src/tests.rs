@@ -949,6 +949,41 @@ fn win_ansi_high_glyphs_use_helvetica_not_the_fallback_font() {
 }
 
 #[test]
+fn a_font_change_keeps_each_runs_rendering_mode() {
+    // Read the modes back from the page, including the state inherited across text objects.
+    let modes = |doc: &Document| {
+        let mut mode = 0;
+        let mut stack = Vec::new();
+        let mut shown = Vec::new();
+        for op in kition_pdf_content::parse(&page_content_bytes(&reopen(doc), 0)).ops {
+            match op.op.as_slice() {
+                b"q" => stack.push(mode),
+                b"Q" => mode = stack.pop().unwrap(),
+                b"Tr" => mode = op.operands[0].as_int().unwrap(),
+                b"Tj" | b"TJ" => {
+                    let parts = op.operands[0].as_array().unwrap_or(&op.operands);
+                    for s in parts.iter().filter_map(Object::as_string) {
+                        shown.extend(s.bytes.iter().filter(|b| **b != b' ').map(|b| (*b, mode)));
+                    }
+                }
+                _ => {}
+            }
+        }
+        shown
+    };
+    let mut line = text_page("BT /F2 10 Tf 72 600 Td 3 Tr (a) Tj 0 Tr (b) Tj ET BT /F1 12 Tf 72 400 Td (Z) Tj ET");
+    assert!(text::replace_line(&mut line, 0, 0, "abc").unwrap().substituted.is_some());
+    assert_eq!(modes(&line), [(b'a', 3), (b'b', 0), (b'c', 0), (b'Z', 0)]);
+
+    for family in [Some((added::Family::Times, false, false)), None] {
+        let mut block = text_page("BT /F1 10 Tf 72 600 Td 3 Tr (a) Tj 0 Tr (b ) Tj 1 Tr (c) Tj 2 Tr (d) Tj ET");
+        let style = text::BlockStyle { family, width: Some(11.0), ..Default::default() };
+        text::rewrite_block(&mut block, 0, 0, None, &style).unwrap();
+        assert_eq!(modes(&block), [(b'a', 3), (b'b', 0), (b'c', 1), (b'd', 2)]);
+    }
+}
+
+#[test]
 fn missing_glyphs_substitute_helvetica_and_impossible_text_is_refused() {
     let mut doc = text_page("BT /F2 10 Tf 72 600 Td (ab) Tj ET");
     // "c" has no glyph in the subset: Helvetica takes over for this line.
