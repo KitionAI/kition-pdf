@@ -1156,7 +1156,7 @@ fn show_part<'a>(ops: &mut Vec<Op>, codes: impl Iterator<Item = (f64, &'a [u8], 
 
 /// Both substitute fonts use one byte per character.
 fn show_substitute(ops: &mut Vec<Op>, bytes: &[u8], modes: &[i64], initial: Option<i64>) {
-    show_part(ops, bytes.chunks_exact(1).zip(modes).map(|(byte, mode)| (0.0, byte, *mode)), initial);
+    show_part(ops, bytes.iter().zip(modes).map(|(byte, mode)| (0.0, std::slice::from_ref(byte), *mode)), initial);
 }
 
 /// What a rewritten text object starts from.
