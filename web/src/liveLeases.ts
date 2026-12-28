@@ -23,8 +23,9 @@ export function usePdfCollaboration(host: HostConnection, doc: KitEngine|null, r
     if (!doc || !kitLeases(host).available) return
     const original = doc.execute
     const writes = doc.commands().then(commands => new Set(commands.filter(c => c.mutates).map(c => c.id)))
-    doc.execute = async (command, params = {}, origin, agent) => {
-      const edit = () => original.call(doc,command,params,origin,agent)
+    // What a caller states beyond the agent's place (the form, the revision its answer rests on, …) reaches the engine as it came.
+    doc.execute = async (command, params = {}, ...stated) => {
+      const edit = () => original.call(doc,command,params,...stated)
       if (!(await writes).has(command)) return edit()
       const full = await doc.invoke<string>('leaseScope', command)
       // Even an insertion or unlocked text edit waits for a full-file rewrite.

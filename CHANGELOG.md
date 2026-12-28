@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- In a document that others edit too, a step another app sends is read in the form the tools list, and refused when the document changed since the app read it. Both were dropped on the way to the engine.
+
 ## 0.2.2026122801
 
 - You can undo and redo a page rotation after a host inserts a page or adds a comment. The new page or comment stays.
