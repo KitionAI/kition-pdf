@@ -183,7 +183,7 @@ PDF, where any reader that shows comments sees them. The agent's guide is
 
 ## Maturity
 
-Version 0.2.2026122801 · KHP 202612, conformance level `agent-ready`.
+Version 0.2.2026122821 · KHP 202612, conformance level `agent-ready`.
 
 | Works today | Partly there | Not yet |
 | --- | --- | --- |

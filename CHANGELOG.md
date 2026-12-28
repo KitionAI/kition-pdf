@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.2.2026122821
+
 - The selection bar moves into the page margin when there is room. Dragging across it starts a new text selection.
 - Changing fonts keeps each part of a line or paragraph visible, invisible or outlined as before.
 - A visible signature uses available fonts and names any characters it cannot show before signing. Opening a dynamic XFA form names characters its pages show as question marks.
