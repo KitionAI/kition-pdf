@@ -37,4 +37,4 @@ rm -f "$out/.gitignore" "$out/package.json"
 # page reads them that no host keeps them for: Droid Sans Fallback for Chinese, BIZ UDPGothic, BIZ
 # UDMincho and Shippori Mincho for Japanese and Noto Sans Arabic, each once a PDF needs it. Not Noto CJK,
 # which docs/development.md (Nothing from Adobe products) rules out.
-node "${KITION_SDK_DIR:-$repo/../kition-sdk}/tools/resources.mjs" folder --kit "$repo" --out "$web/public"
+node "${KITION_BASE_DIR:-$repo/../kition-base}/tools/resources.mjs" folder --kit "$repo" --out "$web/public"

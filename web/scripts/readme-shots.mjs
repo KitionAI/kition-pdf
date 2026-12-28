@@ -1,12 +1,12 @@
 // Takes the README's pictures of the PDF editor (assets/readme/*.png at the repository root) on
-// kition-sdk's shared runner (tools/readme-shots/README.md there): the development host in Classic
+// kition-base's shared runner (tools/readme-shots/README.md there): the development host in Classic
 // mode, light theme, English, 1440 × 900 at device scale 2, on kition-showcase samples. Not a test;
 // re-run it by hand when the editor changes:
 //
 //   cd web && pnpm install && pnpm run engine      # the engine and fonts in public/
 //   node scripts/readme-shots.mjs [name ...]       # every shot, or only the named ones
 //
-// It needs kition-sdk and kition-showcase checkouts next to this repository (or KITION_SDK and
+// It needs kition-base and kition-showcase checkouts next to this repository (or KITION_BASE and
 // KITION_SHOWCASE naming them). Run it with no HTTP proxy set. Every step is a person's: a click on
 // the ribbon, the side panel's tabs, a thumbnail or a bookmark. The pictures are PNG at device scale
 // 2; shrink them afterwards with `pngquant --quality 70-90` (the README's are at most 400 KB each).
@@ -15,9 +15,9 @@ import path from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 
 const web = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
-const sdk = path.resolve(process.env.KITION_SDK ?? path.join(web, '..', '..', 'kition-sdk'))
+const base = path.resolve(process.env.KITION_BASE ?? path.join(web, '..', '..', 'kition-base'))
 const showcase = path.resolve(process.env.KITION_SHOWCASE ?? path.join(web, '..', '..', 'kition-showcase'))
-const { openFile, takeShots } = await import(pathToFileURL(path.join(sdk, 'tools/readme-shots/shots.mjs')).href)
+const { openFile, takeShots } = await import(pathToFileURL(path.join(base, 'tools/readme-shots/shots.mjs')).href)
 
 /** The showcase sample each shot opens. */
 const SAMPLE = {

@@ -7,7 +7,7 @@ has the detail.
 
 One Cargo workspace (`Cargo.toml`, edition 2024, Rust ≥ 1.95, `Apache-2.0`), 29 library
 crates in `crates/`, the kit's two bindings in `bindings/`, its editor in `web/` (React on
-kition-sdk's `@kition/base/editor`), build tooling in `tools/xtask/`, and patched third-party crates in
+kition-base's `@kition/base/editor`), build tooling in `tools/xtask/`, and patched third-party crates in
 `vendor/`.
 
 | Binary | What it is |
@@ -21,12 +21,12 @@ build (`xtask`) are Rust; the editor (`web/`) is handwritten TypeScript and Reac
 
 The editor is styled only with the host's theme tokens and `@kition/base/editor` components; a host
 (Kition, or `web/dev.html` for development) shows it in an iframe over the Kit UI protocol
-(`kition-kit-ui/1`, kition-sdk `docs/platform/reference/ui-protocol.md`), and files go only through
-the host. The kit contract and the Kition platform rules live in kition-sdk
+(`kition-kit-ui/1`, kition-base `docs/platform/reference/ui-protocol.md`), and files go only through
+the host. The kit contract and the Kition platform rules live in kition-base
 (`docs/platform/kits/engine.md`), the agent protocol in KHP
 ([kitharness/kitharness](https://github.com/kitharness/kitharness)); they are changed there, not
 here. `kition-pdf-kit` keeps passing `kition_kit::testing::check_contract`, and `kit.json` passes
-kition-sdk's `tools/check-manifest.mjs`.
+kition-base's `tools/check-manifest.mjs`.
 
 ## Layers
 
@@ -40,7 +40,7 @@ crates in lower layers; L0–L1 crates are standalone and publishable.
 | L2 core model | `content`, `model`, `fonts` | Content-stream operators with source spans and a serializer; typed page tree with inherited attributes and display geometry (`/UserUnit`, `/Rotate`); font metrics and encodings for generated appearances |
 | L3 core services | `render`, `annot`, `forms`, `xfa` | Rendering and inspection (bootstrap: vendored `hayro`, `lopdf`); annotation builders and appearance streams; AcroForm model, filling, appearances, the standard format, validate and calculate rules performed natively (no script is ever run); XFA template layout and data |
 | L4 features | `edit`, `organize`, `redact`, `xfdf`, `sign`, `ocr`, `create`, `export`, `optimize`, `preflight`, `a11y`, `compare`, `measure`, `print` | One crate per tool family |
-| L5 bridge | `kdm-model` | The `kit.pdf` KDM bridge (Kition's own): the document as a kition-sdk KDM state, a base file and an overlay of edited objects |
+| L5 bridge | `kdm-model` | The `kit.pdf` KDM bridge (Kition's own): the document as a kition-base KDM state, a base file and an overlay of edited objects |
 | L6 façade | `engine` | Session, open documents, edit history, the command registry and tool catalogue. Frontends never reach past it |
 | L7 platform and bindings | `platform`, `automation`, `kition-pdf-kit`, `kition-pdf` | OS services; headless JSON-Schema tools; the engine the kit's editor runs in the page (WebAssembly) and the headless executable for agents, both on those tools |
 

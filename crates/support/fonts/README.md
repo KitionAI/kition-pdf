@@ -26,7 +26,7 @@ Today it holds what generated appearances need without a font program:
 The faces that draw Chinese, Japanese and Arabic come from
 [kition-resources](https://github.com/KitionAI/kition-resources) and are compiled into nothing. In a page and in
 the headless program (`fonts_from_package`) they are files of the kit, which its host brings once a text
-or a page's own font needs one (`src/package.rs`, kition-sdk engine contract E9c; `kit.json`
+or a page's own font needs one (`src/package.rs`, kition-base engine contract E9c; `kit.json`
 `resources`): Droid Sans Fallback for Chinese, BIZ UDPGothic, BIZ UDMincho and Shippori Mincho for
 Japanese, Noto Sans Arabic for Arabic. The engine knows which characters each has before its file is
 there (`kition_fontbook::kition_fonts`).
