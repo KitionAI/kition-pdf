@@ -22,6 +22,41 @@ const object = (pageId, id) => JSON.stringify({ type: 'object', page: pageId, id
 
 const engineDir = new URL('../public/engine/', import.meta.url)
 
+test('a rename takes the lease on the field under its current name', () => {
+  assert.deepEqual(keys('form.setProps', { field: 'City', name: 'Town' }), [object('p2', 'f1')])
+})
+
+test('steps from the tools reserve the same pages and objects as editor steps', async () => {
+  const mod = await import(new URL('kition_pdf_kit.js', engineDir).href)
+  mod.initSync({ module: readFileSync(new URL('kition_pdf_kit_bg.wasm', engineDir)) })
+  const doc = mod.PdfDocument.create('ids.pdf', 612, 792)
+  const run = (command, params) => doc.execute(command, JSON.stringify(params))
+  run('page.insertBlank', { at: 2 })
+  run('comment.add', { page: 2, kind: 'note', at: [30, 30], body: 'Keep' })
+  run('link.add', { page: 2, frame: { x: 20, y: 60, width: 100, height: 20 }, toPage: 1 })
+  run('bookmark.add', { page: 2, title: 'Here' })
+  const current = JSON.parse(doc.collaborationScene())
+  const second = JSON.parse(doc.agentInspect()).pages[1].id
+  const row = kind => current.rows.find(r => r.kind === kind)
+  const p = current.pages[1]
+  const onPage = [page(p), object(p, row('comment').id), object(p, row('link').id)]
+  const listed = (command, params) => {
+    const scene = JSON.parse(doc.collaborationScene(command, JSON.stringify(params)))
+    return commandKeys('', scene, command, params, false)
+  }
+  assert.deepEqual(listed('page.rotate', { pages: [second], degrees: 90 }), [page('pdf.pages'), ...onPage])
+  assert.deepEqual(listed('page.number', { from: second, to: second }), onPage)
+  assert.deepEqual(listed('text.edit', { id: 'line:' + second.slice(5) + '/1', text: 'A' }), onPage)
+  const link = 'link:' + row('link').tool
+  const bookmark = 'bookmark:' + row('bookmark').tool
+  assert.deepEqual(listed('link.delete', { ids: [link] }), [object(p, row('link').id)])
+  assert.deepEqual(listed('edit.batch', { steps: [
+    { command: 'link.delete', params: { id: link } },
+    { command: 'bookmark.rename', params: { id: bookmark, title: 'Start' } },
+  ] }), [object(p, row('link').id), object('pdf', row('bookmark').id), page(row('bookmark').id)])
+  doc.free()
+})
+
 test('every writing command of the engine takes a lease or is listed as lease-free', async () => {
   assert(existsSync(new URL('kition_pdf_kit_bg.wasm', engineDir)), 'the engine is built (pnpm engine)')
   const mod = await import(new URL('kition_pdf_kit.js', engineDir).href)

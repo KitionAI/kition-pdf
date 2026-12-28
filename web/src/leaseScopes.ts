@@ -14,7 +14,7 @@
 import type { Frame } from './page/geometry.ts'
 
 export type PdfLocation = { id: string; kind: 'comment'|'link'|'field'|'bookmark'; tool: string; page: number; frame?: Frame; index?: number; parent?: string; path?: number[] }
-export type Scene = { pages: string[]; rows: PdfLocation[] }
+export type Scene = { pages: string[]; rows: PdfLocation[]; step?: { command: string; params: Params } | null }
 type Params = Record<string, unknown>
 export type Scope = { type: 'page'; page: string } | { type: 'object'; page: string; id: string }
 
@@ -124,7 +124,7 @@ function scopes(scene: Scene, cmd: string, p: Params): (Scope | typeof WHOLE)[] 
     return members(scene, row, cmd === 'comment.delete' || cmd === 'comment.move')
   }
   if (/^form[._]/.test(cmd) && cmd !== 'form.setTabOrder') {
-    const names = p.values && typeof p.values === 'object' ? Object.keys(p.values) : Array.isArray(p.fields) ? p.fields : [p.name ?? p.field]
+    const names = p.values && typeof p.values === 'object' ? Object.keys(p.values) : Array.isArray(p.fields) ? p.fields : [p.field ?? p.name]
     return found(rows.filter(r => r.kind === 'field' && ((cmd === 'form.reset' && !p.fields) || names.some(n => matches(r,n)))).flatMap(r => members(scene,r,false)))
   }
   if (/^link\./.test(cmd)) {
@@ -156,7 +156,10 @@ function scopes(scene: Scene, cmd: string, p: Params): (Scope | typeof WHOLE)[] 
  */
 export function commandKeys(full: string, scene: Scene, command: string, params: Params, wholeHeldByOther: boolean): string[] {
   if (full) return [full]
-  const keys = [...new Set(scopes(scene, command, params).map(key))]
+  // An id no longer resolves. Reserve the whole file and let the command say why.
+  if (scene.step === null) return [WHOLE]
+  const step = scene.step ?? { command, params }
+  const keys = [...new Set(scopes(scene, step.command, step.params).map(key))]
   if (keys.includes(WHOLE)) return [WHOLE]
   if (!keys.length && wholeHeldByOther) keys.push(WHOLE)
   return keys

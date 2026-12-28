@@ -1,0 +1,19 @@
+format: 1
+id: regressions/issue-leases-by-id
+feature: pdf.collab.live
+intent: >-
+  A step from the tools takes the same leases as an edit at the same places in the editor.
+  Changing a page also reserves its annotations. A batch reserves all the objects it names.
+layer: gate
+source: { kind: synthetic, from: web/src/leaseScopes.test.mjs, license: owned }
+input: []
+steps:
+  - cargo-test: { package: kition-pdf-kit, filter: leases_use_the_field_before_a_rename }
+  - exec: { cmd: [pnpm, --dir, web, exec, node, --test, src/leaseScopes.test.mjs] }
+  - exec: { cmd: [pnpm, --dir, web, exec, node, tests/live-co-editing.mjs, chromium] }
+expected:
+  - { actual: "out:steps", compare: exit, value: 0 }
+requires: [chromium]
+tags: [browser]
+timeout_s: 600
+since: "2026-12-27"

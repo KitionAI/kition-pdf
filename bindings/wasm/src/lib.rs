@@ -1534,8 +1534,12 @@ pub mod web {
         }
 
         #[wasm_bindgen(js_name = collaborationScene)]
-        pub fn collaboration_scene(&mut self) -> Result<String, JsError> {
-            self.0.collaboration_scene().map_err(error)
+        pub fn collaboration_scene(&mut self, command: Option<String>, params: Option<String>) -> Result<String, JsError> {
+            let listed = match (command.as_deref(), params) {
+                (Some(command), Some(params)) => Some((command, kition_kit::parse_params(&params).map_err(error)?)),
+                _ => None,
+            };
+            self.0.collaboration_scene(listed).map_err(error)
         }
 
         /// The page stamps (`{"revision", "stamps"}` JSON): a page whose stamp is unchanged draws

@@ -8,7 +8,7 @@ export { parseScope, type PdfLocation, type Scene, type Scope } from './leaseSco
 
 const SDK: LeaseKit = { kitLeases, withObjectLease, colourOf, KitRpcError }
 const empty: Scene = { pages: [], rows: [] }
-const sceneOf = async (doc: KitEngine): Promise<Scene> => JSON.parse(await doc.invoke<string>('collaborationScene'))
+const sceneOf = async (doc: KitEngine, ...listed: string[]): Promise<Scene> => JSON.parse(await doc.invoke<string>('collaborationScene', ...listed))
 
 export function usePdfCollaboration(host: HostConnection, doc: KitEngine|null, revision: number) {
   const enabled = host.init.capabilities.some(c => ['presence','live-editing','lease','history-authors'].includes(c))
@@ -30,7 +30,10 @@ export function usePdfCollaboration(host: HostConnection, doc: KitEngine|null, r
       const full = await doc.invoke<string>('leaseScope', command)
       // Even an insertion or unlocked text edit waits for a full-file rewrite.
       const whole = kitLeases(host).list().some(l => l.scope === WHOLE && !l.holder.self)
-      const keys = commandKeys(full, full ? empty : await sceneOf(doc), command, params, whole)
+      const [origin, , published] = stated
+      const listed = origin?.kind === 'agent' || (origin?.kind === 'system' && published)
+      const scene = full ? empty : listed ? await sceneOf(doc, command, JSON.stringify(params)) : await sceneOf(doc)
+      const keys = commandKeys(full, scene, command, params, whole)
       const drop = await takePdfLeases(SDK, host, keys, command)
       try { return await edit() } finally { await drop() }
     }

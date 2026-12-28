@@ -129,6 +129,15 @@ try {
     assert.equal(refusal?.holder?.name, ada.name, command)
     assert.equal(refusal.holder.color, ada.color)
   }
+  await peers([], [held(scope)])
+  const second = (await page.evaluate(() => window.devHost.connection().ai.inspect())).details.pages[1].id
+  for (const options of [undefined, { origin: 'system', form: 'published' }]) {
+    const refusal = await page.evaluate(async ({ second, options }) => {
+      const rotate = { command: 'page.rotate', params: { pages: [second], degrees: 90 } }
+      try { await window.devHost.connection().ai.run([rotate], false, options) } catch (error) { return error.data }
+    }, { second, options })
+    assert.equal(refusal?.holder?.name, ada.name, 'rotating by id waits for the comment on that page')
+  }
   assert.deepEqual(await version(), stamp)
   await peers([], [])
   await drag(false)

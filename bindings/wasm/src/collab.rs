@@ -13,7 +13,7 @@
 //! content, encoded the same way Kition Photo's do: `(64-char ASCII-hex sha256, u64 LE length,
 //! bytes) * N`. A live change ships only the stream data it added, never the base again.
 
-#[cfg(target_arch = "wasm32")]
+#[cfg(any(target_arch = "wasm32", test))]
 mod locations;
 
 use std::collections::HashMap;

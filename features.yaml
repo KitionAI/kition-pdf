@@ -245,7 +245,7 @@ features:
     priority: P1
     status: has
     paths: [bindings/wasm/src/collab/tests/live.rs, web/src/liveLeases.ts, web/src/leaseScopes.ts, web/src/leaseGrants.ts, web/src/Collaboration.tsx, web/tests/live-co-editing.mjs]
-    cases: [pdf.collab.live/ordered-writers, pdf.collab.live/peer-colours, pdf.collab.live/lease-coverage, pdf.collab.live/headless-replay]
+    cases: [pdf.collab.live/ordered-writers, pdf.collab.live/peer-colours, pdf.collab.live/lease-coverage, pdf.collab.live/headless-replay, regressions/issue-leases-by-id]
     since: "2026-12-02"
   - id: pdf.collab.drafts
     title: "Drafts merge in and earlier versions restore as one undo step (engine members mergeChanges, compareChanges, restoreState)"

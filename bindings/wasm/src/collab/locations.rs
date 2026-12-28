@@ -1,13 +1,14 @@
 //! Durable KDM state addresses and their positions on the displayed PDF pages.
 use super::*;
+use crate::agent;
 use kition_kit::kdm::ObjectId;
 
 impl PdfDocument {
-    pub(crate) fn collaboration_scene(&mut self) -> Result<String, String> {
+    pub(crate) fn collaboration_scene(&mut self, listed: Option<(&str, Value)>) -> Result<String, String> {
         self.version()?;
+        let objects = self.objects();
         // An annotation's place in its page's `/Annots` (from 1), which the editor's commands take.
-        let places: HashMap<String, Value> = self
-            .objects()
+        let places: HashMap<String, Value> = objects
             .pages
             .iter()
             .flat_map(|page| {
@@ -72,6 +73,27 @@ impl PdfDocument {
                 levels.push((id, path));
             }
         }
-        Ok(json!({"pages":pages.iter().map(ObjectId::as_str).collect::<Vec<_>>(),"rows":rows}).to_string())
+        let mut scene = json!({"pages":pages.iter().map(ObjectId::as_str).collect::<Vec<_>>(),"rows":rows});
+        // Resolve ids against the same pages as the leases, before any step moves them.
+        if let Some((command, params)) = listed.filter(|(command, _)| agent::allowed(command)) {
+            let step = match agent::deletions(command, &params, &objects) {
+                Some(batch) => batch.and_then(|p| agent::params("edit.batch", p, &objects)).map(|p| ("edit.batch", p)),
+                None => agent::params(command, params, &objects).map(|p| (command, p)),
+            };
+            scene["step"] = step.map_or(Value::Null, |(command, params)| json!({ "command": command, "params": params }));
+        }
+        Ok(scene.to_string())
     }
+}
+
+#[test]
+fn leases_use_the_field_before_a_rename() {
+    let mut doc = PdfDocument::create("fields.pdf", 612, 792).unwrap();
+    doc.execute("form.addField", json!({ "page": 1, "kind": "text", "name": "City", "frame": { "x": 20, "y": 20, "width": 140, "height": 20 } }))
+        .unwrap();
+    let id = kdm_model::projection::field_tool_id(&doc.objects().fields[0].id);
+    let step = ("form.setProps", json!({ "ids": [id], "name": "Town" }));
+    let scene: Value = serde_json::from_str(&doc.collaboration_scene(Some(step)).unwrap()).unwrap();
+    assert_eq!(scene["step"]["params"]["field"], "City");
+    assert_eq!(scene["rows"][0]["tool"], "City");
 }
