@@ -1,0 +1,14 @@
+format: 1
+id: regressions/issue-selection-scroll-time
+feature: pdf.editor.reading
+intent: >-
+  Holding a selection past either edge for the same time scrolls the same distance at different
+  refresh rates. A pause in drawing does not send the selection far down the document.
+layer: gate
+source: { kind: synthetic, from: web/src/textSelection.test.mjs, license: owned }
+input: []
+steps:
+  - exec: { cmd: [pnpm, --dir, web, exec, node, --test, src/textSelection.test.mjs] }
+expected:
+  - { actual: "out:steps", compare: exit, value: 0 }
+since: "2026-12-27"

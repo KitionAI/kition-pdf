@@ -65,7 +65,7 @@ const travelled = (a: KitPointer, b: KitPointer) => Math.hypot(b.clientX - a.cli
  * over: the text cursor on text, a move cursor on a comment, a resize cursor on a handle, a hand
  * on a link, an arrow elsewhere.
  */
-export function usePageTool(options: Options): KitTool {
+export function usePageTool(options: Options) {
   const live = useRef(options)
   live.current = options
 
@@ -122,10 +122,12 @@ export function usePageTool(options: Options): KitTool {
         },
       }
     }
+    let throughBar = false
     const tool: KitTool = {
       id: 'pdf-page',
       cursor: 'text',
       begin(start, context) {
+        if (throughBar) return select({ ...start, clicks: 1 }, context)
         const { hit } = where(start)
         const o = live.current
         o.onHover(null)
@@ -203,6 +205,14 @@ export function usePageTool(options: Options): KitTool {
         }
       },
     }
-    return tool
+    return {
+      ...tool,
+      // The canvas captures the held pointer. Only select text, even over a movable comment.
+      selectFromBar(surface: HTMLCanvasElement, press: PointerEvent) {
+        throughBar = true
+        try { surface.dispatchEvent(new PointerEvent('pointerdown', press)) }
+        finally { throughBar = false }
+      },
+    }
   }, [])
 }

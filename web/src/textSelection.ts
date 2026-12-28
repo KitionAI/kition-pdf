@@ -54,20 +54,20 @@ export function stepRequest(result: SelectionResult | null, by: number, stepBy: 
   return { page: anchor.page, anchorGlyph: anchor.glyph, endPage: head.page, focusGlyph: head.glyph, mode: 'range', step: Math.trunc(by), ...(stepBy !== 'glyph' ? { stepBy } : {}), ends: true }
 }
 
-/**
- * How far a drag near an edge of the pages' view scrolls them each frame, in CSS pixels (negative:
- * up): nothing farther than `edge` inside, more the nearer the pointer and beyond the edge.
- */
-export function edgeScroll(pointer: number, start: number, end: number, edge = EDGE_PX): number {
-  if (![pointer, start, end].every(Number.isFinite) || end - start < 4 * edge) return 0
+const FRAME_MS = 1000 / 60
+
+/** How far a drag near an edge scrolls in elapsedMs, in CSS pixels. A pause counts for at most 50 ms. */
+export function edgeScroll(pointer: number, start: number, end: number, edge = EDGE_PX, elapsedMs = FRAME_MS): number {
+  if (![pointer, start, end, elapsedMs].every(Number.isFinite) || end - start < 4 * edge || elapsedMs <= 0) return 0
   const before = pointer - start, after = end - pointer
-  if (before < edge) return -Math.min(EDGE_MAX_STEP, Math.ceil((edge - before) / 3))
-  if (after < edge) return Math.min(EDGE_MAX_STEP, Math.ceil((edge - after) / 3))
+  const distance = (gap: number) => Math.min(EDGE_MAX_STEP, Math.ceil((edge - gap) / 3)) * (Math.min(elapsedMs, 50) / FRAME_MS)
+  if (before < edge) return -distance(before)
+  if (after < edge) return distance(after)
   return 0
 }
 /** Within this many CSS pixels of the view's top or bottom a selection drag scrolls. */
 export const EDGE_PX = 32
-/** The most a frame of edge scrolling moves, in CSS pixels. */
+/** The most a drag scrolls in 1/60 second, in CSS pixels. */
 export const EDGE_MAX_STEP = 40
 
 /** Canvas tools already supply document coordinates; crop/rotation belong to the engine. */

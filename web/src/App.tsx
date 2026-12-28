@@ -2435,6 +2435,7 @@ export function App({ host, phrase }: { host: HostConnection; phrase: Phrases })
               {showBar && (!readOnly || leased.enabled('comment.add')) && selection.selected ? (
                 <SelectionBar
                   key={JSON.stringify(selection.selected.pages.map((item) => item.rects))}
+                  selectFromBar={pageTool.selectFromBar}
                   selected={selection.selected}
                   pages={pages}
                   view={canvasView}

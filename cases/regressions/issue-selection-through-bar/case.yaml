@@ -1,0 +1,17 @@
+format: 1
+id: regressions/issue-selection-through-bar
+feature: pdf.editor.reading
+intent: >-
+  The selection bar stays beside the page when there is room. A drag over a button starts
+  a fresh text selection at the press without running the button.
+layer: gate
+source: { kind: synthetic, from: web/tests/hand/reading.mjs, license: owned }
+input: []
+steps:
+  - exec: { cmd: [pnpm, --dir, web, exec, node, tests/hand/reading.mjs, chromium] }
+expected:
+  - { actual: "out:steps", compare: exit, value: 0 }
+requires: [chromium]
+tags: [browser]
+timeout_s: 600
+since: "2026-12-27"

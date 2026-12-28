@@ -84,11 +84,14 @@ export function useTextSelection({ document: doc, revision, pages, execute, onSt
       // selection follows the point now under the pointer.
       const surface = typeof document !== 'undefined' ? document.querySelector('[data-testid="kit-canvas-surface"]') : null
       let frame = 0
-      const scroll = () => {
+      let previous = 0
+      const scroll = (now: number) => {
         frame = 0
         if (session.current !== current || gestureEpoch.current !== epoch || !surface) return
+        if (now <= previous) { frame = requestAnimationFrame(scroll); return }
         const box = surface.getBoundingClientRect()
-        const by = edgeScroll(pointer.clientY, box.top, box.bottom)
+        const by = edgeScroll(pointer.clientY, box.top, box.bottom, undefined, now - previous)
+        previous = now
         if (!by) return
         const viewport = context.viewport
         const before = viewport.view
@@ -101,7 +104,11 @@ export function useTextSelection({ document: doc, revision, pages, execute, onSt
         }
         frame = requestAnimationFrame(scroll)
       }
-      const watch = () => { if (!frame && surface) frame = requestAnimationFrame(scroll) }
+      const watch = () => {
+        if (frame || !surface) return
+        previous = performance.now()
+        frame = requestAnimationFrame(scroll)
+      }
       const stop = () => { if (frame) cancelAnimationFrame(frame); frame = 0 }
       if (atOnce) update(start)
       return {

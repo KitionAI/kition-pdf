@@ -289,7 +289,7 @@
   font-size: var(--kui-font-size-sm);
 }
 
-/* The bar beside a text selection (SelectionBar.tsx): its right edge on the selection's end. */
+/* The bar beside a text selection. A drag through its buttons selects text. */
 .pdf-selection-bar {
   position: absolute;
   z-index: 2;
@@ -301,6 +301,10 @@
   border-radius: var(--kit-radius-card);
   background: var(--kit-surface);
   box-shadow: var(--kit-shadow-card);
+}
+
+.pdf-selection-bar:not(:has(.pdf-selection-compose)) {
+  touch-action: none;
 }
 
 .pdf-selection-compose {

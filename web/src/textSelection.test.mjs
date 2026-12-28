@@ -119,3 +119,12 @@ test('a drag scrolls only near an edge of the view, faster nearer it and past it
   assert.equal(edgeScroll(50, 0, 100), 0, 'a view too small to have edges')
   assert.equal(edgeScroll(NaN, 0, 800), 0)
 })
+
+test('a second of dragging scrolls the same distance at each refresh rate', () => {
+  for (const y of [-5, 805]) {
+    const distance = hz => hz * edgeScroll(y, 0, 800, undefined, 1000 / hz)
+    for (const hz of [30, 120, 144]) assert.ok(Math.abs(distance(hz) - distance(60)) < 1e-6)
+    assert.equal(edgeScroll(y, 0, 800, undefined, 0), 0)
+    assert.ok(Math.abs(edgeScroll(y, 0, 800, undefined, 5000)) <= Math.abs(distance(60)) / 10)
+  }
+})

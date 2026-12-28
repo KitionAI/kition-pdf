@@ -91,6 +91,26 @@ try {
     await press('Escape')
   })
 
+  await part('select again under the bar', async () => {
+    await press(`${mod}+2`)
+    await press('Home')
+    await settle()
+    const at = await onWord()
+    await page.mouse.dblclick(at.x, at.y)
+    await selectionWhere(value => value === 'aurora')
+    const copy = await kit.getByTestId('pdf-bar-copy').boundingBox()
+    const line = await toScreen(0, word[2], lineMiddle(6))
+    await step('at fit width Copy covers part of line six', copy && line.y >= copy.y && line.y < copy.y + copy.height)
+    const end = await toScreen(0, 400, lineMiddle(6))
+    await page.mouse.move(copy.x + copy.width / 2, line.y)
+    await page.mouse.down()
+    await page.mouse.move(end.x, end.y, { steps: 8 })
+    await page.mouse.up()
+    const text = await selectionWhere(value => value.includes('grows over'))
+    await step('a drag from the bar selects the next line', text.includes('grows over') && !text.includes('aurora') && !text.includes('\n'), JSON.stringify(text))
+    await press('Escape')
+  })
+
   await part('autoscroll', async () => {
     // Fit Width: a page is taller than the view.
     await press(`${mod}+2`)
