@@ -1,0 +1,14 @@
+format: 1
+id: regressions/issue-selection-under-pointer
+feature: pdf.editor.reading
+intent: >-
+  While a selection held at the edge scrolls the pages, it ends at the text under the pointer, wherever the
+  canvas stands in the window. It ended as far off as the canvas is from the window's corner.
+layer: gate
+source: { kind: synthetic, from: web/src/textSelection.test.mjs, license: owned }
+input: []
+steps:
+  - exec: { cmd: [pnpm, --dir, web, exec, node, --test, src/textSelection.test.mjs] }
+expected:
+  - { actual: "out:steps", compare: exit, value: 0 }
+since: "2026-12-27"

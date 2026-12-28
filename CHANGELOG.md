@@ -7,6 +7,7 @@
 - A visible signature uses available fonts and names any characters it cannot show before signing. Opening a dynamic XFA form names characters its pages show as question marks.
 - When people edit together, a tool reserves the same pages and objects as the editor, including the comments on a page it rotates.
 - Dragging a text selection past the edge scrolls at the same speed on screens with different refresh rates.
+  While the pages scroll, the selection ends at the pointer.
 - In a document that others edit too, a step another app sends is read in the form the tools list, and refused when the document changed since the app read it. Both were dropped on the way to the engine.
 
 ## 0.2.2026122801

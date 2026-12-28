@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { toast, type KitTool } from '@kition/sdk/editor'
 import type { PdfInfo } from './pdf'
-import { clickUnit, edgeScroll, isTextControl, selectionPoint, SelectionSession, stepRequest, type SelectionPoint, type SelectionRequest, type SelectionResult } from './textSelection'
+import { clickUnit, edgeScroll, isTextControl, pointUnder, selectionPoint, SelectionSession, stepRequest, type SelectionPoint, type SelectionRequest, type SelectionResult } from './textSelection'
 import { pageSize } from './page/geometry'
 
 type Options = {
@@ -98,10 +98,7 @@ export function useTextSelection({ document: doc, revision, pages, execute, onSt
         // panBy moves the document with a hand's drag (screen pixels): up, to scroll down.
         viewport.panBy(0, -by)
         const after = viewport.view
-        if (after.y !== before.y || after.x !== before.x) {
-          const at = viewport.toImage(pointer.canvasX, pointer.canvasY)
-          update({ ...pointer, x: at.x, y: at.y })
-        }
+        if (after.y !== before.y || after.x !== before.x) update(pointUnder(viewport, pointer))
         frame = requestAnimationFrame(scroll)
       }
       const watch = () => {

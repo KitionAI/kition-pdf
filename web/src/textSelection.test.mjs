@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { clickUnit, edgeScroll, selectionPoint, SelectionSession, stepRequest } from './textSelection.ts'
+import { clickUnit, edgeScroll, pointUnder, selectionPoint, SelectionSession, stepRequest } from './textSelection.ts'
 
 const pages = [{ area: { x0: 20, y0: 40, x1: 220, y1: 240 } }, { area: { x0: 40, y0: 260, x1: 200, y1: 500 } }]
 const request = n => ({ page: 1, anchor: [0, 0], focus: [n, n], endPage: 1, mode: 'range' })
@@ -118,6 +118,13 @@ test('a drag scrolls only near an edge of the view, faster nearer it and past it
   assert.ok(past <= 40)
   assert.equal(edgeScroll(50, 0, 100), 0, 'a view too small to have edges')
   assert.equal(edgeScroll(NaN, 0, 800), 0)
+})
+
+test('a pointer held while the pages scroll is over the point under it, wherever the canvas stands in the window', () => {
+  // The canvas starts 240 px from the window's left and 96 px from its top; the view is at 2x, 1000 pt down.
+  const viewport = { toImage: (clientX, clientY) => ({ x: (clientX - 240) / 2, y: 1000 + (clientY - 96) / 2 }) }
+  const pointer = { clientX: 340, clientY: 796, canvasX: 100, canvasY: 700, x: 50, y: 350 }
+  assert.deepEqual(pointUnder(viewport, pointer), { ...pointer, x: 50, y: 1350 })
 })
 
 test('a second of dragging scrolls the same distance at each refresh rate', () => {

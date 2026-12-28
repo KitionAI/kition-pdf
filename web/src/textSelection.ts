@@ -87,6 +87,12 @@ export function selectionPoint(pages: readonly { area: Area }[], x: number, y: n
   return best
 }
 
+/** A pointer held still while the view scrolled under it: the point of the document now below it. */
+export function pointUnder<P extends { clientX: number; clientY: number; x: number; y: number }>(viewport: { toImage(clientX: number, clientY: number): { x: number; y: number } }, pointer: P): P {
+  const { x, y } = viewport.toImage(pointer.clientX, pointer.clientY)
+  return { ...pointer, x, y }
+}
+
 /** Ignore editable fields even if a PDF selection remains visible. */
 export function isTextControl(target: EventTarget | null): boolean {
   return target instanceof Element && !!target.closest('input, textarea, select, [contenteditable]:not([contenteditable="false"])')
