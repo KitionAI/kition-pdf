@@ -1,4 +1,4 @@
-import type { KitModuleManifest } from '@kition/sdk/editor'
+import type { KitModuleManifest } from '@kition/base/editor'
 import { canvasColor } from './backdrop'
 import kit from '../../kit.json'
 

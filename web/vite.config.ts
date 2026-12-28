@@ -11,9 +11,9 @@ export default defineConfig({
     dedupe: ['react', 'react-dom'],
   },
   optimizeDeps: {
-    exclude: ['@kition/sdk'],
+    exclude: ['@kition/base'],
     // Tessera's UI library reaches a CommonJS shim (use-sync-external-store, through radix-ui);
-    // prebundled here, it is converted for the browser and the excluded @kition/sdk shares it.
+    // prebundled here, it is converted for the browser and the excluded @kition/base shares it.
     include: ['@kition/tessera/ui'],
   },
   worker: { format: 'es' },

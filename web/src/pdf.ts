@@ -1,4 +1,4 @@
-import type { KitCommand, KitEngineInfo, RasterRect } from '@kition/sdk/editor'
+import type { KitCommand, KitEngineInfo, RasterRect } from '@kition/base/editor'
 import { layoutOf, type PageLayout } from './layout.ts'
 
 /** What the editor reads from the engine's `inspect()`. */

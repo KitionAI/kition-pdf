@@ -34,7 +34,7 @@ that was not there before.
 | --- | --- |
 | `crates/` | The engine (Rust), in groups: `kdm`, `engine`, `formats`, `render`, `support`; compiled to WebAssembly for the editor |
 | `bindings/` | The engine's two outlets: `wasm` (the in-page editor's engine, behind Kition's `KitDocument` contract) and `headless` (the `kition-pdf` program for Kition's agent and `kition mcp`) |
-| `web/` | The kit's editor (React, on kition-sdk's `@kition/sdk/editor`) |
+| `web/` | The kit's editor (React, on kition-sdk's `@kition/base/editor`) |
 | `agent/` | The agent guide and checks (KHP) |
 | `conformance/` | The sample PDFs the conformance checks open (KHP) |
 | `kit.json` | The kit manifest (KHP) |
@@ -86,8 +86,8 @@ node tests/performance.mjs --manifest <corpus-manifest.json> --out <report.json>
 its cache of one revision's answers): the find bar is the SDK's now, and `web/tests/hand/keys.mjs`,
 `reading.mjs` and `find-highlight-menu.mjs` hold what a person does with it.
 
-The browser harnesses observe the live editor through `KitEngine` (`@kition/sdk/editor`) and
-`KitPeer` (`@kition/sdk/protocol`), which `web/tests/sdk-editor.mjs` and `web/tests/sdk-protocol.mjs`
+The browser harnesses observe the live editor through `KitEngine` (`@kition/base/editor`) and
+`KitPeer` (`@kition/base/protocol`), which `web/tests/sdk-editor.mjs` and `web/tests/sdk-protocol.mjs`
 import through Vite, and read and set its view through the handle of its canvas
 (`web/tests/canvas-handle.mjs`).
 
@@ -112,16 +112,16 @@ kition mcp --workspace <folder> --kit target/release/kition-pdf
 
 ### The editor's dependencies
 
-The editor uses two packages: kition-sdk's `@kition/sdk` (its subpaths `/editor`, `/host`,
+The editor uses two packages: kition-sdk's `@kition/base` (its subpaths `/editor`, `/host`,
 `/protocol` and `/dev-host`) and Kition Tessera's `@kition/tessera` (`/ui`). By default
 `pnpm install` in `web/` installs them from npm, at the versions the committed
 `web/pnpm-lock.yaml` pins, so the editor needs no other checkout. Until their first release they
 come from the rehearsal copies, `@kitionstage/sdk` and `@kitionstage/tessera`, which
 `web/package.json` installs under the final names by npm alias. To develop against local
 checkouts instead, run `KITION_LINK=1 pnpm install` in `web/`: `web/.pnpmfile.cjs` then links
-kition-sdk's `packages/sdk` and kition-tessera's `packages/tessera` from the checkouts next to this
+kition-sdk's `packages/base` and kition-tessera's `packages/tessera` from the checkouts next to this
 repository (or the ones `KITION_SDK` and `KITION_TESSERA` name). Both packages' exports point at
-their built `dist/`, so build them first (`pnpm --filter @kition/sdk build` in kition-sdk,
+their built `dist/`, so build them first (`pnpm --filter @kition/base build` in kition-sdk,
 `pnpm build` in kition-tessera's `packages/tessera`). The linked install rewrites
 `web/pnpm-lock.yaml`; do not commit a lockfile changed that way.
 

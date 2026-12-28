@@ -1,4 +1,4 @@
-import type { HostConnection } from '@kition/sdk/editor'
+import type { HostConnection } from '@kition/base/editor'
 
 /**
  * A PDF's comments are its annotations, on every host (P3): the comments panel reads and writes

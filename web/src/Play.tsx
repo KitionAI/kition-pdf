@@ -6,7 +6,7 @@
  * page, never written into the file, and goes when the show ends.
  */
 import { useMemo, useRef, useState } from 'react'
-import { ColorGrid, ContextMenu, MenuItem, MenuSeparator, TesseraIcons, TextInput, useKitEditor, type ContextMenuPoint, type KitCanvasView, type KitPointer, type KitTool } from '@kition/sdk/editor'
+import { ColorGrid, ContextMenu, MenuItem, MenuSeparator, TesseraIcons, TextInput, useKitEditor, type ContextMenuPoint, type KitCanvasView, type KitPointer, type KitTool } from '@kition/base/editor'
 
 /** A stroke of the show's pen, in document points. */
 export type PlayStroke = { points: [number, number][]; color: string }

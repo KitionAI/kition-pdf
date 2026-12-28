@@ -1,4 +1,4 @@
-import { exportedFiles, type ExportRun, type ExportedFile } from '@kition/sdk/editor'
+import { exportedFiles, type ExportRun, type ExportedFile } from '@kition/base/editor'
 import { PICTURE_FORMATS, pagesNamed } from './exportPages'
 
 /**

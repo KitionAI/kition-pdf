@@ -10,7 +10,7 @@
 import { readFile } from 'node:fs/promises'
 import { chromium, webkit } from 'playwright'
 import { createServer } from 'vite'
-import { KdmState, parseSchema } from '@kition/sdk/kdm'
+import { KdmState, parseSchema } from '@kition/base/kdm'
 
 const which = process.argv[2] ?? 'chromium'
 const path = 'Sample.pdf'

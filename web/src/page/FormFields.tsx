@@ -16,7 +16,7 @@
  * rendered pixels: this is HTML over the canvas.
  */
 import { useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type Ref } from 'react'
-import { Button, IconButton, TesseraIcons, useKitEditor, type RasterView } from '@kition/sdk/editor'
+import { Button, IconButton, TesseraIcons, useKitEditor, type RasterView } from '@kition/base/editor'
 import { asRect, documentRect, screenBox, turnsOfArea, widgetsOf, type Area, type FieldOption, type FieldWidget, type PageField, type Rect } from './geometry'
 import { focusPages, pagesRegion } from '../focus'
 import { typedText, typedValue } from './fieldValue'

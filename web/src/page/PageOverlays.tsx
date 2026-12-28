@@ -4,7 +4,7 @@
  * a comment's text is written in.
  */
 import { useEffect, useRef, useState } from 'react'
-import { Button, CommentMarker, Textarea, useFrameComments, useKitEditor, useReadOnly, type KitCanvasView, type RasterView } from '@kition/sdk/editor'
+import { Button, CommentMarker, Textarea, useFrameComments, useKitEditor, useReadOnly, type KitCanvasView, type RasterView } from '@kition/base/editor'
 import type { CommentItem } from '../comments'
 import type { PdfInfo } from '../pdf'
 import { searchScreenRects } from '../searchGeometry'

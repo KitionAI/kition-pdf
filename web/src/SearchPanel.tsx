@@ -6,7 +6,7 @@
  * Tessera's ListBox, its headings the pages.
  */
 import { useEffect, useRef, useState } from 'react'
-import { Button, TextInput, useKitEditor } from '@kition/sdk/editor'
+import { Button, TextInput, useKitEditor } from '@kition/base/editor'
 import { ListBox } from '@kition/tessera/ui'
 import { matchOf, type FoundMatch, type Match } from './searchSession'
 import { byPage, type FoundInContext } from './finding'

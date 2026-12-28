@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent } from 'react'
-import { Button, ContextMenu, MenuItem, MenuSeparator, TesseraIcons, useKitEditor, useReadOnly, type ContextMenuPoint } from '@kition/sdk/editor'
+import { Button, ContextMenu, MenuItem, MenuSeparator, TesseraIcons, useKitEditor, useReadOnly, type ContextMenuPoint } from '@kition/base/editor'
 import type { PdfInfo } from './pdf'
 import { parseStamps, ThumbnailQueue, THUMB_ROW_HEIGHT, thumbnailWindow, type PageStamps, type Thumbnail, type ThumbnailSource } from './thumbnailQueue'
 import { dropGap, pageTargets, rangeSelection, toggleSelection } from './organize'

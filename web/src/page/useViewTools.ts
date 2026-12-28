@@ -4,7 +4,7 @@
  * Loupe, a lens beside the pointer that shows the page under it larger. Neither changes the file.
  */
 import { useMemo, useRef } from 'react'
-import type { KitPointer, KitTool, RasterRect } from '@kition/sdk/editor'
+import type { KitPointer, KitTool, RasterRect } from '@kition/base/editor'
 
 /** A drag shorter than this (CSS pixels) is a click. */
 export const MARQUEE_CLICK_PX = 4

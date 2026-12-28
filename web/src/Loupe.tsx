@@ -4,7 +4,7 @@
  * point it magnifies. One render at a time; a pointer that moved meanwhile draws next.
  */
 import { useEffect, useRef } from 'react'
-import type { KitEngine } from '@kition/sdk/editor'
+import type { KitEngine } from '@kition/base/editor'
 import type { LoupeAt } from './page/useViewTools'
 
 export const LOUPE_WIDTH = 260

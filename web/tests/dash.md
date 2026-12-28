@@ -17,7 +17,7 @@ node tests/dash.mjs --manifest <fixture-dir>/manifest-pinned.json --engine-dir p
   --out <report.json> --browser chromium
 ```
 
-`--shared-dir` runs against another copy of `@kition/sdk` instead of the installed one.
+`--shared-dir` runs against another copy of `@kition/base` instead of the installed one.
 
 - Each PDF opens in a fresh browser context; an operation has 20 seconds and its cleanup 60.
   Passed, failed, timed-out and untested results are reported apart.

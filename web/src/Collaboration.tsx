@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { CollaborationOverlay, useKitEditor, usePresence, type CollaborationLocate, type KitPresence, type RasterView } from '@kition/sdk/editor'
+import { CollaborationOverlay, useKitEditor, usePresence, type CollaborationLocate, type KitPresence, type RasterView } from '@kition/base/editor'
 import type { PdfInfo } from './pdf'
 import { asRect, pageSize, screenBox, type Rect } from './page/geometry'
 import { parseScope, type Scene } from './leaseScopes'

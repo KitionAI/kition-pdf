@@ -37,7 +37,7 @@ import {
   type RasterRect,
   type RasterView,
   type Strings,
-} from '@kition/sdk/editor'
+} from '@kition/base/editor'
 import manifest from '../../kit.json'
 import { engineManifest } from './engine'
 import { useEngineBackdrop } from './backdrop'

@@ -12,7 +12,7 @@
  * only that), after any menu above it.
  */
 import { useLayoutEffect, useRef } from 'react'
-import { IconButton, TesseraIcons, useKitEditor, type KitCanvasView } from '@kition/sdk/editor'
+import { IconButton, TesseraIcons, useKitEditor, type KitCanvasView } from '@kition/base/editor'
 import { CommentComposer, useLayer, type CommentMention, type CommentPerson } from '@kition/tessera/ui'
 import type { PdfInfo } from './pdf'
 import type { SelectionResult } from './textSelection'

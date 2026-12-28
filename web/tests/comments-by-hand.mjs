@@ -288,14 +288,14 @@ async function closePanel() {
 // read-only document's file is never written, Kit UI protocol UI-R7) and opens a file with its
 // KDM state's `fileUnchanged`. An older SDK does neither, so a commenter's comment cannot outlive
 // their session and step 8 checks only the editor's thread; this is the guard on that SDK.
-const SDK_VERSION = JSON.parse(readFileSync(new URL('../node_modules/@kition/sdk/package.json', import.meta.url), 'utf8')).version
+const SDK_VERSION = JSON.parse(readFileSync(new URL('../node_modules/@kition/base/package.json', import.meta.url), 'utf8')).version
 const atLeast = (version, wanted) => {
   const [a, b] = [version, wanted].map((v) => v.split(/[.-]/).slice(0, 3).map(Number))
   for (let at = 0; at < 3; at += 1) if (a[at] !== b[at]) return a[at] > b[at]
   return true
 }
 const KEEPS_KDM_STATES = atLeast(SDK_VERSION, '0.2.6')
-console.log(`@kition/sdk ${SDK_VERSION}: ${KEEPS_KDM_STATES ? 'the host keeps KDM states' : "no KDM states kept; step 8 cannot check a commenter's thread"}`)
+console.log(`@kition/base ${SDK_VERSION}: ${KEEPS_KDM_STATES ? 'the host keeps KDM states' : "no KDM states kept; step 8 cannot check a commenter's thread"}`)
 const COMMENTERS = 'A commenter asks about this line'
 
 let first = null

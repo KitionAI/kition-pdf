@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { paletteMatches } from '@kition/sdk/editor'
+import { paletteMatches } from '@kition/base/editor'
 import { byPage } from './finding.ts'
 
 test('search results are grouped by page in their order', () => {

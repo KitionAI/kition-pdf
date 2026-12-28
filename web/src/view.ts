@@ -3,7 +3,7 @@
  * ladder Cmd+= and Cmd+- step along, a typed percentage, and how much a mouse wheel's notch with
  * Cmd zooms. Distances are CSS pixels on screen; the canvas's view is in document points.
  */
-import type { KitCanvasHandle } from '@kition/sdk/editor'
+import type { KitCanvasHandle } from '@kition/base/editor'
 
 /** One arrow key's scroll, 20 px. */
 export const KEY_LINE = 20

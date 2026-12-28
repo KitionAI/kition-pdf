@@ -10,7 +10,7 @@
  * back with the value and the page filled in and everything else as it was typed.
  */
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
-import { Button, Checkbox, Dialog, Disclosure, Select, TextInput, useKitEditor, type KitCommand } from '@kition/sdk/editor'
+import { Button, Checkbox, Dialog, Disclosure, Select, TextInput, useKitEditor, type KitCommand } from '@kition/base/editor'
 import { CHOICE_LABELS, PARAM_LABELS, errorField, humanize, initialText, parseValue, withBounds, type ParamError, type ParamNode } from './params'
 import { pickSpec, type PickSpec } from './page/pick'
 

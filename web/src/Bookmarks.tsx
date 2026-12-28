@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
-import { ContextMenu, IconButton, MenuItem, MenuSeparator, TesseraIcons, useEngineQuery, useKitEditor, useReadOnly, type ContextMenuPoint } from '@kition/sdk/editor'
+import { ContextMenu, IconButton, MenuItem, MenuSeparator, TesseraIcons, useEngineQuery, useKitEditor, useReadOnly, type ContextMenuPoint } from '@kition/base/editor'
 import { TreeView, type ListRow } from '@kition/tessera/ui'
 
 type BookmarkItem = { path: number[]; title: string; page: number | null; open?: boolean; children?: BookmarkItem[] }

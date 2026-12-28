@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
-import { KdmState, parseSchema } from '@kition/sdk/kdm'
+import { KdmState, parseSchema } from '@kition/base/kdm'
 import { openHand, FILE } from './hand/harness.mjs'
 import { handPdf, MARKS, NOTE } from './hand/fixture.mjs'
 

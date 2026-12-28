@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useState } from 'react'
-import { colourOf, kitLeases, withObjectLease, type HostConnection, type KitEngine } from '@kition/sdk/editor'
-import { KitRpcError } from '@kition/sdk/protocol'
+import { colourOf, kitLeases, withObjectLease, type HostConnection, type KitEngine } from '@kition/base/editor'
+import { KitRpcError } from '@kition/base/protocol'
 import { commandKeys, memberKeys, WHOLE, type Scene } from './leaseScopes'
 import { takePdfLeases, type LeaseKit } from './leaseGrants'
 

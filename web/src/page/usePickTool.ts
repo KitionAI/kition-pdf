@@ -1,5 +1,5 @@
 import { useMemo, useRef } from 'react'
-import type { KitPointer, KitTool, KitToolContext } from '@kition/sdk/editor'
+import type { KitPointer, KitTool, KitToolContext } from '@kition/base/editor'
 import { pageAt, pageSize, toDocument as documentPoint, toLocal, type Area } from './geometry'
 import { dragIsBox, pagePoint, pickedRect, type PickSpec } from './pick'
 

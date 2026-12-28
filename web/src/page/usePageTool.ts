@@ -1,5 +1,5 @@
 import { useMemo, useRef } from 'react'
-import type { KitGesture, KitPointer, KitTool, KitToolContext } from '@kition/sdk/editor'
+import type { KitGesture, KitPointer, KitTool, KitToolContext } from '@kition/base/editor'
 import {
   CLICK_PX,
   asRect,

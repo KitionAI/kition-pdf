@@ -5,7 +5,7 @@
  * frame's `ZoomControl` at the bar's right end (KitCommon CM-S2).
  */
 import type { ReactNode } from 'react'
-import { IconButton, TesseraIcons, useKitEditor } from '@kition/sdk/editor'
+import { IconButton, TesseraIcons, useKitEditor } from '@kition/base/editor'
 import { ROTATE_VIEW_KEYS } from './ribbon/HomeTab'
 
 const Fullscreen = TesseraIcons.FullscreenIcon

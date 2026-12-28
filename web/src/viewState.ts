@@ -11,7 +11,7 @@
  * `web/src/board/viewState.ts`.
  */
 import { useCallback, useEffect, useRef } from 'react'
-import { readViewState, writeViewState, type HostConnection, type KitViewState } from '@kition/sdk/editor'
+import { readViewState, writeViewState, type HostConnection, type KitViewState } from '@kition/base/editor'
 
 import { keptView, parseViewState, viewStateOf, type Camera, type KeptView } from './viewStateShape'
 

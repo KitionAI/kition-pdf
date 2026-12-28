@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react'
-import { TesseraIcons } from '@kition/sdk/editor'
-import { MenuItem, RibbonGroup, RibbonItem, RibbonMenu, RibbonRow, RibbonStack, TextInput, toast, useKitEditor, useReadOnly } from '@kition/sdk/editor'
+import { TesseraIcons } from '@kition/base/editor'
+import { MenuItem, RibbonGroup, RibbonItem, RibbonMenu, RibbonRow, RibbonStack, TextInput, toast, useKitEditor, useReadOnly } from '@kition/base/editor'
 import { pageFromField, type PdfInfo } from '../pdf'
 import type { MarkupType } from '../markup'
 import type { ToolId } from '../page/tools'

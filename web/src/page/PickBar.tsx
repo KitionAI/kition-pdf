@@ -3,7 +3,7 @@
  * the pages saying what to do (with Done for several points, and Back to the form), and the
  * points picked so far, marked on their page. HTML over the canvas, never drawn into the page.
  */
-import { Button, useKitEditor, type KitCanvasView } from '@kition/sdk/editor'
+import { Button, useKitEditor, type KitCanvasView } from '@kition/base/editor'
 import { screenBox, type Area } from './geometry'
 import type { PickSpec } from './pick'
 

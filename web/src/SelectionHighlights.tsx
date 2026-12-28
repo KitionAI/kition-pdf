@@ -1,4 +1,4 @@
-import type { RasterView } from '@kition/sdk/editor'
+import type { RasterView } from '@kition/base/editor'
 import type { PdfInfo } from './pdf'
 import type { SelectionResult } from './textSelection'
 import { searchScreenRects } from './searchGeometry'

@@ -1,5 +1,5 @@
-import { TesseraIcons } from '@kition/sdk/editor'
-import { Checkbox, IconButton, Select, TextInput, useEngineQuery, useKitEditor } from '@kition/sdk/editor'
+import { TesseraIcons } from '@kition/base/editor'
+import { Checkbox, IconButton, Select, TextInput, useEngineQuery, useKitEditor } from '@kition/base/editor'
 import { ComboInput, Panel as SidePanelFrame, RadioGroup } from '@kition/tessera/ui'
 import type { PdfInfo } from './pdf'
 import { Thumbnails, type PageActions } from './Thumbnails'

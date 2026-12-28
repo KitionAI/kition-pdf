@@ -3,11 +3,11 @@ import { createHash } from 'node:crypto'
 import { isAbsolute, relative, resolve, sep } from 'node:path'
 
 /**
- * The editor runs on one SDK package, @kition/sdk. Its browser code is the built `dist/lib/`
+ * The editor runs on one SDK package, @kition/base. Its browser code is the built `dist/lib/`
  * (every subpath the editor and the development host import points there) and `package.json`
  * maps the subpaths; both are what the harnesses fingerprint and what a frozen copy freezes.
  */
-export const SDK_PACKAGE = '@kition/sdk'
+export const SDK_PACKAGE = '@kition/base'
 export const sdkFrozenPaths = ['package.json', 'dist/lib']
 const hash = bytes => createHash('sha256').update(bytes).digest('hex')
 const contains = (directory, file) => file === directory || file.startsWith(`${directory}${sep}`)
@@ -15,10 +15,10 @@ const cleanId = id => id.split('?')[0].split('#')[0]
 const portable = path => path.split(sep).join('/')
 const sdkLabel = path => `${SDK_PACKAGE}/${path}`
 
-/** The installed @kition/sdk the editor in `web` runs on (pnpm links it into node_modules). */
+/** The installed @kition/base the editor in `web` runs on (pnpm links it into node_modules). */
 export const installedSdk = web => realpath(resolve(web, 'node_modules', SDK_PACKAGE))
 
-/** SHA-256 of the package's browser code and manifest, labelled `@kition/sdk/<path>`. */
+/** SHA-256 of the package's browser code and manifest, labelled `@kition/base/<path>`. */
 export async function sdkFingerprints(packageRoot, { rejectSymlinks = false } = {}) {
   const fingerprints = {}
   async function walk(directory, path) {
@@ -42,7 +42,7 @@ function browserTarget(target) {
 }
 
 /**
- * Serves the editor's @kition/sdk from a frozen copy of the package (its `package.json` and
+ * Serves the editor's @kition/base from a frozen copy of the package (its `package.json` and
  * `dist/`; a `node_modules` symlink beside them may provide its external dependencies, such as
  * React and @kition/tessera) instead of the installed one, and proves the browser loaded only
  * frozen bytes: each subpath resolves by an exact alias into the copy's `dist/lib`, a request

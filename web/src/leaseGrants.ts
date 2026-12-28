@@ -6,7 +6,7 @@
  * while the connection was down, and someone else may hold it now (lease gap L2). A refusal of any
  * lease runs nothing, lets go of what was taken, and tells the person why.
  */
-import type { HostConnection, KitLease, KitLeases, LeaseOptions, LeaseOutcome } from '@kition/sdk/editor'
+import type { HostConnection, KitLease, KitLeases, LeaseOptions, LeaseOutcome } from '@kition/base/editor'
 import { collides } from './leaseScopes.ts'
 
 /** What of the SDK the grants use: passed in, so a unit test runs them against a fake host. */

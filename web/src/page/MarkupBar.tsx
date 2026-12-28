@@ -6,7 +6,7 @@
  * editor's, which goes back one layer at a time).
  */
 import { useRef } from 'react'
-import { IconButton, TesseraIcons, useKitEditor, type KitCanvasView } from '@kition/sdk/editor'
+import { IconButton, TesseraIcons, useKitEditor, type KitCanvasView } from '@kition/base/editor'
 import { ColorGrid, useLayer } from '@kition/tessera/ui'
 import type { PdfInfo } from '../pdf'
 import { searchScreenRects } from '../searchGeometry'

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
-import { toast, type KitTool } from '@kition/sdk/editor'
+import { toast, type KitTool } from '@kition/base/editor'
 import type { PdfInfo } from './pdf'
 import { clickUnit, edgeScroll, isTextControl, pointUnder, selectionPoint, SelectionSession, stepRequest, type SelectionPoint, type SelectionRequest, type SelectionResult } from './textSelection'
 import { pageSize } from './page/geometry'

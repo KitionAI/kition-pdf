@@ -1,5 +1,5 @@
 import { useContext } from 'react'
-import { RibbonButton, RibbonPresentationContext, Tooltip, TooltipContent, TooltipTrigger, type RibbonButtonProps } from '@kition/sdk/editor'
+import { RibbonButton, RibbonPresentationContext, Tooltip, TooltipContent, TooltipTrigger, type RibbonButtonProps } from '@kition/base/editor'
 
 /**
  * A ribbon button that, in Single line's row (where it is its icon alone), names itself with the

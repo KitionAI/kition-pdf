@@ -7,7 +7,7 @@ has the detail.
 
 One Cargo workspace (`Cargo.toml`, edition 2024, Rust ≥ 1.95, `Apache-2.0`), 29 library
 crates in `crates/`, the kit's two bindings in `bindings/`, its editor in `web/` (React on
-kition-sdk's `@kition/sdk/editor`), build tooling in `tools/xtask/`, and patched third-party crates in
+kition-sdk's `@kition/base/editor`), build tooling in `tools/xtask/`, and patched third-party crates in
 `vendor/`.
 
 | Binary | What it is |
@@ -17,9 +17,9 @@ kition-sdk's `@kition/sdk/editor`), build tooling in `tools/xtask/`, and patched
 
 This repository has no desktop app and no command-line tool. The engine, its bindings and the
 build (`xtask`) are Rust; the editor (`web/`) is handwritten TypeScript and React on
-`@kition/sdk/editor`, and its browser tests (`web/tests/`) are JavaScript.
+`@kition/base/editor`, and its browser tests (`web/tests/`) are JavaScript.
 
-The editor is styled only with the host's theme tokens and `@kition/sdk/editor` components; a host
+The editor is styled only with the host's theme tokens and `@kition/base/editor` components; a host
 (Kition, or `web/dev.html` for development) shows it in an iframe over the Kit UI protocol
 (`kition-kit-ui/1`, kition-sdk `docs/platform/reference/ui-protocol.md`), and files go only through
 the host. The kit contract and the Kition platform rules live in kition-sdk

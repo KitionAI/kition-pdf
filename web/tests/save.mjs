@@ -50,7 +50,7 @@ try {
   assert.equal(hash(bytes), manifest.sha256)
   Object.assign(report, { manifestSha256: hash(manifestBytes), fixtureSha256: hash(bytes), harness: {}, sharedSources: {} })
   for (const name of ['save.mjs', 'save-probe.mjs', 'save-scenarios.mjs', 'engine-override.mjs', 'hairline-shared.mjs', 'sdk-editor.mjs', 'sdk-protocol.mjs']) report.harness[name] = hash(await readFile(resolve(root, 'tests', name)))
-  // The installed @kition/sdk the host and editor run on (its manifest and browser code).
+  // The installed @kition/base the host and editor run on (its manifest and browser code).
   Object.assign(report.sharedSources, await sdkFingerprints(await installedSdk(root)))
   await mkdir(resolve(options['artifact-dir']), { recursive: true })
   await writeFile(resolve(options['artifact-dir'], 'original.pdf'), bytes, { flag: 'wx' })

@@ -7,7 +7,7 @@
  * edit are left out, not shown off.
  */
 import type { ReactNode } from 'react'
-import { ColorGrid, ContextMenu, MenuItem, MenuSeparator, TesseraIcons, useKitEditor, useReadOnly, type ContextMenuPoint } from '@kition/sdk/editor'
+import { ColorGrid, ContextMenu, MenuItem, MenuSeparator, TesseraIcons, useKitEditor, useReadOnly, type ContextMenuPoint } from '@kition/base/editor'
 import type { MarkupType } from '../markup'
 import type { PageComment } from './geometry'
 import { ROTATE_VIEW_KEYS } from '../ribbon/HomeTab'

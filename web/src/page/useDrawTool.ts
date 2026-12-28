@@ -1,5 +1,5 @@
 import { useMemo, useRef } from 'react'
-import type { KitPointer, KitTool, KitToolContext } from '@kition/sdk/editor'
+import type { KitPointer, KitTool, KitToolContext } from '@kition/base/editor'
 import { frameOf, handleCursor, hitTest, inRect, pageAt, pageSize, toDocument as documentPoint, toLocal, turnsOfArea, type Area, type PageComment, type PageObjects, type Rect } from './geometry'
 import { AREA_MIN_PX, PLACE_DRAG_PX, lineEnd, lineLongEnough, onPage, rectQuadOf, round2, shapeBigEnough, shapeRect, strokePoints, toolDef, type ToolId, type ToolStyle } from './tools'
 

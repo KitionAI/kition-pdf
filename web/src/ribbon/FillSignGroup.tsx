@@ -4,7 +4,7 @@
  * the click, each one `fillSign.add` (one undo step). The chosen one stays on for the next click
  * until it is clicked again, Escape is pressed or a tool on the rail is chosen.
  */
-import { RibbonButton, RibbonGroup, RibbonStack, TesseraIcons, useKitEditor } from '@kition/sdk/editor'
+import { RibbonButton, RibbonGroup, RibbonStack, TesseraIcons, useKitEditor } from '@kition/base/editor'
 
 export type FillMark = 'text' | 'check' | 'cross'
 

@@ -2,7 +2,7 @@
  * The page layout's switches, twice, in the ribbon and in the status bar: Continuous, One Page,
  * Two Page (with Separate Cover), and Show Gaps. Each runs `view.setLayout`, which changes no file.
  */
-import { IconButton, RibbonGroup, RibbonStack, TesseraIcons, useKitEditor } from '@kition/sdk/editor'
+import { IconButton, RibbonGroup, RibbonStack, TesseraIcons, useKitEditor } from '@kition/base/editor'
 import type { PageLayout } from './layout'
 import { NamedButton } from './ribbon/NamedButton'
 

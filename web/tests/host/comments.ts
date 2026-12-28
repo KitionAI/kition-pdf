@@ -10,7 +10,7 @@
  * ids, which a saved PDF does not carry), and a file's stamp is its content's, so a file opened
  * again as it was saved is unchanged since its KDM state was stored (the frame's `fileUnchanged`).
  */
-import { mountKit, type KitConnection, type KitionComments } from '@kition/sdk/host'
+import { mountKit, type KitConnection, type KitionComments } from '@kition/base/host'
 
 type Person = { id: string; name: string }
 

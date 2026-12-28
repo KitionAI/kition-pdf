@@ -7,7 +7,7 @@
  * (`optionsOffered`): with Select or the hand and no comment it can change, it takes no room and the
  * pages have it; the pages stay where they are on screen as it comes and goes (App.tsx).
  */
-import { BarSeparator, Checkbox, Choice, ColorGrid, Hint, TesseraIcons, useKitEditor, type RailTool } from '@kition/sdk/editor'
+import { BarSeparator, Checkbox, Choice, ColorGrid, Hint, TesseraIcons, useKitEditor, type RailTool } from '@kition/base/editor'
 import { COMMENT_COLORS } from './PageMenu'
 import { OPACITIES, TOOLS, WIDTHS, toolDef, type ToolId, type ToolStyle } from './tools'
 import type { PageComment } from './geometry'

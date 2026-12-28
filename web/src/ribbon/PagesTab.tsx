@@ -4,7 +4,7 @@ import {
   RibbonStack,
   TesseraIcons,
   useKitEditor,
-} from '@kition/sdk/editor'
+} from '@kition/base/editor'
 import type { PdfInfo } from '../pdf'
 import { NamedButton } from './NamedButton'
 
