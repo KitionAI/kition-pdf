@@ -284,7 +284,7 @@ async function closePanel() {
 }
 
 // The host keeps each document's KDM state, as a real host does, when the installed SDK keeps a
-// commenter's comment with it: from @kition/sdk 0.2.6 the frame writes a commenter's KDM state (a
+// commenter's comment with it: from kit-editor 0.2.6 the frame writes a commenter's KDM state (a
 // read-only document's file is never written, Kit UI protocol UI-R7) and opens a file with its
 // KDM state's `fileUnchanged`. An older SDK does neither, so a commenter's comment cannot outlive
 // their session and step 8 checks only the editor's thread; this is the guard on that SDK.
