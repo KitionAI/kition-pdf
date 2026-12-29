@@ -274,6 +274,25 @@ pub(crate) fn picture_turn(d: &Dict) -> i64 {
     d.get(b"PCPictureRotate").and_then(Object::as_int).unwrap_or(0).rem_euclid(360) / 90 * 90
 }
 
+/// The page `/Rotate` what an annotation writes is turned back by (its own `/Rotate`, written when
+/// a text box, a callout, a stamp or a Fill & Sign mark is added to a turned page, as other
+/// applications write it): 0, 90, 180 or 270.
+pub(crate) fn turn(d: &Dict) -> i64 {
+    d.get(b"Rotate").and_then(Object::as_int).unwrap_or(0).rem_euclid(360) / 90 * 90
+}
+
+/// The box `rect` is as displayed on a page turned by `turn`, and the operator that puts what is
+/// drawn upright in that box into `rect`. On an unturned page the box is `rect` itself.
+fn upright(turn: i64, rect: [f64; 4]) -> ([f64; 4], String) {
+    if turn == 0 {
+        return (rect, String::new());
+    }
+    let (w, h) = (rect[2] - rect[0], rect[3] - rect[1]);
+    let (w, h) = if turn == 180 { (w, h) } else { (h, w) };
+    let m = kition_pdf_model::view_matrix_for(turn, rect).map(n);
+    ([0.0, 0.0, w, h], format!("{} cm\n", m.join(" ")))
+}
+
 /// Draw the normal appearance of an annotation, or `None` if this subtype/variant isn't supported.
 ///
 /// Without a document to add fonts to, a text box's characters outside WinAnsi are drawn as `?`;
@@ -593,9 +612,11 @@ fn draw(d: &Dict, doc: Option<&mut Document>) -> Option<Stream> {
             // Only Kition PDF's own Fill & Sign marks are drawn here.
             let name = d.name(b"Name")?;
             let col = stroke.unwrap_or([0.0; 3]);
-            let [x0, y0, x1, y1] = rect;
+            let turn = turn(d);
+            let ([x0, y0, x1, y1], place) = upright(turn, rect);
             let (w, h) = (x1 - x0, y1 - y0);
             let lw = w.min(h) * 0.12;
+            c.push_str(&place);
             match name {
                 b"PCCheck" => c.push_str(&format!(
                     "{}{} w 1 J 1 j\n{} {} m {} {} l {} {} l S\n",
@@ -643,7 +664,7 @@ fn draw(d: &Dict, doc: Option<&mut Document>) -> Option<Stream> {
                     }
                     let kind = crate::StampKind::from_name(other)?;
                     let by = d.get(b"PCByLine").and_then(|o| o.as_string()).map(PdfString::to_text);
-                    return Some(stamp(kind, rect, stroke.unwrap_or(kind.color()), by.as_deref(), opacity, res, doc));
+                    return Some(stamp(kind, rect, turn, stroke.unwrap_or(kind.color()), by.as_deref(), opacity, res, doc));
                 }
             }
         }
@@ -683,6 +704,8 @@ fn draw(d: &Dict, doc: Option<&mut Document>) -> Option<Stream> {
                     return None;
                 }
             }
+            let (rect, place) = upright(turn(d), rect);
+            c.push_str(&place);
             if let Some(bg) = bg {
                 c.push_str(&format!("{}{} {} {} {} re f\n", rg(bg), n(rect[0]), n(rect[1]), n(rect[2] - rect[0]), n(rect[3] - rect[1])));
             }
@@ -822,14 +845,25 @@ fn measure_text(d: &Dict) -> Option<String> {
 
 /// A rubber stamp: a rounded frame (a pointed tag for sign-here stamps) with the label in bold
 /// capitals, and the dynamic stamps' "By … at …" line (a name Helvetica can't draw comes from the
-/// document faces, as in a text box).
-fn stamp(kind: crate::StampKind, rect: [f64; 4], col: Rgb, by: Option<&str>, opacity: f64, mut res: Dict, doc: Option<&mut Document>) -> Stream {
-    let [x0, y0, x1, y1] = rect;
+/// document faces, as in a text box), upright on a page turned by `turn`.
+#[allow(clippy::too_many_arguments)]
+fn stamp(
+    kind: crate::StampKind,
+    rect: [f64; 4],
+    turn: i64,
+    col: Rgb,
+    by: Option<&str>,
+    opacity: f64,
+    mut res: Dict,
+    doc: Option<&mut Document>,
+) -> Stream {
+    let ([x0, y0, x1, y1], place) = upright(turn, rect);
     let h = y1 - y0;
     let mut c = String::new();
     if opacity < 1.0 {
         c.push_str("/GS0 gs\n");
     }
+    c.push_str(&place);
     let lw = (h * 0.07).clamp(1.0, 3.0);
     let inset = lw / 2.0 + 0.5;
     if kind.group() == crate::StampGroup::SignHere {

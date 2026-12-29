@@ -1,0 +1,19 @@
+format: 1
+id: regressions/issue-bookmark-answers-itself
+feature: pdf.bookmarks
+intent: >-
+  bookmark.add, bookmark.rename and bookmark.move answer an agent the id of the bookmark they were
+  about. A bookmark's id is made of its titles, so others change with it: a bookmark with others
+  under it was answered as a list of ids that did not say which it was, one beside another of its
+  title as that other's id, and one renamed to its own title as nothing. The steps of edit.batch
+  answer the ids their bookmarks have when it is done, and bookmark.addFromStructure those it made.
+layer: gate
+dimension: function
+source: { kind: synthetic, from: bindings/wasm/tests/bookmark_tools.rs, license: owned }
+input: []
+steps:
+  - cargo-test: { package: kition-pdf-kit, test: bookmark_tools }
+expected:
+  - { actual: out:cargo-test, compare: exit, value: 0 }
+since: "2026-12-29"
+timeout_s: 300

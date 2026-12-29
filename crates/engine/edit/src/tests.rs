@@ -842,6 +842,11 @@ fn split_streams_page() -> Document {
         piece("TJ ET EMC"),
         "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>".into(),
     ];
+    document_of(&objs)
+}
+
+/// A file of the objects `objs`, numbered from 1; the first is its catalogue.
+fn document_of(objs: &[String]) -> Document {
     let mut out = b"%PDF-1.7\n".to_vec();
     let mut offs = Vec::new();
     for (i, o) in objs.iter().enumerate() {
@@ -855,6 +860,105 @@ fn split_streams_page() -> Document {
     }
     out.extend_from_slice(format!("trailer\n<< /Size {} /Root 1 0 R >>\nstartxref\n{x}\n%%EOF\n", objs.len() + 1).as_bytes());
     Document::open(Arc::new(out)).unwrap()
+}
+
+/// A string one stream ends with and the next one shows is on the page: the text as it reads left
+/// it out, and with it a document exported from the page.
+#[test]
+fn text_shown_across_two_streams_is_read() {
+    let blocks = text::reading_blocks(&split_streams_page(), 0).unwrap();
+    assert_eq!(blocks.iter().map(|b| b.text.as_str()).collect::<Vec<_>>(), ["Target Afterwards"]);
+}
+
+/// The pieces of a line are read from left to right in whatever order the page draws them; an
+/// accent drawn over the letter before it stays after it.
+#[test]
+fn pieces_of_a_line_drawn_backwards_are_read_in_their_order() {
+    let read = |content: &str| {
+        let doc = document_of(&[
+            "<< /Type /Catalog /Pages 2 0 R >>".into(),
+            "<< /Type /Pages /Kids [3 0 R] /Count 1 >>".into(),
+            "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 600 800] /Contents 4 0 R /Resources << /Font << /F1 5 0 R /F2 6 0 R >> >> >>".into(),
+            format!("<< /Length {} >>\nstream\n{content}\nendstream", content.len()),
+            "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>".into(),
+            "<< /Type /Font /Subtype /Type0 /BaseFont /Any-Light /Encoding /UniGB-UCS2-H /DescendantFonts [7 0 R] >>".into(),
+            "<< /Type /Font /Subtype /CIDFontType0 /BaseFont /Any-Light /DW 500 /CIDSystemInfo << /Registry (Adobe) /Ordering (GB1) /Supplement 4 >> >>".into(),
+        ]);
+        text::reading_blocks(&doc, 0).unwrap().into_iter().map(|b| b.text).collect::<Vec<_>>()
+    };
+    // `I` is 3.3 points wide at 12 points, `i` 2.7.
+    assert_eq!(read("BT /F1 12 Tf 75.3 700 Td (i) Tj -3.3 0 Td (I) Tj ET"), ["Ii"]);
+    assert_eq!(read("BT /F1 12 Tf 84 700 Td (c) Tj -5.5 0 Td (b) Tj -5 0 Td (a) Tj 17 0 Td (d) Tj ET"), ["abcd"]);
+    assert_eq!(read("BT /F1 12 Tf 78.5 700 Td (i) Tj -6.1 0 Td (I) Tj ET"), ["I i"], "with the space between them");
+    assert_eq!(read("BT /F1 12 Tf 75.3 700 Td [(i) 497 (I)] TJ ET"), ["Ii"], "in one operator");
+    assert_eq!(read("BT /F1 12 Tf 84 700 Td [(c) 958 (b) 973 (a) -861 (d)] TJ ET"), ["abcd"]);
+    assert_eq!(read("BT /F1 12 Tf 78.5 700 Td [(i) 730 (I)] TJ ET"), ["I i"]);
+    assert_eq!(read("BT /F1 12 Tf 75.3 700 Td [0 (i) 497 0 (I) 0] TJ ET"), ["Ii"], "moves by nothing");
+    assert_eq!(read("BT /F1 12 Tf 72 700 Td [(A) -667 (C) 1389 (B)] TJ ET"), ["ABC"], "a gap filled afterwards");
+    assert_eq!(read("BT /F1 12 Tf 84 700 Td [(W) 900 900 (I)] TJ ET"), ["I W"], "two moves back, neither past the letter alone");
+    assert_eq!(read("BT /F1 12 Tf 84 700 Td [300 (i) 944 (H)] TJ ET"), ["Hi"], "a move before the first letter");
+    assert_eq!(read("BT /F1 12 Tf 72 700 Td [(B) -111 -111 (g) 778 (i)] TJ ET"), ["Big"], "two moves on that leave room for a letter");
+    assert_eq!(read("BT /F1 12 Tf 90 Tz 72 700 Td [(B) -111 -111 (g) 778 (i)] TJ ET"), ["Big"], "in letters set narrower");
+    assert_eq!(read("BT /F1 12 Tf 110 Tz 72 700 Td [(B) -190 (g) 746 (i)] TJ ET"), ["Big"], "and wider");
+    assert_eq!(read("BT /F1 12 Tf 72 700 Td [(A) -667 (C)] TJ [1389 (B)] TJ ET"), ["ABC"], "a gap another operator fills");
+    // A long line, each of whose pieces is drawn before the last: it is put in order once.
+    let digits: String = (0..20_000).map(|n| char::from(b'0' + (n % 7) as u8)).collect();
+    let drawn: String = digits.chars().map(|digit| format!("({digit}) Tj -5.2 0 Td ")).collect();
+    assert_eq!(read(&format!("BT /F1 12 Tf 140000 700 Td {drawn}ET")), [digits.chars().rev().collect::<String>()]);
+    // An accent starts at most of its letter's left, or a little: it is over the letter all the same.
+    for back in [0.7, 2.1] {
+        let content = format!("BT /F1 12 Tf 72 700 Td (i) Tj -{back} 0 Td (\\264) Tj {:.1} 0 Td (t) Tj ET", back + 3.0);
+        assert_eq!(read(&content), ["i\u{B4}t"], "{back} to the left");
+        let content = format!("BT /F1 12 Tf 75.5 700 Td (n) Tj -3.5 0 Td (i) Tj -{back} 0 Td (\\264) Tj ET");
+        assert_eq!(read(&content), ["i\u{B4}n"], "{back} to the left, before a letter drawn first");
+    }
+    // An accent drawn after the letters that follow its own.
+    assert_eq!(read("BT /F1 12 Tf 72 700 Td (i) Tj 3 0 Td (t) Tj -3.7 0 Td (\\264) Tj ET"), ["i\u{B4}t"]);
+    assert_eq!(read("BT /F1 12 Tf 75 700 Td (t) Tj -3 0 Td (i) Tj 0.5 0 Td (\\264) Tj ET"), ["i\u{B4}t"], "over a part of the next one too");
+    let two = "BT /F1 12 Tf 72 700 Td (i) Tj 2.664 0 Td (j) Tj -4.146 0 Td (^) Tj 2.664 0 Td (^) Tj ET";
+    assert_eq!(read(two), ["i^j^"], "two that touch, each over its own");
+    // Letters read from right to left stay as they are drawn.
+    assert_eq!(read("BT /F2 12 Tf 84 700 Td <05D0> Tj -5.9 0 Td <05D1> Tj ET"), ["\u{5D0}\u{5D1}"]);
+    assert_eq!(read("BT /F1 12 Tf 72 700 Td [(A) 120 (V) -20 (A) -400 (V)] TJ ET"), ["AVA V"]);
+}
+
+/// A page with a line in Helvetica, one in a font that names a predefined CMap and has no
+/// `ToUnicode` map, and one more of that font drawn by a form.
+fn page_of_a_font_without_a_unicode_map() -> Document {
+    let stream = |dict: &str, s: &str| format!("<< {dict} /Length {} >>\nstream\n{s}\nendstream", s.len());
+    let fonts = "/Resources << /Font << /F1 5 0 R /F2 6 0 R >> /XObject << /Fm 8 0 R >> >>";
+    document_of(&[
+        "<< /Type /Catalog /Pages 2 0 R >>".into(),
+        "<< /Type /Pages /Kids [3 0 R] /Count 1 >>".into(),
+        format!("<< /Type /Page /Parent 2 0 R /MediaBox [0 0 600 800] /Contents 4 0 R {fonts} >>"),
+        stream("", "BT /F1 12 Tf 72 700 Td (Latin) Tj ET BT /F2 12 Tf 72 600 Td <5F204E00> Tj ET /Fm Do"),
+        "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>".into(),
+        "<< /Type /Font /Subtype /Type0 /BaseFont /Any-Light /Encoding /UniGB-UCS2-H /DescendantFonts [7 0 R] >>".into(),
+        "<< /Type /Font /Subtype /CIDFontType0 /BaseFont /Any-Light /CIDSystemInfo << /Registry (Adobe) /Ordering (GB1) /Supplement 4 >> >>".into(),
+        stream(&format!("/Type /XObject /Subtype /Form /BBox [0 0 600 800] {fonts}"), "BT /F2 12 Tf 72 500 Td <4E8C> Tj ET"),
+    ])
+}
+
+/// The lines in such a font were dropped as empty: from the list of lines, and without a word from
+/// a document exported from the page.
+#[test]
+fn lines_of_a_font_without_a_unicode_map_are_read() {
+    let doc = page_of_a_font_without_a_unicode_map();
+    let lines = text::text_lines(&doc, 0).unwrap();
+    assert_eq!(lines.iter().map(|l| l.text.as_str()).collect::<Vec<_>>(), ["Latin", "\u{5F20}\u{4E00}"]);
+    assert!(lines.iter().all(|l| l.decodable));
+    let blocks = text::reading_blocks(&doc, 0).unwrap();
+    assert_eq!(blocks.iter().map(|b| b.text.as_str()).collect::<Vec<_>>(), ["Latin", "\u{5F20}\u{4E00}", "\u{4E8C}"]);
+}
+
+/// Such a line keeps the codes of what stays when it is edited.
+#[test]
+fn a_line_of_a_font_without_a_unicode_map_is_edited_in_its_own_codes() {
+    let mut doc = page_of_a_font_without_a_unicode_map();
+    let edit = text::replace_line(&mut doc, 0, 1, "\u{4E00}\u{5F20}\u{4E00}").unwrap();
+    assert_eq!(edit.substituted, None);
+    let doc = reopen(&doc);
+    assert_eq!(text::text_lines(&doc, 0).unwrap()[1].text, "\u{4E00}\u{5F20}\u{4E00}");
 }
 
 /// The page's pieces joined back into one stream: every operator must still have its operands.

@@ -192,7 +192,7 @@ features:
     commands: [bookmark.addFromStructure]
     target: "Adobe Acrobat"
     gap: "The engine has these commands; no case yet shows the area working end to end in the editor and surviving save and reopen."
-    cases: [pdf.bookmarks/save-reopen]
+    cases: [pdf.bookmarks/save-reopen, regressions/issue-bookmark-answers-itself]
     since: "2026-11-17"
   - id: pdf.document
     title: "Document properties, initial view, revisions, hidden information, flattening and actions"
@@ -534,7 +534,7 @@ features:
     status: has
     commands: [file.export]
     paths: [bindings/wasm/src/export.rs, crates/engine/engine/src/compare.rs, crates/engine/engine/src/export.rs, bindings/wasm/tests/preview_export.rs, web/src/exportFiles.ts, web/src/exportPages.ts, web/tests/export.mjs]
-    cases: [pdf.export/formats, pdf.export/editor, regressions/issue-export-pages, regressions/issue-export-loses-scans]
+    cases: [pdf.export/formats, pdf.export/editor, regressions/issue-export-pages, regressions/issue-export-loses-scans, regressions/issue-export-text-across-streams, regressions/issue-export-line-in-reading-order]
     since: "2026-12-22"
   - id: pdf.check.overflow
     title: "The check reports text cut off by its form field or text box, and added content outside its page"
@@ -562,7 +562,7 @@ features:
     paths: [crates/engine/automation/src/text_selection.rs]
     target: "Adobe Acrobat"
     gap: "The engine has these commands; no case yet shows the area working end to end in the editor and surviving save and reopen."
-    cases: [regressions/issue-symbol-read-as-latin, pdf.text/save-reopen, regressions/issue-embedded-symbol-font, regressions/issue-edit-changes-other-signs, regressions/issue-text-edit-keeps-signs-and-places, regressions/issue-text-rendering-modes]
+    cases: [regressions/issue-symbol-read-as-latin, pdf.text/save-reopen, regressions/issue-embedded-symbol-font, regressions/issue-edit-changes-other-signs, regressions/issue-text-edit-keeps-signs-and-places, regressions/issue-text-rendering-modes, regressions/issue-font-without-unicode-map-is-read]
     since: "2026-11-17"
   - id: pdf.pages
     title: "Pages: rotate, delete, move, insert blank, duplicate, page boxes and numbering"
@@ -688,7 +688,8 @@ features:
     priority: P1
     status: partial
     commands: [file.compare, file.compareMark]
-    paths: [web/src/commandIcons.ts]
+    cases: [regressions/issue-compare-with-a-workspace-file]
+    paths: [web/src/commandIcons.ts, bindings/wasm/src/files.rs, crates/engine/automation/src/a11y.rs]
     target: "Adobe Acrobat"
     gap: "The engine has these commands; no case yet shows the area working end to end in the editor and surviving save and reopen."
     since: "2026-11-17"
@@ -708,7 +709,7 @@ features:
     priority: P1
     status: partial
     commands: [fillSign.add, fillSign.setDateFormat]
-    cases: [regressions/issue-today-is-utc-in-the-editor, pdf.fill-sign/save-reopen]
+    cases: [regressions/issue-today-is-utc-in-the-editor, pdf.fill-sign/save-reopen, regressions/issue-written-upright-on-turned-pages]
     target: "Adobe Acrobat"
     gap: "The engine has these commands; no case yet shows the area working end to end in the editor and surviving save and reopen."
     since: "2026-11-17"

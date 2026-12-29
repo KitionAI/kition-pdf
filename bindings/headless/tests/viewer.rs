@@ -33,7 +33,7 @@ fn a_viewer_lists_the_revisions() {
     let root = workspace("revisions");
     std::fs::write(root.join("report.pdf"), REPORT).unwrap();
     let mut kit = Headless::<PdfDocument>::with_kdm_state_port(
-        KitInfo::from_manifest(include_str!("../../../kit.json"), &[], kition_pdf_kit::EDITOR_STATE).unwrap(),
+        KitInfo::from_manifest(include_str!("../../../kit.json"), kition_pdf_kit::SANDBOXED, kition_pdf_kit::EDITOR_STATE).unwrap(),
     );
     let folder = HostFolder::new(&root).unwrap();
     kit.set_host(folder.host());
@@ -69,7 +69,7 @@ fn a_viewer_reads_the_pages_text_from_inspect() {
     let root = workspace("text");
     std::fs::write(root.join("report.pdf"), REPORT).unwrap();
     let mut kit = Headless::<PdfDocument>::with_kdm_state_port(
-        KitInfo::from_manifest(include_str!("../../../kit.json"), &[], kition_pdf_kit::EDITOR_STATE).unwrap(),
+        KitInfo::from_manifest(include_str!("../../../kit.json"), kition_pdf_kit::SANDBOXED, kition_pdf_kit::EDITOR_STATE).unwrap(),
     );
     let folder = HostFolder::new(&root).unwrap();
     kit.set_host(folder.host());

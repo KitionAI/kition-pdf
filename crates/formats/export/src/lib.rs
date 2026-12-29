@@ -156,15 +156,10 @@ fn tables(blocks: &[Block]) -> (Vec<Table>, Vec<bool>) {
             continue;
         }
         let Some(ci) = column_at(b.rect[0]) else { continue };
-        let joins = rows
-            .last()
-            .and_then(|row| row.first())
-            .map(|(_, fi)| {
-                let rb = &blocks[*fi];
-                let overlap = rb.rect[3].min(b.rect[3]) - rb.rect[1].max(b.rect[1]);
-                overlap > 0.5 * (rb.rect[3] - rb.rect[1]).min(b.rect[3] - b.rect[1])
-            })
-            .unwrap_or(false);
+        let joins = rows.last().and_then(|row| row.first()).is_some_and(|(_, first)| {
+            let first = &blocks[*first];
+            beside((first.rect[1], first.rect[3]), (b.rect[1], b.rect[3]))
+        });
         if joins {
             if let Some(row) = rows.last_mut() {
                 row.push((ci, bi));
@@ -307,9 +302,80 @@ fn items(pages: &[Page]) -> Vec<Item<'_>> {
         parts.extend(tables.into_iter().map(|t| (t.rect[3], t.rect[0], Item::Table(t))));
         parts.extend(p.images.iter().map(|im| (im.rect[3], im.rect[0], Item::Img(im))));
         parts.sort_by(|a, b| b.0.total_cmp(&a.0).then(a.1.total_cmp(&b.1)));
+        read_across(&mut parts);
         out.extend(parts.into_iter().map(|x| x.2));
     }
     out
+}
+
+/// Whether two pieces, each from its bottom to its top edge, share a row: most of the lower one's
+/// height is beside the other.
+fn beside(a: (f64, f64), b: (f64, f64)) -> bool {
+    let overlap = a.1.min(b.1) - a.0.max(b.0);
+    overlap > 0.5 * (a.1 - a.0).min(b.1 - b.0)
+}
+
+/// Whether `c` is a letter of a script read from right to left.
+fn reads_leftwards(c: char) -> bool {
+    matches!(u32::from(c), 0x0590..=0x08FF | 0xFB1D..=0xFDFF | 0xFE70..=0xFEFF | 0x10800..=0x10FFF | 0x1E800..=0x1EFFF)
+}
+
+/// Whether `c` is an accent alone, as a page draws one over a letter.
+fn is_accent(c: char) -> bool {
+    matches!(c, '^' | '`' | '\u{A8}' | '\u{AF}' | '\u{B4}' | '\u{B8}' | '\u{2C6}'..='\u{2DD}' | '\u{300}'..='\u{36F}')
+}
+
+/// Puts the paragraphs that are pieces of one line in reading order, left to right. By their top
+/// edges alone, which `parts` are sorted by, a piece in a font that reaches higher came first.
+/// All the pieces of a line share one band: two lines beside one large letter are two lines. A line
+/// with letters read from right to left keeps its order: where its pieces stand does not tell it.
+fn read_across(parts: &mut [(f64, f64, Item)]) {
+    /// The block of a paragraph of one line: two are at least 1.8 times the size of their letters high.
+    fn line<'a>(part: &(f64, f64, Item<'a>)) -> Option<&'a Block> {
+        match part.2 {
+            Item::Para(b, _) if b.rect[3] - b.rect[1] < b.size * 1.8 => Some(b),
+            _ => None,
+        }
+    }
+    let mut from = 0;
+    while let Some(first) = parts.get(from) {
+        let mut row = 1;
+        if let Some(first) = line(first) {
+            let mut band = (first.rect[1], first.rect[3]);
+            for piece in parts.iter().skip(from + 1).map_while(line) {
+                if !beside(band, (piece.rect[1], piece.rect[3])) {
+                    break;
+                }
+                band = (band.0.max(piece.rect[1]), band.1.min(piece.rect[3]));
+                row += 1;
+            }
+        }
+        if let Some(row) = parts.get_mut(from..from + row)
+            && !row.iter().filter_map(line).any(|piece| piece.text.chars().any(reads_leftwards))
+        {
+            row.sort_by(|a, b| a.1.total_cmp(&b.1));
+            // An accent over a letter may begin before it, and is read after it: the letter the most of
+            // which, or of itself, they share.
+            let shared = |a: &Block, b: &Block| {
+                let ([a0, _, a1, _], [b0, _, b1, _]) = (a.rect, b.rect);
+                (a1.min(b1) - a0.max(b0)) / (a1 - a0).min(b1 - b0)
+            };
+            let accent = |piece: &Block| piece.text.trim().chars().all(is_accent);
+            for at in 1..row.len() {
+                let before = row.get(..at - 1).unwrap_or_default().iter().rev().filter_map(line).find(|piece| !accent(piece));
+                if let Some([a, b]) = row.get(at - 1..=at)
+                    && let (Some(a), Some(b)) = (line(a), line(b))
+                    && accent(a)
+                    && !accent(b)
+                    && shared(a, b) > 0.5
+                    && before.is_none_or(|before| shared(a, b) > shared(a, before))
+                {
+                    row.swap(at - 1, at);
+                }
+            }
+        }
+        from += row;
+    }
 }
 
 /// Whether a character may appear in the output. XML 1.0 forbids the C0 controls other than tab,
@@ -727,6 +793,60 @@ mod tests {
         assert_eq!(h.matches("<hr>").count(), 1);
         assert_eq!(base64(b"Man"), "TWFu");
         assert_eq!(base64(b"Ma"), "TWE=");
+    }
+
+    /// The pieces of one line in two fonts, whichever reaches higher, come out left to right; a
+    /// line below and a paragraph of two lines beside them keep their places.
+    #[test]
+    fn pieces_of_a_line_come_out_left_to_right() {
+        let b = |text: &str, x: f64, baseline: f64, up: f64, down: f64| Block {
+            text: text.into(),
+            rect: [x, baseline - down, x + 60.0, baseline + up],
+            size: 12.0,
+            bold: false,
+            italic: false,
+            color: [0.0; 3],
+        };
+        let mut page = page();
+        page.images.clear();
+        page.blocks = vec![
+            b("left", 72.0, 700.0, 8.6, 2.5),
+            b("middle", 140.0, 700.0, 10.8, 3.0),
+            b("right", 210.0, 700.0, 9.0, 2.0),
+            b("below", 72.0, 684.0, 10.8, 3.0),
+            b("two lines", 300.0, 600.0, 11.0, 17.0),
+            b("beside them", 72.0, 600.0, 9.0, 3.0),
+        ];
+        // The large one is a heading.
+        let read = |page: Page| -> Vec<String> {
+            let html = html(&[page], "");
+            let shown = html.lines().filter(|line| line.starts_with("<p") || line.starts_with("<h1"));
+            shown.filter_map(|line| Some(line.split_once('>')?.1.split_once("</")?.0.to_owned())).collect()
+        };
+        assert_eq!(read(page.clone()), ["left", "middle", "right", "below", "two lines", "beside them"]);
+        // One large piece beside two small lines, each in two pieces.
+        page.blocks = vec![
+            Block { size: 22.0, ..b("large", 140.0, 700.0, 20.0, 8.0) },
+            b("upper left", 72.0, 710.0, 9.0, 2.0),
+            b("upper right", 210.0, 710.0, 9.0, 2.0),
+            b("lower left", 72.0, 696.0, 9.0, 2.0),
+            b("lower right", 210.0, 696.0, 9.0, 2.0),
+        ];
+        assert_eq!(read(page.clone()), ["upper left", "large", "upper right", "lower left", "lower right"]);
+        page.blocks = vec![b("\u{5D1}", 72.0, 700.0, 8.6, 2.5), b("\u{5D0}", 140.0, 700.0, 9.0, 2.0)];
+        assert_eq!(read(page.clone()), ["\u{5D0}", "\u{5D1}"], "read from right to left");
+        let narrow = |text: &str, x: f64, up: f64| Block { rect: [x, 697.0, x + 4.0, 700.0 + up], ..b(text, x, 700.0, up, 3.0) };
+        page.blocks = vec![narrow("t", 75.5, 8.6), narrow("i", 72.0, 8.6), narrow("\u{B4}", 71.3, 8.0)];
+        assert_eq!(read(page.clone()), ["i", "\u{B4}", "t"], "an accent of another size stays with its letter");
+        page.blocks = vec![narrow("e", 72.0, 8.6), narrow("\u{B4}", 73.5, 10.0)];
+        assert_eq!(read(page.clone()), ["e", "\u{B4}"], "one that reaches higher too");
+        let from_to = |text: &str, x: f64, to: f64| Block { rect: [x, 697.0, to, 708.0], ..b(text, x, 700.0, 8.0, 3.0) };
+        page.blocks = vec![from_to("i", 72.0, 75.0), from_to("t", 75.0, 78.0), from_to("\u{B4}", 71.0, 77.0)];
+        assert_eq!(read(page.clone()), ["i", "\u{B4}", "t"], "one over a part of the next letter too");
+        page.blocks = vec![from_to("i", 72.0, 75.0), from_to("t", 75.0, 78.0), from_to("\u{B4}", 74.0, 79.0)];
+        assert_eq!(read(page.clone()), ["i", "t", "\u{B4}"], "one that begins over the letter before");
+        page.blocks = vec![from_to("i", 72.0, 74.7), from_to("j", 74.7, 77.4), from_to("^", 70.5, 76.1), from_to("^", 73.2, 78.8)];
+        assert_eq!(read(page), ["i", "^", "j", "^"], "two that touch, each over its own");
     }
 
     #[test]

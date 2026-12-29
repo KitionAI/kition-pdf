@@ -321,8 +321,45 @@ fn bookmark_path(objects: &Projection, value: &Value, param: &str) -> Result<Val
     Ok(json!(item.path.iter().map(|step| step + 1).collect::<Vec<_>>()))
 }
 
-fn bookmark_id_at(objects: &Projection, path: &[u64]) -> Option<String> {
-    objects.bookmark_at(path).map(|item| projection::bookmark_tool_id(&item.id))
+/// The command that makes bookmarks of the document's headings, and answers all their ids.
+pub(crate) const BOOKMARKS_OF_STRUCTURE: &str = "bookmark.addFromStructure";
+
+/// The bookmarks `command` added, renamed or moved, in `after`, the document since.
+pub(crate) fn bookmarks_placed<'a>(command: &str, asked: &Value, after: &'a Projection) -> Vec<&'a BookmarkView> {
+    if command == BOOKMARKS_OF_STRUCTURE {
+        // The first bookmark, and those under it.
+        return after.all_bookmarks().into_iter().take_while(|item| item.path.first() == Some(&0)).collect();
+    }
+    bookmark_placed(command, asked, after).into_iter().collect()
+}
+
+/// The bookmark `command` added, renamed or moved, in `after`: the one at the place `asked` (the
+/// tool's own params) put it. Its id alone cannot tell it: ids are made of titles, and one of a
+/// title there already changes which of them is told by order.
+fn bookmark_placed<'a>(command: &str, asked: &Value, after: &'a Projection) -> Option<&'a BookmarkView> {
+    if !matches!(command, "bookmark.add" | "bookmark.rename" | "bookmark.move") {
+        return None;
+    }
+    let steps = |key: &str| -> Vec<u64> { asked.get(key).and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_u64).collect() };
+    let mut path = steps("path");
+    if command != "bookmark.rename" {
+        let mut parent = steps("parent");
+        // The bookmark left its old place first: a parent after it there moved up by one.
+        if let Some((from, level)) = path.split_last()
+            && let Some((step, _)) = parent.get_mut(level.len()..).and_then(<[u64]>::split_first_mut)
+            && *step > *from
+            && parent.starts_with(level)
+        {
+            parent[level.len()] -= 1;
+        }
+        let siblings = if parent.is_empty() { after.bookmarks.len() } else { after.bookmark_at(&parent)?.children.len() };
+        // Itself among them.
+        let last = siblings.checked_sub(1)?;
+        let index = kition_pdf_automation::child_index(asked.get("position").and_then(Value::as_i64)).min(last);
+        parent.push(u64::try_from(index).ok()? + 1);
+        path = parent;
+    }
+    after.bookmark_at(&path)
 }
 
 /// A form field's name, by its id.
@@ -802,7 +839,6 @@ pub(crate) struct Made {
     comments: BTreeSet<String>,
     links: BTreeSet<String>,
     fields: BTreeSet<String>,
-    bookmarks: BTreeSet<String>,
 }
 
 impl Made {
@@ -813,7 +849,6 @@ impl Made {
             comments: objects.pages.iter().flat_map(|view| view.comments.iter().map(|comment| comment_id(&comment.id))).collect(),
             links: objects.pages.iter().flat_map(|view| view.links.iter().map(|link| projection::link_tool_id(&link.id))).collect(),
             fields: objects.fields.iter().map(|field| projection::field_tool_id(&field.id)).collect(),
-            bookmarks: objects.all_bookmarks().iter().map(|item| projection::bookmark_tool_id(&item.id)).collect(),
         }
     }
 
@@ -822,8 +857,9 @@ impl Made {
         after.into_iter().filter(|id| !before.contains(id)).collect()
     }
 
-    /// What `command` made, when it makes pages, comments, links, fields or bookmarks.
-    fn made(&self, command: &str, objects: &Projection) -> Option<Vec<String>> {
+    /// What `command`, run with `asked`, made, when it makes pages, comments, links, fields or
+    /// bookmarks; a bookmark renamed or moved, whose id is new too.
+    fn made(&self, command: &str, asked: &Value, objects: &Projection) -> Option<Vec<String>> {
         let after = Self::of(objects);
         let ordered = |set: BTreeSet<String>, order: Vec<String>| order.into_iter().filter(|id| set.contains(id)).collect::<Vec<_>>();
         Some(match command {
@@ -844,9 +880,9 @@ impl Made {
             "form.addField" | "form.detectFields" => {
                 Self::new_ids(&self.fields, ordered(after.fields, objects.fields.iter().map(|field| projection::field_tool_id(&field.id)).collect()))
             }
-            "bookmark.add" | "bookmark.rename" | "bookmark.move" | "bookmark.addFromStructure" => {
-                let order = objects.all_bookmarks().iter().map(|item| projection::bookmark_tool_id(&item.id)).collect();
-                Self::new_ids(&self.bookmarks, ordered(after.bookmarks, order))
+            // By their places: others of their titles have new ids too.
+            "bookmark.add" | "bookmark.rename" | "bookmark.move" | BOOKMARKS_OF_STRUCTURE => {
+                bookmarks_placed(command, asked, objects).into_iter().map(|item| projection::bookmark_tool_id(&item.id)).collect()
             }
             _ => return None,
         })
@@ -1015,9 +1051,19 @@ pub(crate) fn answer(command: &str, answer: Value, asked: &Value, before: Option
         "comment.add" | "comment.reply" => {
             map.remove("comment");
         }
+        // The older version's pages are another file's: a place there, not a page's id here.
+        "file.compare" => {
+            for change in map.get_mut("changes").and_then(Value::as_array_mut).into_iter().flatten() {
+                if let Some(old) = change.get_mut("old").and_then(Value::as_object_mut)
+                    && let Some(page) = old.remove("page")
+                {
+                    old.insert("pageNumber".into(), page);
+                }
+            }
+        }
         _ => {}
     }
-    if let Some(made) = before.and_then(|before| before.made(command, objects)) {
+    if let Some(made) = before.and_then(|before| before.made(command, asked, objects)) {
         map.remove("id");
         map.remove("ids");
         match made.as_slice() {
@@ -1071,7 +1117,7 @@ fn bookmark_ids(item: &mut Value, objects: &Projection) {
     let Some(map) = item.as_object_mut() else { return };
     let path: Vec<u64> =
         map.remove("path").and_then(|path| path.as_array().map(|steps| steps.iter().filter_map(Value::as_u64).collect())).unwrap_or_default();
-    prepend_id(map, bookmark_id_at(objects, &path));
+    prepend_id(map, objects.bookmark_at(&path).map(|item| projection::bookmark_tool_id(&item.id)));
     if let Some(open) = map.remove("open") {
         map.insert("expanded".into(), open);
     }
@@ -1408,6 +1454,14 @@ const DESCRIPTIONS: &[(&str, &str)] = &[
         "The file's facts and metadata; a new PDF file is made with the pdf_create tool, not a command. Without set, answers facts (file size, PDF version, pages, page size, tagged, security, producer, creator and what the document holds), metadata (title, author, subject and keywords), how the document opens (initialView, in the words file.setInitialView takes) and the document's details; with set, changes the metadata it names as one undo step and answers the new properties.",
     ),
     (
+        "file.compare",
+        "Compare the text of the document with an older version of it, the PDF file path (in the workspace). Answers identical, how many passages were replaced, inserted and deleted, and each change: kind, and the old and the new text with its place, the old one's pageNumber (from 1, in the older file) and the new one's page (its id), with areas ({x, y, width, height}, points from the top-left of the displayed page). visual: true also answers the areas of pages that look different.",
+    ),
+    (
+        "file.compareMark",
+        "Add the differences from an older version of the document, the PDF file path (in the workspace), as comments: highlights over replaced (blue) and inserted (green) text, notes where text was deleted (red), authored Compare; answers the new threads' ids. Undoable.",
+    ),
+    (
         "comment.add",
         "Start a comment thread; answers its id. kind (default note) picks the markup. A note: anchor {page (the page's id), point {x, y}} and body, as comment.list reads it back. Every other kind: page (the page's id) and its geometry, in points from the top-left of the displayed page, y down. stamp: at [x, y] (its centre) and stamp (approved, completed, confidential, draft, final, forComment, forPublicRelease, informationOnly, notApproved, notForPublicRelease, preliminaryResults, void, accepted, initialHere, rejected, signHere, witness), dynamic for a By … at … line. highlight, underline, strikethrough, squiggly, replace: find (text on the page; every match) or quads; replace also body, the new text. rectangle, ellipse, textBox: frame. line, arrow: from, to, optional endings [start, end]. ink: strokes [[[x, y], …], …]. polygon, cloud, polyline: points [[x, y], …]. callout: frame (its text box), to, optional knee. caret: at, the insertion point. Style: color, fill, opacity, strokeWidth, fontSize, icon (a note's: comment, note, help, insert, key, newParagraph, paragraph). mentions: the people body mentions, [{person, name, start, length}], each where body says \"@\" + their name (UTF-16 units). warnings names the characters no font here can draw, which show as \"?\" on the page (their text is kept). Undoable.",
     ),
@@ -1468,11 +1522,14 @@ const DESCRIPTIONS: &[(&str, &str)] = &[
         "bookmark.add",
         "Add a bookmark that goes to page (a page's id), under parent (a bookmark's id; the top level without it), at position among its siblings (from 1; last without it); answers the new bookmark's id. Undoable.",
     ),
-    ("bookmark.rename", "Change the title of the bookmark with this id; answers its new id (a bookmark's id is made of its titles). Undoable."),
+    (
+        "bookmark.rename",
+        "Change the title of the bookmark with this id; answers its new id (a bookmark's id is made of its titles, so the ids of the bookmarks under it change too: bookmark.list gives them). Undoable.",
+    ),
     ("bookmark.delete", "Delete the bookmark with this id and the bookmarks under it. Undoable."),
     (
         "bookmark.move",
-        "Move the bookmark with this id (with its children) under parent (a bookmark's id; the top level without it) at position (from 1, counted after it is removed; last without it); answers its new id. Undoable.",
+        "Move the bookmark with this id (with its children) under parent (a bookmark's id; the top level without it) at position (from 1, counted after it is removed; last without it); answers its new id (the ids of the bookmarks under it change too: bookmark.list gives them). Undoable.",
     ),
     ("bookmark.setPage", "Point the bookmark with this id at page (a page's id). Undoable."),
     (
@@ -1562,7 +1619,7 @@ fn output_of(command: &str) -> Option<Value> {
         "page.duplicate" | "link.addFromUrls" | "form.detectFields" | "bookmark.addFromStructure" => {
             Some(json!({ "type": "object", "additionalProperties": true, "properties": { "ids": ids } }))
         }
-        "comment.add" => Some(json!({ "type": "object", "additionalProperties": true, "properties": { "id": id, "ids": ids } })),
+        "comment.add" | "file.compareMark" => Some(json!({ "type": "object", "additionalProperties": true, "properties": { "id": id, "ids": ids } })),
         _ if makes(command) || command == "page.addText" => {
             Some(json!({ "type": "object", "additionalProperties": true, "properties": { "id": id } }))
         }

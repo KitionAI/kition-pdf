@@ -1,6 +1,6 @@
 use std::sync::Arc;
 
-use kition_pdf_annot::{Markup, Meta, NewAnnotation, Shape, Style, add_annotation, add_reply, summaries};
+use kition_pdf_annot::{Markup, Meta, NewAnnotation, Shape, StampKind, Style, add_annotation, add_reply, summaries};
 use kition_pdf_cos::{SaveOptions, write_full};
 use kition_pdf_forms::{NewField, add_field, fields, set_value};
 
@@ -444,4 +444,49 @@ fn xfdf_keeps_callout_leader_inset_and_ending() {
     let want = callout_keys(&src);
     assert_eq!(want.1.len(), 6, "{want:?}");
     assert_eq!(callout_keys(&dst), want, "{xfdf}");
+}
+
+/// The drawing of the first annotation of the kind `subtype` on the first page.
+fn drawn(doc: &Document, subtype: &[u8]) -> String {
+    let page = kition_pdf_model::pages(doc).remove(0);
+    let annots = page.dict.get(b"Annots").map(|a| doc.resolve(a)).and_then(|a| a.as_array().cloned()).unwrap_or_default();
+    let d = annots.iter().filter_map(|a| doc.resolve(a).as_dict().cloned()).find(|d| d.name(b"Subtype") == Some(subtype)).unwrap();
+    let normal = d.get(b"AP").and_then(Object::as_dict).and_then(|ap| ap.reference(b"N")).expect("a look");
+    let Object::Stream(normal) = doc.get(normal).as_ref().clone() else { panic!("no appearance") };
+    String::from_utf8_lossy(&normal.decoded().unwrap()).into_owned()
+}
+
+/// `shape` on a page turned by 90 degrees, and the same page and annotation taken over by XFDF.
+fn taken_over(shape: Shape) -> (Document, Document, String) {
+    let mut src = blank();
+    let page = kition_pdf_model::pages(&src)[0].obj;
+    src.update_dict(page, |d| d.set(b"Rotate".to_vec(), Object::Int(90))).unwrap();
+    let meta = Meta { date: Some("D:20261002120000Z".into()), id: "t1".into(), author_id: None };
+    // A colour XFDF writes exactly.
+    let style = Style { color: [0.2, 0.6, 0.2].into(), ..Style::default_for(&shape) };
+    let new = NewAnnotation { page: 0, style, shape, contents: "upright".into(), author: "Ada".into() };
+    add_annotation(&mut src, &new, &meta).unwrap();
+    let xfdf = export_xfdf(&src, true, false, "form.pdf");
+    let mut dst = blank();
+    import(&mut dst, xfdf.as_bytes()).unwrap();
+    (src, dst, xfdf)
+}
+
+#[test]
+fn xfdf_keeps_how_far_a_text_box_is_turned() {
+    let (src, dst, xfdf) = taken_over(Shape::TextBox { rect: [40.0, 300.0, 60.0, 420.0], font_size: 12.0 });
+    assert!(xfdf.contains(" rotation=\"90\""), "{xfdf}");
+    let look = drawn(&src, b"FreeText");
+    assert!(look.contains("0 1 -1 0 60 300 cm"), "{look}");
+    assert_eq!(drawn(&dst, b"FreeText"), look);
+}
+
+/// XFDF names a stamp and does not draw it. A stamp taken over had no look at all, turned or not.
+#[test]
+fn xfdf_keeps_the_look_of_a_stamp() {
+    for (stamp, by) in [(StampKind::Approved, None), (StampKind::DynReviewed, Some("By Ada at 12:00 <2 Oct>".to_owned()))] {
+        let (src, dst, xfdf) = taken_over(Shape::Stamp { rect: [40.0, 300.0, 90.0, 470.0], stamp, by });
+        assert_eq!(drawn(&dst, b"Stamp"), drawn(&src, b"Stamp"), "{xfdf}");
+        assert!(drawn(&src, b"Stamp").contains("0 1 -1 0 90 300 cm"), "{xfdf}");
+    }
 }

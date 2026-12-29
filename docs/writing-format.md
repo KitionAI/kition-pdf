@@ -127,12 +127,12 @@ Defaults the engine states in its schemas (other defaults are named in the param
 - `file.removeMarks` (writes): Remove every header and footer, watermark or background Kition PDF (or a compatible tool) added. Undoable.
   - `kind` string, required, one of `headerFooter` | `watermark` | `background`
   - `pages` string[], The pages to remove marks from (default: all). (minItems 1): page ids ("page:…"), as pdf_inspect lists the pages.
-- `file.compare` (reads): Compare the text of two open documents: other is the older version, doc the newer. Returns counts and each change (replaced, inserted, deleted) with the old and new text, pages (1-based) and areas ({x, y, width, height}, points from the top-left of the displayed page).
+- `file.compare` (reads): Compare the text of the document with an older version of it, the PDF file path (in the workspace). Answers identical, how many passages were replaced, inserted and deleted, and each change: kind, and the old and the new text with its place, the old one's pageNumber (from 1, in the older file) and the new one's page (its id), with areas ({x, y, width, height}, points from the top-left of the displayed page). visual: true also answers the areas of pages that look different.
   - `limit` integer, List at most this many changes (default 500). (minimum 1)
-  - `other` integer, required, The older document (from doc_open).
+  - `path` file, required, The older version's PDF file.
   - `visual` boolean, Also compare how pages look (page n with page n): regions that differ visually.
-- `file.compareMark` (writes): Add the differences from other (older) to doc (newer) as comments in doc: highlights over replaced (blue) and inserted (green) text, notes where text was deleted (red), authored Compare. Undoable.
-  - `other` integer, required
+- `file.compareMark` (writes): Add the differences from an older version of the document, the PDF file path (in the workspace), as comments: highlights over replaced (blue) and inserted (green) text, notes where text was deleted (red), authored Compare; answers the new threads' ids. Undoable.
+  - `path` file, required, The older version's PDF file.
 - `file.setInitialView` (writes): Read or change how the document opens (Document Properties ▸ Initial View) and its reading options: navigation (page, bookmarks, pages, attachments, layers), layout (default, single, continuous, twoUp, twoUpContinuous, twoUpCover, twoUpContinuousCover), magnification (default, actual, fitPage, fitWidth, fitHeight, fitVisible, or a percentage), page, window options (fitWindow, centerWindow, fullScreen, displayTitle), interface options (hideMenubar, hideToolbar, hideWindowUi), language and binding (left, right). Only the given ones change; answers initialView with every setting in the words it takes (magnification a percentage as a number), so a value read goes back unchanged. Undoable.
   - `binding` string, one of `left` | `right`
   - `centerWindow` boolean
@@ -271,12 +271,12 @@ Defaults the engine states in its schemas (other defaults are named in the param
   - `parent` string, The parent bookmark's id ("bookmark:…"); omit for the top level.
   - `position` integer, 1-based position among the parent's children (default: last). (minimum 1)
   - `title` string, required, (minLength 1)
-- `bookmark.rename` (writes): Change the title of the bookmark with this id; answers its new id (a bookmark's id is made of its titles). Undoable.
+- `bookmark.rename` (writes): Change the title of the bookmark with this id; answers its new id (a bookmark's id is made of its titles, so the ids of the bookmarks under it change too: bookmark.list gives them). Undoable.
   - `id` string, required, The bookmark's id ("bookmark:…"), as bookmark.list gives it.
   - `title` string, required, (minLength 1)
 - `bookmark.delete` (writes): Delete bookmarks and the bookmarks under them, named by the ids bookmark.list gives, as one undo step.
   - `ids` string[], required, The bookmarks to delete (with the ones under them), by the ids bookmark.list gives.
-- `bookmark.move` (writes): Move the bookmark with this id (with its children) under parent (a bookmark's id; the top level without it) at position (from 1, counted after it is removed; last without it); answers its new id. Undoable.
+- `bookmark.move` (writes): Move the bookmark with this id (with its children) under parent (a bookmark's id; the top level without it) at position (from 1, counted after it is removed; last without it); answers its new id (the ids of the bookmarks under it change too: bookmark.list gives them). Undoable.
   - `id` string, required, The bookmark's id ("bookmark:…"), as bookmark.list gives it.
   - `parent` string, The new parent's id ("bookmark:…"); omit for the top level.
   - `position` integer, 1-based position among the new parent's children, counted after the bookmark is removed (default: last). (minimum 1)

@@ -37,24 +37,42 @@ fn session_with(n: usize) -> (Session, DocId) {
 }
 
 #[test]
-fn custom_image_stamp_keeps_displayed_orientation_on_rotated_pages() {
+fn custom_stamp_keeps_displayed_orientation_on_rotated_pages() {
     let colours = [[240, 20, 20, 255], [20, 180, 20, 255], [20, 20, 240, 255], [230, 180, 20, 255]];
     let image = image::RgbaImage::from_fn(80, 40, |x, y| image::Rgba(colours[usize::from(y >= 20) * 2 + usize::from(x >= 40)]));
     let mut png = std::io::Cursor::new(Vec::new());
     image.write_to(&mut png, image::ImageFormat::Png).unwrap();
-    let bytes = Arc::new(png.into_inner());
-    for degrees in [0, 90, 180, 270] {
+    let content: String = colours
+        .iter()
+        .zip([(0, 20), (40, 20), (0, 0), (40, 0)])
+        .map(|([r, g, b, _], (x, y))| {
+            let part = |v: &u8| (f64::from(*v) + 0.05) / 255.0;
+            format!("{:.5} {:.5} {:.5} rg {x} {y} 40 20 re f\n", part(r), part(g), part(b))
+        })
+        .collect();
+    let page = quadrants_page(&content);
+    let files = [("quadrants.png", Arc::new(png.into_inner())), ("quadrants.pdf", Arc::new(page))];
+    // At its natural size around a point, and in the same box given.
+    let ways = [0, 90, 180, 270].into_iter().flat_map(|degrees| [(degrees, false), (degrees, true)]);
+    for ((file, bytes), (degrees, boxed)) in files.iter().flat_map(|file| ways.clone().map(move |way| (file, way))) {
         let (mut session, id) = session_with(1);
         session.apply(id, Edit::RotatePages { pages: vec![0], degrees }).unwrap();
-        let at = session.get(id).unwrap().info.pages[0].view_to_user(100.0, 100.0).map(f64::from);
+        let shown = &session.get(id).unwrap().info.pages[0];
+        let at = shown.view_to_user(100.0, 100.0).map(f64::from);
+        let (w, h) = match (boxed, degrees % 180) {
+            (false, _) => (0.0, 0.0),
+            (true, 0) => (40.0, 20.0),
+            (true, _) => (20.0, 40.0),
+        };
+        let rect = [at[0] - w, at[1] - h, at[0] + w, at[1] + h];
         session
             .apply(
                 id,
                 Edit::AddCustomStamp {
                     page: 0,
-                    rect: [at[0], at[1], at[0], at[1]],
+                    rect,
                     name: "Original quadrants".into(),
-                    file: MarkFile { name: "quadrants.png".into(), bytes: bytes.clone(), page: 0 },
+                    file: MarkFile { name: (*file).into(), bytes: bytes.clone(), page: 0 },
                     author: "Test".into(),
                 },
             )
@@ -66,7 +84,7 @@ fn custom_image_stamp_keeps_displayed_orientation_on_rotated_pages() {
             assert!(rendered.error.is_none(), "{:?}", rendered.error);
             for ((x, y), colour) in points.into_iter().zip(colours) {
                 let offset = ((y * rendered.width + x) * 4) as usize;
-                assert_eq!(&rendered.rgba[offset..offset + 4], &colour, "page rotation {degrees}; displayed point ({x}, {y})");
+                assert_eq!(&rendered.rgba[offset..offset + 4], &colour, "{file}: page rotation {degrees}; displayed point ({x}, {y})");
             }
         };
         let points = [(80, 90), (120, 90), (80, 110), (120, 110)];
@@ -98,6 +116,29 @@ fn custom_image_stamp_keeps_displayed_orientation_on_rotated_pages() {
         session.redo(id).unwrap();
         check(&session, [(80, 100), (140, 100), (80, 130), (140, 130)]);
     }
+}
+
+/// A page of 80 by 40 points that draws `content`.
+fn quadrants_page(content: &str) -> Vec<u8> {
+    let objs = [
+        "<< /Type /Catalog /Pages 2 0 R >>".to_owned(),
+        "<< /Type /Pages /Kids [3 0 R] /Count 1 >>".to_owned(),
+        "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 80 40] /Contents 4 0 R /Resources << >> >>".to_owned(),
+        format!("<< /Length {} >>\nstream\n{content}\nendstream", content.len()),
+    ];
+    let mut out = b"%PDF-1.7\n".to_vec();
+    let mut offsets = Vec::new();
+    for (i, object) in objs.iter().enumerate() {
+        offsets.push(out.len());
+        out.extend_from_slice(format!("{} 0 obj\n{object}\nendobj\n", i + 1).as_bytes());
+    }
+    let xref = out.len();
+    out.extend_from_slice(format!("xref\n0 {}\n0000000000 65535 f \n", objs.len() + 1).as_bytes());
+    for offset in offsets {
+        out.extend_from_slice(format!("{offset:010} 00000 n \n").as_bytes());
+    }
+    out.extend_from_slice(format!("trailer\n<< /Size {} /Root 1 0 R >>\nstartxref\n{xref}\n%%EOF\n", objs.len() + 1).as_bytes());
+    out
 }
 
 fn page_texts(s: &Session, id: DocId) -> Vec<String> {

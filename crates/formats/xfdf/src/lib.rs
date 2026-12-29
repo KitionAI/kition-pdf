@@ -230,6 +230,14 @@ fn xfdf_annots(doc: &Document, out: &mut String) {
             if let Some(w) = d.get(b"BS").and_then(|b| doc.resolve(b).as_dict().and_then(|b| b.get(b"W").and_then(Object::as_f64))) {
                 let _ = write!(attrs, " width=\"{}\"", n(w));
             }
+            // How far what a text box or a stamp shows is turned, on a turned page.
+            if let Some(turn) = d.get(b"Rotate").and_then(|r| doc.resolve(r).as_int()).filter(|turn| turn % 360 != 0) {
+                let _ = write!(attrs, " rotation=\"{turn}\"");
+            }
+            // The line of a stamp that says who and when: an attribute of ours, as XFDF has none.
+            if let Some(by) = text_of(doc, &d, b"PCByLine") {
+                let _ = write!(attrs, " byline=\"{}\"", esc(&by));
+            }
             let quads = nums_of(doc, d.get(b"QuadPoints"));
             if !quads.is_empty() {
                 let _ = write!(attrs, " coords=\"{}\"", quads.iter().map(|v| n(*v)).collect::<Vec<_>>().join(","));
@@ -606,6 +614,16 @@ fn annot_from_xml(node: roxmltree::Node, subtype: &str, page_ref: ObjRef) -> Opt
         bs.set(b"W".to_vec(), Object::Real(w.max(0.0)));
         bs.set(b"S".to_vec(), Object::name("S"));
         d.set(b"BS".to_vec(), Object::Dict(bs));
+    }
+    if let Some(turn) = node.attribute("rotation").and_then(|r| r.trim().parse::<i64>().ok()).filter(|turn| turn % 360 != 0) {
+        d.set(b"Rotate".to_vec(), Object::Int(turn));
+    }
+    // XFDF names a stamp and does not draw it: without a look of ours it would show nothing.
+    if subtype == "Stamp" && d.name(b"Name").is_some_and(|name| kition_pdf_annot::StampKind::from_name(name).is_some()) {
+        d.set(b"PCStamp".to_vec(), Object::Bool(true));
+        if let Some(by) = node.attribute("byline") {
+            d.set(b"PCByLine".to_vec(), PdfString::text(by));
+        }
     }
     if let Some(q) = node.attribute("coords") {
         d.set(b"QuadPoints".to_vec(), arr(&csv(q)));

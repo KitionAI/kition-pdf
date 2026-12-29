@@ -2887,6 +2887,99 @@ fn typed_signatures_stay_upright_on_rotated_pages() {
     check(&mut a, reopened);
 }
 
+/// What is written on a page (Fill & Sign text, date and marks, a text box, a stamp and a callout)
+/// reads across, as displayed, on every `/Rotate`: it looks the same, at the same displayed place,
+/// as on an unturned page, also after its text is changed and after the file is saved.
+#[test]
+fn what_is_written_stays_upright_on_rotated_pages() {
+    let dir = workdir("written-upright");
+    let mut a = auto(&dir);
+    let doc = ok(&mut a, "file.new", json!({ "from": "blank", "width": 200, "height": 300, "pages": 4 }))["doc"].as_u64().unwrap();
+    for (page, degrees) in [(2, 90), (3, 180), (4, 270)] {
+        ok(&mut a, "page.rotate", json!({ "doc": doc, "pages": [page], "degrees": degrees }));
+    }
+    let mut boxes = Vec::new();
+    for page in 1..=4 {
+        ok(&mut a, "fillSign.add", json!({ "doc": doc, "page": page, "kind": "text", "at": [10, 10], "text": "Filled in" }));
+        ok(&mut a, "fillSign.add", json!({ "doc": doc, "page": page, "kind": "date", "at": [100, 10] }));
+        for (kind, x) in [("check", 20), ("cross", 60), ("dot", 100), ("line", 150)] {
+            ok(&mut a, "fillSign.add", json!({ "doc": doc, "page": page, "kind": kind, "at": [x, 45] }));
+        }
+        ok(&mut a, "comment.add", json!({ "doc": doc, "page": page, "kind": "stamp", "stamp": "approved", "at": [100, 80] }));
+        let frame = json!({ "x": 10, "y": 110, "width": 90, "height": 20 });
+        let made = ok(
+            &mut a,
+            "comment.add",
+            json!({ "doc": doc, "page": page, "kind": "textbox", "frame": frame, "body": "Boxed", "fontSize": 10, "author": "Ada" }),
+        );
+        boxes.push(made["comment"]["id"].as_str().unwrap().to_string());
+        let frame = json!({ "x": 120, "y": 110, "width": 70, "height": 20 });
+        let to = [130, 160];
+        ok(
+            &mut a,
+            "comment.add",
+            json!({ "doc": doc, "page": page, "kind": "callout", "frame": frame, "to": to, "body": "Pointed", "fontSize": 10 }),
+        );
+    }
+    let check = |a: &mut Automation, doc: u64, boxed: [u32; 4]| {
+        let mut upright = Vec::new();
+        for page in 1..=4 {
+            let output = a.call("page.render", &json!({ "doc": doc, "page": page, "dpi": 144 })).unwrap();
+            let Content::Png { data, .. } = &output[0] else { panic!() };
+            let pixels = image::load_from_memory(data).unwrap().to_rgba8();
+            let drawn = |x: u32, y: u32| pixels.get_pixel(x, y).0[..3].iter().any(|v| *v < 160);
+            for (nth, (what, [x0, y0, x1, y1])) in [
+                ("the text", [8, 8, 90, 30]),
+                ("the date", [98, 8, 198, 30]),
+                ("the check mark", [10, 35, 30, 55]),
+                ("the cross", [50, 35, 70, 55]),
+                ("the dot", [90, 35, 110, 55]),
+                ("the line", [125, 35, 175, 55]),
+                ("the stamp", [20, 60, 180, 100]),
+                ("the text box", boxed),
+                ("the callout", [115, 105, 195, 165]),
+            ]
+            .into_iter()
+            .enumerate()
+            {
+                let area: Vec<bool> = (y0 * 2..y1 * 2).flat_map(|y| (x0 * 2..x1 * 2).map(move |x| (x, y))).map(|(x, y)| drawn(x, y)).collect();
+                let ink = area.iter().filter(|on| **on).count();
+                assert!(ink > 0, "page {page}: {what} is not drawn");
+                if page == 1 {
+                    upright.push(area);
+                    continue;
+                }
+                let differ = area.iter().zip(&upright[nth]).filter(|(got, want)| got != want).count();
+                assert!(differ * 8 < ink, "page {page}: {what} is not as on the unturned page: {differ} of {ink} pixels differ");
+            }
+        }
+    };
+    check(&mut a, doc, [8, 108, 105, 135]);
+    // New text wraps in the width the box is displayed with, and the box grows downwards.
+    for id in &boxes {
+        ok(&mut a, "comment.edit", json!({ "doc": doc, "id": id, "body": "A longer text that takes a few lines", "author": "Ada" }));
+    }
+    check(&mut a, doc, [8, 108, 105, 180]);
+    let frames: Vec<Vec<f64>> = ok(&mut a, "comment.list", json!({ "doc": doc }))["threads"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|thread| boxes.iter().any(|id| thread["id"] == *id))
+        .map(|thread| corners(&thread["frame"]))
+        .collect();
+    assert_eq!(frames.len(), 4);
+    for frame in &frames {
+        assert!(frame.iter().zip(&frames[0]).all(|(x, y)| (x - y).abs() < 0.02), "{frames:?}");
+        assert!(
+            (frame[0] - 10.0).abs() < 0.02 && (frame[1] - 110.0).abs() < 0.02 && (frame[2] - 100.0).abs() < 0.02 && frame[3] > 135.0,
+            "{frame:?}"
+        );
+    }
+    ok(&mut a, "doc_save", json!({ "doc": doc, "path": "written.pdf" }));
+    let reopened = ok(&mut a, "doc_open", json!({ "path": "written.pdf" }))["doc"].as_u64().unwrap();
+    check(&mut a, reopened, [8, 108, 105, 180]);
+}
+
 #[test]
 fn comment_checkmarks_locks_hiding_and_summaries_through_tools() {
     let dir = workdir("comment-polish");
@@ -3432,6 +3525,37 @@ fn comparing_documents_through_tools() {
     assert!(std::fs::read(dir.join("report.pdf")).unwrap().starts_with(b"%PDF"));
     assert_eq!(ok(&mut a, "file.compareMark", json!({ "doc": v2, "other": v1 }))["comments"], 3);
     assert!(a.call("file.compare", &json!({ "doc": v2, "other": 999 })).is_err());
+}
+
+/// The older version may be a file that is not open: it is read for the comparison alone. A
+/// document is not compared with itself, which would answer that nothing changed.
+#[test]
+fn comparing_with_a_file_that_is_not_open() {
+    let dir = workdir("compare-file");
+    let mut a = auto(&dir);
+    let v1 = ok(&mut a, "file.new", json!({ "from": "text", "text": "The box holds 900 beads. Lids are not included." }))["doc"].as_u64().unwrap();
+    ok(&mut a, "doc_save", json!({ "doc": v1, "path": "v1.pdf" }));
+    ok(&mut a, "doc_close", json!({ "doc": v1 }));
+    let v2 = ok(&mut a, "file.new", json!({ "from": "text", "text": "The box holds 950 beads. Lids are included. Colours vary." }))["doc"]
+        .as_u64()
+        .unwrap();
+    let r = ok(&mut a, "file.compare", json!({ "doc": v2, "path": "v1.pdf", "visual": true }));
+    assert!(!r["visual"].as_array().unwrap().is_empty(), "{r}");
+    assert_eq!((r["replaced"].as_u64(), r["inserted"].as_u64(), r["deleted"].as_u64()), (Some(1), Some(1), Some(1)), "{r}");
+    assert_eq!(ok(&mut a, "file.compareMark", json!({ "doc": v2, "path": "v1.pdf" }))["comments"], 3);
+    assert_eq!(ok(&mut a, "doc_list", json!({}))["documents"].as_array().unwrap().len(), 1, "the older file is not left open");
+    std::fs::write(dir.join("notes.txt"), "no PDF").unwrap();
+    for refused in [
+        json!({ "doc": v2, "other": v2 }),
+        json!({ "doc": v2, "other": v2, "path": "v1.pdf" }),
+        json!({ "doc": v2 }),
+        json!({ "doc": v2, "path": "absent.pdf" }),
+        json!({ "doc": v2, "path": "notes.txt" }),
+    ] {
+        assert!(a.call("file.compare", &refused).is_err(), "{refused}");
+        assert!(a.call("file.compareMark", &refused).is_err(), "{refused}");
+    }
+    assert_eq!(ok(&mut a, "doc_list", json!({}))["documents"].as_array().unwrap().len(), 1);
 }
 
 #[test]

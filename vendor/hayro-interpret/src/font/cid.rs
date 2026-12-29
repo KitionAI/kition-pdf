@@ -130,8 +130,9 @@ impl Type0Font {
         let mut to_unicode_is_cid_indexed = false;
 
         // If there is no ToUnicode map, try to get the UCS2 CMap.
-        if fallback
-            && to_unicode.is_none()
+        // Kition PDF patch: for a font in the file too, whose text could not be read. Its glyphs
+        // still go by their CIDs: only a substitute's go by the character (`map_code`).
+        if to_unicode.is_none()
             && let Some(cc) = character_collection.as_ref()
             && let Some(ucs2_name) = cc.family.ucs2_cmap()
             && let Some(data) = (cmap_resolver)(ucs2_name)
@@ -460,7 +461,9 @@ impl Type0Font {
     pub(crate) fn char_code_to_unicode(&self, code: u32) -> Option<BfString> {
         if let Some(to_unicode) = &self.to_unicode {
             let key = if self.to_unicode_is_cid_indexed {
-                self.code_to_cid(code).unwrap_or(0)
+                // Kition PDF patch: CID 0 is the glyph for what the font does not have, and no
+                // character (the maps name U+FFFD).
+                self.code_to_cid(code).filter(|cid| *cid != 0)?
             } else {
                 code
             };

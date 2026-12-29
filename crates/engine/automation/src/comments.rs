@@ -910,15 +910,19 @@ impl Automation {
             return self.apply(a, edit);
         }
         let size = 10.0;
+        // The box around `at` as displayed: on a turned page its sides are others in user space.
+        let around = |right_up: [f64; 4]| {
+            kition_pdf_engine::displayed_box(i64::from(info.rotation), at, right_up).ok_or_else(|| ToolError::InvalidArgs("at must be finite".into()))
+        };
         let text_at = |t: &str| {
             let w = (kition_pdf_engine::annot_text::text_box_width(t, size) + 8.0).clamp(20.0, 600.0);
             let h = size * 1.2 + 6.0;
-            Shape::Typewriter { rect: [at[0], at[1] - h, at[0] + w, at[1]], font_size: size }
+            Ok(Shape::Typewriter { rect: around([0.0, -h, w, 0.0])?, font_size: size })
         };
         let (shape, contents) = match kind {
             "text" => {
                 let t = a.str("text")?.to_string();
-                (text_at(&t), t)
+                (text_at(&t)?, t)
             }
             "date" => {
                 let lang = a.opt_str("language")?;
@@ -926,7 +930,7 @@ impl Automation {
                     return Err(ToolError::InvalidArgs(format!("unknown date language {l:?} (see fillSign.setDateFormat)")));
                 }
                 let t = self.session.today_text_for_pdf(a.opt_str("format")?, lang).map_err(ToolError::InvalidArgs)?;
-                (text_at(&t), t)
+                (text_at(&t)?, t)
             }
             // A typed signature or initials in the script font, left edge at `at`, upright as displayed.
             kind @ ("signature" | "initials") => {
@@ -949,7 +953,7 @@ impl Automation {
                     }
                 };
                 let (w, h) = if mark == FillMark::Line { (36.0, 4.0) } else { (12.0, 12.0) };
-                (Shape::Mark { rect: [at[0] - w / 2.0, at[1] - h / 2.0, at[0] + w / 2.0, at[1] + h / 2.0], mark }, String::new())
+                (Shape::Mark { rect: around([-w / 2.0, -h / 2.0, w / 2.0, h / 2.0])?, mark }, String::new())
             }
         };
         let style = Style::default_for(&shape);

@@ -159,8 +159,14 @@ impl UnicodeCMap {
     /// (`-V`) CMaps are refused: field appearances are laid out horizontally, so their glyphs
     /// would be drawn stacked down the field instead of across it.
     pub fn from_name(name: &[u8]) -> Option<Self> {
+        name.ends_with(b"-H").then(|| Self::of_codes(name)).flatten()
+    }
+
+    /// The encoding of the codes of the predefined CMap `name`, if they are Unicode, in either
+    /// writing direction: for reading.
+    pub(crate) fn of_codes(name: &[u8]) -> Option<Self> {
         let name = std::str::from_utf8(name).ok()?;
-        if !name.starts_with("Uni") || !name.ends_with("-H") {
+        if !name.starts_with("Uni") || !(name.ends_with("-H") || name.ends_with("-V")) {
             return None;
         }
         name.split('-').find_map(|part| match part {
@@ -170,6 +176,45 @@ impl UnicodeCMap {
             "UTF32" => Some(Self::Utf32),
             _ => None,
         })
+    }
+
+    /// How many bytes the code `bytes` begin with takes.
+    pub(crate) fn len_at(self, bytes: &[u8]) -> usize {
+        let pair = || matches!(bytes, [0xD8..=0xDB, _, 0xDC..=0xDF, _, ..]);
+        match (self, bytes.first().copied().unwrap_or(0)) {
+            (Self::Utf16, _) if pair() => 4,
+            (Self::Utf32, _) | (Self::Utf8, 0xF0..=0xF7) => 4,
+            (Self::Utf8, 0xE0..=0xEF) => 3,
+            (Self::Ucs2 | Self::Utf16, _) | (Self::Utf8, 0xC0..=0xDF) => 2,
+            (Self::Utf8, _) => 1,
+        }
+    }
+
+    /// How many bytes the code `code` takes.
+    pub(crate) fn len_of(self, code: u32) -> usize {
+        match self {
+            Self::Ucs2 => 2,
+            Self::Utf16 => {
+                if code > 0xFFFF {
+                    4
+                } else {
+                    2
+                }
+            }
+            Self::Utf8 => (4 - code.leading_zeros() as usize / 8).max(1),
+            Self::Utf32 => 4,
+        }
+    }
+
+    /// The character the code `code` is.
+    pub(crate) fn character(self, code: u32) -> Option<char> {
+        let bytes = code.to_be_bytes();
+        let c = match self {
+            Self::Ucs2 | Self::Utf16 if code > 0xFFFF => char::decode_utf16([(code >> 16) as u16, code as u16]).next()?.ok(),
+            Self::Utf8 => std::str::from_utf8(bytes.get(code.leading_zeros() as usize / 8..)?).ok()?.chars().next(),
+            _ => char::from_u32(code),
+        };
+        c.filter(|c| *c != '\0')
     }
 
     /// Whether [`Self::encode`] keeps `c` rather than writing `?`.

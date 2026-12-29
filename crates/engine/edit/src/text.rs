@@ -292,6 +292,8 @@ struct Shown {
     /// How far it moves on, in text space.
     advance: f64,
     text: String,
+    /// Its runs, as they are drawn.
+    runs: Vec<Run>,
     rect: [f64; 4],
     baseline: f64,
     start_x: f64,
@@ -477,13 +479,26 @@ fn interpret(
                 let mut text = String::new();
                 let mut decodable = true;
                 let mut x_text = 0.0;
+                // Its runs, parted where the next sign stands before the last one, or so far on that
+                // another may be drawn between: where each starts and ends along the line, and in
+                // the text.
+                let room = 0.1 * ts.size * ts.scale.min(1.0);
+                let mut parts: Vec<(f64, f64, std::ops::Range<usize>)> = Vec::new();
+                let mut sign = 0.0;
                 steps(&ts, &m, &pieces, |step| match step {
                     Step::Code { code, advance, .. } => {
+                        if !parts.last().is_some_and(|(_, end, _)| x_text >= sign && x_text - end <= room) {
+                            parts.push((x_text, x_text, text.len()..text.len()));
+                        }
                         match m.text_of(code) {
                             Some(t) => text.push_str(&t),
                             None => decodable = false,
                         }
+                        sign = x_text.min(x_text + advance);
                         x_text += advance;
+                        if let Some((_, end, of)) = parts.last_mut() {
+                            (*end, of.end) = (x_text, text.len());
+                        }
                     }
                     Step::Move(dx) => {
                         if reads_as_space(dx, ts.size) && !text.ends_with(' ') {
@@ -492,6 +507,13 @@ fn interpret(
                         x_text += dx;
                     }
                 });
+                let at = |x: f64| trm0.apply(x, ts.rise).0;
+                let run = |(start, end, of): (f64, f64, std::ops::Range<usize>)| Run {
+                    start: at(start),
+                    end: at(end),
+                    text: text.get(of).unwrap_or_default().to_owned(),
+                };
+                let runs = parts.into_iter().map(run).collect();
                 tm = Matrix([1.0, 0.0, 0.0, 1.0, x_text, 0.0]).then(&tm);
                 let end = tm.then(&ts.ctm).apply(0.0, ts.rise);
                 // The box: from descent to ascent along the run.
@@ -519,6 +541,7 @@ fn interpret(
                     bt_state: at_bt.1.clone(),
                     advance: x_text,
                     text,
+                    runs,
                     rect,
                     baseline: start.1,
                     start_x: start.0,
@@ -612,10 +635,84 @@ pub fn text_lines(doc: &Document, page: usize) -> Result<Vec<TextLine>, EditErro
     Ok(lines)
 }
 
-/// The line `s` continues, or a new one: `last` is the previous run of the same stream
-/// (`bt`, baseline, end x, size).
-fn add_shown(lines: &mut Vec<TextLine>, last: &mut Option<(usize, f64, f64, f64)>, s: Shown, stream: usize) {
-    let joins = last.is_some_and(|(bt, base, end, size)| {
+/// The line being read: its previous run of the same stream, and all its runs as they are drawn.
+struct Reading {
+    bt: usize,
+    baseline: f64,
+    end: f64,
+    size: f64,
+    runs: Vec<Run>,
+}
+
+/// A run of a line: where it starts and ends along the line, and its text.
+struct Run {
+    start: f64,
+    end: f64,
+    text: String,
+}
+
+/// The text of the runs of a line from left to right, when they are drawn in another order. A run
+/// drawn over another, as an accent over its letter, is read with it, in the order they are drawn.
+/// Runs not read from left to right are read as drawn.
+fn left_to_right(runs: &[Run], size: f64) -> Option<String> {
+    if runs.iter().any(|run| run.end <= run.start || right_to_left(&run.text)) {
+        return None;
+    }
+    let mut across: Vec<(usize, &Run)> = runs.iter().enumerate().collect();
+    across.sort_by(|a, b| a.1.start.total_cmp(&b.1.start));
+    // The run each is drawn over, of those it stands next to: the one the most of which, or of
+    // itself, they share.
+    let mut over: Vec<Option<usize>> = vec![None; runs.len()];
+    for (at, &(drawn, run)) in across.iter().enumerate() {
+        let near = across.iter().take(at + 3).skip(at.saturating_sub(2)).filter(|(before, _)| *before < drawn);
+        let shared = near.map(|&(before, under)| {
+            let wide = under.end.min(run.end) - under.start.max(run.start);
+            (before, wide / (under.end - under.start).min(run.end - run.start))
+        });
+        let most = shared.filter(|(_, share)| *share > 0.5).max_by(|a, b| a.1.total_cmp(&b.1));
+        if let Some(over) = over.get_mut(drawn) {
+            *over = most.map(|(before, _)| before);
+        }
+    }
+    // Where the first run of its place starts: a run is drawn after the one it is over.
+    let mut places: Vec<(f64, usize)> = Vec::with_capacity(runs.len());
+    for (drawn, (run, over)) in runs.iter().zip(over).enumerate() {
+        places.push(over.and_then(|over| places.get(over).copied()).unwrap_or((run.start, drawn)));
+    }
+    let mut order: Vec<((f64, usize), &Run)> = places.into_iter().zip(runs).collect();
+    if order.is_sorted_by(|a, b| a.0.0 <= b.0.0) {
+        return None;
+    }
+    order.sort_by(|a, b| a.0.0.total_cmp(&b.0.0).then(a.0.1.cmp(&b.0.1)));
+    let mut text = String::new();
+    let (mut place, mut end) = (usize::MAX, f64::INFINITY);
+    for ((start, first), run) in order {
+        if first != place {
+            if reads_as_space(start - end, size) && !text.ends_with(' ') && !run.text.starts_with(' ') {
+                text.push(' ');
+            }
+            (place, end) = (first, run.end);
+        }
+        text.push_str(&run.text);
+        end = end.max(run.end);
+    }
+    Some(text)
+}
+
+/// Ends the line being read, the last of `lines`.
+fn end_line(lines: &mut [TextLine], reading: &mut Option<Reading>) {
+    if let Some(reading) = reading.take()
+        && let Some(line) = lines.last_mut()
+        && let Some(text) = left_to_right(&reading.runs, line.size)
+    {
+        line.text = text;
+    }
+}
+
+/// Adds `s` to the line it continues, or to a new one.
+fn add_shown(lines: &mut Vec<TextLine>, last: &mut Option<Reading>, mut s: Shown, stream: usize) {
+    let mut added = std::mem::take(&mut s.runs);
+    let joins = last.as_ref().is_some_and(|&Reading { bt, baseline: base, end, size, .. }| {
         bt == s.bt
             && lines.last().is_some_and(|l| l.font.as_bytes() == s.font.as_slice())
             && lines
@@ -625,9 +722,8 @@ fn add_shown(lines: &mut Vec<TextLine>, last: &mut Option<(usize, f64, f64, f64)
             && s.start_x > end - size
             && s.start_x - end < size * 3.0
     });
-    if joins && let Some(l) = lines.last_mut() {
-        let gap = s.start_x - last.map_or(s.start_x, |x| x.2);
-        if reads_as_space(gap, l.size) && !l.text.ends_with(' ') && !s.text.starts_with(' ') {
+    if joins && let (Some(l), Some(line)) = (lines.last_mut(), last.as_mut()) {
+        if reads_as_space(s.start_x - line.end, l.size) && !l.text.ends_with(' ') && !s.text.starts_with(' ') {
             l.text.push(' ');
         }
         l.text.push_str(&s.text);
@@ -635,33 +731,38 @@ fn add_shown(lines: &mut Vec<TextLine>, last: &mut Option<(usize, f64, f64, f64)
         l.ops.push(s.op);
         l.decodable &= s.decodable;
         l.color = fill_color(&s.state.fill);
-    } else {
-        lines.push(TextLine {
-            text: s.text.clone(),
-            rect: s.rect,
-            font: String::from_utf8_lossy(&s.font).into_owned(),
-            base_font: s.base_font.clone(),
-            size: s.size,
-            bold: s.bold,
-            italic: s.italic,
-            color: fill_color(&s.state.fill),
-            decodable: s.decodable,
-            stream,
-            ops: vec![s.op],
-            origin: Origin {
-                tm: s.tm.0,
-                tlm: s.tlm.0,
-                k: (s.tm.then(&s.state.ctm).0[2].powi(2) + s.tm.then(&s.state.ctm).0[3].powi(2)).sqrt(),
-                ctm: s.state.ctm.0,
-                baseline: s.baseline,
-                x: s.start_x,
-                state: TextState::of(&s.state),
-                bt_op: s.bt_op,
-                bt_state: TextState::of(&s.bt_state),
-            },
-        });
+        line.baseline = s.baseline;
+        line.end = s.end_x;
+        line.size = s.size.max(1.0);
+        line.runs.append(&mut added);
+        return;
     }
-    *last = Some((s.bt, s.baseline, s.end_x, s.size.max(1.0)));
+    end_line(lines, last);
+    lines.push(TextLine {
+        text: s.text.clone(),
+        rect: s.rect,
+        font: String::from_utf8_lossy(&s.font).into_owned(),
+        base_font: s.base_font.clone(),
+        size: s.size,
+        bold: s.bold,
+        italic: s.italic,
+        color: fill_color(&s.state.fill),
+        decodable: s.decodable,
+        stream,
+        ops: vec![s.op],
+        origin: Origin {
+            tm: s.tm.0,
+            tlm: s.tlm.0,
+            k: (s.tm.then(&s.state.ctm).0[2].powi(2) + s.tm.then(&s.state.ctm).0[3].powi(2)).sqrt(),
+            ctm: s.state.ctm.0,
+            baseline: s.baseline,
+            x: s.start_x,
+            state: TextState::of(&s.state),
+            bt_op: s.bt_op,
+            bt_state: TextState::of(&s.bt_state),
+        },
+    });
+    *last = Some(Reading { bt: s.bt, baseline: s.baseline, end: s.end_x, size: s.size.max(1.0), runs: added });
 }
 
 /// How deep form XObjects nest before reading stops (they may also refer to themselves).
@@ -732,21 +833,29 @@ fn reading_lines(doc: &Document, page: usize) -> Result<Vec<TextLine>, EditError
         path: Vec<kition_pdf_cos::ObjRef>,
         visits: usize,
     }
-    fn walk(w: &mut Walk, ops: &[Op], resources: &Dict, carry: &mut Carry, stream: usize) {
+    /// `stream_of` is the number of the stream an operator starts in.
+    fn walk(w: &mut Walk, ops: &[Op], resources: &Dict, carry: &mut Carry, stream_of: &dyn Fn(&Op) -> usize) {
         let fonts_res = resources.get(b"Font").map(|f| w.doc.resolve(f)).and_then(|f| f.as_dict().cloned()).unwrap_or_default();
         let mut cache = HashMap::new();
         let mut invoked = Vec::new();
         let shown = interpret(w.doc, ops, &fonts_res, &mut cache, carry, Some(&mut invoked));
         let mut last = None;
+        let mut last_stream = None;
         let mut forms = invoked.into_iter().peekable();
         for s in shown {
+            let stream = ops.get(s.op).map_or(0, stream_of);
+            // Text in the page's next stream starts a new line.
+            if last_stream.replace(stream) != Some(stream) {
+                end_line(&mut w.lines, &mut last);
+            }
             while let Some((_, name, ts)) = forms.next_if(|f| f.0 < s.op) {
+                // So does text after a form.
+                end_line(&mut w.lines, &mut last);
                 enter(w, resources, &name, ts);
-                // Text after a form starts a new line.
-                last = None;
             }
             add_shown(&mut w.lines, &mut last, s, stream);
         }
+        end_line(&mut w.lines, &mut last);
         for (_, name, ts) in forms {
             enter(w, resources, &name, ts);
         }
@@ -761,7 +870,7 @@ fn reading_lines(doc: &Document, page: usize) -> Result<Vec<TextLine>, EditError
         if let Some(r) = form.obj {
             w.path.push(r);
         }
-        walk(w, &ops, &form.resources, &mut carry, stream);
+        walk(w, &ops, &form.resources, &mut carry, &|_| stream);
         if form.obj.is_some() {
             w.path.pop();
         }
@@ -770,10 +879,10 @@ fn reading_lines(doc: &Document, page: usize) -> Result<Vec<TextLine>, EditError
     let res = p.dict.get(b"Resources").map(|r| doc.resolve(r)).and_then(|r| r.as_dict().cloned()).unwrap_or_default();
     let streams = content_streams(doc, &p.dict);
     let mut w = Walk { doc, lines: Vec::new(), next_stream: streams.len(), path: Vec::new(), visits: 0 };
-    let mut carry = Carry::new();
-    for (si, (_, data)) in streams.into_iter().enumerate() {
-        walk(&mut w, &parse(&data).ops, &res, &mut carry, si);
-    }
+    // The streams are one stream in pieces, as [`text_lines`] reads them: a string one piece ends
+    // with may be shown by the operator the next one starts with.
+    let pieces = Pieces::join(&streams.into_iter().map(|(_, data)| data).collect::<Vec<_>>());
+    walk(&mut w, &pieces.parse().ops, &res, &mut Carry::new(), &|op| pieces.pieces_of(op).0);
     let mut lines = w.lines;
     lines.retain(|l| !l.text.trim().is_empty());
     Ok(lines)

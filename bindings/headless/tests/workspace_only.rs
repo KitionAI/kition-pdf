@@ -144,6 +144,18 @@ fn referring(outside: &Path, port: u16) -> Vec<u8> {
     ])
 }
 
+/// A one-page PDF with `text` on it.
+fn pdf_saying(text: &str) -> Vec<u8> {
+    let content = format!("BT /F 12 Tf 50 700 Td ({text}) Tj ET");
+    pdf(&[
+        "<< /Type /Catalog /Pages 2 0 R >>".into(),
+        "<< /Type /Pages /Kids [3 0 R] /Count 1 /MediaBox [0 0 612 792] >>".into(),
+        "<< /Type /Page /Parent 2 0 R /Contents 4 0 R /Resources << /Font << /F << /Type /Font /Subtype /Type1 /BaseFont /Helvetica >> >> >> >>"
+            .into(),
+        format!("<< /Length {} >>\nstream\n{content}\nendstream", content.len()),
+    ])
+}
+
 /// A one-page PDF with a picture added the way `page_add_image` adds one (so `content.set`
 /// edits it), made by the engine outside the kit.
 fn with_picture() -> Vec<u8> {
@@ -209,7 +221,7 @@ impl Agent {
         // What the headless kit's `main` does before it serves.
         kition_pdf_kit::hosting::set_files_only();
         let mut kit = Headless::<PdfDocument>::with_kdm_state_port(
-            KitInfo::from_manifest(include_str!("../../../kit.json"), &[], kition_pdf_kit::EDITOR_STATE).unwrap(),
+            KitInfo::from_manifest(include_str!("../../../kit.json"), kition_pdf_kit::SANDBOXED, kition_pdf_kit::EDITOR_STATE).unwrap(),
         );
         let folder = HostFolder::new(workspace).unwrap();
         kit.set_host(folder.host());
@@ -335,6 +347,19 @@ fn act(root: &Path) {
         no_existence_oracle(&mut agent, "content.set image", &there, &absent);
         agent.every_way(&id, "content.set", &probe("pipe.bmp"));
     }
+    // The older version a comparison takes is a file of the workspace, read by the host.
+    for command in ["file.compare", "file.compareMark"] {
+        let within = agent.run(&id, command, json!({ "path": "refers.pdf" }));
+        if within.starts_with("error") {
+            agent.problems.push(format!("{command} should read a file of the workspace: {within}"));
+        }
+        let probe = |name: &str| json!({ "path": at(&outside, name) });
+        let there = agent.every_way(&id, command, &probe("secret.pdf"));
+        let absent = agent.every_way(&id, command, &probe("absent.pdf"));
+        no_existence_oracle(&mut agent, command, &there, &absent);
+        agent.every_way(&id, command, &probe("pipe.pdf"));
+        agent.every_way(&id, command, &json!({ "path": "../outside/secret.pdf" }));
+    }
     for (command, value) in [
         ("page_add_image", json!({ "page": 1, "path": at(&outside, "pipe.bmp") })),
         (
@@ -393,6 +418,7 @@ fn the_agent_and_its_documents_reach_nothing_outside_the_workspace() {
     // Sentinels outside, pipes, and fake programs that record that they ran.
     std::fs::write(outside.join("secret.bmp"), bmp(8, 8, [23, 211, 97])).unwrap();
     std::fs::write(outside.join("secret.txt"), SECRET).unwrap();
+    std::fs::write(outside.join("secret.pdf"), pdf_saying(SECRET)).unwrap();
     std::fs::write(outside.join(LISTED_ONLY), SECRET).unwrap();
     std::fs::write(outside.join("sub/notes.txt"), SECRET).unwrap();
     for pipe in PIPES {

@@ -16,6 +16,22 @@ fn page_rotation_resolves_inheritance_overrides_and_missing_pages() {
     assert_eq!(page_rotation(&doc, 3), Err(OrganizeError::NoSuchPage(3)));
 }
 
+/// How far a page is turned may be an object of its own. It read as not turned.
+#[test]
+fn a_rotation_that_is_an_object_of_its_own_is_read() {
+    let mut doc = Document::open(Arc::new(fixture())).unwrap();
+    let page = pages(&doc).unwrap()[1].obj;
+    let turn = doc.add(Object::Int(180));
+    doc.update_dict(page, |d| d.set(b"Rotate".to_vec(), Object::Ref(turn))).unwrap();
+    assert_eq!(page_rotation(&doc, 1).unwrap(), 180);
+    rotate_pages(&mut doc, &[1], 90).unwrap();
+    assert_eq!(page_rotation(&doc, 1).unwrap(), 270);
+    rotate_pages(&mut doc, &[0, 0], 90).unwrap();
+    assert_eq!(page_rotation(&doc, 0).unwrap(), 270, "a page named twice is turned twice");
+    rotate_pages(&mut doc, &[2, 2], i64::MAX - 97).unwrap();
+    assert_eq!(page_rotation(&doc, 2).unwrap(), 270, "by however many turns");
+}
+
 #[test]
 fn rotate_rejects_angles_that_are_not_multiples_of_90() {
     // The page tree only turns in quarter steps, so anything else used to be silently truncated

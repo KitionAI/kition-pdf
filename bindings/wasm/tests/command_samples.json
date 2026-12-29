@@ -100,7 +100,7 @@
   "params": {}
  },
  "file.compare": {
-  "skip": "needs a second open PDF to compare against"
+  "skip": "needs another PDF file to compare against"
  },
  "form.listActions": {
   "skip": "needs a form field"

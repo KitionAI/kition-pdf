@@ -73,18 +73,21 @@ impl Document {
 /// quarter-turned page it is `height` wide and `width` tall in user space. `None` for a non-finite
 /// point.
 pub fn upright_box(rotation: i64, at: [f64; 2], width: f64, height: f64) -> Option<[f64; 4]> {
-    if !at.iter().chain(&[width, height]).all(|v| v.is_finite()) {
+    displayed_box(rotation, at, [0.0, -height / 2.0, width, height / 2.0])
+}
+
+/// The user-space box from `around[0]` points right of and `around[1]` above `at` (a user-space
+/// point) to `around[2]` right of and `around[3]` above it, as displayed on a page turned by
+/// `rotation` (its `/Rotate`). `None` for a number that is not finite.
+pub fn displayed_box(rotation: i64, at: [f64; 2], around: [f64; 4]) -> Option<[f64; 4]> {
+    if !at.iter().chain(&around).all(|v| v.is_finite()) {
         return None;
     }
     // Right and up as displayed, as user-space vectors: the page's view matrix without its offset.
     let [a, b, c, d, ..] = kition_pdf_model::view_matrix_for(rotation, [0.0; 4]);
-    let (right, up) = ([a * width, b * width], [c * height / 2.0, d * height / 2.0]);
-    Some([
-        at[0] + right[0].min(0.0) - up[0].abs(),
-        at[1] + right[1].min(0.0) - up[1].abs(),
-        at[0] + right[0].max(0.0) + up[0].abs(),
-        at[1] + right[1].max(0.0) + up[1].abs(),
-    ])
+    let corner = |right: f64, up: f64| [at[0] + a * right + c * up, at[1] + b * right + d * up];
+    let (p, q) = (corner(around[0], around[1]), corner(around[2], around[3]));
+    Some([p[0].min(q[0]), p[1].min(q[1]), p[0].max(q[0]), p[1].max(q[1])])
 }
 
 /// Saved signatures live in settings, so both source and normalized PNG are bounded.

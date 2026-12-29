@@ -29,7 +29,7 @@ pub mod signature_image;
 pub mod stamps;
 mod upright_image;
 
-pub use signature_image::{ImageSignaturePreview, SignatureImage};
+pub use signature_image::{ImageSignaturePreview, SignatureImage, displayed_box};
 
 /// The KDM bridge's types, at the engine's own pin of kition-sdk ([`kdm_bridge`]).
 pub use kdm_model;
@@ -1243,8 +1243,9 @@ pub enum Edit {
     },
     /// Add a comment (sticky note, highlight, shape, drawing, text box…).
     AddAnnotation(NewAnnotation),
-    /// A custom stamp from a picture file (a PDF page or an image) on `page`. A zero-size
-    /// `rect` is a point: the stamp is centred there at its natural size (at most 200 pt).
+    /// A custom stamp from a picture file (a PDF page or an image) on `page`, upright as the page
+    /// is shown. A zero-size `rect` is a point: the stamp is centred there at its natural size (at
+    /// most 200 pt).
     AddCustomStamp {
         page: usize,
         rect: [f64; 4],
@@ -1951,7 +1952,7 @@ fn run_edit(doc: &mut kition_pdf_cos::Document, edit: &Edit, cx: &mut EditCtx) -
             let src = mark_source(doc, file)?;
             let (sw, sh) = (src.size.0.max(1.0), src.size.1.max(1.0));
             let natural = rect[2] == rect[0] && rect[3] == rect[1];
-            let rotation = if natural && src.image { kition_pdf_organize::page_rotation(doc, *page)? } else { 0 };
+            let rotation = kition_pdf_organize::page_rotation(doc, *page)?;
             let rect = if natural {
                 let k = (200.0 / sw.max(sh)).min(1.0);
                 let (w, h) = if matches!(rotation, 90 | 270) { (sh * k, sw * k) } else { (sw * k, sh * k) };
@@ -1963,7 +1964,7 @@ fn run_edit(doc: &mut kition_pdf_cos::Document, edit: &Edit, cx: &mut EditCtx) -
             let style = kition_pdf_annot::Style::default_for(&shape);
             let new = NewAnnotation { page: *page, shape, style, contents: name.clone(), author: author.clone() };
             let index = kition_pdf_annot::add_annotation(doc, &new, &cx.meta())?;
-            kition_pdf_annot::orient_image_stamp(doc, *page, index, rotation)?;
+            kition_pdf_annot::orient_custom_stamp(doc, *page, index, rotation)?;
         }
         Edit::DeleteAnnotation { page, index } => kition_pdf_annot::delete_annotation(doc, *page, *index)?,
         Edit::SetAnnotationContents { page, index, text } => kition_pdf_annot::set_contents(doc, *page, *index, text, &cx.meta())?,

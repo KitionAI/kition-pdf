@@ -78,8 +78,9 @@ The kit's prefix is `pdf`. Its tools are:
 
 Every tool takes `path`, the file's path in the workspace. With `draft: true` your edits go to your
 draft of the file and leave the file as it is; only the person merges or discards a draft. The kit
-reaches no file but the one it edits: a command that needs another file (an image to place, a PDF to
-insert, a file to attach) is not offered.
+reads no file but the one it edits, and the older version `file.compare` and `file.compareMark`
+take: `{"path": "old/terms.pdf"}`, a PDF of the workspace. A command that needs another file (an
+image to place, a PDF to insert, a file to attach) is not offered.
 
 `pdf_inspect` with `preview: true` draws the whole document, its pages one under another. With
 `target` it draws one page, or the place on its page where a comment, a link, a form field or an

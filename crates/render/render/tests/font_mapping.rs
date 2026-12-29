@@ -6,7 +6,7 @@ use hayro::hayro_interpret::{
     SoftMask, font::Glyph,
 };
 use hayro_syntax::Pdf;
-use kition_pdf_render::{PageRenderer, RenderConfig, RenderRequest};
+use kition_pdf_render::{PageRenderer, RenderConfig, RenderRequest, RequestKind};
 use kurbo::{Affine, BezPath, Rect, Shape};
 use skrifa::{
     FontRef, GlyphId, MetadataProvider,
@@ -214,6 +214,33 @@ fn unselected_file3_does_not_enable_opentype_cid_charset_mapping() {
     assert_eq!(trace.0[0].0, 1);
     assert_eq!(trace.0[0].1, case.font);
     check_shape(&trace.0[0].2, 1);
+}
+
+/// The text of a font in the file that has no `ToUnicode` map is that of its character collection,
+/// by its CIDs; its glyphs still go by the CIDs. It was read as nothing.
+#[test]
+fn an_embedded_font_of_a_known_collection_is_read_without_a_to_unicode_map() {
+    let mut case = fixtures::cases().into_iter().find(|case| case.id == "truetype-identity").unwrap();
+    let read = |case: &fixtures::Case, collection: &str| {
+        let mut bytes = fixtures::pdf(case);
+        // In as many bytes, so that every object stays where the file says.
+        for (from, to) in [("/Ordering (Identity)".to_owned(), format!("/Ordering ({collection})")), ("/ToUnicode 9 0 R".to_owned(), String::new())] {
+            let at = bytes.windows(from.len()).position(|part| part == from.as_bytes()).unwrap();
+            bytes[at..at + from.len()].copy_from_slice(format!("{to:<width$}", width = from.len()).as_bytes());
+        }
+        let gid = trace_pdf(bytes.clone(), case.id).0[0].0;
+        let request = RenderRequest { kind: RequestKind::Text, scale: 1.0, ..Default::default() };
+        let text = PageRenderer::new(Arc::new(bytes), RenderConfig::default()).render(request).text.unwrap().plain_text();
+        (gid, text)
+    };
+    // CID 2 of each of Adobe's collections is U+0021.
+    case.code = 2;
+    for collection in ["GB1", "CNS1", "Japan1", "Korea1"] {
+        assert_eq!(read(&case, collection), (2, "!".to_owned()), "{collection}");
+    }
+    assert_eq!(read(&case, "Identity"), (2, String::new()), "CIDs of no collection are no characters");
+    case.code = 0;
+    assert_eq!(read(&case, "GB1"), (0, String::new()), "CID 0 is no character");
 }
 
 #[path = "support/cff_bounds.rs"]

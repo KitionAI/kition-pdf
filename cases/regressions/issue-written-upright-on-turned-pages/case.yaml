@@ -1,0 +1,22 @@
+format: 1
+id: regressions/issue-written-upright-on-turned-pages
+feature: pdf.fill-sign
+intent: >-
+  What is written on a turned page (/Rotate 90, 180 or 270) reads upright, at the place asked for:
+  Fill & Sign text, dates, check marks and lines, a text box, a callout's text and a stamp, also one
+  made of a PDF page, at its own size or in a given box. They were drawn along the unturned page's
+  axes, so they stood on their side or upside down and ran off the page. New text wraps in the width
+  the box is displayed with, and the turn goes with exported comment data, as a stamp's look does.
+layer: gate
+dimension: function
+source: { kind: synthetic, from: crates/engine/automation/tests/automation.rs, license: owned }
+input: []
+steps:
+  - cargo-test: { package: kition-pdf-automation, test: automation, filter: what_is_written_stays_upright_on_rotated_pages }
+  - cargo-test: { package: kition-pdf-xfdf, filter: xfdf_keeps_ }
+  - cargo-test: { package: kition-pdf-organize, filter: a_rotation_that_is_an_object_of_its_own_is_read }
+  - cargo-test: { package: kition-pdf-engine, filter: custom_stamp_keeps_displayed_orientation_on_rotated_pages }
+expected:
+  - { actual: out:cargo-test, compare: exit, value: 0 }
+since: "2026-12-29"
+timeout_s: 300

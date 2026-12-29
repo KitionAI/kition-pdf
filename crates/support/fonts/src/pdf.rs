@@ -3,17 +3,18 @@
 //! (Unicode) — and back, which text the font can show. Widths come from the font dictionary
 //! (`/Widths`, `/W`, `/DW`, `/MissingWidth`); the standard 14 fonts without widths use
 //! approximations. Meanings come from `/ToUnicode`, else the encoding (`/Encoding` base and
-//! `/Differences` glyph names, ISO 32000-2 Annex D; Symbol and ZapfDingbats have one of their own).
+//! `/Differences` glyph names, ISO 32000-2 Annex D; Symbol and ZapfDingbats have one of their own),
+//! and for a composite font the character collection its CMap or its CIDs are of (9.10.2).
 
 use std::borrow::Cow;
 use std::collections::{BinaryHeap, HashMap, HashSet};
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 
-use hayro_cmap::{CMap, CMapName, load_embedded};
+use hayro_cmap::{BfString, CMap, CMapName, CidFamily, load_embedded};
 use kition_pdf_cos::{Dict, Document, Object};
 
-use crate::Signs;
 use crate::program::built_in_names;
+use crate::{Signs, UnicodeCMap};
 
 /// How the bytes of a string map to codes.
 #[derive(Clone, Debug, PartialEq)]
@@ -114,6 +115,8 @@ pub struct Metrics {
     pub composite: bool,
     /// Code → Unicode text.
     unicode: Unicode,
+    /// What the codes mean that `unicode` does not have.
+    meaning: Meaning,
     /// `/BaseFont` (or Type 3 descriptor's `/FontName`), and whether it is a subset (`ABCDEF+Name`: other glyphs are missing).
     pub base_font: String,
     pub subset: bool,
@@ -562,6 +565,53 @@ impl PartialEq for NamedMap {
     }
 }
 
+/// What the codes of a composite font mean where its `ToUnicode` map does not say
+/// (ISO 32000-2 9.10.2).
+#[derive(Clone, Debug, Default, PartialEq)]
+enum Meaning {
+    /// Nobody can say: CIDs that are only the font's own glyph numbers, for one.
+    #[default]
+    Unknown,
+    /// The codes are the text itself.
+    Unicode(UnicodeCMap),
+    /// Each CID is a character of one of Adobe's collections.
+    Collection(CidFamily),
+}
+
+impl Meaning {
+    fn of(doc: &Document, font: &Dict, descendant: &Dict, named: Option<&NamedMap>) -> Self {
+        if let Some(Object::Name(name)) = font.get(b"Encoding").map(|e| doc.resolve(e)).as_deref()
+            && let Some(cmap) = UnicodeCMap::of_codes(name)
+        {
+            return Meaning::Unicode(cmap);
+        }
+        let has_characters = |family: &CidFamily| family.ucs2_cmap().is_some();
+        let info = dict(doc, descendant.get(b"CIDSystemInfo"));
+        let part = |key: &[u8]| doc.resolve(info.as_ref()?.get(key)?).as_string().map(|s| s.bytes.to_vec());
+        let own = part(b"Registry").zip(part(b"Ordering")).map(|(registry, ordering)| CidFamily::from_registry_ordering(&registry, &ordering));
+        let of_map = || Some(named?.map.as_ref()?.metadata().character_collection.as_ref()?.family.clone());
+        own.filter(has_characters).or_else(|| of_map().filter(has_characters)).map_or(Meaning::Unknown, Meaning::Collection)
+    }
+
+    /// How the codes are text, when they are the text itself.
+    fn unicode(&self) -> Option<UnicodeCMap> {
+        if let Self::Unicode(cmap) = self { Some(*cmap) } else { None }
+    }
+}
+
+/// The characters of the collection `family`, by CID: read once, when a font first asks.
+fn characters(family: &CidFamily) -> Option<&'static CMap> {
+    static MAPS: [OnceLock<Option<CMap>>; 4] = [const { OnceLock::new() }; 4];
+    let at = match family {
+        CidFamily::AdobeGB1 => 0,
+        CidFamily::AdobeCNS1 => 1,
+        CidFamily::AdobeJapan1 => 2,
+        CidFamily::AdobeKorea1 => 3,
+        CidFamily::AdobeIdentity | CidFamily::Custom { .. } => return None,
+    };
+    MAPS.get(at)?.get_or_init(|| CMap::parse(load_embedded(family.ucs2_cmap()?)?, load_embedded)).as_ref()
+}
+
 impl NamedMap {
     fn new(name: &[u8]) -> Self {
         let map = load_embedded(CMapName::from_bytes(name)).and_then(|data| CMap::parse(data, load_embedded));
@@ -613,6 +663,7 @@ impl Metrics {
             ascent: 0.9,
             descent: -0.25,
             composite: false,
+            meaning: Meaning::Unknown,
             unicode: Unicode { encoding: (32..127u8).map(|c| (u32::from(c), char::from(c).to_string())).collect(), ..Unicode::default() },
             base_font: "Helvetica".into(),
             subset: false,
@@ -684,6 +735,7 @@ impl Metrics {
                 .and_then(|a| a.as_array().and_then(|a| a.first().cloned()))
                 .and_then(|d| doc.resolve(&d).as_dict().cloned())
                 .unwrap_or_default();
+            m.meaning = Meaning::of(doc, font, &desc, m.named.as_ref());
             if let Some(dw) = desc.get(b"DW").and_then(|d| doc.resolve(d).as_f64()) {
                 m.default = dw;
             }
@@ -764,7 +816,10 @@ impl Metrics {
         let mut out = Vec::with_capacity(s.len());
         let mut i = 0;
         while i < s.len() {
-            let named = || self.named.as_ref().and_then(|map| map.len(&s[i..]));
+            let named = || {
+                let of_text = || Some(self.meaning.unicode()?.len_at(&s[i..]));
+                self.named.as_ref().and_then(|map| map.len(&s[i..])).or_else(of_text)
+            };
             let len = match &self.codes {
                 Codes::One => 1,
                 Codes::Two => named().unwrap_or(2),
@@ -848,7 +903,23 @@ impl Metrics {
     /// The Unicode text of one code, if known.
     #[inline]
     pub fn text_of(&self, code: u32) -> Option<Cow<'_, str>> {
-        self.unicode.text(code)
+        self.unicode.text(code).or_else(|| self.meant_by(code))
+    }
+
+    /// The text of a code the font's `ToUnicode` map does not name, from its CMap or its CID.
+    fn meant_by(&self, code: u32) -> Option<Cow<'_, str>> {
+        match &self.meaning {
+            Meaning::Unknown => None,
+            Meaning::Unicode(cmap) => cmap.character(code).map(|c| c.to_string().into()),
+            Meaning::Collection(family) => {
+                // CID 0 is the glyph for what the font does not have.
+                let cid = self.known_cid(code).filter(|cid| *cid != 0)?;
+                Some(match characters(family)?.lookup_bf_string(cid)? {
+                    BfString::Char(c) => c.to_string().into(),
+                    BfString::String(s) => s.into(),
+                })
+            }
+        }
     }
 
     /// The text of `code` where the font's `ToUnicode` map names it, and not only its encoding.
@@ -907,7 +978,8 @@ impl Metrics {
         for ch in text.chars() {
             let code = *reverse.get(&ch)?;
             let bytes = code.to_be_bytes();
-            let len = self.named.as_ref().and_then(|map| map.find(code)).map_or(self.code_len, |(_, len)| len);
+            let named = self.named.as_ref().and_then(|map| map.find(code)).map(|(_, len)| len);
+            let len = named.or_else(|| Some(self.meaning.unicode()?.len_of(code))).unwrap_or(self.code_len);
             out.extend_from_slice(&bytes[4 - len.clamp(1, 4)..]);
         }
         Some(out)
@@ -1210,7 +1282,7 @@ fn unicode_map(doc: &Document, font: &Dict, composite: bool) -> Unicode {
 
 #[cfg(test)]
 mod tests {
-    use kition_pdf_cos::{Dict, Document, Object, Stream};
+    use kition_pdf_cos::{Dict, Document, Object, PdfString, Stream};
 
     use super::*;
     use crate::{ProgramGlyph, Segment, type1c};
@@ -1614,6 +1686,85 @@ mod tests {
         let mut descriptor = Dict::new();
         descriptor.set(b"FontFile2".to_vec(), Object::Null);
         assert!(!known("ABCDEF+Arial", vec![("FontDescriptor", Object::Dict(descriptor))]), "the font in the file has widths of its own");
+    }
+
+    /// A composite font without a `ToUnicode` map, or with only `to_unicode` in it: `encoding` is its
+    /// CMap's name and `collection` the registry and ordering its CIDs are said to be of.
+    fn unmapped(encoding: &str, collection: Option<(&str, &str)>, to_unicode: Option<&[u8]>) -> Metrics {
+        let mut doc = Document::new_empty();
+        let mut desc = Dict::new();
+        if let Some((registry, ordering)) = collection {
+            let mut info = Dict::new();
+            info.set(b"Registry".to_vec(), Object::String(PdfString::literal(registry)));
+            info.set(b"Ordering".to_vec(), Object::String(PdfString::literal(ordering)));
+            desc.set(b"CIDSystemInfo".to_vec(), Object::Dict(info));
+        }
+        let mut entries = vec![
+            ("Subtype", Object::name("Type0")),
+            ("BaseFont", Object::name("Any-Light")),
+            ("Encoding", Object::name(encoding)),
+            ("DescendantFonts", Object::Array(vec![Object::Dict(desc)])),
+        ];
+        if let Some(map) = to_unicode {
+            let map = doc.add(Object::Stream(Stream::from_raw(Dict::new(), map.to_vec())));
+            entries.push(("ToUnicode", Object::Ref(map)));
+        }
+        let f = font(&mut doc, entries);
+        Metrics::from_dict(&doc, &f)
+    }
+
+    /// A font that names a predefined CMap needs no `ToUnicode` map: its codes are Unicode, or CIDs
+    /// of a collection whose characters are known. Their text was unknown, and left out.
+    #[test]
+    fn codes_of_a_predefined_map_are_read_without_a_to_unicode_map() {
+        for direction in ["H", "V"] {
+            let read = |map: &str, codes: &[u8]| unmapped(&format!("{map}-{direction}"), None, None).decode(codes);
+            assert_eq!(read("UniGB-UCS2", b"\x00A\x5F\x20"), "A\u{5F20}");
+            assert_eq!(read("UniJIS-UTF16", b"\x5F\x20\xD8\x42\xDF\x9F\x00b"), "\u{5F20}\u{20B9F}b", "a character in four bytes");
+            assert_eq!(read("UniKS-UTF8", "A\u{AC00}\u{20B9F}b".as_bytes()), "A\u{AC00}\u{20B9F}b", "one byte, three and four");
+            assert_eq!(read("UniCNS-UTF32", b"\0\0\0A\0\x02\x0B\x9F"), "A\u{20B9F}");
+            assert_eq!(read("GBK-EUC", b"A\xD5\xC5b"), "A\u{5F20}b", "one byte and two");
+            assert_eq!(read("90ms-RKSJ", b"A\x92\xA3"), "A\u{5F35}");
+            assert_eq!(read("ETen-B5", b"A\xB1i"), "A\u{5F35}");
+            assert_eq!(read("KSCms-UHC", b"A\xB0\xA1"), "A\u{AC00}");
+        }
+        let codes = |cmap: UnicodeCMap| cmap.encode("A\u{5F20}\u{20B9F}");
+        assert_eq!([UnicodeCMap::Utf8.character(0x00E5_BCA0), UnicodeCMap::Utf8.character(0x41)], [Some('\u{5F20}'), Some('A')]);
+        assert_eq!(UnicodeCMap::Utf32.character(0x2_0B9F), Some('\u{20B9F}'));
+        assert_eq!([UnicodeCMap::Ucs2.character(0), UnicodeCMap::Utf16.character(0xD842), UnicodeCMap::Utf8.character(0xFF)], [None; 3]);
+        assert_eq!(unmapped("UniJIS-UTF16-H", None, None).decode(&codes(UnicodeCMap::Utf16)), "A\u{5F20}\u{20B9F}");
+        assert_eq!(unmapped("UniJIS-UTF16-H", None, None).decode(b"\xD8\x42\0A"), "A", "half a pair takes no more than its own bytes");
+    }
+
+    /// The CIDs of `Identity-H` are characters only when the font says of which collection.
+    #[test]
+    fn cids_are_read_only_as_characters_of_a_known_collection() {
+        // CID 4454 of Adobe-GB1 is U+5F20; CID 0 is no character.
+        let codes = b"\x11\x66\x00\x00";
+        assert_eq!(unmapped("Identity-H", Some(("Adobe", "GB1")), None).decode(codes), "\u{5F20}");
+        assert_eq!(unmapped("Identity-V", Some(("Adobe", "GB1")), None).decode(codes), "\u{5F20}");
+        for collection in [None, Some(("Adobe", "Identity")), Some(("Other", "GB1")), Some(("Adobe", "Other"))] {
+            assert_eq!(unmapped("Identity-H", collection, None).decode(codes), "", "{collection:?}");
+        }
+        // The map names the collection when the font's own entry is of no use.
+        assert_eq!(unmapped("GBK-EUC-H", Some(("Adobe", "Identity")), None).decode(b"\xD5\xC5"), "\u{5F20}");
+        assert_eq!(unmapped("Unheard-H", None, None).decode(b"\xD5\xC5"), "");
+        assert_eq!(unmapped("GBK-EUC-H", None, None).decode(b"\xFE\xFE"), "", "a code the map does not have");
+    }
+
+    /// What `ToUnicode` says goes first, and stays the only thing a check of that map sees; a font is
+    /// written in only where that map gives the characters' codes.
+    #[test]
+    fn a_to_unicode_map_goes_before_the_collection() {
+        let m = unmapped("GBK-EUC-H", None, Some(b"1 beginbfchar <D5C5> <0058> endbfchar"));
+        assert_eq!(m.decode(b"A\xD5\xC5\xD5\xC5"), "AXX");
+        assert_eq!([m.mapped_text_of(0xD5C5).as_deref(), m.mapped_text_of(0x41).as_deref()], [Some("X"), None]);
+        assert_eq!([m.encode("X"), m.encode("A")], [Some(vec![0xD5, 0xC5]), None]);
+        // In codes as long as the named map has them.
+        let m = unmapped("UniKS-UTF8-H", None, Some(b"2 beginbfchar <41> <0041> <EAB080> <AC00> endbfchar"));
+        assert_eq!(m.encode("A\u{AC00}"), Some(b"A\xEA\xB0\x80".to_vec()));
+        let m = unmapped("UniCNS-UTF32-H", None, Some(b"1 beginbfchar <00000041> <0041> endbfchar"));
+        assert_eq!(m.encode("A"), Some(b"\0\0\0A".to_vec()));
     }
 
     /// Text written into such a font takes the bytes its map gives each code.

@@ -1,5 +1,6 @@
 //! Accessibility tools: the full check, the accessibility report, and the automatic fixes.
 
+use kition_pdf_engine::DocId;
 use kition_pdf_engine::a11y::{Category, Options, Report, Rule, Status};
 use serde_json::{Value, json};
 
@@ -336,24 +337,52 @@ impl Automation {
         Ok(json!({ "action": action.name, "files": out }))
     }
 
-    fn compare_ids(&self, a: &Args) -> Result<(kition_pdf_engine::DocId, kition_pdf_engine::DocId)> {
+    fn compare_ids(&self, a: &Args) -> Result<(DocId, DocId)> {
         let new = self.doc(a)?.id;
         let other = a.int("other")?;
         let old = u64::try_from(other)
             .ok()
-            .and_then(|o| self.session.get(kition_pdf_engine::DocId(o)))
+            .and_then(|o| self.session.get(DocId(o)))
             .map(|d| d.id)
             .ok_or_else(|| ToolError::InvalidArgs(format!("no open document {other}")))?;
+        if old == new {
+            return Err(ToolError::InvalidArgs("`other` is the document itself: name an older version of it".into()));
+        }
         Ok((old, new))
     }
 
-    pub(crate) fn doc_compare(&self, a: &Args) -> Result<Value> {
+    /// Runs `compare` on the older version of the document and the document: `other`, one that is
+    /// open, or the file `path`, which is open for the comparison alone.
+    fn with_older<T>(&mut self, a: &Args, compare: impl FnOnce(&mut Self, DocId, DocId) -> Result<T>) -> Result<T> {
+        let Some(path) = a.opt_str("path")? else {
+            if a.get("other").is_none() {
+                return Err(ToolError::InvalidArgs("name the older version: `other`, an open document, or `path`, its PDF file".into()));
+            }
+            let (old, new) = self.compare_ids(a)?;
+            return compare(self, old, new);
+        };
+        if a.get("other").is_some() {
+            return Err(ToolError::InvalidArgs("name the older version once: `other` or `path`".into()));
+        }
+        let new = self.doc(a)?.id;
+        let file = self.resolve(path, false)?;
+        let bytes = std::sync::Arc::new(crate::read_file(&file)?);
+        let old = self.session.open(path, None, bytes, None).map_err(|e| failed(format!("{path}: {e}")))?;
+        let answer = compare(self, old, new);
+        self.session.close(old);
+        answer
+    }
+
+    pub(crate) fn doc_compare(&mut self, a: &Args) -> Result<Value> {
+        self.with_older(a, |auto, old, new| auto.compared(a, old, new))
+    }
+
+    fn compared(&self, a: &Args, old: DocId, new: DocId) -> Result<Value> {
         use kition_pdf_engine::compare::Kind;
-        let (old, new) = self.compare_ids(a)?;
         let c = self.session.compare(old, new).map_err(failed)?;
         let limit = a.opt_int("limit")?.unwrap_or(500).max(1) as usize;
         // User-space rectangles as displayed-page areas, rounded to 1/100 pt.
-        let area = |id: kition_pdf_engine::DocId, page: usize, r: &[f64; 4]| match self.session.get(id).and_then(|d| d.info.pages.get(page)) {
+        let area = |id: DocId, page: usize, r: &[f64; 4]| match self.session.get(id).and_then(|d| d.info.pages.get(page)) {
             Some(info) => crate::xywh_f32(crate::comments::rect_to_view(info, r.map(|v| v as f32))),
             None => crate::xywh_rounded(*r),
         };
@@ -395,8 +424,7 @@ impl Automation {
     }
 
     pub(crate) fn doc_compare_mark(&mut self, a: &Args) -> Result<Value> {
-        let (old, new) = self.compare_ids(a)?;
-        let n = self.session.mark_differences(old, new).map_err(failed)?;
+        let n = self.with_older(a, |auto, old, new| auto.session.mark_differences(old, new).map_err(failed))?;
         Ok(json!({ "comments": n }))
     }
 

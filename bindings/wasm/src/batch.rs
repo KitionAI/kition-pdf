@@ -6,9 +6,10 @@
 //! into numbers when its turn comes ([`Steps::params`]), and always mean what they meant when the
 //! batch began. A step whose thing can no longer be told apart is refused, and the batch with it.
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 
 use kition_pdf_automation::{Automation, Content};
+use kition_pdf_cos::ObjRef;
 use kition_pdf_engine::projection::{self, BookmarkView, LinkView, PageView, Projection};
 use serde_json::{Value, json};
 
@@ -82,6 +83,8 @@ pub(crate) struct Steps {
     items: HashMap<(String, String), Tracked>,
     /// The step that ran last: its command and the parameters its tool took.
     ran: Option<(String, Value)>,
+    /// The bookmarks the steps before added, renamed or moved: their objects, by the step.
+    placed: BTreeMap<usize, Vec<ObjRef>>,
     /// A step before wrote the whole file anew: ids taken from object numbers mean nothing now.
     rewritten: bool,
 }
@@ -111,7 +114,7 @@ impl Steps {
                 }
             }
         }
-        Self { asked, now: start.clone(), start, items, ran: None, rewritten: false }
+        Self { asked, now: start.clone(), start, items, ran: None, placed: BTreeMap::new(), rewritten: false }
     }
 
     /// The parameters the tool takes for the step at `index`, now that the steps before have run.
@@ -136,6 +139,42 @@ impl Steps {
         Ok(params)
     }
 
+    /// The ids of the bookmarks the steps added, renamed or moved, by the step, in `after`, the
+    /// document since the last one, under the name the step answers them by: a step's own ids are
+    /// others' when a later step brought in a bookmark of their title.
+    pub(crate) fn placed(mut self, after: &Projection) -> Vec<(usize, &'static str, Value)> {
+        if let Some((command, params)) = self.ran.take() {
+            self.place_bookmarks(self.asked.len().saturating_sub(1), &command, &params, after);
+        }
+        let ids: HashMap<ObjRef, String> = after.all_bookmarks().into_iter().map(|item| (item.obj, projection::bookmark_tool_id(&item.id))).collect();
+        let several = |step: usize| self.asked.get(step).is_some_and(|(command, _)| command == agent::BOOKMARKS_OF_STRUCTURE);
+        self.placed
+            .iter()
+            .filter_map(|(step, objs)| {
+                let mut named = objs.iter().filter_map(|obj| ids.get(obj));
+                Some(if several(*step) { (*step, "ids", json!(named.collect::<Vec<_>>())) } else { (*step, "id", json!(named.next()?)) })
+            })
+            .collect()
+    }
+
+    /// Notes the bookmarks the step at `step` added, renamed or moved, `after` it.
+    fn place_bookmarks(&mut self, step: usize, command: &str, params: &Value, after: &Projection) {
+        if crate::REWRITES_IN_FULL.contains(&command) || command == "pdfa.convert" {
+            // The file's objects may have new numbers. Its bookmarks stand where they stood.
+            let places =
+                |of: &Projection| -> Vec<(ObjRef, Vec<usize>)> { of.all_bookmarks().into_iter().map(|item| (item.obj, item.path.clone())).collect() };
+            let before: HashMap<ObjRef, Vec<usize>> = places(&self.now).into_iter().collect();
+            let now: HashMap<Vec<usize>, ObjRef> = places(after).into_iter().map(|(obj, path)| (path, obj)).collect();
+            for objs in self.placed.values_mut() {
+                *objs = objs.iter().filter_map(|obj| now.get(before.get(obj)?).copied()).collect();
+            }
+        }
+        let placed: Vec<ObjRef> = agent::bookmarks_placed(command, params, after).into_iter().map(|bookmark| bookmark.obj).collect();
+        if !placed.is_empty() {
+            self.placed.insert(step, placed);
+        }
+    }
+
     /// Follows the objects, and the items the step at `index` and later ones name, through the step
     /// that has just run.
     fn follow(&mut self, auto: &mut Automation, doc: u64, index: usize) {
@@ -145,7 +184,9 @@ impl Steps {
         }
         let draws = DRAW.contains(&command.as_str());
         if !draws {
-            self.now = auto.session().docs().iter().find(|d| d.id.0 == doc).and_then(|d| d.projection()).unwrap_or_default();
+            let now = auto.session().docs().iter().find(|d| d.id.0 == doc).and_then(|d| d.projection()).unwrap_or_default();
+            self.place_bookmarks(index - 1, &command, &params, &now);
+            self.now = now;
         }
         for ((kind, page), tracked) in self.items.iter_mut().filter(|(_, tracked)| tracked.last >= index) {
             let Some(at) = self.now.pages.iter().position(|view| view.id == *page) else { continue };

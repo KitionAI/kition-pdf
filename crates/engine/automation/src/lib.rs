@@ -88,6 +88,12 @@ static HOST_FILES_ONLY: std::sync::atomic::AtomicBool = std::sync::atomic::Atomi
 /// every file (KHP A45, section 10.6).
 const HOST_REFUSED: &[&str] = &["printers", "printer_options", "doc_print", "sign_keychain_ids", "sign_windows_ids"];
 
+/// Where among its siblings (from 0) `position`, a bookmark's place from 1, puts it: a place before
+/// the first is the first, and none, or one past the last, the end.
+pub fn child_index(position: Option<i64>) -> usize {
+    position.map_or(usize::MAX, |position| usize::try_from(position.max(1) - 1).unwrap_or(usize::MAX))
+}
+
 /// From now on, in this process, a host owns every file (KHP A29, section 10.6): no tool reads,
 /// writes or lists a file by path (every path is refused before it is touched, the same way
 /// whether the file is there or not), none starts a program or asks a keychain or certificate
@@ -384,7 +390,7 @@ impl Automation {
             "bookmark.add" => {
                 let page = self.page(&a)?;
                 let parent = a.opt_path("parent")?.unwrap_or_default();
-                let index = a.opt_int("position")?.map_or(usize::MAX, |p| (p.max(1) - 1) as usize);
+                let index = child_index(a.opt_int("position")?);
                 let title = a.str("title")?.to_string();
                 self.apply(&a, Edit::AddBookmark { parent, index, title, page })?
             }
@@ -399,7 +405,7 @@ impl Automation {
             "bookmark.move" => {
                 let from = a.path("path")?;
                 let to_parent = a.opt_path("parent")?.unwrap_or_default();
-                let index = a.opt_int("position")?.map_or(usize::MAX, |p| (p.max(1) - 1) as usize);
+                let index = child_index(a.opt_int("position")?);
                 self.apply(&a, Edit::MoveBookmark { from, to_parent, index })?
             }
             "bookmark.setPage" => {

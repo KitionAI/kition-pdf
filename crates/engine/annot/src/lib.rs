@@ -1272,6 +1272,14 @@ pub fn add_annotation(doc: &mut Document, new: &NewAnnotation, meta: &Meta) -> R
         }
         _ => {}
     }
+    // What is written on a turned page reads upright as displayed: a text box's or a callout's
+    // text, a stamp's and a mark's drawing. The rectangle is in user space, which the page turns.
+    if matches!(new.shape, Shape::TextBox { .. } | Shape::Typewriter { .. } | Shape::Callout { .. } | Shape::Stamp { .. } | Shape::Mark { .. }) {
+        let turn = kition_pdf_model::pages(doc).get(new.page).map_or(0, |p| p.rotation(doc));
+        if turn != 0 {
+            d.set(b"Rotate".to_vec(), Object::Int(turn));
+        }
+    }
     if fill_sign_shape(&new.shape) {
         // Survives a later subject edit, so flatten-on-save still finds the mark.
         d.set(b"PCFillSign".to_vec(), Object::Bool(true));
@@ -1297,9 +1305,9 @@ pub fn add_annotation(doc: &mut Document, new: &NewAnnotation, meta: &Meta) -> R
     Ok(index)
 }
 
-/// Counterrotate a newly placed image stamp's appearance into displayed-page axes.
+/// Counterrotate a newly placed custom stamp's appearance into displayed-page axes.
 /// The normal appearance's transformed bounding box is fitted to `/Rect` by PDF viewers.
-pub fn orient_image_stamp(doc: &mut Document, page: usize, index: usize, rotation: i64) -> Result<(), AnnotError> {
+pub fn orient_custom_stamp(doc: &mut Document, page: usize, index: usize, rotation: i64) -> Result<(), AnnotError> {
     let matrix = match rotation {
         90 => [0.0, 1.0, -1.0, 0.0, 0.0, 0.0],
         180 => [-1.0, 0.0, 0.0, -1.0, 0.0, 0.0],
@@ -1308,8 +1316,8 @@ pub fn orient_image_stamp(doc: &mut Document, page: usize, index: usize, rotatio
     };
     let (_, r) = annot_ref(doc, page, index)?;
     let d = annot_dict(doc, r);
-    if d.name(b"Subtype") != Some(b"Stamp") || !matches!(d.get(b"PCPictureImage"), Some(Object::Bool(true))) {
-        return Err(AnnotError::Invalid("only an image stamp can be oriented".into()));
+    if d.name(b"Subtype") != Some(b"Stamp") || !d.contains(b"PCPicture") {
+        return Err(AnnotError::Invalid("only a custom stamp can be oriented".into()));
     }
     let normal = d
         .get(b"AP")
@@ -1330,8 +1338,8 @@ pub fn set_appearance(doc: &mut Document, r: ObjRef) -> Result<(), AnnotError> {
     let d = annot_dict(doc, r);
     let subtype = String::from_utf8_lossy(d.name(b"Subtype").unwrap_or_default()).into_owned();
     let Some(mut stream) = appearance::build_in(doc, &d) else { return Err(AnnotError::Unsupported(subtype)) };
-    // Image stamp restyling must retain the placement's page-axis correction.
-    if matches!(d.get(b"PCPictureImage"), Some(Object::Bool(true))) {
+    // Custom stamp restyling must retain the placement's page-axis correction.
+    if d.contains(b"PCPicture") {
         let matrix = d.get(b"AP").and_then(|ap| {
             let ap = doc.resolve(ap);
             let normal = doc.resolve(ap.as_dict()?.get(b"N")?);
@@ -1538,8 +1546,9 @@ pub fn set_contents(doc: &mut Document, page: usize, index: usize, text: &str, m
 }
 
 /// The rectangle a FreeText annotation's text box needs for `text`: the current wrap width and
-/// top edge stay and the height fits the wrapped lines, as at creation. `None` keeps the old
-/// rectangle (the box can't be measured, so only the appearance is redrawn).
+/// top edge stay and the height fits the wrapped lines, as at creation; for a box added to a
+/// turned page, the width and the top edge it is displayed with. `None` keeps the old rectangle
+/// (the box can't be measured, so only the appearance is redrawn).
 fn fitted_box(doc: &Document, r: ObjRef, text: &str) -> Option<[f64; 4]> {
     let d = annot_dict(doc, r);
     let nums = |key: &[u8]| -> Option<Vec<f64>> { d.get(key)?.as_array()?.iter().map(|o| o.as_f64()).collect() };
@@ -1554,8 +1563,8 @@ fn fitted_box(doc: &Document, r: ObjRef, text: &str) -> Option<[f64; 4]> {
     } else {
         rect
     };
-    let (x0, top) = (tb[0].min(tb[2]), tb[1].max(tb[3]));
-    let w = tb[2] - tb[0];
+    let turn = appearance::turn(&d);
+    let w = if matches!(turn, 90 | 270) { tb[3] - tb[1] } else { tb[2] - tb[0] };
     let w = if w.is_finite() && w >= 1.0 {
         w
     } else {
@@ -1564,7 +1573,15 @@ fn fitted_box(doc: &Document, r: ObjRef, text: &str) -> Option<[f64; 4]> {
         (longest + 2.0 * pad + 4.0).clamp(40.0, 300.0)
     };
     let lines = kition_pdf_fonts::wrap_with(text, size, (w - 2.0 * pad).max(1.0), appearance::text_box_width).len().max(1) as f64;
-    Some([x0, top - lines * size * 1.2 - 2.0 * pad - 2.0, x0 + w, top])
+    let h = lines * size * 1.2 + 2.0 * pad + 2.0;
+    // From the corner that is displayed as the box's top left.
+    let [x0, y0, x1, y1] = normalize(tb);
+    Some(match turn {
+        90 => [x0, y0, x0 + h, y0 + w],
+        180 => [x1 - w, y0, x1, y0 + h],
+        270 => [x1 - h, y1 - w, x1, y1],
+        _ => [x0, y1 - h, x0 + w, y1],
+    })
 }
 
 /// How far a text box's text runs past the bottom of the box, in points: the lines its appearance
@@ -1585,6 +1602,9 @@ pub fn text_box_overflow(d: &Dict) -> Option<f64> {
     if let Some(rd) = nums(b"RD").filter(|v| v.len() == 4 && v.iter().all(|x| *x >= 0.0)) {
         w -= rd[0] + rd[2];
         h -= rd[1] + rd[3];
+    }
+    if matches!(appearance::turn(d), 90 | 270) {
+        (w, h) = (h, w);
     }
     let (_, size) = appearance::parse_da(d);
     let pad = 2.0 + if d.contains(b"BS") || d.contains(b"Border") { appearance::border_width(d) } else { 0.0 };

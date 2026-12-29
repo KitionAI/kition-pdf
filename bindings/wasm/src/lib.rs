@@ -45,6 +45,7 @@ use kition_pdf_render::{PageRenderer, RenderConfig, RenderRequest, RenderedPage,
 use serde_json::{Map, Value, json};
 
 pub use agent::{EDITOR_ONLY, serve_agents_only};
+pub use files::SANDBOXED;
 pub use kition_pdf_fonts::fonts_from_package;
 use page_cache::{PageCache, PageImage};
 use tile_cache::TileCache;
@@ -219,9 +220,10 @@ const FILE_ARGS: &[(&str, &str)] = &[("content.set", "image")];
 const NOT_FILES: &[(&str, &str)] =
     &[("bookmark.rename", "path"), ("bookmark.delete", "path"), ("bookmark.move", "path"), ("bookmark.setPage", "path")];
 
-/// Whether `key` of `tool`'s arguments names a file ([`FILE_PARAMS`] but [`NOT_FILES`], [`FILE_ARGS`]).
+/// Whether `key` of `tool`'s arguments names a file ([`FILE_PARAMS`] but [`NOT_FILES`], [`FILE_ARGS`])
+/// that the host does not lend ([`files::FILES`]).
 fn names_a_file(tool: &str, key: &str) -> bool {
-    (FILE_PARAMS.contains(&key) && !NOT_FILES.contains(&(tool, key))) || FILE_ARGS.contains(&(tool, key))
+    ((FILE_PARAMS.contains(&key) && !NOT_FILES.contains(&(tool, key))) || FILE_ARGS.contains(&(tool, key))) && !files::lends(tool, key)
 }
 
 /// A tool's parameter schema as the kit offers it: [`parameter_schema`] without the tool's
@@ -256,11 +258,15 @@ fn parameter_schema(tool: &str, input: &Value) -> Value {
     let mut out = Map::new();
     if let Some(properties) = input.get("properties").and_then(Value::as_object) {
         for (key, node) in properties {
-            if key == "doc" || (FILE_PARAMS.contains(&key.as_str()) && !NOT_FILES.contains(&(tool, key.as_str()))) {
+            if key == "doc"
+                || (FILE_PARAMS.contains(&key.as_str()) && !NOT_FILES.contains(&(tool, key.as_str())) && !files::lends(tool, key))
+                || files::OTHER_DOCUMENT.contains(&(tool, key.as_str()))
+            {
                 continue;
             }
             let mut converted = value_node(node);
-            if required.contains(&key.as_str())
+            // The file stands for the other open document the tool may take instead.
+            if (required.contains(&key.as_str()) || files::lends(tool, key))
                 && let Some(object) = converted.as_object_mut()
             {
                 object.insert("required".into(), Value::Bool(true));
@@ -1341,6 +1347,9 @@ impl PdfDocument {
         if let Some(key) = args.keys().find(|key| names_a_file(tool.name, key.as_str())) {
             return Err(format!("{command}: `{key}` names a file, which this document cannot use"));
         }
+        if let Some(key) = args.keys().find(|key| files::OTHER_DOCUMENT.contains(&(tool.name, key.as_str()))) {
+            return Err(format!("{command}: no other document is open here: name the older version's file in `path`, not `{key}`"));
+        }
         // A batch's steps are this document's commands, as if each were run on its own.
         if tool.name == "edit.batch" {
             for step in args.get("steps").and_then(Value::as_array).into_iter().flatten() {
@@ -1349,8 +1358,10 @@ impl PdfDocument {
                     return Err(format!("{command}: unknown command `{id}` in a step"));
                 };
                 let params = step.get("params").and_then(Value::as_object);
-                if let Some(key) = params.and_then(|params| params.keys().find(|key| names_a_file(inner.name, key.as_str()))) {
-                    return Err(format!("{command}: `{key}` of {id} names a file, which this document cannot use"));
+                if let Some(key) =
+                    params.and_then(|params| params.keys().find(|key| names_a_file(inner.name, key.as_str()) || files::lends(inner.name, key)))
+                {
+                    return Err(format!("{command}: `{key}` of {id} names a file, which a batch cannot use: run {id} on its own"));
                 }
             }
         }
@@ -1367,9 +1378,11 @@ impl PdfDocument {
             let label = self.doc().and_then(|doc| if tool.name == "edit_undo" { doc.can_undo() } else { doc.can_redo() }).map(str::to_owned);
             (label, self.stamps())
         });
+        let lent = files::lend(tool.name, &mut args)?;
         let (args, doc) = (Value::Object(args), self.id.0);
         let contents = match steps {
             Some(steps) => self.auto.call_batch(&args, &mut |auto, index, _| steps.params(auto, doc, index)),
+            None if !lent.is_empty() => self.auto.call_with_files(tool.name, &args, lent).map(|(contents, _)| contents),
             None => self.auto.call(tool.name, &args),
         };
         let contents = contents.map_err(|error| error.to_string())?;
@@ -1428,6 +1441,11 @@ impl PdfDocument {
         }
         let after = self.objects();
         let mut out = agent::answer(command, answer, &tool_params, before.as_ref(), &after, mutates);
+        for (step, name, ids) in steps.into_iter().flat_map(|steps| steps.placed(&after)) {
+            if let Some(answer) = out.pointer_mut(&format!("/steps/{step}")).and_then(Value::as_object_mut) {
+                answer.insert(name.into(), ids);
+            }
+        }
         // A write that answers nothing of its own answers what it changed, by the ids the agent
         // named (the document, `pdf`, for a write over all of it).
         if mutates

@@ -1,0 +1,20 @@
+format: 1
+id: regressions/issue-compare-with-a-workspace-file
+feature: pdf.compare
+intent: >-
+  file.compare and file.compareMark take the older version as a PDF file of the workspace, which the
+  host reads. They took the number of another open document, which an agent has none of: the file was
+  compared with itself and answered as identical. A path outside the workspace is refused, the same
+  whether a file is there or not.
+layer: gate
+dimension: function
+source: { kind: synthetic, from: bindings/headless/tests/compare_files.rs, license: owned }
+input: []
+steps:
+  - cargo-test: { package: kition-pdf-automation, test: automation, filter: comparing }
+  - cargo-test: { package: kition-pdf, test: compare_files }
+  - cargo-test: { package: kition-pdf, test: workspace_only }
+expected:
+  - { actual: out:cargo-test, compare: exit, value: 0 }
+since: "2026-12-29"
+timeout_s: 300

@@ -8,7 +8,7 @@
 
 use kition_headless::{FileIdentity, Headless, KitInfo};
 
-const SANDBOXED: &[&str] = &[];
+const SANDBOXED: &[&str] = kition_pdf_kit::SANDBOXED;
 /// `inspect()` keys about the editing session rather than the file.
 const VOLATILE: &[&str] = kition_pdf_kit::EDITOR_STATE;
 

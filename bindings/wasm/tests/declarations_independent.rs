@@ -448,7 +448,7 @@ fn readings(doc: &mut PdfDocument) -> Vec<Row> {
         row("file.unprotect", json!({}), &[], &[], &["all"]),
         row("file.removeHidden", json!({}), &[], &[], &["all"]),
         row("pdfa.convert", json!({}), &[], &[], &["all"]),
-        row("file.compareMark", json!({ "other": 2 }), &[], &[], &["all"]),
+        row("file.compareMark", json!({ "path": "older.pdf" }), &[], &[], &["all"]),
         row("file.flatten", json!({}), &[], &[], &["flatten"]),
         row("edit.undo", json!({}), &[], &[], &["all"]),
         // edit.batch: its steps, whatever they are, as one write over the whole document.

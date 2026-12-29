@@ -62,7 +62,7 @@ fn form() -> Vec<u8> {
 }
 
 fn backend() -> Headless<PdfDocument> {
-    let info = KitInfo::from_manifest(MANIFEST, &[], kition_pdf_kit::EDITOR_STATE).unwrap();
+    let info = KitInfo::from_manifest(MANIFEST, kition_pdf_kit::SANDBOXED, kition_pdf_kit::EDITOR_STATE).unwrap();
     Headless::<PdfDocument>::with_kdm_state_port(info).with_file_identity(FileIdentity::NotEmbedded)
 }
 

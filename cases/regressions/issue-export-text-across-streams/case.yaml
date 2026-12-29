@@ -1,0 +1,16 @@
+format: 1
+id: regressions/issue-export-text-across-streams
+feature: pdf.export
+intent: >-
+  A string that ends one content stream and is shown by the operator the next one starts with is
+  in the exported document. It was left out.
+layer: gate
+dimension: function
+source: { kind: synthetic, from: crates/engine/edit/src/tests.rs, license: owned }
+input: []
+steps:
+  - cargo-test: { package: kition-pdf-edit, filter: text_shown_across_two_streams_is_read }
+expected:
+  - { actual: out:cargo-test, compare: exit, value: 0 }
+since: "2026-12-29"
+timeout_s: 180

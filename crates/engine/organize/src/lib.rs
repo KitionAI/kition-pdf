@@ -122,16 +122,16 @@ pub fn pages(doc: &Document) -> Result<Vec<PageRef>, OrganizeError> {
 pub fn page_rotation(doc: &Document, index: usize) -> Result<i64, OrganizeError> {
     let pages = walk(doc)?;
     let (_, attrs) = pages.get(index).ok_or(OrganizeError::NoSuchPage(index))?;
-    Ok(rotation(attrs))
+    Ok(rotation(doc, attrs))
 }
 
-fn rotation(attrs: &Dict) -> i64 {
-    attrs.int(b"Rotate").unwrap_or(0).rem_euclid(360)
+fn rotation(doc: &Document, attrs: &Dict) -> i64 {
+    attrs.get(b"Rotate").and_then(|turn| doc.resolve(turn).as_int()).unwrap_or(0).rem_euclid(360)
 }
 
 /// Each page and its effective clockwise rotation, in one walk of the page tree.
 pub fn pages_with_rotation(doc: &Document) -> Result<Vec<(ObjRef, i64)>, OrganizeError> {
-    Ok(walk(doc)?.into_iter().map(|(obj, attrs)| (obj, rotation(&attrs))).collect())
+    Ok(walk(doc)?.into_iter().map(|(obj, attrs)| (obj, rotation(doc, &attrs))).collect())
 }
 
 pub fn page_count(doc: &Document) -> Result<usize, OrganizeError> {
@@ -186,11 +186,13 @@ pub fn rotate_pages(doc: &mut Document, indices: &[usize], degrees: i64) -> Resu
     }
     let all = whole_tree(doc)?;
     check(indices, all.len())?;
-    let delta = (degrees / 90) * 90;
+    let delta = degrees % 360;
     for &i in indices {
-        let (page, inherited) = &all[i];
-        let current = doc.get(*page).as_dict().and_then(|d| d.int(b"Rotate")).or_else(|| inherited.int(b"Rotate")).unwrap_or(0);
-        let new = (current + delta).rem_euclid(360);
+        let (page, attrs) = &all[i];
+        // As it is now: a page named twice is turned twice.
+        let now = doc.get(*page);
+        let turned = now.as_dict().filter(|page| page.contains(b"Rotate")).unwrap_or(attrs);
+        let new = (rotation(doc, turned) + delta).rem_euclid(360);
         doc.update_dict(*page, |d| d.set(b"Rotate".to_vec(), Object::Int(new)))?;
     }
     Ok(())
