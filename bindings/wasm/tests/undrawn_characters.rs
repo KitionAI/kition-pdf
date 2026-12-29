@@ -135,3 +135,18 @@ fn a_buttons_caption_asks_for_its_font() {
     run(&mut doc, "file.flatten", json!({ "fields": "flatten" }));
     assert_eq!(page_text(&mut doc), "提交");
 }
+
+/// A batch of the object model answers each command's own answer, its warning with it.
+#[test]
+fn a_model_batch_answers_what_its_commands_drew_as_question_marks() {
+    let _one = in_a_page();
+    let mut doc = form();
+    let fill = |value: &str| json!({ "op": "command", "id": "form.fill", "params": { "values": { "nm": value } } });
+    let batch = json!({ "ops": [fill("Zhang"), fill("张三 Zhang")] });
+    let answer = kition_kit::session::model::Exchange::new().batch(&mut doc, &batch, false).unwrap();
+    assert!(answer["results"][0].get("warnings").is_none(), "{answer}");
+    let warnings = answer["results"][1]["warnings"].as_array().unwrap_or_else(|| panic!("no warning: {answer}"));
+    assert_eq!(warnings.len(), 1, "{answer}");
+    let warning = warnings[0].as_str().unwrap();
+    assert!(warning.contains('张') && warning.contains('三'), "{warning}");
+}
