@@ -14,7 +14,7 @@
 //! in the file in the order it is seen: an edit that would lose either is refused.
 //! Reflowing a paragraph to a new width is not done here (see `edit.text-reflow`).
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::ops::Range;
 use std::rc::Rc;
 
@@ -48,6 +48,8 @@ pub struct TextLine {
     /// streams parsed joined).
     stream: usize,
     ops: Vec<usize>,
+    /// Its runs, as they are drawn, when it is read to be shown elsewhere.
+    runs: Vec<Run>,
     /// Where the line starts: text matrix (text space), the state there, and its `BT`.
     origin: Origin,
 }
@@ -615,6 +617,7 @@ pub fn text_lines(doc: &Document, page: usize) -> Result<Vec<TextLine>, EditErro
                 decodable: s.decodable,
                 stream: si,
                 ops: vec![s.op],
+                runs: Vec::new(),
                 origin: Origin {
                     tm: s.tm.0,
                     tlm: s.tlm.0,
@@ -645,6 +648,7 @@ struct Reading {
 }
 
 /// A run of a line: where it starts and ends along the line, and its text.
+#[derive(Clone, Debug, PartialEq)]
 struct Run {
     start: f64,
     end: f64,
@@ -703,10 +707,113 @@ fn left_to_right(runs: &[Run], size: f64) -> Option<String> {
 fn end_line(lines: &mut [TextLine], reading: &mut Option<Reading>) {
     if let Some(reading) = reading.take()
         && let Some(line) = lines.last_mut()
-        && let Some(text) = left_to_right(&reading.runs, line.size)
     {
-        line.text = text;
+        if let Some(text) = left_to_right(&reading.runs, line.size) {
+            line.text = text;
+        }
+        line.runs = reading.runs;
     }
+}
+
+/// Parts each line where a piece of another one, in another font for one, stands in a gap of it: the
+/// piece was drawn when the line was, and read after all of it.
+fn part_around_pieces(lines: Vec<TextLine>) -> Vec<TextLine> {
+    /// Where the runs of an upright line that is read from left to right start and end.
+    fn across(line: &TextLine) -> Option<(f64, f64)> {
+        let upright = Matrix(line.origin.tm).then(&Matrix(line.origin.ctm)).0;
+        let read = |run: &Run| run.end > run.start && !right_to_left(&run.text);
+        (upright[1].abs() < 1e-6 && upright[0] > 0.0 && !line.runs.is_empty() && line.runs.iter().all(read)).then(|| {
+            let ends = line.runs.iter().map(|run| (run.start, run.end));
+            ends.fold((f64::MAX, f64::MIN), |(start, end), run| (start.min(run.0), end.max(run.1)))
+        })
+    }
+    // The pieces of each line, which spaces part, by the height it stands at (a point a row) and where
+    // they start.
+    let row = |baseline: f64| baseline.floor() as i64;
+    struct Piece {
+        line: usize,
+        start: f64,
+        end: f64,
+        baseline: f64,
+    }
+    let mut rows: BTreeMap<i64, Vec<Piece>> = BTreeMap::new();
+    for (number, line) in lines.iter().enumerate().filter(|(_, line)| across(line).is_some()) {
+        let baseline = line.origin.baseline;
+        let pieces = rows.entry(row(baseline)).or_default();
+        let mut runs: Vec<&Run> = line.runs.iter().filter(|run| !run.text.trim().is_empty()).collect();
+        runs.sort_by(|a, b| a.start.total_cmp(&b.start));
+        let first = pieces.len();
+        for run in runs {
+            let of_this_line = first < pieces.len();
+            match pieces.last_mut() {
+                Some(piece) if of_this_line && !reads_as_space(run.start - piece.end, line.size) => piece.end = piece.end.max(run.end),
+                _ => pieces.push(Piece { line: number, start: run.start, end: run.end, baseline }),
+            }
+        }
+    }
+    for pieces in rows.values_mut() {
+        pieces.sort_by(|a, b| a.start.total_cmp(&b.start));
+    }
+    // Whether a piece of another line than `line`, the one of the number `number`, stands between `from`
+    // and `to` on it, give or take a little.
+    let stands = |number: usize, line: &TextLine, from: f64, to: f64| {
+        let (size, baseline) = (line.size, line.origin.baseline);
+        let (reach, room) = (size.min(100.0) * 0.3, size * 0.1);
+        rows.range(row(baseline - reach)..=row(baseline + reach)).any(|(_, pieces)| {
+            let first = pieces.partition_point(|piece| piece.start < from - room);
+            let near = pieces.iter().skip(first).take_while(|piece| piece.start < to);
+            near.filter(|piece| piece.line != number).any(|piece| piece.end <= to + room && (piece.baseline - baseline).abs() < reach)
+        })
+    };
+    let mut out = Vec::with_capacity(lines.len());
+    for (number, mut line) in lines.into_iter().enumerate() {
+        if across(&line).is_none() {
+            out.push(line);
+            continue;
+        }
+        let mut order: Vec<usize> = (0..line.runs.len()).collect();
+        order.sort_by(|a, b| line.runs[*a].start.total_cmp(&line.runs[*b].start));
+        let (mut part, mut end) = (0, f64::INFINITY);
+        // The part of the line each run is of.
+        let mut part_of = vec![0; line.runs.len()];
+        for at in order {
+            let run = &line.runs[at];
+            if reads_as_space(run.start - end, line.size) && stands(number, &line, end, run.start) {
+                (part, end) = (part + 1, run.end);
+            }
+            end = if end.is_finite() { end.max(run.end) } else { run.end };
+            part_of[at] = part;
+        }
+        if part == 0 {
+            out.push(line);
+            continue;
+        }
+        // Each part has its runs as they are drawn.
+        let mut parts: Vec<Vec<Run>> = vec![Vec::new(); part + 1];
+        for (run, of) in std::mem::take(&mut line.runs).into_iter().zip(part_of) {
+            parts[of].push(run);
+        }
+        // Lines that are read are not edited: which operators show a part is not told.
+        (line.ops, line.text) = (Vec::new(), String::new());
+        for runs in parts {
+            let mut text = String::new();
+            let mut end = f64::INFINITY;
+            for run in &runs {
+                if reads_as_space(run.start - end, line.size) && !text.ends_with(' ') && !run.text.starts_with(' ') {
+                    text.push(' ');
+                }
+                text.push_str(&run.text);
+                end = run.end;
+            }
+            let text = left_to_right(&runs, line.size).unwrap_or(text);
+            let mut piece = TextLine { text, runs, ..line.clone() };
+            if let Some((start, end)) = across(&piece) {
+                (piece.rect[0], piece.rect[2], piece.origin.x) = (start, end, start);
+            }
+            out.push(piece);
+        }
+    }
+    out
 }
 
 /// Adds `s` to the line it continues, or to a new one.
@@ -750,6 +857,7 @@ fn add_shown(lines: &mut Vec<TextLine>, last: &mut Option<Reading>, mut s: Shown
         decodable: s.decodable,
         stream,
         ops: vec![s.op],
+        runs: Vec::new(),
         origin: Origin {
             tm: s.tm.0,
             tlm: s.tlm.0,
@@ -883,7 +991,11 @@ fn reading_lines(doc: &Document, page: usize) -> Result<Vec<TextLine>, EditError
     // with may be shown by the operator the next one starts with.
     let pieces = Pieces::join(&streams.into_iter().map(|(_, data)| data).collect::<Vec<_>>());
     walk(&mut w, &pieces.parse().ops, &res, &mut Carry::new(), &|op| pieces.pieces_of(op).0);
-    let mut lines = w.lines;
+    // A font may be set in a size below zero, and mirrored back: it reads as one above.
+    for line in &mut w.lines {
+        line.size = line.size.abs();
+    }
+    let mut lines = part_around_pieces(w.lines);
     lines.retain(|l| !l.text.trim().is_empty());
     Ok(lines)
 }

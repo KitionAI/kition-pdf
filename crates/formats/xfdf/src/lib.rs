@@ -2,7 +2,8 @@
 //!
 //! - **XFDF** (ISO 19444-1, "Export all to data file" / "Import comments", and form
 //!   data): comments with their geometry, colours, flags, authors, dates, replies, pop-ups,
-//!   ink, quadrilaterals, line ends and callouts; field values, nested by name.
+//!   ink, quadrilaterals, line ends and callouts; the drawing of a stamp that is not one of ours;
+//!   field values, nested by name.
 //! - **FDF** (ISO 32000-2 §12.7.8): fields and comments in PDF syntax.
 //! - Form data as **XML**, **CSV** and **tab-delimited text** (the Export data formats).
 //!
@@ -18,6 +19,7 @@ use std::io::Write as _;
 use kition_pdf_cos::{Dict, Document, ObjRef, Object, PdfString};
 use kition_pdf_forms::{FieldKind, FieldValue};
 
+mod appearance;
 #[cfg(test)]
 mod tests;
 
@@ -155,6 +157,55 @@ fn text_of(doc: &Document, d: &Dict, k: &[u8]) -> Option<String> {
         Object::Name(n) => Some(kition_pdf_forms::name_text(n)),
         _ => None,
     })
+}
+
+/// How deep the elements of a file nest: comments, fields and drawings stay far below it. The parser
+/// goes a call deeper with each, and with enough of them the program would end.
+const MAX_NESTED: usize = 128;
+
+/// The XML of a file or a part of one, with at most `nodes` nodes.
+fn parse_xml(text: &str, nodes: u32) -> Result<roxmltree::Document<'_>, String> {
+    if nests_deeper(text, MAX_NESTED) {
+        return Err("its elements are nested too deeply".into());
+    }
+    let options = roxmltree::ParsingOptions { nodes_limit: nodes, ..Default::default() };
+    roxmltree::Document::parse_with_options(text, options).map_err(|e| e.to_string())
+}
+
+/// Whether elements of `xml` nest deeper than `limit`. Of XML that is not well-formed, this is said of the part
+/// before the mistake, which is as far as a parser goes.
+fn nests_deeper(xml: &str, limit: usize) -> bool {
+    let (mut rest, mut depth) = (xml, 0_usize);
+    while let Some((_, tag)) = rest.split_once('<') {
+        let skipped = [("!--", "-->"), ("![CDATA[", "]]>"), ("?", "?>")];
+        if let Some((start, end)) = skipped.iter().find(|(start, _)| tag.starts_with(start)) {
+            rest = tag.strip_prefix(start).and_then(|inside| inside.split_once(end)).map_or("", |(_, behind)| behind);
+            continue;
+        }
+        // The end of the tag is not one in the value of an attribute.
+        let mut quote = None;
+        let end = tag.find(|c| match quote {
+            Some(open) => {
+                quote = quote.filter(|_| c != open);
+                false
+            }
+            None => {
+                quote = Some(c).filter(|c| matches!(c, '"' | '\''));
+                c == '>'
+            }
+        });
+        let Some((inside, behind)) = end.and_then(|end| tag.split_at_checked(end)) else { return false };
+        rest = behind;
+        if inside.starts_with('/') {
+            depth = depth.saturating_sub(1);
+        } else if !inside.ends_with('/') {
+            depth += 1;
+            if depth > limit {
+                return true;
+            }
+        }
+    }
+    false
 }
 
 fn csv(list: &str) -> Vec<f64> {
@@ -308,9 +359,18 @@ fn xfdf_annots(doc: &Document, out: &mut String) {
                     );
                 }
             }
+            if let Some(look) = own_look(doc, &d).and_then(|look| look.to_xfdf()) {
+                let _ = write!(out, "<appearance>{look}</appearance>");
+            }
             let _ = writeln!(out, "</{tag}>");
         }
     }
+}
+
+/// The drawing of a stamp that its name does not give: a picture, a page, or another program's.
+fn own_look(doc: &Document, d: &Dict) -> Option<appearance::Look> {
+    let drawn_by_name = matches!(d.get(b"PCStamp"), Some(Object::Bool(true)));
+    if d.name(b"Subtype") != Some(b"Stamp".as_slice()) || drawn_by_name { None } else { appearance::Look::of(doc, d) }
 }
 
 /// Field values as nested XFDF `<field>` elements.
@@ -380,13 +440,15 @@ fn pdf_string(s: &str) -> Vec<u8> {
     v
 }
 
-/// FDF with field values and/or comments (appearances are not carried). Each comment is an
-/// indirect object of the FDF, so a reply's `/IRT` can point at its parent's object there
-/// (§12.7.8.3.1); nothing else refers back into the source document.
+/// FDF with field values and/or comments (of appearances, only those of stamps that are not ours are
+/// carried). Each comment is an indirect object of the FDF, so a reply's `/IRT` can point at its
+/// parent's object there (§12.7.8.3.1); nothing else refers back into the source document.
 pub fn export_fdf(doc: &Document, comments: bool, fields: bool, file: &str) -> Vec<u8> {
     let mut body: Vec<u8> = b"<< /FDF << ".to_vec();
     // Comment dictionaries, written after the root as objects 2, 3, …
     let mut annots: Vec<Dict> = Vec::new();
+    // What those are drawn with, numbered after them.
+    let mut drawn_with: Vec<Object> = Vec::new();
     if fields {
         body.extend_from_slice(b"/Fields [");
         for f in kition_pdf_forms::fields(doc) {
@@ -423,7 +485,9 @@ pub fn export_fdf(doc: &Document, comments: bool, fields: bool, file: &str) -> V
         }
         let numbers: HashMap<ObjRef, u32> =
             picked.iter().enumerate().filter_map(|(i, (r, _, _))| Some(((*r)?, u32::try_from(i).ok()?.checked_add(2)?))).collect();
+        let first = picked.len() + 2;
         for (_, mut d, pi) in picked {
+            let look = own_look(doc, &d).and_then(|look| look.numbered(u32::try_from(first + drawn_with.len()).ok()?));
             // A reply points at its parent's object in this FDF; a parent that isn't exported
             // leaves the reply unthreaded.
             let irt = d.get(b"IRT").and_then(Object::as_ref).and_then(|r| numbers.get(&r)).copied();
@@ -444,6 +508,12 @@ pub fn export_fdf(doc: &Document, comments: bool, fields: bool, file: &str) -> V
             if let Some(num) = irt {
                 d.set(b"IRT".to_vec(), Object::Ref(ObjRef::new(num, 0)));
             }
+            if let Some((objects, ap)) = look {
+                // Of the states of an appearance, the one that shows.
+                d.remove(b"AS");
+                d.set(b"AP".to_vec(), Object::Dict(ap));
+                drawn_with.extend(objects);
+            }
             d.set(b"Page".to_vec(), Object::Int(pi as i64));
             annots.push(d);
         }
@@ -457,15 +527,15 @@ pub fn export_fdf(doc: &Document, comments: bool, fields: bool, file: &str) -> V
     body.extend(pdf_string(file));
     body.extend_from_slice(b" >> >>");
     let mut out = b"%FDF-1.2\n%\xE2\xE3\xCF\xD3\n".to_vec();
-    let mut offsets = Vec::with_capacity(annots.len() + 1);
+    let mut offsets = Vec::with_capacity(annots.len() + drawn_with.len() + 1);
     offsets.push(out.len());
     out.extend_from_slice(b"1 0 obj\n");
     out.extend(body);
     out.extend_from_slice(b"\nendobj\n");
-    for (i, d) in annots.into_iter().enumerate() {
+    for (i, object) in annots.into_iter().map(Object::Dict).chain(drawn_with).enumerate() {
         offsets.push(out.len());
         let _ = writeln!(out, "{} 0 obj", i + 2);
-        kition_pdf_cos::serialize(&Object::Dict(d), &mut out);
+        kition_pdf_cos::serialize(&object, &mut out);
         out.extend_from_slice(b"\nendobj\n");
     }
     let xref = out.len();
@@ -618,7 +688,7 @@ fn annot_from_xml(node: roxmltree::Node, subtype: &str, page_ref: ObjRef) -> Opt
     if let Some(turn) = node.attribute("rotation").and_then(|r| r.trim().parse::<i64>().ok()).filter(|turn| turn % 360 != 0) {
         d.set(b"Rotate".to_vec(), Object::Int(turn));
     }
-    // XFDF names a stamp and does not draw it: without a look of ours it would show nothing.
+    // Without a drawing in the file, a stamp of a name we know has our look: it would show nothing.
     if subtype == "Stamp" && d.name(b"Name").is_some_and(|name| kition_pdf_annot::StampKind::from_name(name).is_some()) {
         d.set(b"PCStamp".to_vec(), Object::Bool(true));
         if let Some(by) = node.attribute("byline") {
@@ -714,7 +784,7 @@ fn place(doc: &mut Document, page_ref: ObjRef, d: Dict) -> Result<ObjRef, DataEr
 }
 
 fn import_xfdf(doc: &mut Document, text: &str) -> Result<Report, DataError> {
-    let xml = roxmltree::Document::parse(text).map_err(|e| DataError::Malformed(e.to_string()))?;
+    let xml = parse_xml(text, u32::MAX).map_err(DataError::Malformed)?;
     let root = xml.root_element();
     if root.tag_name().name() != "xfdf" {
         return Err(DataError::UnknownFormat);
@@ -729,7 +799,16 @@ fn import_xfdf(doc: &mut Document, text: &str) -> Result<Report, DataError> {
             let tag = node.tag_name().name().to_ascii_lowercase();
             let Some((subtype, _)) = SUBTYPES.iter().find(|(_, t)| *t == tag) else { continue };
             let Some(page) = node.attribute("page").and_then(|p| p.parse::<usize>().ok()).and_then(|p| pages.get(p).copied()) else { continue };
-            let Some(d) = annot_from_xml(node, subtype, page) else { continue };
+            let Some(mut d) = annot_from_xml(node, subtype, page) else { continue };
+            if *subtype == "Stamp"
+                && let Some(look) = node.children().find(|c| c.has_tag_name("appearance"))
+                && let Some(ap) = appearance::Look::from_xfdf(look.text().unwrap_or_default()).and_then(|look| look.add_to(doc))
+            {
+                d.set(b"AP".to_vec(), Object::Dict(ap));
+                // Not the look its name has here.
+                d.remove(b"PCStamp");
+                d.remove(b"PCByLine");
+            }
             let r = place(doc, page, d)?;
             if let Some(nm) = node.attribute("name") {
                 by_name.insert(nm.to_string(), r);
@@ -869,7 +948,7 @@ pub fn data_values(bytes: &[u8]) -> Result<Vec<(String, Vec<String>)>, DataError
     }
     let text = String::from_utf8_lossy(bytes);
     let t = text.trim_start_matches('\u{feff}').trim_start();
-    let xml = roxmltree::Document::parse(t).map_err(|_| DataError::UnknownFormat)?;
+    let xml = parse_xml(t, u32::MAX).map_err(|_| DataError::UnknownFormat)?;
     let root = xml.root_element();
     if root.tag_name().name() != "xfdf" {
         return Err(DataError::UnknownFormat);
@@ -921,6 +1000,7 @@ fn import_fdf(doc: &mut Document, bytes: &[u8]) -> Result<Report, DataError> {
         // The parent is another comment: link it below rather than copying it in.
         let irt = src.get(b"IRT").cloned();
         src.remove(b"IRT");
+        let look = own_look(&fdf, &src);
         let Object::Dict(mut d) = deep(&fdf, &Object::Dict(src), 0) else { continue };
         let Some(page) = d.get(b"Page").and_then(Object::as_int).and_then(|p| usize::try_from(p).ok()).and_then(|p| pages.get(p).copied()) else {
             continue;
@@ -930,6 +1010,10 @@ fn import_fdf(doc: &mut Document, bytes: &[u8]) -> Result<Report, DataError> {
         }
         d.remove(b"Page");
         d.set(b"P".to_vec(), Object::Ref(page));
+        if let Some(ap) = look.and_then(|look| look.add_to(doc)) {
+            d.remove(b"AS");
+            d.set(b"AP".to_vec(), Object::Dict(ap));
+        }
         let r = place(doc, page, d)?;
         if let Some(fr) = a.as_ref() {
             placed.insert(fr, r);
@@ -956,7 +1040,7 @@ fn import_table(doc: &mut Document, text: &str) -> Result<Report, DataError> {
     let mut report = Report::default();
     let t = text.trim_start_matches('\u{feff}');
     let values: Vec<(String, Vec<String>)> = if t.trim_start().starts_with('<') {
-        let xml = roxmltree::Document::parse(t).map_err(|e| DataError::Malformed(e.to_string()))?;
+        let xml = parse_xml(t, u32::MAX).map_err(DataError::Malformed)?;
         xml.root_element()
             .children()
             .filter(|c| c.is_element())

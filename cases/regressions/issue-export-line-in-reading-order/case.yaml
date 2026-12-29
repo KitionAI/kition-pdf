@@ -5,7 +5,8 @@ intent: >-
   The pieces of one line are exported left to right: in several fonts, where the piece whose font
   reaches higher came first, and in one font drawn from right to left, by one operator or several. An
   accent stays with its letter, letters read from right to left stay as drawn, and two lines beside
-  one large letter are two lines.
+  one large letter are two lines. A piece in another font that stands in a gap of a line, as a number
+  does in "$100/mo", is read there and not after the line, and so it is in a Word file and a web page.
 layer: gate
 dimension: function
 source: { kind: synthetic, from: crates/formats/export/src/lib.rs, license: owned }
@@ -13,6 +14,8 @@ input: []
 steps:
   - cargo-test: { package: kition-pdf-export, filter: pieces_of_a_line_come_out_left_to_right }
   - cargo-test: { package: kition-pdf-edit, filter: pieces_of_a_line_drawn_backwards_are_read_in_their_order }
+  - cargo-test: { package: kition-pdf-edit, filter: a_line_is_parted_where_a_piece_of_another_font_stands_in_it }
+  - cargo-test: { package: kition-pdf-automation, test: exported_text }
 expected:
   - { actual: out:cargo-test, compare: exit, value: 0 }
 since: "2026-12-29"

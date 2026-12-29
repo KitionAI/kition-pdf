@@ -1714,6 +1714,7 @@ name = "kition-pdf-automation"
 version = "0.2.2026122913"
 dependencies = [
  "base64",
+ "flate2",
  "image",
  "kition-pdf-cos",
  "kition-pdf-engine",
@@ -2064,6 +2065,7 @@ dependencies = [
 name = "kition-pdf-xfdf"
 version = "0.2.2026122913"
 dependencies = [
+ "base64",
  "kition-pdf-annot",
  "kition-pdf-cos",
  "kition-pdf-forms",

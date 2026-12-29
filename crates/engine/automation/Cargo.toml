@@ -20,6 +20,7 @@ png = "0.18"
 base64 = "0.22"
 
 [dev-dependencies]
+flate2 = { workspace = true }
 kition-pdf-cos = { workspace = true }
 kition-pdf-forms = { workspace = true }
 kition-pdf-model = { workspace = true }

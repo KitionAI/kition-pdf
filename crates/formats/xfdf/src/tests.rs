@@ -490,3 +490,199 @@ fn xfdf_keeps_the_look_of_a_stamp() {
         assert!(drawn(&src, b"Stamp").contains("0 1 -1 0 90 300 cm"), "{xfdf}");
     }
 }
+
+/// A comments file with one stamp of the name `icon` and what stands in it.
+fn stamp_file(icon: &str, inside: &str) -> String {
+    format!(
+        r#"<xfdf xmlns="http://ns.adobe.com/xfdf/"><annots><stamp page="0" rect="10,10,110,60" name="s1" icon="{icon}">{inside}</stamp></annots></xfdf>"#
+    )
+}
+
+/// The `<appearance>` of the XML of a drawing.
+fn appearance_of(xml: &str) -> String {
+    use base64::Engine as _;
+    format!("<appearance>\n{}\n</appearance>", base64::engine::general_purpose::STANDARD.encode(xml))
+}
+
+/// The normal appearance of the only stamp of `doc`.
+fn stamp_form(doc: &Document) -> Option<kition_pdf_cos::Stream> {
+    let page = kition_pdf_model::pages(doc)[0].dict.clone();
+    let annots = doc.resolve(page.get(b"Annots")?).as_array()?.clone();
+    let stamp = annots.iter().map(|a| doc.resolve(a)).find(|a| a.as_dict().is_some_and(|d| d.name(b"Subtype") == Some(b"Stamp")))?;
+    let ap = doc.resolve(stamp.as_dict()?.get(b"AP")?);
+    match doc.resolve(ap.as_dict()?.get(b"N")?).as_ref() {
+        Object::Stream(form) => Some(form.clone()),
+        _ => None,
+    }
+}
+
+#[test]
+fn a_stamp_is_read_with_the_drawing_another_program_gave_it() {
+    // The bytes of a stream as in a file (hexadecimal), as text, and as what its filters give.
+    let xml = r#"<?xml version="1.0" encoding="UTF-8"?>
+        <DICT KEY="AP"><STREAM KEY="N">
+          <ARRAY KEY="BBox"><FIXED VAL="0.0"/><INT VAL="0"/><FIXED VAL="100.0"/><INT VAL="50"/></ARRAY>
+          <ARRAY KEY="Matrix"><INT VAL="1"/><INT VAL="0"/><INT VAL="0"/><INT VAL="1"/><INT VAL="0"/><INT VAL="0"/></ARRAY>
+          <DICT KEY="Resources"><DICT KEY="XObject"><STREAM KEY="Fm#C4">
+            <NAME KEY="Subtype" VAL="Form"/><NAME KEY="Filter" VAL="FlateDecode"/>
+            <ARRAY KEY="BBox"><INT VAL="0"/><INT VAL="0"/><INT VAL="1"/><INT VAL="1"/></ARRAY>
+            <DATA MODE="FILTERED" ENCODING="HEX">30 20 67</DATA>
+          </STREAM></DICT><UNKNOWN KEY="X"/></DICT>
+          <INT KEY="StructParent" VAL="4"/>
+          <NAME KEY="Filter" VAL="ASCIIHexDecode"/>
+          <DATA MODE="RAW" ENCODING="HEX">33313230
+            36373e</DATA>
+        </STREAM></DICT>"#;
+    // `Approved` is a name we have a look for: the file's own goes before it.
+    for icon in ["Approved", "Other"] {
+        let mut doc = blank();
+        assert_eq!(import(&mut doc, stamp_file(icon, &appearance_of(xml)).as_bytes()).unwrap().comments, 1);
+        let form = stamp_form(&doc).unwrap();
+        assert_eq!(form.decoded().unwrap(), b"1 g", "{icon}");
+        assert!(!form.dict.contains(b"StructParent"));
+        let resources = form.dict.get(b"Resources").and_then(Object::as_dict).unwrap();
+        assert_eq!(resources.len(), 1, "what is of no known type is passed over");
+        let inner = resources.get(b"XObject").and_then(Object::as_dict).unwrap().get(b"Fm\xC4").unwrap();
+        let Object::Stream(inner) = doc.resolve(inner).as_ref().clone() else { panic!("no stream") };
+        assert_eq!(inner.decoded().unwrap(), b"0 g");
+    }
+    let text = r#"<DICT KEY="AP"><STREAM KEY="N"><ARRAY KEY="BBox"><INT VAL="0"/><INT VAL="0"/><INT VAL="9"/><INT VAL="9"/></ARRAY>
+        <NAME KEY="Filter" VAL="LZWDecode"/><DATA MODE="FILTERED" ENCODING="ASCII">0 0 9 9 re f</DATA></STREAM></DICT>"#;
+    let mut doc = blank();
+    import(&mut doc, stamp_file("Other", &appearance_of(text)).as_bytes()).unwrap();
+    assert_eq!(stamp_form(&doc).unwrap().decoded().unwrap(), b"0 0 9 9 re f");
+}
+
+#[test]
+fn a_stamp_whose_drawing_can_not_be_read_is_there_without_it() {
+    let form = |inside: &str| format!(r#"<DICT KEY="AP"><STREAM KEY="N">{inside}<DATA MODE="RAW" ENCODING="HEX">30</DATA></STREAM></DICT>"#);
+    let bounds = r#"<ARRAY KEY="BBox"><INT VAL="0"/><INT VAL="0"/><INT VAL="9"/><INT VAL="9"/></ARRAY>"#;
+    let damaged = [
+        "<appearance>not base64!</appearance>".to_owned(),
+        appearance_of("no XML"),
+        appearance_of("<DICT KEY=\"AP\"/>"),
+        // No box; a box of three sides; one of no numbers.
+        appearance_of(&form("")),
+        appearance_of(&form(r#"<ARRAY KEY="BBox"><INT VAL="0"/><INT VAL="0"/><INT VAL="9"/></ARRAY>"#)),
+        appearance_of(&form(r#"<ARRAY KEY="BBox"><INT VAL="0"/><INT VAL="0"/><INT VAL="x"/><INT VAL="9"/></ARRAY>"#)),
+        // Boxes that show nothing: one of no width, and one the matrix folds to a line.
+        appearance_of(&form(&bounds.replacen("VAL=\"9\"", "VAL=\"0\"", 1))),
+        appearance_of(&form(&format!(
+            "{bounds}<ARRAY KEY=\"Matrix\">{}</ARRAY>",
+            [1, 1, 1, 1, 0, 0].map(|n| format!("<INT VAL=\"{n}\"/>")).concat()
+        ))),
+        appearance_of(&form(&format!("{bounds}<ARRAY KEY=\"Matrix\">{}<NULL/></ARRAY>", "<INT VAL=\"0\"/>".repeat(6)))),
+        // Half a byte.
+        appearance_of(&form(bounds).replace(">30<", ">3<")),
+        // Nested deeper, and in more parts, than a drawing is.
+        appearance_of(&form(&format!("{bounds}<DICT KEY=\"A\">{}{}</DICT>", "<DICT KEY=\"A\">".repeat(60), "</DICT>".repeat(60)))),
+        appearance_of(&form(&format!("{bounds}<DICT KEY=\"A\">{}{}</DICT>", "<DICT KEY=\"A\">".repeat(50_000), "</DICT>".repeat(50_000)))),
+        appearance_of(&form(&format!("{bounds}<ARRAY KEY=\"A\">{}</ARRAY>", "<INT VAL=\"1\"/>".repeat(60_000)))),
+        // More XML, and more bytes, than those take.
+        appearance_of(&form(&format!("{bounds}{}", "<!---->".repeat(200_000)))),
+        appearance_of(&form(bounds).replace("\"HEX\">30<", &format!("\"ASCII\">{}<", "0".repeat((32 << 20) + 1)))),
+    ];
+    for appearance in &damaged {
+        let mut doc = blank();
+        assert_eq!(import(&mut doc, stamp_file("Other", appearance).as_bytes()).unwrap().comments, 1);
+        assert!(stamp_form(&doc).is_none(), "{}", appearance.get(..60).unwrap_or(appearance));
+        // One we have a look for has that.
+        let mut doc = blank();
+        import(&mut doc, stamp_file("Approved", appearance).as_bytes()).unwrap();
+        assert!(stamp_form(&doc).is_some());
+    }
+    // The form they are made of is one.
+    let mut doc = blank();
+    import(&mut doc, stamp_file("Other", &appearance_of(&form(bounds))).as_bytes()).unwrap();
+    assert_eq!(stamp_form(&doc).unwrap().decoded().unwrap(), b"0");
+}
+
+/// XFDF has no way to say that two parts are one, or that a part is in itself; FDF has.
+#[test]
+fn what_a_drawing_uses_twice_is_once_in_fdf() {
+    let mut doc = blank();
+    let page = kition_pdf_model::pages(&doc)[0].obj;
+    let bounds = || Object::Array(vec![0.into(), 0.into(), 9.into(), 9.into()]);
+    let mut font = Dict::new();
+    font.set(b"Type".to_vec(), Object::name("Font"));
+    font.set(b"Alternate".to_vec(), Object::Array(vec![Object::Null, 7.into()]));
+    let font_said = Object::Dict(font.clone());
+    let font = doc.add(font);
+    let resources = doc.add(Object::Null);
+    // Names a program may give them, which in a stream would name its page and its layer.
+    let mut fonts = Dict::new();
+    fonts.set(b"P".to_vec(), Object::Ref(font));
+    fonts.set(b"OC".to_vec(), Object::Ref(font));
+    let mut held = Dict::new();
+    held.set(b"Font".to_vec(), Object::Dict(fonts));
+    doc.set(resources, held.clone());
+    let mut form = Dict::new();
+    form.set(b"BBox".to_vec(), bounds());
+    form.set(b"Resources".to_vec(), Object::Ref(resources));
+    form.set(b"StructParents".to_vec(), Object::Int(3));
+    let form = doc.add(Object::Stream(kition_pdf_cos::Stream::flate(form, b"0 g")));
+    // One of the two states of the stamp shows.
+    let mut states = Dict::new();
+    states.set(b"Off".to_vec(), Object::Ref(font));
+    states.set(b"On".to_vec(), Object::Ref(form));
+    let mut ap = Dict::new();
+    ap.set(b"N".to_vec(), Object::Dict(states));
+    let mut stamp = Dict::new();
+    stamp.set(b"AS".to_vec(), Object::name("On"));
+    stamp.set(b"Type".to_vec(), Object::name("Annot"));
+    stamp.set(b"Subtype".to_vec(), Object::name("Stamp"));
+    stamp.set(b"Name".to_vec(), Object::name("Other"));
+    stamp.set(b"NM".to_vec(), PdfString::text("s1"));
+    stamp.set(b"Rect".to_vec(), bounds());
+    stamp.set(b"AP".to_vec(), Object::Dict(ap));
+    let stamp = doc.add(stamp);
+    let widgets = doc.read_array(doc.get(page).as_dict().unwrap(), b"Annots").unwrap();
+    let list: Vec<Object> = widgets.into_iter().chain([Object::Ref(stamp)]).collect();
+    doc.update_dict(page, |d| d.set(b"Annots".to_vec(), Object::Array(list))).unwrap();
+
+    // Whether the two fonts of the stamp taken over are one.
+    let fonts = |data: &[u8]| {
+        let mut to = blank();
+        import(&mut to, data).unwrap();
+        let form = stamp_form(&to)?;
+        assert_eq!(form.decoded().unwrap(), b"0 g");
+        assert!(!form.dict.contains(b"StructParents"));
+        let resources = to.resolve(form.dict.get(b"Resources").unwrap());
+        let fonts = to.resolve(resources.as_dict().unwrap().get(b"Font").unwrap()).as_dict().unwrap().clone();
+        let [a, b] = [&b"P"[..], b"OC"].map(|name| (fonts.reference(name), to.resolve(fonts.get(name).unwrap()).as_ref().clone()));
+        assert_eq!(a.1, font_said, "nothing in a list keeps its place");
+        assert_eq!(a.1, b.1);
+        Some(a.0.is_some() && a.0 == b.0)
+    };
+    assert_eq!(fonts(export_xfdf(&doc, true, false, "a.pdf").as_bytes()), Some(false));
+    assert_eq!(fonts(&export_fdf(&doc, true, false, "a.pdf")), Some(true));
+    // The form is one of its own resources.
+    let mut forms = Dict::new();
+    forms.set(b"Itself".to_vec(), Object::Ref(form));
+    held.set(b"XObject".to_vec(), Object::Dict(forms));
+    doc.set(resources, held);
+    assert_eq!(fonts(export_xfdf(&doc, true, false, "a.pdf").as_bytes()), None);
+    assert_eq!(fonts(&export_fdf(&doc, true, false, "a.pdf")), Some(true));
+    // One of more bytes than a drawing has.
+    let Object::Stream(mut large) = doc.get(form).as_ref().clone() else { panic!("no stream") };
+    large.raw = vec![0; (32 << 20) + 1].into();
+    doc.set(form, large);
+    assert_eq!(fonts(&export_fdf(&doc, true, false, "a.pdf")), None);
+}
+
+/// The parser goes a call deeper with each element in another: enough of them ended the program.
+#[test]
+fn elements_nested_without_end_are_refused() {
+    let nested = format!("<xfdf>{}{}</xfdf>", "<a>".repeat(200_000), "</a>".repeat(200_000));
+    assert!(matches!(import(&mut blank(), nested.as_bytes()), Err(DataError::Malformed(_))));
+    assert_eq!(data_values(nested.as_bytes()), Err(DataError::UnknownFormat));
+    for (xml, depth) in [
+        ("<a><b/><b></b><b c='/>' d=\"it's>\"><c/></b></a>", 2),
+        ("<?xml version='1.0'?><a><!--></a><b>--><b><![CDATA[</b></a><c>]]></b></a>", 2),
+        ("<a><b", 1),
+        ("no element > at all", 0),
+    ] {
+        assert!(!nests_deeper(xml, depth), "{xml}");
+        assert!(depth == 0 || nests_deeper(xml, depth - 1), "{xml}");
+    }
+}

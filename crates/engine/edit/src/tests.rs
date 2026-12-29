@@ -922,6 +922,55 @@ fn pieces_of_a_line_drawn_backwards_are_read_in_their_order() {
     assert_eq!(read("BT /F1 12 Tf 72 700 Td [(A) 120 (V) -20 (A) -400 (V)] TJ ET"), ["AVA V"]);
 }
 
+/// A piece in another font that is drawn after the line it stands in was read after all of the line,
+/// whose gap for it read as a space.
+#[test]
+fn a_line_is_parted_where_a_piece_of_another_font_stands_in_it() {
+    let read = |content: &str| {
+        let doc = document_of(&[
+            "<< /Type /Catalog /Pages 2 0 R >>".into(),
+            "<< /Type /Pages /Kids [3 0 R] /Count 1 >>".into(),
+            "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 600 800] /Contents 4 0 R /Resources << /Font << /F1 5 0 R /F2 6 0 R >> >> >>".into(),
+            format!("<< /Length {} >>\nstream\n{content}\nendstream", content.len()),
+            "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>".into(),
+            "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold /Encoding /WinAnsiEncoding >>".into(),
+        ]);
+        let of = |b: text::TextBlock| (b.text, b.rect[0].round() as i64, b.rect[2].round() as i64);
+        text::reading_blocks(&doc, 0).unwrap().into_iter().map(of).collect::<Vec<_>>()
+    };
+    let of = |parts: &[(&str, i64, i64)]| parts.iter().map(|(text, from, to)| ((*text).to_owned(), *from, *to)).collect::<Vec<_>>();
+    // `$` is 6.7 points wide at 12 points, `100` 23.4 at 14.
+    let price = "BT /F1 12 Tf 72 700 Td ($) Tj 34 0 Td (/mo) Tj ET";
+    assert_eq!(read(price), of(&[("$ /mo", 72, 126)]), "a gap nothing stands in");
+    let bold = |x: f64, y: f64, text: &str| format!("{price} BT /F2 14 Tf {x} {y} Td ({text}) Tj ET");
+    let parted = [("$", 72, 79), ("/mo", 106, 126), ("100", 81, 104)];
+    assert_eq!(read(&bold(81.0, 700.0, "100")), of(&parted));
+    assert_eq!(read(&bold(81.0, 701.5, "100")), of(&[parted[0], parted[1], ("100", 81, 104)]), "a little higher");
+    assert_eq!(read(&bold(81.0, 712.0, "100"))[0].0, "$ /mo", "on another line");
+    assert_eq!(read(&bold(81.0, 700.0, "10000"))[0].0, "$ /mo", "wider than the gap");
+    // In one operator, with more than one gap, and one that stays a space.
+    let row = "BT /F1 12 Tf 72 700 Td [(A) -2000 (B) -2000 (C) -500 (D)] TJ ET BT /F2 12 Tf 84 700 Td (x) Tj 32 0 Td (y) Tj ET";
+    let texts: Vec<String> = read(row).into_iter().map(|part| part.0).collect();
+    assert_eq!(texts, ["A", "B", "C D", "x", "y"]);
+    // A narrow letter before the gap is no piece in it, and a font may be set below zero and mirrored.
+    assert_eq!(read("BT /F1 12 Tf 40 Tz 72 700 Td [(i) -1000 (n)] TJ ET")[0].0, "i n");
+    let mirrored = "BT /F1 -12 Tf -100 Tz 72 700 Td [(A) -1000 (B)] TJ ET BT /F2 12 Tf 84 700 Td (x) Tj ET";
+    let mut letters: Vec<char> = read(mirrored).into_iter().flat_map(|part| part.0.chars().collect::<Vec<_>>()).filter(|c| *c != ' ').collect();
+    letters.sort_unstable();
+    assert_eq!(letters, ['A', 'B', 'x']);
+    // Two lines of many pieces, each in the gaps of the other.
+    let pieces = |from: usize, font: &str| {
+        let shown: String = (0..5000).map(|_| "[(a) -2000] TJ ").collect();
+        format!("BT /{font} 12 Tf {from} 700 Td {shown} ET ")
+    };
+    assert_eq!(read(&format!("{}{}", pieces(72, "F1"), pieces(87, "F2"))).len(), 10_000);
+    // Many lines and pieces are looked through once.
+    let many: String = (0..4000)
+        .map(|n| format!("BT /F1 12 Tf {} 700 Td (a) Tj 30 0 Td (b) Tj ET BT /F2 12 Tf {} 700 Td (c) Tj ET ", n * 50, n * 50 + 15))
+        .collect();
+    assert_eq!(read(&many).len(), 12_000);
+}
+
 /// A page with a line in Helvetica, one in a font that names a predefined CMap and has no
 /// `ToUnicode` map, and one more of that font drawn by a form.
 fn page_of_a_font_without_a_unicode_map() -> Document {

@@ -2625,6 +2625,64 @@ fn stamps_through_tools() {
     assert!(matches!(a.call("stamp_custom", &json!({ "doc": doc, "page": 1, "path": "nope.png", "at": [1, 1] })), Err(ToolError::Failed(_))));
 }
 
+/// XFDF and FDF name a stamp. One made of a picture or a page has no name that says how it looks: taken over
+/// from such a file, it was there and showed nothing.
+#[test]
+fn stamps_of_ones_own_travel_with_their_pictures() {
+    let dir = workdir("stamps-in-data");
+    let mut picture = Vec::new();
+    {
+        let mut encoder = png::Encoder::new(&mut picture, 80, 40);
+        encoder.set_color(png::ColorType::Rgba);
+        encoder.set_depth(png::BitDepth::Eight);
+        // Half of it is seen through.
+        let pixels: Vec<u8> = (0..40).flat_map(|y| (0..80).flat_map(move |x| [240, 20 + y * 5, 20, if x < 40 { 255 } else { 128 }])).collect();
+        encoder.write_header().unwrap().write_image_data(&pixels).unwrap();
+    }
+    std::fs::write(dir.join("picture.png"), picture).unwrap();
+    let card = "0.1 0.4 0.9 rg 0 0 100 60 re f 1 g BT /F1 24 Tf 10 20 Td (Card) Tj ET";
+    let card = [
+        "<< /Type /Catalog /Pages 2 0 R >>".to_owned(),
+        "<< /Type /Pages /Kids [3 0 R] /Count 1 >>".to_owned(),
+        "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 100 60] /Contents 4 0 R /Resources << /Font << /F1 5 0 R >> >> >>".to_owned(),
+        format!("<< /Length {} >>\nstream\n{card}\nendstream", card.len()),
+        "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>".to_owned(),
+    ];
+    std::fs::write(dir.join("card.pdf"), pdf(&card.map(String::into_bytes))).unwrap();
+    let mut a = auto(&dir);
+    let seen = |a: &mut Automation, doc: u64| -> Vec<Vec<u8>> {
+        let page = |a: &mut Automation, page: usize| match a.call("page.render", &json!({ "doc": doc, "page": page, "dpi": 72 })).unwrap().remove(0) {
+            Content::Png { data, .. } => data,
+            other => panic!("expected PNG: {other:?}"),
+        };
+        (1..=3).map(|at| page(a, at)).collect()
+    };
+    for degrees in [0, 90] {
+        let open = |a: &mut Automation| {
+            let doc = ok(a, "doc_open", json!({ "path": "a.pdf" }))["doc"].as_u64().unwrap();
+            ok(a, "page.rotate", json!({ "doc": doc, "degrees": degrees }));
+            doc
+        };
+        let doc = open(&mut a);
+        let bare = seen(&mut a, doc);
+        // A picture, a page, and a picture that is a signature.
+        for (page, path, name) in [(1, "picture.png", "Logo"), (2, "card.pdf", "Card"), (3, "picture.png", "Signature")] {
+            ok(&mut a, "stamp_custom", json!({ "doc": doc, "page": page, "path": path, "name": name, "at": [100, 100] }));
+        }
+        let stamped = seen(&mut a, doc);
+        assert!(bare.iter().zip(&stamped).all(|(bare, stamped)| bare != stamped));
+        for file in ["stamps.xfdf", "stamps.fdf"] {
+            ok(&mut a, "doc_export_data", json!({ "doc": doc, "path": file, "what": "comments" }));
+            let to = open(&mut a);
+            ok(&mut a, "doc_import_data", json!({ "doc": to, "path": file }));
+            assert!(seen(&mut a, to) == stamped, "{file}, turned by {degrees}");
+            // Taken over once more, the same stamps are in their places.
+            ok(&mut a, "doc_import_data", json!({ "doc": to, "path": file }));
+            assert!(seen(&mut a, to) == stamped, "{file} again, turned by {degrees}");
+        }
+    }
+}
+
 #[test]
 fn bookmark_split_with_equal_titles_keeps_every_part() {
     let dir = workdir("organize_dup_titles");

@@ -1,0 +1,23 @@
+format: 1
+id: regressions/issue-stamp-pictures-in-comment-data
+feature: pdf.comments
+intent: >-
+  A stamp made of a picture or of a page, and a signature that is a picture, look the same after
+  they went to another file as comment data (XFDF or FDF), on a turned page too. Such files name a
+  stamp, and these names say nothing of the drawing: the stamp was there and showed nothing. The
+  drawing another program put in the file is read as well. A damaged or endless one is left out and
+  the stamp stays; elements nested without end are refused, where they ended the program.
+layer: gate
+dimension: function
+source: { kind: synthetic, from: crates/formats/xfdf/src/appearance.rs, license: owned }
+input: []
+steps:
+  - cargo-test: { package: kition-pdf-automation, test: automation, filter: stamps_of_ones_own_travel_with_their_pictures }
+  - cargo-test: { package: kition-pdf-xfdf, filter: a_stamp_is_read_with_the_drawing_another_program_gave_it }
+  - cargo-test: { package: kition-pdf-xfdf, filter: a_stamp_whose_drawing_can_not_be_read_is_there_without_it }
+  - cargo-test: { package: kition-pdf-xfdf, filter: what_a_drawing_uses_twice_is_once_in_fdf }
+  - cargo-test: { package: kition-pdf-xfdf, filter: elements_nested_without_end_are_refused }
+expected:
+  - { actual: out:cargo-test, compare: exit, value: 0 }
+since: "2026-12-29"
+timeout_s: 300

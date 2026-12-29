@@ -243,5 +243,28 @@ fn an_embedded_font_of_a_known_collection_is_read_without_a_to_unicode_map() {
     assert_eq!(read(&case, "GB1"), (0, String::new()), "CID 0 is no character");
 }
 
+/// A `ToUnicode` map that leaves a code out says nothing of it: the character is that of the font's
+/// collection. Those the map names stay as it names them.
+#[test]
+fn a_code_a_to_unicode_map_leaves_out_is_read_by_its_collection() {
+    let mut case = fixtures::cases().into_iter().find(|case| case.id == "truetype-identity").unwrap();
+    let mut read = |code: u16, collection: &str| {
+        case.code = code;
+        let mut bytes = fixtures::pdf(&case);
+        // In as many bytes, so that every object stays where the file says.
+        let (from, to) = ("/Ordering (Identity)", format!("/Ordering ({collection})"));
+        let at = bytes.windows(from.len()).position(|part| part == from.as_bytes()).unwrap();
+        bytes[at..at + from.len()].copy_from_slice(format!("{to:<width$}", width = from.len()).as_bytes());
+        let request = RenderRequest { kind: RequestKind::Text, scale: 1.0, ..Default::default() };
+        PageRenderer::new(Arc::new(bytes), RenderConfig::default()).render(request).text.unwrap().plain_text()
+    };
+    // The map names 1 and 2; CID 3 of each of Adobe's collections is U+0022.
+    for collection in ["GB1", "CNS1", "Japan1", "Korea1"] {
+        assert_eq!([read(1, collection), read(2, collection), read(3, collection)], ["A", "B", "\""], "{collection}");
+    }
+    assert_eq!([read(2, "Identity"), read(3, "Identity")], ["B", ""], "CIDs of no collection are no characters");
+    assert_eq!(read(0, "GB1"), "", "CID 0 is no character");
+}
+
 #[path = "support/cff_bounds.rs"]
 mod cff_bounds;

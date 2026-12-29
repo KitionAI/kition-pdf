@@ -14,5 +14,6 @@ kition-pdf-cos = { workspace = true }
 kition-pdf-annot = { workspace = true }
 kition-pdf-forms = { workspace = true }
 kition-pdf-model = { workspace = true }
+base64 = "0.22"
 roxmltree = "0.20"
 thiserror = { workspace = true }

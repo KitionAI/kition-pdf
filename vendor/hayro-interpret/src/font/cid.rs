@@ -20,7 +20,36 @@ use skrifa::raw::collections::int_set::Domain;
 use skrifa::{FontRef, GlyphId, MetadataProvider};
 use std::collections::HashMap;
 use std::ops::Deref;
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
+
+/// Kition PDF patch: the characters of an Adobe character collection by their CIDs, for the codes a
+/// font's own `ToUnicode` map does not name. Read when the first of them comes.
+struct CollectionCharacters {
+    family: CidFamily,
+    resolver: CMapResolverFn,
+    map: OnceLock<Option<CMap>>,
+}
+
+impl CollectionCharacters {
+    fn lookup(&self, cid: u32) -> Option<BfString> {
+        let map = self.map.get_or_init(|| {
+            let resolver = self.resolver.clone();
+            CMap::parse((self.resolver)(self.family.ucs2_cmap()?)?, move |name| {
+                (resolver)(name)
+            })
+        });
+        // CID 0 is the glyph for what the font does not have, and no character.
+        map.as_ref()
+            .filter(|_| cid != 0)?
+            .lookup_bf_string(cid)
+    }
+}
+
+impl std::fmt::Debug for CollectionCharacters {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        self.family.fmt(f)
+    }
+}
 
 #[derive(Debug)]
 pub(crate) struct Type0Font {
@@ -50,6 +79,8 @@ pub(crate) struct Type0Font {
     /// Kition PDF patch: whether the CIDs belong to an Adobe character collection (Japan1, GB1,
     /// CNS1, Korea1), whose glyph numbering no substitute other than a CID-keyed CFF font shares.
     adobe_collection: bool,
+    /// Kition PDF patch: what the codes the `ToUnicode` map leaves out are.
+    unnamed: Option<CollectionCharacters>,
 }
 
 impl Type0Font {
@@ -148,6 +179,19 @@ impl Type0Font {
             .as_ref()
             .is_some_and(|cc| cc.family.ucs2_cmap().is_some());
 
+        let unnamed = character_collection
+            .as_ref()
+            .filter(|cc| {
+                to_unicode.is_some()
+                    && !to_unicode_is_cid_indexed
+                    && cc.family.ucs2_cmap().is_some()
+            })
+            .map(|cc| CollectionCharacters {
+                family: cc.family.clone(),
+                resolver: cmap_resolver.clone(),
+                map: OnceLock::new(),
+            });
+
         let postscript_name = dict
             .get::<Name<'_>>(BASE_FONT)
             .map(|n| strip_subset_prefix(n.as_str()).to_string());
@@ -177,6 +221,7 @@ impl Type0Font {
             fallback,
             to_unicode_is_cid_indexed,
             adobe_collection,
+            unnamed,
         })
     }
 
@@ -250,6 +295,8 @@ impl Type0Font {
 
         let (character, selector) = to_unicode
             .lookup_bf_string(key)
+            // Kition PDF patch: a character the map leaves out is still one of the collection.
+            .or_else(|| self.unnamed_character(key))
             .or_else(|| {
                 for len in 0..4 {
                     if let Some(code) = to_unicode.lookup_cid_code(key, len)
@@ -458,6 +505,16 @@ impl Type0Font {
         private_sign(self.signs?, &self.char_code_to_unicode(code)?)
     }
 
+    /// Kition PDF patch: the character of a code that the font's own `ToUnicode` map does not name.
+    /// A map of CIDs (the predefined `Identity-H`) leaves none out: it gives each code itself.
+    fn unnamed_character(&self, code: u32) -> Option<BfString> {
+        let map = self.to_unicode.as_ref()?;
+        if (0..4).any(|len| map.lookup_cid_code(code, len).is_some()) {
+            return None;
+        }
+        self.unnamed.as_ref()?.lookup(self.code_to_cid(code)?)
+    }
+
     pub(crate) fn char_code_to_unicode(&self, code: u32) -> Option<BfString> {
         if let Some(to_unicode) = &self.to_unicode {
             let key = if self.to_unicode_is_cid_indexed {
@@ -467,7 +524,9 @@ impl Type0Font {
             } else {
                 code
             };
-            return to_unicode.lookup_bf_string(key);
+            return to_unicode
+                .lookup_bf_string(key)
+                .or_else(|| self.unnamed_character(code));
         }
 
         None

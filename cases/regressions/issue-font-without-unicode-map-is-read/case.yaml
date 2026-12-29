@@ -5,7 +5,8 @@ intent: >-
   Text in a font that names a predefined CMap and brings no ToUnicode map is read: its codes are
   Unicode, or characters of a known collection. Its lines were missing from the page's lines and,
   without a word, from an exported document; the page's text did not have it either when the font
-  is in the file. CIDs that nobody can read stay unread.
+  is in the file. A code that a ToUnicode map leaves out is read the same way. CIDs that nobody can
+  read stay unread.
 layer: gate
 dimension: function
 source: { kind: synthetic, from: crates/support/fonts/src/pdf.rs, license: owned }
@@ -16,6 +17,9 @@ steps:
   - cargo-test: { package: kition-pdf-fonts, filter: a_to_unicode_map_goes_before_the_collection }
   - cargo-test: { package: kition-pdf-edit, filter: of_a_font_without_a_unicode_map }
   - cargo-test: { package: kition-pdf-render, test: font_mapping, filter: an_embedded_font_of_a_known_collection_is_read_without_a_to_unicode_map }
+  - cargo-test: { package: kition-pdf-render, test: font_mapping, filter: a_code_a_to_unicode_map_leaves_out_is_read_by_its_collection }
+  - cargo-test: { package: kition-pdf-render, filter: a_predefined_identity_map_leaves_no_code_to_the_collection }
+  - cargo-test: { package: kition-pdf-automation, test: exported_text }
 expected:
   - { actual: out:cargo-test, compare: exit, value: 0 }
 since: "2026-12-29"
