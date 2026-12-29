@@ -862,6 +862,19 @@ impl KitDocument for PdfDocument {
         })
     }
 
+    fn interim_text(&self) -> Vec<kition_kit::fonts::InterimText> {
+        self.text_to_draw()
+    }
+
+    fn add_interim_glyphs(path: &str, weight: u16, glyphs: &[i32]) -> bool {
+        let added = kition_kit::resources::file_of(kition_kit::resources::FONTS, path)
+            .is_some_and(|file| kition_pdf_fonts::package::add_interim_glyphs(file, weight, glyphs));
+        if added {
+            fonts_changed();
+        }
+        added
+    }
+
     fn resources_came(&mut self) {
         self.draw_with_them();
     }
@@ -1000,6 +1013,7 @@ impl KitDocument for PdfDocument {
         }
         let (width, height) = (width.clamp(1, MAX_RENDER_SIDE), height.clamp(1, MAX_RENDER_SIDE));
         let scale = if scale.is_finite() && scale > 0.0 { scale } else { 1.0 };
+        self.shows(x, y, x + f64::from(width) / scale, y + f64::from(height) / scale);
         if scale < 1.0 {
             let (x0, y0) = (x.floor() as i32, y.floor() as i32);
             let span_x = ((f64::from(width) / scale).ceil() as i32).max(1);
@@ -1015,6 +1029,7 @@ impl KitDocument for PdfDocument {
     }
 
     fn render_area(&self, x0: i32, y0: i32, x1: i32, y1: i32, width: u32, height: u32) -> Result<Vec<u8>, String> {
+        self.shows(f64::from(x0), f64::from(y0), f64::from(x1), f64::from(y1));
         self.reduce_area(x0, y0, x1, y1, width, height)
     }
 

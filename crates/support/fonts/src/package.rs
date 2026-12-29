@@ -4,12 +4,16 @@
 //! page's own font needs it ([`wanted`]). Text is written into the file while a command runs, so what a
 //! command writes is looked through before it does ([`want_for`]).
 //!
+//! A page is drawn before that too, for the person who reads it: the characters it needs of a face still to come are
+//! drawn with a font of the system ([`interim_text`], [`drawn_with`]). Nothing is written with those.
+//!
 //! A page and the headless program draw with these. A test that runs the engine in its own process
 //! has the faces it adds, and those of [`crate::KITION_FONTS`], until [`fonts_from_package`].
 
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Mutex, MutexGuard, PoisonError};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
+use kition_fontbook::interim::InterimText;
 use kition_fontbook::kition_fonts::{
     BIZUD_MINCHO_REGULAR, BIZUDP_GOTHIC_REGULAR, DROID_SANS_FALLBACK_FULL, NOTO_SANS_ARABIC_VARIABLE, SHIPPORI_MINCHO_REGULAR,
 };
@@ -43,12 +47,15 @@ struct State {
     files: Package,
     /// Each face, or its place in [`TO_COME`]; `None` once its file could not be read.
     faces: [Option<&'static KitionFont>; FACES],
+    /// How often characters were drawn for a face still to come.
+    drawn: usize,
 }
 
 impl State {
     const NEW: Self = Self {
         files: Package::new(&PACKAGE),
         faces: [Some(&TO_COME[0]), Some(&TO_COME[1]), Some(&TO_COME[2]), Some(&TO_COME[3]), Some(&TO_COME[4])],
+        drawn: 0,
     };
 }
 
@@ -109,9 +116,52 @@ pub fn awaits() -> bool {
     in_use() && state().faces.iter().flatten().any(|face| is_to_come(face))
 }
 
-/// How many of the files came.
+/// How often something to draw pages with came: a file, or characters drawn until it did.
 pub fn came() -> usize {
-    if in_use() { state().faces.iter().flatten().filter(|face| !is_to_come(face)).count() } else { 0 }
+    if !in_use() {
+        return 0;
+    }
+    let state = state();
+    state.faces.iter().flatten().filter(|face| !is_to_come(face)).count() + state.drawn
+}
+
+/// `text` is on a page that is shown: the faces asked for and still to come draw the characters it has of theirs, and
+/// until then a font of the system does ([`interim_text`]).
+pub fn want_text(text: &str) {
+    let files = &mut state().files;
+    let wanted = files.wanted();
+    for (at, font) in PACKAGE.iter().enumerate().filter(|(_, font)| wanted.contains(&font.file)) {
+        files.want_text(at, font.weight, text.chars());
+    }
+}
+
+/// The characters to draw with a font of the system until their faces came (engine contract E9c).
+pub fn interim_text() -> Vec<InterimText> {
+    state().files.interim_text()
+}
+
+/// Takes characters drawn for `file` with a font of the system. Answers whether it took any.
+pub fn add_interim_glyphs(file: &str, weight: u16, glyphs: &[i32]) -> bool {
+    let mut state = state();
+    let added = state.files.add_interim(file, weight, glyphs).is_some();
+    state.drawn += usize::from(added);
+    added
+}
+
+/// The font file a page is drawn with for `face`: its own, or until that came, which this asks for, the characters
+/// drawn for it. For the screen alone: text is written with [`ready`].
+pub fn drawn_with(face: &'static KitionFont) -> Option<Arc<dyn AsRef<[u8]> + Send + Sync>> {
+    if let Some(face) = ready(face) {
+        return Some(Arc::new(face.bytes));
+    }
+    let at = place_to_come(face)?;
+    Some(state().files.interim(at, PACKAGE.get(at)?.weight)?)
+}
+
+/// The Chinese face, for a page that names a font of a Chinese character collection and does not embed it, as
+/// [`drawn_with`] has it.
+pub fn chinese_drawn_with() -> Option<Arc<dyn AsRef<[u8]> + Send + Sync>> {
+    drawn_with(chinese()?)
 }
 
 /// The files that text needs and that have not come, by name.
