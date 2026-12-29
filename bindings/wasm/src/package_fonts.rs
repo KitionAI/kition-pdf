@@ -6,12 +6,14 @@
 //! process that has the fonts it is given.
 
 use std::cell::RefCell;
+use std::collections::BTreeSet;
 use std::sync::Arc;
 
 use kition_kit::fonts::FontUse;
 use kition_pdf_engine::projection::engine_kind;
 use kition_pdf_engine::{AddedContent, BlockStyle, CjkFontNotEmbedded, Document, Edit, FontFamily};
 use kition_pdf_fonts::package;
+use kition_pdf_render::{RenderRequest, RequestKind};
 use serde_json::Value;
 
 use crate::{PdfDocument, tool_name};
@@ -24,11 +26,18 @@ pub(crate) struct State {
     drawn_with: usize,
     /// How often the pages were drawn again because one came ([`PdfDocument::draw_with_them`]).
     pub(crate) redrawn: u64,
+    /// The pages shown while one was still to come.
+    shown: RefCell<BTreeSet<usize>>,
+    /// Those whose text was looked through for it, and the edit generation they were in.
+    read: RefCell<(u64, BTreeSet<usize>)>,
 }
+
+/// The pages looked through before any is shown: as many as a window shows at first.
+const FIRST_PAGES: usize = 2;
 
 impl Default for State {
     fn default() -> Self {
-        Self { looked: RefCell::new(None), drawn_with: package::came(), redrawn: 0 }
+        Self { looked: RefCell::new(None), drawn_with: package::came(), redrawn: 0, shown: RefCell::default(), read: RefCell::default() }
     }
 }
 
@@ -210,6 +219,45 @@ impl PdfDocument {
             want_stand_ins(looked.as_ref().map(|(_, fonts)| fonts.as_slice()).unwrap_or_default());
         }
         package::wanted()
+    }
+
+    /// The view shows this part of the canvas, whose pages may need a font still to come.
+    pub(crate) fn shows(&self, x0: f64, y0: f64, x1: f64, y1: f64) {
+        if !package::awaits() {
+            return;
+        }
+        let in_view = |area: &crate::PageArea| area.x < x1 && area.x + area.w > x0 && area.y < y1 && area.y + area.h > y0;
+        self.package_fonts.shown.borrow_mut().extend(self.areas().iter().enumerate().filter(|(_, area)| in_view(area)).map(|(index, _)| index));
+    }
+
+    /// The characters of the pages shown that a font still to come draws, for a font of the system to draw until
+    /// then. A page's text is read once.
+    pub(crate) fn text_to_draw(&self) -> Vec<kition_kit::fonts::InterimText> {
+        let Some(doc) = self.doc() else { return Vec::new() };
+        if self.fonts_needed().is_empty() {
+            return Vec::new();
+        }
+        let mut read = self.package_fonts.read.borrow_mut();
+        if read.0 != doc.edit_generation() {
+            *read = (doc.edit_generation(), BTreeSet::new());
+        }
+        let shown = self.package_fonts.shown.borrow();
+        let pages: Vec<usize> = if shown.is_empty() { (0..self.areas().len().min(FIRST_PAGES)).collect() } else { shown.iter().copied().collect() };
+        for page in pages {
+            if read.1.insert(page) {
+                let request = RenderRequest { page, kind: RequestKind::Text, scale: 1.0, ..RenderRequest::default() };
+                let text = self.with_renderer(|renderer| renderer.pages.render(request)).and_then(|page| page.text);
+                text.iter().flat_map(|text| &text.glyphs).for_each(|glyph| package::want_text(&glyph.text));
+            }
+        }
+        let text = |text: kition_fontbook::interim::InterimText| kition_kit::fonts::InterimText {
+            path: format!("{}/{}", kition_kit::resources::FONTS, text.file),
+            family: text.family.to_owned(),
+            weight: text.weight,
+            italic: text.italic,
+            characters: text.characters,
+        };
+        package::interim_text().into_iter().map(text).collect()
     }
 
     /// Draws every page again once a font came: a page drawn without it lacks its text or shows it in

@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- A PDF that names a Chinese or Japanese font without holding it shows that text as soon as its editor is there,
+  drawn with a font of the system, until the kit's own font is downloaded. It was left out for up to three seconds.
+
 ## 0.2.2026122913
 
 - Changes since 0.2.2026122801.
