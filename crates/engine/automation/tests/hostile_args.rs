@@ -294,10 +294,50 @@ fn plant_link(target: &Path, link: &Path) {
     #[cfg(unix)]
     std::os::unix::fs::symlink(target, link).expect("symbolic link");
     #[cfg(windows)]
-    if std::os::windows::fs::symlink_dir(target, link).is_err() {
-        let made = std::process::Command::new("cmd").args(["/C", "mklink", "/J"]).arg(link).arg(target).output().expect("run mklink");
-        assert!(made.status.success(), "mklink /J: {}", String::from_utf8_lossy(&made.stderr));
+    link_or_junction(target, link, |target, link| std::os::windows::fs::symlink_dir(target, link));
+}
+
+/// Links with `symbolic`, or with a junction where that is refused.
+#[cfg(windows)]
+fn link_or_junction(target: &Path, link: &Path, symbolic: impl Fn(&Path, &Path) -> std::io::Result<()>) {
+    if symbolic(target, link).is_ok() {
+        return;
     }
+    let made = std::process::Command::new("cmd").args(["/C", "mklink", "/J"]).arg(link).arg(target).output().expect("run mklink");
+    assert!(made.status.success(), "mklink /J: {}", String::from_utf8_lossy(&made.stderr));
+}
+
+/// Make `link` a junction to `target`, as for a user who may not make a symbolic link; where the
+/// system has no junctions, a symbolic link.
+fn plant_junction(target: &Path, link: &Path) {
+    #[cfg(unix)]
+    plant_link(target, link);
+    #[cfg(windows)]
+    link_or_junction(target, link, |_, _| Err(std::io::ErrorKind::PermissionDenied.into()));
+}
+
+/// [`no_tool_escapes_the_root`] plants a junction only where Windows lets no symbolic link be made;
+/// a junction is refused where both can be.
+#[test]
+fn a_junction_out_of_the_root_is_not_followed() {
+    let base = tmp("junction");
+    let root = base.join("root");
+    std::fs::create_dir_all(&root).expect("root");
+    let mut a = Automation::new().with_root(&root).expect("root");
+    let new = a.call("file.new", &json!({ "from": "blank", "pages": 1 })).expect("create a blank document");
+    let doc = new
+        .iter()
+        .find_map(|c| if let kition_pdf_automation::Content::Json(v) = c { v["doc"].as_u64() } else { None })
+        .expect("the new document has an id");
+    a.call("doc_save", &json!({ "doc": doc, "path": "inside.pdf" })).expect("save in the root");
+    std::fs::copy(root.join("inside.pdf"), base.join("outside.pdf")).expect("a readable file outside");
+    plant_junction(&base, &root.join("link-out"));
+    assert!(root.join("link-out").join("outside.pdf").exists(), "the junction was not planted");
+    a.call("doc_open", &json!({ "path": "inside.pdf" })).expect("the same file opens in the root");
+    assert!(a.call("doc_open", &json!({ "path": "link-out/outside.pdf" })).is_err(), "read through the junction");
+    assert!(a.call("doc_save", &json!({ "doc": doc, "path": "link-out/new.pdf" })).is_err(), "written through the junction");
+    assert!(!base.join("new.pdf").exists(), "a file was made outside the root");
+    let _ = std::fs::remove_dir_all(&base);
 }
 
 /// Every regular file under `dir` with its size, not following symbolic links.

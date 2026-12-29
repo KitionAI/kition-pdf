@@ -1,0 +1,21 @@
+format: 1
+id: regressions/issue-junction-out-of-root
+feature: pdf.security
+intent: >-
+  A tool reads and writes nothing through a junction inside its root folder that leads out of it. The
+  test plants the junction as for a Windows user who may not make a symbolic link, also where the
+  link could be made; a system without junctions gets a symbolic link.
+layer: gate
+tags: [security]
+source:
+  kind: probe
+  from: review of hostile_args for Windows
+  license: owned
+input: []
+steps:
+  - cargo-test: { package: kition-pdf-automation, test: hostile_args, filter: a_junction_out_of_the_root_is_not_followed }
+expected:
+  - actual: out:exit
+    compare: exit
+    value: 0
+since: "2026-12-29"
