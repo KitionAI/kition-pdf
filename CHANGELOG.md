@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+## 0.2.2026122913
+
+- Changes since 0.2.2026122801.
+
 ## 0.2.2026122821
 
 - The selection bar moves into the page margin when there is room. Dragging across it starts a new text selection.
