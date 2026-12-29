@@ -1,0 +1,21 @@
+format: 1
+id: regressions/issue-busy-download-server
+feature: pdf.pdfa
+intent: >-
+  The PDF/A test gets its checker from the network. A busy server or a broken connection is asked
+  again, later each time and not before the time the server gives, in seconds or as a date. One
+  that asks for more than three minutes, and a file that is missing, is another one or cannot be
+  written, end the test at once.
+layer: gate
+source:
+  kind: issue
+  from: a CI run that failed on a busy download server
+  license: owned
+input: []
+steps:
+  - exec: { cmd: [pnpm, --dir, web, exec, node, --test, tests/download.test.mjs] }
+expected:
+  - actual: out:exec
+    compare: exit
+    value: 0
+since: "2026-12-29"

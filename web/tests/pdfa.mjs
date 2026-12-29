@@ -3,7 +3,8 @@
 // Runs the built engine in Node, without a browser: node tests/pdfa.mjs [engine folder].
 //
 // veraPDF and, where there is no `java`, a Java runtime are downloaded once per run, each checked
-// against its hash. VERAPDF_JAR names a jar that is here already.
+// against its hash; a server that is busy (429) is asked again after a longer wait each time.
+// VERAPDF_JAR names a jar that is here already.
 import assert from 'node:assert/strict'
 import { execFile, spawnSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
@@ -12,6 +13,7 @@ import { tmpdir } from 'node:os'
 import { basename, join, resolve } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { promisify } from 'node:util'
+import { download } from './download.mjs'
 
 const run = promisify(execFile)
 const VERAPDF = {
@@ -28,25 +30,15 @@ const engine = resolve(process.argv[2] ?? join(web, 'public/engine'))
 const work = await mkdtemp(join(tmpdir(), 'kition-pdfa-'))
 const kept = join(web, 'test-results/pdfa')
 
-async function download({ url, sha256 }, to) {
-  for (let attempt = 1; ; attempt++) {
-    try {
-      const answer = await fetch(url, { signal: AbortSignal.timeout(120_000) })
-      if (!answer.ok) throw new Error(`${url}: ${answer.status}`)
-      const bytes = Buffer.from(await answer.arrayBuffer())
-      assert.equal(createHash('sha256').update(bytes).digest('hex'), sha256, `${url} is another file`)
-      await writeFile(to, bytes)
-      return to
-    } catch (error) {
-      if (attempt === 3 || error instanceof assert.AssertionError) throw error
-    }
-  }
-}
+const fetched = ({ url, sha256 }, to) =>
+  download(url, to, (bytes) => {
+    assert.equal(createHash('sha256').update(bytes).digest('hex'), sha256, `${url} is another file`)
+  })
 
 async function java() {
   if (spawnSync('java', ['-version'], { stdio: 'ignore' }).status === 0) return 'java'
   assert.equal(`${process.platform} ${process.arch}`, 'linux x64', 'no java here, and no runtime to download for this system')
-  const archive = await download(JAVA_LINUX_X64, join(work, 'java.tar.gz'))
+  const archive = await fetched(JAVA_LINUX_X64, join(work, 'java.tar.gz'))
   const folder = join(work, 'java')
   await mkdir(folder)
   await run('tar', ['-xzf', archive, '--strip-components=1', '-C', folder])
@@ -55,7 +47,7 @@ async function java() {
 
 /** What veraPDF says of each file: `[]` when it conforms, else the rules it breaks. */
 async function checked(files) {
-  const jar = process.env.VERAPDF_JAR ?? (await download(VERAPDF, join(work, 'verapdf.jar')))
+  const jar = process.env.VERAPDF_JAR ?? (await fetched(VERAPDF, join(work, 'verapdf.jar')))
   const args = ['-cp', jar, 'org.verapdf.apps.GreenfieldCliWrapper', '--flavour', '2b', '--format', 'text', '-v', ...files]
   // It ends with an error when a file does not conform; what it prints says which.
   const { stdout } = await run(await java(), args, { maxBuffer: 1 << 26 }).catch((error) => (error.stdout ? error : Promise.reject(error)))
