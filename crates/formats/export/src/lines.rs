@@ -33,12 +33,14 @@ impl Text {
     }
 
     /// Adds `next`, the line below: with a space, or without one after a hyphen and between two Chinese
-    /// characters.
+    /// characters. The hyphen of a word that is parted there goes; one after a number or a sign is of the text.
     pub(crate) fn wrap(&mut self, next: &Text) {
         let ends = (self.chars().next_back(), next.chars().next());
         match ends {
             (Some('-'), _) => {
-                if let Some(last) = self.spans.last_mut() {
+                let of_word = |c: Option<char>| c.is_some_and(|c| c.is_alphabetic() && !unspaced(c));
+                let parted = of_word(self.chars().rev().nth(1)) && of_word(ends.1);
+                if let Some(last) = self.spans.last_mut().filter(|_| parted) {
                     last.text.pop();
                 }
             }

@@ -4,7 +4,8 @@ feature: pdf.export
 intent: >-
   A Word file, a web page and an RTF file exported from a PDF hold every text of it once. The pieces a
   line is drawn in, a font each, are one line with each piece in its own style, and no space comes
-  between Chinese characters. A table is known by its rows, whichever side its columns are aligned to
+  between Chinese characters. A hyphen at the end of a line goes when it parts a word, and stays after a
+  number. A table is known by its rows, whichever side its columns are aligned to
   and in whichever order its cells are drawn: a cell keeps its words beside a wide one, a wrapped cell
   is one cell, and the text over, under and between tables stays text. Columns that
   stand as close as the words of a line are columns, told by their rows. Cells drawn as one text, far
@@ -22,6 +23,7 @@ steps:
   - cargo-test: { package: kition-pdf-automation, test: exported_text, filter: cells_drawn_as_one_text_are_cells }
   - cargo-test: { package: kition-pdf-automation, test: exported_text, filter: a_sentence_between_two_tables_is_in_neither }
   - cargo-test: { package: kition-pdf-automation, test: exported_text, filter: columns_that_stand_close_are_columns }
+  - cargo-test: { package: kition-pdf-automation, test: exported_text, filter: a_hyphen_at_the_end_of_a_line_is_kept_unless_it_parts_a_word }
   - cargo-test: { package: kition-pdf-automation, test: exported_text, filter: a_turned_page_says_the_same }
   - cargo-test: { package: kition-pdf-edit, filter: the_pieces_of_a_page_are_read_in_their_order }
 expected:

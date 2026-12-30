@@ -473,6 +473,14 @@ fn a_wrapped_cell_is_one_cell() {
     exported(&[&page]).holds(&[grid(&[&["Row 0", two, "000"], &["Row 1", two, "100"], &["Row 2", two, "200"]])], "wrapped cells");
 }
 
+/// A word that a hyphen parts at the end of a line is one word. A hyphen between two numbers is kept.
+#[test]
+fn a_hyphen_at_the_end_of_a_line_is_kept_unless_it_parts_a_word() {
+    let lines = ["The report of the years 2024-", "2025 is a docu-", "ment of 12-", "point letters."];
+    let page: String = lines.iter().enumerate().map(|(line, text)| shown("F1", 72.0, 700.0 - 12.0 * line as f64, text)).collect();
+    exported(&[&page]).holds(&[said("The report of the years 2024-2025 is a document of 12-point letters.")], "hyphens");
+}
+
 /// The pieces a line is drawn in, a font each, are one line with each piece in its own style; no spaces
 /// come between Chinese characters, there or where a line wraps. A heading is short by its characters.
 #[test]
