@@ -16,6 +16,8 @@ pub trait Source {
 pub struct Laid<'a> {
     /// Which page of its file it is, from 0.
     pub(crate) number: usize,
+    /// What that page is called.
+    pub(crate) label: &'a str,
     pub(crate) width: f64,
     pub(crate) height: f64,
     /// In reading order.
@@ -143,6 +145,7 @@ impl Source for ReadPage {
         let sideways = (turn + 4_500) / 9_000 % 2 == 1;
         Laid {
             number: self.number,
+            label: &self.label,
             width: if sideways { height } else { width },
             height: if sideways { width } else { height },
             sizes: all,
@@ -189,6 +192,7 @@ impl Source for Page {
         let paragraphs = texts.into_iter().zip(taken).filter_map(|(text, taken)| (!taken).then_some(text)).collect();
         Laid {
             number: 0,
+            label: "",
             width: self.width,
             height: self.height,
             sizes: all,
@@ -419,57 +423,69 @@ fn margin(edge: &Edge, width: f64, height: f64) -> Margin<'_> {
     Margin { lines: rows.into_iter().map(line).collect(), images }
 }
 
-/// The texts of `margins`, each with the number (from 0) of the page it is on, as they are said once for the
-/// whole document: texts that differ by the number of their page alone are one.
-pub(crate) fn once_for_all<'a>(margins: impl Iterator<Item = (usize, &'a Margin<'a>)>) -> Vec<&'a Vec<Span>> {
-    /// The text without its numbers, and those.
-    fn numbers(spans: &[Span]) -> (String, Vec<u64>) {
-        let (mut text, mut numbers) = (String::new(), Vec::new());
-        for c in spans.iter().flat_map(|span| span.text.chars()) {
-            match c.to_digit(10) {
-                Some(digit) if text.ends_with('\0') => {
-                    if let Some(last) = numbers.last_mut() {
-                        *last = u64::saturating_add(u64::saturating_mul(*last, 10), digit.into());
-                    }
-                }
-                Some(digit) => {
-                    text.push('\0');
-                    numbers.push(digit.into());
-                }
-                None => text.push(c),
-            }
-        }
-        (text, numbers)
-    }
-    let mut texts = Vec::new();
-    // How far each number of a text is from that of the page: on how many pages it is that far.
-    let mut steps: HashMap<(String, usize), HashMap<i128, HashSet<usize>>> = HashMap::new();
-    let mut highest = 0;
-    let from_page = |number: u64, page: usize| i128::from(number) - page as i128;
-    for (page, margin) in margins {
-        highest = highest.max(page as u64 + 1);
-        for spans in margin.lines.iter().flatten().filter(|spans| !spans.is_empty()) {
-            let (text, numbers) = numbers(spans);
-            for (at, number) in numbers.iter().enumerate() {
-                steps.entry((text.clone(), at)).or_default().entry(from_page(*number, page)).or_default().insert(page);
-            }
-            texts.push((page, spans, text, numbers));
+/// A word, a number or a sign of a text.
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+enum Token {
+    Word(String),
+    /// What the page it is on is called: its number in the file, or its label.
+    OfPage(String),
+}
+
+/// `text` in words, numbers and signs, with those that are `number` or `label`.
+fn tokens(text: &str, number: usize, label: &str) -> Vec<Token> {
+    fn kind(c: char) -> u8 {
+        if c.is_ascii_digit() {
+            0
+        } else if c.is_alphabetic() {
+            1
+        } else {
+            2
         }
     }
-    // The number of a page goes up as the pages do, on three of them; or on the two there are, when it is no
-    // higher than theirs: two years do so, too.
-    let mut seen = HashSet::new();
+    let mut parts: Vec<String> = Vec::new();
+    for c in text.chars() {
+        match parts.last_mut() {
+            Some(part) if kind(c) < 2 && part.chars().next_back().is_some_and(|last| kind(last) == kind(c)) => part.push(c),
+            _ => parts.push(c.into()),
+        }
+    }
+    let number = (number + 1).to_string();
+    // Of a label with a prefix, as A-3, the number.
+    let of_label = label.get(label.trim_end_matches(|c: char| c.is_ascii_digit()).len()..).filter(|number| !number.is_empty()).unwrap_or(label);
+    let of_page = |part: &str| part == number || part == of_label || !of_label.is_empty() && part.trim_start_matches('0') == of_label;
+    parts.into_iter().map(|part| if of_page(&part) { Token::OfPage(part) } else { Token::Word(part) }).collect()
+}
+
+/// The texts of `margins`, each with the page it is on, as they are said once for the whole document: of
+/// those that are the same, or differ in the number of their page alone, the first one.
+pub(crate) fn once_for_all<'a>(margins: impl Iterator<Item = (&'a Laid<'a>, &'a Margin<'a>)>) -> Vec<&'a Vec<Span>> {
+    let mut seen: HashSet<String> = HashSet::new();
+    // Those that say the number of their page, by their words.
+    let mut of_pages: HashMap<Vec<Token>, Vec<Vec<Token>>> = HashMap::new();
     let mut out = Vec::new();
-    for (page, spans, text, numbers) in texts {
-        let said = |(at, number): (usize, &u64)| {
-            let step = from_page(*number, page);
-            let steps = steps.get(&(text.clone(), at));
-            let pages = steps.and_then(|steps| steps.get(&step)).map_or(0, HashSet::len);
-            let of_page = pages > 2 || pages == 2 && *number <= highest && steps.is_some_and(|steps| steps.len() == 1);
-            (of_page, if of_page { step } else { i128::from(*number) })
-        };
-        let numbers: Vec<(bool, i128)> = numbers.iter().enumerate().map(said).collect();
-        if seen.insert((text, numbers)) {
+    for (page, margin) in margins {
+        for spans in margin.lines.iter().flatten().filter(|spans| !spans.is_empty()) {
+            let text: String = spans.iter().map(|span| span.text.as_str()).collect();
+            let tokens = tokens(&text, page.number, page.label);
+            if !seen.insert(text) {
+                continue;
+            }
+            if tokens.iter().any(|token| matches!(token, Token::OfPage(_))) {
+                // Any number may be that of a page.
+                let any = |token: &Token| match token {
+                    Token::Word(word) if !word.starts_with(|c: char| c.is_ascii_digit()) => token.clone(),
+                    _ => Token::OfPage(String::new()),
+                };
+                let alike = of_pages.entry(tokens.iter().map(any).collect()).or_default();
+                let same = |a: &Token, b: &Token| match (a, b) {
+                    (Token::OfPage(_), Token::OfPage(_)) => true,
+                    (Token::OfPage(a) | Token::Word(a), Token::OfPage(b) | Token::Word(b)) => a == b,
+                };
+                if alike.iter().any(|before| before.iter().zip(&tokens).all(|(a, b)| same(a, b))) {
+                    continue;
+                }
+                alike.push(tokens);
+            }
             out.push(spans);
         }
     }

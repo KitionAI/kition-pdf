@@ -199,9 +199,12 @@ impl crate::Document {
         for (r, png) in draw_images(cos, &to_draw, editor.keys.reopen.as_deref())? {
             files.insert(r, Some(("png", png)));
         }
+        let labels = kition_pdf_organize::PageLabels::new(cos).ok();
         let mut out = Vec::new();
         'pages: for (i, info, pieces, images) in read {
-            let mut page = kition_pdf_export::ReadPage { number: i, width: info.width as f64, height: info.height as f64, ..Default::default() };
+            let label = labels.as_ref().and_then(|labels| labels.label(i).ok()).unwrap_or_else(|| (i + 1).to_string());
+            let (width, height) = (f64::from(info.width), f64::from(info.height));
+            let mut page = kition_pdf_export::ReadPage { number: i, label, width, height, ..Default::default() };
             for piece in pieces {
                 let blocks = match piece.mark {
                     None => &mut page.blocks,

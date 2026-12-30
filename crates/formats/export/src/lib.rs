@@ -80,6 +80,8 @@ pub struct Piece {
 pub struct ReadPage {
     /// Which page of its file it is, from 0.
     pub number: usize,
+    /// What the file calls that page: its label, or its number from 1.
+    pub label: String,
     pub width: f64,
     pub height: f64,
     pub blocks: Vec<Piece>,
@@ -245,7 +247,7 @@ fn html_image(im: &Image) -> String {
 }
 
 /// The headers or the footers of all pages, each text and picture once.
-fn html_margin<'a>(tag: &str, margins: impl Iterator<Item = (usize, &'a Margin<'a>)> + Clone) -> String {
+fn html_margin<'a>(tag: &str, margins: impl Iterator<Item = (&'a Laid<'a>, &'a Margin<'a>)> + Clone) -> String {
     let mut inside = String::new();
     for spans in once_for_all(margins.clone()) {
         let (text, style) = html_spans(spans, true);
@@ -271,7 +273,7 @@ img{{max-width:100%}}hr{{border:0;border-top:1px solid #ccc;margin:2em 0}}\
 table{{border-collapse:collapse;margin:1em 0}}td,th{{border:1px solid #999;padding:2px 6px;vertical-align:top}}</style>\n</head>\n<body>\n",
         esc(title)
     );
-    s.push_str(&html_margin("header", pages.iter().map(|page| (page.number, &page.header))));
+    s.push_str(&html_margin("header", pages.iter().map(|page| (page, &page.header))));
     for it in items(&pages) {
         match it {
             Item::Para(text, lvl) => {
@@ -298,7 +300,7 @@ table{{border-collapse:collapse;margin:1em 0}}td,th{{border:1px solid #999;paddi
             Item::PageBreak => s.push_str("<hr>\n"),
         }
     }
-    s.push_str(&html_margin("footer", pages.iter().map(|page| (page.number, &page.footer))));
+    s.push_str(&html_margin("footer", pages.iter().map(|page| (page, &page.footer))));
     s.push_str("</body>\n</html>\n");
     s
 }

@@ -173,8 +173,6 @@ pub fn reading_images(doc: &Document, page: usize) -> Result<Vec<ShownImage>, Ed
         path: Vec<ObjRef>,
         visits: usize,
         out: Vec<(ShownImage, Option<Mark>)>,
-        /// Whether a mark of the page is a footer.
-        footer: bool,
     }
     fn walk(w: &mut Walk, ops: &[Op], resources: &Dict, st: &mut State) {
         let xo = resources.get(b"XObject").map(|x| w.doc.resolve(x)).and_then(|x| x.as_dict().cloned()).unwrap_or_default();
@@ -220,21 +218,20 @@ pub fn reading_images(doc: &Document, page: usize) -> Result<Vec<ShownImage>, Ed
                 _ => {}
             }
         }
-        w.footer |= st.marks.footer;
     }
     let p = page_of(doc, page)?;
     let res = p.dict.get(b"Resources").map(|r| doc.resolve(r)).and_then(|r| r.as_dict().cloned()).unwrap_or_default();
-    let mut w = Walk { doc, path: Vec::new(), visits: 0, out: Vec::new(), footer: false };
+    let mut w = Walk { doc, path: Vec::new(), visits: 0, out: Vec::new() };
     let mut st = State { ctm: crate::text::as_shown(doc, &p), stack: Vec::new(), marks: Marks::within(doc, &res, None) };
     // The page's streams are one stream in pieces (§7.8.2), split between any two tokens.
     let pieces = Pieces::join(&streams(doc, &p.dict).into_iter().map(|(_, data)| data).collect::<Vec<_>>());
     walk(&mut w, &pieces.parse().ops, &res, &mut st);
-    let (size, footer) = (p.display_size(doc), w.footer);
+    let size = p.display_size(doc);
     let placed = |(mut image, mark): (ShownImage, Option<Mark>)| {
         // A picture reads in the direction its upper edge is over its lower one.
         let [_, _, up_x, up_y, ..] = image.matrix;
         let frame = Frame::of(turn_of(up_y, -up_x), size);
-        image.mark = mark.map(|mark| mark.place(frame.bbox(image.rect), frame.height, footer));
+        image.mark = mark.map(|mark| mark.place(frame.bbox(image.rect), frame.height));
         image
     };
     Ok(w.out.into_iter().map(placed).collect())

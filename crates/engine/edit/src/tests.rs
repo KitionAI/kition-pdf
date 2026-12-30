@@ -170,8 +170,8 @@ fn footers_are_marked_as_footers_and_marks_of_older_files_are_replaced() {
     let marks: Vec<String> = streams(&doc_now, 0).into_iter().filter(|content| content.contains("/PCMark")).collect();
     let [mark] = &marks[..] else { panic!("{marks:?}") };
     let (header, footer) = mark.split_once("EMC").unwrap();
-    assert!(header.contains("/Subtype /Header") && header.contains("(Top)"), "{mark}");
-    assert!(footer.contains("/Subtype /Footer") && footer.contains("(Foot)"), "{mark}");
+    assert!(header.contains("/Subtype /Header /Attached [/Top]") && header.contains("(Top)"), "{mark}");
+    assert!(footer.contains("/Subtype /Footer /Attached [/Bottom]") && footer.contains("(Foot)"), "{mark}");
     assert_eq!(remove_marks(&mut doc, &[0], MarkKind::HeaderFooter).unwrap(), 1);
     assert_eq!(read(&reopen(&doc)), [text()]);
 }

@@ -708,6 +708,7 @@ fn headers_and_footers_are_exported_as_such() {
     let marks = [("file.setHeaderFooter", json!({ "footerLeft": "Acme" }))];
     let files = exported_after(&pages(), &marks);
     files.is_marked(&[(String::new(), "Acme".to_owned())], &[], &["Acme"]);
+    assert_eq!(files.rtf.matches("Acme").count(), 1, "{}", files.rtf);
     assert_eq!(part(&files.docx, "word/document.xml").matches("w:type=\"page\"").count(), 2);
     assert_eq!(files.rtf.matches("\\page\n").count(), 2, "{}", files.rtf);
 
@@ -732,6 +733,7 @@ fn marks_in_other_files_are_told_apart_by_their_place() {
         + &marked("<</Type /Pagination /Subtype /Header /PCMark /HeaderFooter>>", &both)
         + &marked("<</Type /Pagination>>", &shown("F1", 500.0, 20.0, "Low"))
         + &marked("<</Type /Pagination /Subtype /Watermark>>", &shown("F1", 72.0, 300.0, "Seal"))
+        + &marked("<</Type /Pagination>>", &marked("<</Type /Pagination /Subtype /Watermark>>", &shown("F1", 72.0, 250.0, "Copy")))
         + &marked("<</Type /Pagination /Subtype /Header>>", &format!("/Span <</Lang (en)>> BDC\n{}EMC\n", shown("F1", 500.0, 770.0, "Right")))
         + &marked("<</Type /Layout>>", &shown("F1", 72.0, 200.0, "Layout"))
         + &shown("F1", 72.0, 10.0, "Unmarked");
@@ -758,12 +760,19 @@ fn headers_and_footers_hold_on_a_page_turned_later() {
             files.is_marked(&[("\tTop".to_owned(), "\t\tFoot".to_owned())], &["Top"], &["Foot"]);
         }
     }
-    // Where a page has a footer that says so, a header is what it says, wherever it is.
-    let marked = |what: &str, text: &str| format!("/Artifact <</Type /Pagination /Subtype /{what}>> BDC\n{text}EMC\n");
-    let page =
-        shown("F1", 72.0, 500.0, "Text") + &marked("Header", &shown("F1", 72.0, 300.0, "Low")) + &marked("Footer", &shown("F1", 72.0, 200.0, "Foot"));
-    let files = exported(&[&page]);
-    files.is_marked(&[("Low".to_owned(), "Foot".to_owned())], &["Low"], &["Foot"]);
+    // One that says at which edge of the page it is, is there, wherever it stands; each for itself.
+    let marked = |what: &str, text: &str| format!("/Artifact <</Type /Pagination {what}>> BDC\n{text}EMC\n");
+    let page = shown("F1", 72.0, 500.0, "Text")
+        + &marked("/Subtype /Header /Attached [/Top]", &shown("F1", 72.0, 300.0, "Low"))
+        + &marked("/Attached [/Bottom]", &shown("F1", 72.0, 600.0, "High"))
+        + &marked("/Subtype /Header", &shown("F1", 272.0, 600.0, "Old"));
+    exported(&[&page]).is_marked(&[("\tOld\nLow".to_owned(), "High".to_owned())], &["Old", "Low"], &["High"]);
+    let low = ("file.setHeaderFooter", json!({ "headerCenter": "Low", "margins": { "left": 72, "top": 500, "right": 72, "bottom": 36 } }));
+    exported_after(&file(&[&text]), &[low]).is_marked(&[("\tLow".to_owned(), String::new())], &["Low"], &[]);
+    // A footer added to a page with the marks of an older file.
+    let old = old.replace("520 20", "520 36");
+    let files = exported_after(&file(&[&old]), &[("file.setHeaderFooter", json!({ "footerCenter": "New" }))]);
+    files.is_marked(&[("\tTop".to_owned(), "\tNew\tFoot".to_owned())], &["Top"], &["New", "Foot"]);
 }
 
 /// The numbers of the lines beside a text are no part of it. What is written over a redaction is: it stands
@@ -780,18 +789,30 @@ fn the_numbers_of_the_lines_are_left_out() {
     assert_eq!(web_parts(&files.html).1, [Vec::<String>::new(), Vec::new()], "{}", files.html);
 }
 
-/// A web page says a header once when the pages differ by their number alone. Two reports of two years are
-/// two texts.
+/// A web page says a header once when the pages differ by their number alone, or by what the file calls them.
+/// Other numbers are other texts, also when they go up with the pages: the reports of three years are three.
 #[test]
 fn a_web_page_has_each_header_once() {
     let header = |text: &str| format!("/Artifact <</Type /Pagination /Subtype /Header>> BDC\n{}EMC\n", shown("F1", 72.0, 770.0, text));
-    let texts = |headers: &[&str]| {
+    let labelled = |headers: &[&str], labels: Option<Value>| {
         let pages: Vec<String> = headers.iter().map(|text| header(text) + &shown("F1", 72.0, 400.0, "Text")).collect();
-        web_parts(&exported(&pages.iter().map(String::as_str).collect::<Vec<_>>()).html).1[0].clone()
+        let labels = labels.into_iter().map(|mut labels| {
+            (labels["from"], labels["to"]) = (json!(1), json!(headers.len()));
+            ("page.number", labels)
+        });
+        let edits: Vec<(&str, Value)> = labels.collect();
+        web_parts(&exported_after(&file(&pages.iter().map(String::as_str).collect::<Vec<_>>()), &edits).html).1[0].clone()
     };
-    assert_eq!(texts(&["Annual report 2024", "Annual report 2025"]), ["Annual report 2024", "Annual report 2025"]);
+    let texts = |headers: &[&str]| labelled(headers, None);
+    let years = ["Annual report 2024", "Annual report 2025", "Annual report 2026"];
+    assert_eq!(texts(&years), years);
     assert_eq!(texts(&["Page 1 of 3", "Page 2 of 3", "Page 3 of 3"]), ["Page 1 of 3"]);
     assert_eq!(texts(&["Report 2025, 1", "Report 2025, 2"]), ["Report 2025, 1"]);
-    assert_eq!(texts(&["1019", "1020", "1021"]), ["1019"], "a part of a journal");
+    let journal = ["1019", "1020", "1021"];
+    assert_eq!(texts(&journal), journal, "nothing says that these are the numbers of the pages");
+    assert_eq!(labelled(&journal, Some(json!({ "start": 1019 }))), ["1019"]);
+    assert_eq!(labelled(&["Page 10", "Page 11"], Some(json!({ "start": 10 }))), ["Page 10"]);
+    assert_eq!(labelled(&["- i -", "- ii -", "- iii -"], Some(json!({ "style": "lowerRoman" }))), ["- i -"]);
+    assert_eq!(labelled(&["Sheet A-1", "Sheet A-2"], Some(json!({ "prefix": "A-", "start": 1 }))), ["Sheet A-1"]);
     assert_eq!(texts(&["Part 1", "Part 1", "Part 2", "Part 2"]), ["Part 1", "Part 2"]);
 }

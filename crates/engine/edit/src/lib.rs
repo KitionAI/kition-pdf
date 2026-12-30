@@ -4,8 +4,8 @@
 //! **How marks are stored.** Each mark is one content stream appended to (or, for content behind
 //! the page, prepended to) the page's `/Contents`, drawn in display space (after `/Rotate`) and
 //! wrapped in a marked-content artifact (§14.8.2.2) so readers and screen readers skip it:
-//! `/Artifact <</Type /Pagination /Subtype /Header /PCMark /HeaderFooter>> BDC … EMC` (a header and a
-//! footer are one each, in one stream). The
+//! `/Artifact <</Type /Pagination /Subtype /Header /Attached [/Top] /PCMark /HeaderFooter>> BDC … EMC` (a
+//! header and a footer are one each, in one stream, with the edge of the page they are of). The
 //! `/PCMark` entry (also in the stream dictionary) names the kind of mark, which is how Update and
 //! Remove find them again without decompressing page content. When
 //! anything is drawn on top, the page's original content is wrapped in `q … Q` (two tiny streams)
@@ -394,8 +394,15 @@ pub fn stamp(doc: &mut Document, page: usize, tag: &str, content: Vec<u8>, outli
 }
 
 fn begin(kind: MarkKind, subtype: &str, matrix: [f64; 6]) -> String {
+    // The edge of the page a header or a footer is of. Files say of a footer that it is a header, too:
+    // one that says so is one (`text::Mark`).
+    let edge = match subtype {
+        "Header" => " /Attached [/Top]",
+        "Footer" => " /Attached [/Bottom]",
+        _ => "",
+    };
     format!(
-        "q\n/Artifact <</Type /Pagination /Subtype /{subtype} /PCMark /{}>> BDC\n{} {} {} {} {} {} cm\n",
+        "q\n/Artifact <</Type /Pagination /Subtype /{subtype}{edge} /PCMark /{}>> BDC\n{} {} {} {} {} {} cm\n",
         kind.tag(),
         n(matrix[0]),
         n(matrix[1]),
