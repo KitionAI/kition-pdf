@@ -1,0 +1,245 @@
+//! What a page holds, in reading order: paragraphs, tables and images.
+
+use std::ops::Range;
+
+use crate::lines::{Line, Text, around, beside, is_accent, lines, reads_leftwards, shared};
+use crate::tables::{MAX_COLS, detect};
+use crate::{Block, Image, Page, ReadPage, Span, Table};
+
+/// A page the writers take: as it was read ([`ReadPage`]), or with its paragraphs put together
+/// already ([`Page`]).
+pub trait Source {
+    fn laid(&self) -> Laid<'_>;
+}
+
+pub struct Laid<'a> {
+    pub(crate) width: f64,
+    pub(crate) height: f64,
+    /// In reading order.
+    pub(crate) parts: Vec<Part<'a>>,
+    /// How many characters of the page are set in each size, in half points.
+    pub(crate) sizes: Vec<(i64, usize)>,
+}
+
+pub(crate) enum Part<'a> {
+    Text(Text),
+    Table(Table),
+    Image(&'a Image),
+}
+
+impl Part<'_> {
+    fn rect(&self) -> [f64; 4] {
+        match self {
+            Part::Text(text) => text.rect,
+            Part::Table(table) => table.rect,
+            Part::Image(image) => image.rect,
+        }
+    }
+}
+
+impl Source for ReadPage {
+    fn laid(&self) -> Laid<'_> {
+        let lines = lines(&self.blocks);
+        let cells = cells(&lines);
+        let texts: Vec<Text> = cells.iter().map(|cell| joined(&lines[cell.clone()])).collect();
+        let (tables, taken) = detect(&texts);
+        let mut in_table = vec![false; lines.len()];
+        for cell in cells.iter().zip(taken).filter_map(|(cell, taken)| taken.then_some(cell)) {
+            in_table[cell.clone()].fill(true);
+        }
+        let paragraphs = stacks(&lines, |line| in_table[line]).into_iter().filter(|lines| !in_table[lines.start]);
+        let paragraphs = paragraphs.map(|stack| joined(&lines[stack])).collect();
+        Laid {
+            width: self.width,
+            height: self.height,
+            sizes: sizes(lines.iter().map(|line| &line.text)),
+            parts: in_order(paragraphs, tables, &self.images),
+        }
+    }
+}
+
+impl Source for Page {
+    fn laid(&self) -> Laid<'_> {
+        let texts: Vec<Text> = self.blocks.iter().map(Text::from).collect();
+        let (tables, taken) = detect(&texts);
+        let sizes = sizes(&texts);
+        let paragraphs = texts.into_iter().zip(taken).filter_map(|(text, taken)| (!taken).then_some(text)).collect();
+        Laid { width: self.width, height: self.height, sizes, parts: in_order(paragraphs, tables, &self.images) }
+    }
+}
+
+impl From<&Block> for Text {
+    fn from(block: &Block) -> Text {
+        let span = Span { text: block.text.clone(), size: block.size, bold: block.bold, italic: block.italic, color: block.color };
+        Text { spans: vec![span], rect: block.rect, size: block.size }
+    }
+}
+
+fn sizes<'a>(texts: impl IntoIterator<Item = &'a Text>) -> Vec<(i64, usize)> {
+    let mut by: Vec<(i64, usize)> = Vec::new();
+    for span in texts.into_iter().flat_map(|text| &text.spans) {
+        let (size, chars) = ((span.size * 2.0).round() as i64, span.text.chars().count());
+        match by.iter_mut().find(|e| e.0 == size) {
+            Some(e) => e.1 += chars,
+            None => by.push((size, chars)),
+        }
+    }
+    by
+}
+
+/// The text of `lines`, one under the other.
+fn joined(lines: &[Line]) -> Text {
+    let mut texts = lines.iter().map(|line| &line.text);
+    let mut text = texts.next().cloned().unwrap_or(Text { spans: Vec::new(), rect: [0.0; 4], size: 0.0 });
+    texts.for_each(|line| text.wrap(line));
+    text
+}
+
+/// The lines that follow each other as those of a paragraph do. A line that is `apart` is one of its own.
+fn stacks(lines: &[Line], apart: impl Fn(usize) -> bool) -> Vec<Range<usize>> {
+    let mut out: Vec<Range<usize>> = Vec::new();
+    let mut pitch = None;
+    for (i, line) in lines.iter().enumerate() {
+        match (out.last_mut(), i.checked_sub(1)) {
+            (Some(stack), Some(before)) if !apart(before) && !apart(i) && lines[before].goes_on(line, pitch) => {
+                pitch.get_or_insert(lines[before].baseline - line.baseline);
+                stack.end = i + 1;
+            }
+            _ => {
+                pitch = None;
+                out.push(i..i + 1);
+            }
+        }
+    }
+    out
+}
+
+/// The lines that may be the cells of a table, wrapped ones with all their lines. The lines of a paragraph
+/// ([`stacks`]) are parted where one of them has a neighbour in its row: the text over a table and the first
+/// cell under it often share a left edge.
+fn cells(lines: &[Line]) -> Vec<Range<usize>> {
+    let mut out = Vec::new();
+    for stack in stacks(lines, |_| false) {
+        if stack.len() == 1 {
+            out.push(stack);
+            continue;
+        }
+        let rect = |of: Range<usize>| lines[of].iter().map(|line| line.text.rect).reduce(around).unwrap_or_default();
+        let left_of = |a: &Line, b: &Line| a.text.rect[2] <= b.text.rect[0];
+        let before = stack.start.checked_sub(1).map(|i| &lines[i]);
+        let after = lines.get(stack.end);
+        // The first line of the cell: the one the text drawn next stands beside, or the first of those it
+        // stands in the middle of.
+        let start = after.and_then(|next| {
+            let level = stack.clone().find(|&i| lines[i].level_with(next) && left_of(&lines[i], next));
+            // Unless the text drawn before is in the row too: the lines above are of the cell.
+            let whole = level.is_some_and(|i| before.is_some_and(|before| before.level_with(&lines[i]) && left_of(before, &lines[i])));
+            let middle = |r: [f64; 4]| (r[1] + r[3]) / 2.0;
+            let amid = |i: usize| {
+                let cell = rect(i..stack.end);
+                cell[2] <= next.text.rect[0] && (middle(cell) - middle(next.text.rect)).abs() <= 0.3 * next.text.size
+            };
+            if whole { None } else { level.or_else(|| stack.clone().find(|i| amid(*i))) }
+        });
+        let start = start.unwrap_or(stack.start);
+        // It ends where a line goes under its neighbours.
+        let near: Vec<&Line> =
+            [before, after].into_iter().flatten().filter(|near| lines[start..stack.end].iter().any(|line| line.level_with(near))).collect();
+        let under = |line: &Line, near: &Line| line.text.rect[0] < near.text.rect[2] && line.text.rect[2] > near.text.rect[0];
+        let end = (start + 1..stack.end).find(|&i| near.iter().any(|near| under(&lines[i], near))).unwrap_or(stack.end);
+        out.extend([stack.start..start, start..end, end..stack.end].into_iter().filter(|cell| !cell.is_empty()));
+    }
+    // Columns drawn one after the other: as many lines in each, on the same baselines.
+    let mut parted = Vec::with_capacity(out.len());
+    let mut at = 0;
+    while let Some(first) = out.get(at) {
+        let beside = |a: &Range<usize>, b: &Range<usize>| {
+            a.len() == b.len()
+                && a.clone().zip(b.clone()).all(|(a, b)| lines[a].level_with(&lines[b]) && lines[a].text.rect[2] < lines[b].text.rect[0])
+        };
+        let mut end = at + 1;
+        while out.get(end).is_some_and(|next| beside(&out[end - 1], next)) {
+            end += 1;
+        }
+        let of_rows = first.len() > 1 && (3..=MAX_COLS).contains(&(end - at)) && are_rows(&lines[first.start..out[end - 1].end], first.len());
+        for cell in &out[at..end] {
+            if of_rows {
+                parted.extend(cell.clone().map(|line| line..line + 1));
+            } else {
+                parted.push(cell.clone());
+            }
+        }
+        at = end;
+    }
+    parted
+}
+
+/// Whether columns of `rows` lines each are the columns of a table: their lines stand far apart, or are
+/// short. Running text set in columns has long ones, and a row of wrapped cells few.
+fn are_rows(lines: &[Line], rows: usize) -> bool {
+    let wide = |c: char| if u32::from(c) >= 0x2E80 { 2 } else { 1 };
+    let width: usize = lines.iter().flat_map(|line| line.text.chars()).map(wide).sum();
+    lines[0].baseline - lines[1].baseline > 1.6 * lines[0].text.size || (rows >= 3 && width <= 16 * lines.len())
+}
+
+/// By their top edges, top to bottom, and the pieces of a line left to right.
+fn in_order(texts: Vec<Text>, tables: Vec<Table>, images: &[Image]) -> Vec<Part<'_>> {
+    let mut parts: Vec<Part> = texts.into_iter().map(Part::Text).collect();
+    parts.extend(tables.into_iter().map(Part::Table));
+    parts.extend(images.iter().map(Part::Image));
+    parts.sort_by(|a, b| {
+        let (a, b) = (a.rect(), b.rect());
+        b[3].total_cmp(&a[3]).then(a[0].total_cmp(&b[0]))
+    });
+    read_across(&mut parts);
+    parts
+}
+
+/// Puts the paragraphs that are pieces of one line in reading order, left to right. By their top
+/// edges alone, which `parts` are sorted by, a piece in a font that reaches higher came first.
+/// All the pieces of a line share one band: two lines beside one large letter are two lines. A line
+/// with letters read from right to left keeps its order: where its pieces stand does not tell it.
+fn read_across(parts: &mut [Part]) {
+    /// A paragraph of one line: two are at least 1.8 times the size of their letters high.
+    fn line<'a>(part: &'a Part) -> Option<&'a Text> {
+        match part {
+            Part::Text(text) if text.rect[3] - text.rect[1] < text.size * 1.8 => Some(text),
+            _ => None,
+        }
+    }
+    let mut from = 0;
+    while let Some(first) = parts.get(from) {
+        let mut row = 1;
+        if let Some(first) = line(first) {
+            let mut band = first.rect;
+            for piece in parts.iter().skip(from + 1).map_while(line) {
+                if !beside(band, piece.rect) {
+                    break;
+                }
+                (band[1], band[3]) = (band[1].max(piece.rect[1]), band[3].min(piece.rect[3]));
+                row += 1;
+            }
+        }
+        if let Some(row) = parts.get_mut(from..from + row)
+            && !row.iter().filter_map(line).any(|piece| piece.chars().any(reads_leftwards))
+        {
+            row.sort_by(|a, b| a.rect()[0].total_cmp(&b.rect()[0]));
+            // An accent over a letter may begin before it, and is read after it: the letter the most of
+            // which, or of itself, they share.
+            let accent = |piece: &Text| piece.chars().all(|c| c.is_whitespace() || is_accent(c));
+            for at in 1..row.len() {
+                let before = row.get(..at - 1).unwrap_or_default().iter().rev().filter_map(line).find(|piece| !accent(piece));
+                if let Some([a, b]) = row.get(at - 1..=at)
+                    && let (Some(a), Some(b)) = (line(a), line(b))
+                    && accent(a)
+                    && !accent(b)
+                    && shared(a.rect, b.rect) > 0.5
+                    && before.is_none_or(|before| shared(a.rect, b.rect) > shared(a.rect, before.rect))
+                {
+                    row.swap(at - 1, at);
+                }
+            }
+        }
+        from += row;
+    }
+}

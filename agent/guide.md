@@ -90,8 +90,8 @@ side.
 
 `pdf_export {"path": …, "to": "report.png"}` writes a new file and changes nothing in the PDF: `png`
 or `jpg` (one page a file, the first unless `options.pages` says `"1-3,5"`; `options.dpi`, 150 by
-default), `txt` (the words in reading order), `docx` (the paragraphs and pictures as a Word document)
-or `html` (the same as a web page).
+default), `txt` (the words in reading order), `docx` (the paragraphs, tables and pictures as a Word
+document) or `html` (the same as a web page).
 
 In `pdf_inspect`, a page's optional `media` lists embedded MP4, MOV and M4A Screen renditions by
 `name`, `mime`, `durationMs` (null if unknown), `video` (width and height) and `audio` (channels and

@@ -7,6 +7,8 @@
 - Text and pictures added to a page keep their place and direction when the page is turned or cropped afterwards: listing
   them reads where they are seen, and changing the words, the font or the colour leaves them there.
 - Text and pictures added to a page change on that page alone, also when it was duplicated.
+- A Word, RTF or HTML file exported from a PDF keeps each line whole when its fonts change inside it, with no space put
+  between Chinese characters, and has tables whichever side their columns are aligned to. Every text is in it once.
 
 ## 0.2.2026122913
 

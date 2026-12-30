@@ -483,23 +483,29 @@ fn interpret(
                 let mut x_text = 0.0;
                 // Its runs, parted where the next sign stands before the last one, or so far on that
                 // another may be drawn between: where each starts and ends along the line, and in
-                // the text.
+                // the text; and where its signs do that are not spaces.
                 let room = 0.1 * ts.size * ts.scale.min(1.0);
-                let mut parts: Vec<(f64, f64, std::ops::Range<usize>)> = Vec::new();
+                let mut parts: Vec<(f64, f64, std::ops::Range<usize>, Option<(f64, f64)>)> = Vec::new();
                 let mut sign = 0.0;
                 steps(&ts, &m, &pieces, |step| match step {
                     Step::Code { code, advance, .. } => {
-                        if !parts.last().is_some_and(|(_, end, _)| x_text >= sign && x_text - end <= room) {
-                            parts.push((x_text, x_text, text.len()..text.len()));
+                        if !parts.last().is_some_and(|(_, end, ..)| x_text >= sign && x_text - end <= room) {
+                            parts.push((x_text, x_text, text.len()..text.len(), None));
                         }
+                        let before = text.len();
                         match m.text_of(code) {
                             Some(t) => text.push_str(&t),
                             None => decodable = false,
                         }
+                        let blank = text.get(before..).is_some_and(|sign| !sign.is_empty() && sign.trim().is_empty());
                         sign = x_text.min(x_text + advance);
                         x_text += advance;
-                        if let Some((_, end, of)) = parts.last_mut() {
+                        if let Some((_, end, of, solid)) = parts.last_mut() {
                             (*end, of.end) = (x_text, text.len());
+                            if !blank {
+                                let (from, to) = solid.unwrap_or((sign, x_text));
+                                *solid = Some((from.min(sign), to.max(x_text)));
+                            }
                         }
                     }
                     Step::Move(dx) => {
@@ -510,10 +516,11 @@ fn interpret(
                     }
                 });
                 let at = |x: f64| trm0.apply(x, ts.rise).0;
-                let run = |(start, end, of): (f64, f64, std::ops::Range<usize>)| Run {
+                let run = |(start, end, of, solid): (f64, f64, std::ops::Range<usize>, Option<(f64, f64)>)| Run {
                     start: at(start),
                     end: at(end),
                     text: text.get(of).unwrap_or_default().to_owned(),
+                    solid: solid.map(|(from, to)| (at(from), at(to))),
                 };
                 let runs = parts.into_iter().map(run).collect();
                 tm = Matrix([1.0, 0.0, 0.0, 1.0, x_text, 0.0]).then(&tm);
@@ -653,6 +660,8 @@ struct Run {
     start: f64,
     end: f64,
     text: String,
+    /// Where its signs that are not spaces start and end.
+    solid: Option<(f64, f64)>,
 }
 
 /// The text of the runs of a line from left to right, when they are drawn in another order. A run
@@ -931,8 +940,9 @@ pub(crate) fn form_call(
 }
 
 /// The lines a page shows as it reads, including text drawn by form XObjects (which
-/// [`text_lines`] leaves out because it can only rewrite the page's own streams). Lines from a
-/// form carry a stream number past the page's streams, one per form drawn.
+/// [`text_lines`] leaves out because it can only rewrite the page's own streams), and lines of only
+/// spaces. Lines from a form carry a stream number past the page's streams, one per form drawn.
+/// Their places are those of the page as it is shown ([`as_shown`]).
 fn reading_lines(doc: &Document, page: usize) -> Result<Vec<TextLine>, EditError> {
     struct Walk<'a> {
         doc: &'a Document,
@@ -990,14 +1000,64 @@ fn reading_lines(doc: &Document, page: usize) -> Result<Vec<TextLine>, EditError
     // The streams are one stream in pieces, as [`text_lines`] reads them: a string one piece ends
     // with may be shown by the operator the next one starts with.
     let pieces = Pieces::join(&streams.into_iter().map(|(_, data)| data).collect::<Vec<_>>());
-    walk(&mut w, &pieces.parse().ops, &res, &mut Carry::new(), &|op| pieces.pieces_of(op).0);
+    let mut carry = Carry::new();
+    carry.ts.ctm = as_shown(doc, &p);
+    walk(&mut w, &pieces.parse().ops, &res, &mut carry, &|op| pieces.pieces_of(op).0);
     // A font may be set in a size below zero, and mirrored back: it reads as one above.
     for line in &mut w.lines {
         line.size = line.size.abs();
     }
-    let mut lines = part_around_pieces(w.lines);
-    lines.retain(|l| !l.text.trim().is_empty());
-    Ok(lines)
+    Ok(part_around_pieces(w.lines))
+}
+
+/// The matrix from the user space of `page` to the page as it is shown: points from its lower left corner.
+pub(crate) fn as_shown(doc: &Document, page: &kition_pdf_model::Page) -> Matrix {
+    Matrix(page.view_matrix(doc)).invert().unwrap_or(Matrix::IDENTITY)
+}
+
+/// A piece of a line as a page shows it, in one style.
+#[derive(Clone, Debug, PartialEq)]
+pub struct TextPiece {
+    pub text: String,
+    /// Its box on the page as it is shown, in points from the lower left corner; from its first sign that
+    /// is not a space to the last one.
+    pub rect: [f64; 4],
+    /// The height of its baseline.
+    pub baseline: f64,
+    /// Whether it stands upright.
+    pub upright: bool,
+    /// The font's `/BaseFont`.
+    pub font: String,
+    pub size: f64,
+    /// Its fill colour as RGB.
+    pub color: [f64; 3],
+    /// The page's content stream, or the form, that shows it.
+    pub stream: usize,
+}
+
+/// The pieces of the lines a page (0-based) shows, in the order they are drawn, including text drawn by
+/// form XObjects and pieces of only spaces (Export to Word, HTML and RTF).
+pub fn reading_pieces(doc: &Document, page: usize) -> Result<Vec<TextPiece>, EditError> {
+    let piece = |line: TextLine| {
+        let along = Matrix(line.origin.tm).then(&Matrix(line.origin.ctm)).0;
+        let upright = along[1].abs() < 1e-6 * along[0].abs() && along[0] > 0.0;
+        let mut rect = line.rect;
+        let solid = line.runs.iter().filter_map(|run| run.solid).reduce(|all, run| (all.0.min(run.0), all.1.max(run.1)));
+        if upright && let Some(solid) = solid {
+            (rect[0], rect[2]) = solid;
+        }
+        TextPiece {
+            text: line.text,
+            rect,
+            baseline: line.origin.baseline,
+            upright,
+            font: line.base_font,
+            size: line.size,
+            color: line.color,
+            stream: line.stream,
+        }
+    };
+    Ok(reading_lines(doc, page)?.into_iter().map(piece).collect())
 }
 
 fn is_win_ansi_char(c: char) -> bool {
@@ -1610,11 +1670,11 @@ pub fn text_blocks(doc: &Document, page: usize) -> Result<Vec<TextBlock>, EditEr
     Ok(group_blocks(&lines))
 }
 
-/// The paragraphs on a page as a reader sees them, including text drawn by form XObjects
-/// (Export to Word, HTML and RTF). Read-only: indexes into this list are not
-/// [`text_blocks`] indexes, so they can't be passed to [`replace_block`] or [`rewrite_block`].
-pub fn reading_blocks(doc: &Document, page: usize) -> Result<Vec<TextBlock>, EditError> {
-    let lines = reading_lines(doc, page)?;
+/// The paragraphs of the lines [`reading_pieces`] are of.
+#[cfg(test)]
+pub(crate) fn reading_blocks(doc: &Document, page: usize) -> Result<Vec<TextBlock>, EditError> {
+    let mut lines = reading_lines(doc, page)?;
+    lines.retain(|line| !line.text.trim().is_empty());
     Ok(group_blocks(&lines))
 }
 

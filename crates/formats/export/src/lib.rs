@@ -1,14 +1,20 @@
 //! kition-pdf-export — Export a PDF ▸ Word, HTML, RTF (L4).
 //!
-//! The engine reduces each page to [`Page`]: paragraphs (text, box, size, bold/italic) and
-//! images (encoded bytes and box), in reading order. The writers turn that into a flowing
-//! document: headings are the paragraphs set larger than the body text, and images sit where
-//! they fall between paragraphs.
+//! The engine reduces each page to [`ReadPage`]: the pieces of its lines (text, box, size, bold/italic)
+//! and its images (encoded bytes and box). Pieces are put together
+//! to lines ([`lines`]), lines to tables ([`tables`]) and paragraphs ([`layout`]). The writers turn that
+//! into a flowing document: headings are the paragraphs set larger than the body text, and images sit
+//! where they fall between paragraphs.
 
 #![deny(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::unimplemented, clippy::todo, clippy::unreachable)]
 
+mod layout;
+mod lines;
+mod tables;
 mod zip;
 
+use layout::{Laid, Part, Source};
+use lines::Text;
 pub use zip::Zip;
 
 /// A paragraph of a page.
@@ -34,6 +40,7 @@ pub struct Image {
     pub rect: [f64; 4],
 }
 
+/// A page with its paragraphs put together already.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Page {
     pub width: f64,
@@ -42,340 +49,124 @@ pub struct Page {
     pub images: Vec<Image>,
 }
 
-/// One cell of a detected table. `span` is how many grid columns the cell covers (a header
-/// row that stretches over sub-columns).
+/// A piece of a line of a page, in one style.
 #[derive(Clone, Debug, PartialEq)]
-pub struct Cell {
+pub struct Piece {
     pub text: String,
+    /// [x0, y0, x1, y1] on the page as it is shown (y up), from its first sign to its last one.
+    pub rect: [f64; 4],
+    /// The height of its baseline.
+    pub baseline: f64,
+    /// Whether it stands upright.
+    pub upright: bool,
+    /// What its font is called.
+    pub font: String,
+    /// Font size in points.
     pub size: f64,
     pub bold: bool,
     pub italic: bool,
-    /// Text fill colour as sRGB components in 0..=1.
+    /// Text fill colour as sRGB components in 0..=1 (black when unknown).
     pub color: [f64; 3],
-    pub span: usize,
+    /// Which part of the page's content shows it.
+    pub stream: usize,
+}
+
+/// A page as it was read: the pieces of its lines in the order they are drawn, pieces of only spaces too.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct ReadPage {
+    pub width: f64,
+    pub height: f64,
+    pub blocks: Vec<Piece>,
+    pub images: Vec<Image>,
+}
+
+/// A stretch of text in one style.
+#[derive(Clone, Debug, PartialEq)]
+struct Span {
+    text: String,
+    size: f64,
+    bold: bool,
+    italic: bool,
+    color: [f64; 3],
+}
+
+/// One cell of a detected table. `span` is how many grid columns the cell covers (a header
+/// row that stretches over sub-columns).
+#[derive(Clone, Debug, PartialEq)]
+struct Cell {
+    spans: Vec<Span>,
+    span: usize,
+}
+
+impl Cell {
+    fn is_empty(&self) -> bool {
+        self.spans.iter().all(|span| span.text.is_empty())
+    }
 }
 
 /// A table detected from the page's text layout: rows of cells, and the left edge of each
-/// grid column (user space, y up) so the writers can size the columns.
+/// grid column (y up) so the writers can size the columns.
 #[derive(Clone, Debug, PartialEq)]
-pub struct Table {
-    pub rect: [f64; 4],
-    pub cols: Vec<f64>,
-    pub rows: Vec<Vec<Cell>>,
+struct Table {
+    rect: [f64; 4],
+    cols: Vec<f64>,
+    rows: Vec<Vec<Cell>>,
 }
 
 /// What goes into the output, in order.
 enum Item<'a> {
-    Para(&'a Block, u8),
-    /// Owned: tables are detected per page inside [`items`], so they cannot borrow.
-    Table(Table),
+    /// A paragraph and its heading level.
+    Para(&'a Text, u8),
+    Table(&'a Table),
     Img(&'a Image),
     PageBreak,
 }
 
 /// The body text size: the size most of the document's characters are set in.
-fn body_size(pages: &[Page]) -> f64 {
+fn body_size(pages: &[Laid]) -> f64 {
     let mut by: Vec<(i64, usize)> = Vec::new();
-    for b in pages.iter().flat_map(|p| &p.blocks) {
-        let k = (b.size * 2.0).round() as i64;
-        match by.iter_mut().find(|e| e.0 == k) {
-            Some(e) => e.1 += b.text.len(),
-            None => by.push((k, b.text.len())),
+    for &(size, chars) in pages.iter().flat_map(|page| &page.sizes) {
+        match by.iter_mut().find(|e| e.0 == size) {
+            Some(e) => e.1 += chars,
+            None => by.push((size, chars)),
         }
     }
     by.into_iter().max_by_key(|e| e.1).map_or(11.0, |e| e.0 as f64 / 2.0)
 }
 
-/// Heading level for a block: 1 for ≥ 1.6× the body size, 2 for ≥ 1.25×, 0 for body text.
-fn level(b: &Block, body: f64) -> u8 {
-    let short = b.text.len() < 200;
-    if short && b.size >= body * 1.6 {
+/// Heading level for a paragraph: 1 for ≥ 1.6× the body size, 2 for ≥ 1.25×, 0 for body text.
+fn level(text: &Text, body: f64) -> u8 {
+    let chars = text.chars().count();
+    let sentence = matches!(text.chars().next_back(), Some('.' | '\u{3002}'));
+    if chars < 200 && text.size >= body * 1.6 {
         1
-    } else if short && (b.size >= body * 1.25 || (b.bold && b.size >= body && b.text.len() < 80 && !b.text.ends_with('.'))) {
+    } else if chars < 200 && (text.size >= body * 1.25 || (text.bold() && text.size >= body && chars < 80 && !sentence)) {
         2
     } else {
         0
     }
 }
 
-/// How far two cell left edges may drift (points) and still be the same grid column.
-const COL_TOL: f64 = 4.0;
-/// More grid columns than this isn't a table. It is Word's limit: a .docx whose table has 64 or
-/// more columns doesn't open. It also bounds a table's size: every row is materialized to all
-/// its columns, so a hostile page laid out as a staircase of blocks would otherwise make
-/// (blocks / 2)² cells.
-const MAX_COLS: usize = 63;
-/// A cell is short: taller blocks are body text (or a multi-column layout), not table cells.
-fn is_cell_like(b: &Block) -> bool {
-    (b.rect[3] - b.rect[1]) <= b.size * 5.0 && !b.text.trim().is_empty()
-}
-
-/// Detect tables in a page's blocks from their text layout: columns are left edges shared by
-/// several short blocks, rows are blocks whose vertical spans overlap. Returns the tables and,
-/// per block, whether a table consumed it (so `items` can drop it from the paragraph flow).
-fn tables(blocks: &[Block]) -> (Vec<Table>, Vec<bool>) {
-    let mut consumed = vec![false; blocks.len()];
-    // Candidate columns: cluster the left edges of cell-like blocks.
-    let mut xs: Vec<(f64, usize)> = blocks.iter().enumerate().filter(|(_, b)| is_cell_like(b)).map(|(i, b)| (b.rect[0], i)).collect();
-    xs.sort_by(|a, b| a.0.total_cmp(&b.0));
-    let mut cols: Vec<(f64, Vec<usize>)> = Vec::new(); // (left edge, member block indices)
-    for (x, i) in xs {
-        match cols.last_mut() {
-            Some((e, m)) if (x - *e).abs() <= COL_TOL => {
-                *e = (*e * m.len() as f64 + x) / (m.len() + 1) as f64;
-                m.push(i);
-            }
-            _ => cols.push((x, vec![i])),
-        }
-    }
-    let cols: Vec<(f64, Vec<usize>)> = cols.into_iter().filter(|(_, m)| m.len() >= 2).collect();
-    if cols.len() < 2 {
-        return (Vec::new(), consumed);
-    }
-    // Each block's column (an index into `cols`), so lookups stay linear on pages with many blocks.
-    let mut col_of: Vec<Option<usize>> = vec![None; blocks.len()];
-    for (ci, (_, members)) in cols.iter().enumerate() {
-        for &i in members {
-            if let Some(c) = col_of.get_mut(i) {
-                *c = Some(ci);
-            }
-        }
-    }
-    // The column whose edge is within tolerance of `x` (edges are in ascending order).
-    let column_at = |x: f64| -> Option<usize> {
-        let k = cols.partition_point(|(e, _)| *e < x - COL_TOL);
-        cols.get(k).filter(|(e, _)| (*e - x).abs() <= COL_TOL).map(|_| k)
-    };
-    // Assign every cell-like block to its nearest column (within tolerance).
-    let mut rows: Vec<Vec<(usize, usize)>> = Vec::new(); // (column index, block index), top to bottom
-    let mut order: Vec<usize> = (0..blocks.len()).collect();
-    order.sort_by(|a, b| blocks[*b].rect[3].total_cmp(&blocks[*a].rect[3]).then(blocks[*a].rect[0].total_cmp(&blocks[*b].rect[0])));
-    for &bi in &order {
-        let b = &blocks[bi];
-        if !is_cell_like(b) {
-            continue;
-        }
-        let Some(ci) = column_at(b.rect[0]) else { continue };
-        let joins = rows.last().and_then(|row| row.first()).is_some_and(|(_, first)| {
-            let first = &blocks[*first];
-            beside((first.rect[1], first.rect[3]), (b.rect[1], b.rect[3]))
-        });
-        if joins {
-            if let Some(row) = rows.last_mut() {
-                row.push((ci, bi));
-            }
-        } else {
-            rows.push(vec![(ci, bi)]);
-        }
-    }
-    // Runs of consecutive rows that have two or more distinct columns are tables.
-    let mut out = Vec::new();
-    let flush = |run: &mut Vec<Vec<(usize, usize)>>, out: &mut Vec<Table>, consumed: &mut Vec<bool>| {
-        if run.len() < 2 {
-            run.clear();
-            return;
-        }
-        let mut used: Vec<usize> = run.iter().flatten().map(|(_, i)| *i).collect();
-        used.sort_unstable();
-        used.dedup();
-        let mut edges: Vec<f64> = used.iter().filter_map(|&i| col_of.get(i).copied().flatten()).filter_map(|ci| cols.get(ci)).map(|c| c.0).collect();
-        edges.sort_by(|a, b| a.total_cmp(b));
-        edges.dedup_by(|a, b| (*a - *b).abs() <= COL_TOL);
-        let ncols = edges.len();
-        let ok = (ncols >= 3 || (ncols == 2 && run.len() >= 3)) && ncols <= MAX_COLS;
-        if !ok {
-            run.clear();
-            return;
-        }
-        let right = used.iter().map(|&i| blocks[i].rect[2]).fold(f64::MIN, f64::max) + COL_TOL;
-        let mut rows_out = Vec::new();
-        let mut slots: Vec<Option<Cell>> = vec![None; ncols];
-        for row in run.drain(..) {
-            for slot in slots.iter_mut() {
-                *slot = None;
-            }
-            for (_ci, bi) in row {
-                let b = &blocks[bi];
-                let Some(slot) = edges.iter().position(|e| (*e - b.rect[0]).abs() <= COL_TOL) else { continue };
-                let span = edges[slot + 1..].iter().filter(|e| **e > b.rect[0] + COL_TOL && **e < b.rect[2] - COL_TOL).count() + 1;
-                let cell = Cell { text: b.text.trim().to_string(), size: b.size, bold: b.bold, italic: b.italic, color: b.color, span };
-                match &mut slots[slot] {
-                    Some(c) => {
-                        c.text.push(' ');
-                        c.text.push_str(&cell.text);
-                    }
-                    None => slots[slot] = Some(cell),
-                }
-                consumed[bi] = true;
-            }
-            let mut materialized = Vec::with_capacity(ncols);
-            let mut column = 0;
-            while column < ncols {
-                match slots[column].take() {
-                    Some(mut cell) => {
-                        cell.span = cell.span.min(ncols - column).max(1);
-                        column += cell.span;
-                        materialized.push(cell);
-                    }
-                    None => {
-                        column += 1;
-                        materialized.push(Cell { text: String::new(), size: 11.0, bold: false, italic: false, color: [0.0; 3], span: 1 });
-                    }
-                }
-            }
-            while materialized.last().is_some_and(|cell| cell.text.is_empty()) && materialized.iter().any(|cell| cell.span > 1) {
-                materialized.pop();
-            }
-            rows_out.push(materialized);
-        }
-        let rect = [
-            edges[0],
-            used.iter().map(|&i| blocks[i].rect[1]).fold(f64::MAX, f64::min),
-            right,
-            used.iter().map(|&i| blocks[i].rect[3]).fold(f64::MIN, f64::max),
-        ];
-        out.push(Table { rect, cols: edges, rows: rows_out });
-    };
-    // Runs of consecutive multi-column rows are tables. Rows on either side of a run that
-    // hold a single cell wide enough to span two columns (a header band, a totals row) join
-    // the table; other single-column rows (captions, following text) stay paragraphs.
-    let spans_run = |edges: &[f64], bi: usize| -> bool {
-        let b = &blocks[bi];
-        edges.iter().any(|e| (*e - b.rect[0]).abs() <= COL_TOL) && edges.iter().any(|e| *e > b.rect[0] + COL_TOL && *e < b.rect[2] - COL_TOL)
-    };
-    let run_edges = |run: &[Vec<(usize, usize)>]| -> Vec<f64> {
-        let mut es: Vec<f64> =
-            run.iter().flatten().filter_map(|(_, i)| col_of.get(*i).copied().flatten()).filter_map(|ci| cols.get(ci)).map(|c| c.0).collect();
-        es.sort_by(|a, b| a.total_cmp(b));
-        es.dedup_by(|a, b| (*a - *b).abs() <= COL_TOL);
-        es
-    };
-    let qual: Vec<bool> = rows
-        .iter()
-        .map(|row| {
-            let mut cs: Vec<usize> = row.iter().map(|(c, _)| *c).collect();
-            cs.sort_unstable();
-            cs.dedup();
-            cs.len() >= 2
-        })
-        .collect();
-    let mut i = 0;
-    while i < rows.len() {
-        if !qual[i] {
-            i += 1;
-            continue;
-        }
-        let start = i;
-        while i < rows.len() && qual[i] {
-            i += 1;
-        }
-        let end = i; // run = rows[start..end]
-        let mut pieces: Vec<Vec<(usize, usize)>> = Vec::new();
-        if start > 0 && rows[start - 1].len() == 1 && spans_run(&run_edges(&rows[start..end]), rows[start - 1][0].1) {
-            pieces.push(rows[start - 1].clone());
-        }
-        pieces.extend(rows[start..end].iter().cloned());
-        if end < rows.len() && rows[end].len() == 1 && spans_run(&run_edges(&rows[start..end]), rows[end][0].1) {
-            pieces.push(rows[end].clone());
-        }
-        flush(&mut pieces, &mut out, &mut consumed);
-    }
-    (out, consumed)
-}
-
-fn items(pages: &[Page]) -> Vec<Item<'_>> {
+fn items<'a>(pages: &'a [Laid]) -> Vec<Item<'a>> {
     let body = body_size(pages);
     let mut out = Vec::new();
-    for (i, p) in pages.iter().enumerate() {
+    for (i, page) in pages.iter().enumerate() {
         if i > 0 {
             out.push(Item::PageBreak);
         }
-        let (tables, consumed) = tables(&p.blocks);
-        // Blocks and images by their top edge, top to bottom.
-        let mut parts: Vec<(f64, f64, Item)> = p
-            .blocks
-            .iter()
-            .enumerate()
-            .filter(|(bi, _)| !consumed.get(*bi).copied().unwrap_or(false))
-            .map(|(_, b)| (b.rect[3], b.rect[0], Item::Para(b, level(b, body))))
-            .collect();
-        parts.extend(tables.into_iter().map(|t| (t.rect[3], t.rect[0], Item::Table(t))));
-        parts.extend(p.images.iter().map(|im| (im.rect[3], im.rect[0], Item::Img(im))));
-        parts.sort_by(|a, b| b.0.total_cmp(&a.0).then(a.1.total_cmp(&b.1)));
-        read_across(&mut parts);
-        out.extend(parts.into_iter().map(|x| x.2));
+        out.extend(page.parts.iter().map(|part| match part {
+            Part::Text(text) => Item::Para(text, level(text, body)),
+            Part::Table(table) => Item::Table(table),
+            Part::Image(image) => Item::Img(image),
+        }));
     }
     out
 }
 
-/// Whether two pieces, each from its bottom to its top edge, share a row: most of the lower one's
-/// height is beside the other.
-fn beside(a: (f64, f64), b: (f64, f64)) -> bool {
-    let overlap = a.1.min(b.1) - a.0.max(b.0);
-    overlap > 0.5 * (a.1 - a.0).min(b.1 - b.0)
-}
-
-/// Whether `c` is a letter of a script read from right to left.
-fn reads_leftwards(c: char) -> bool {
-    matches!(u32::from(c), 0x0590..=0x08FF | 0xFB1D..=0xFDFF | 0xFE70..=0xFEFF | 0x10800..=0x10FFF | 0x1E800..=0x1EFFF)
-}
-
-/// Whether `c` is an accent alone, as a page draws one over a letter.
-fn is_accent(c: char) -> bool {
-    matches!(c, '^' | '`' | '\u{A8}' | '\u{AF}' | '\u{B4}' | '\u{B8}' | '\u{2C6}'..='\u{2DD}' | '\u{300}'..='\u{36F}')
-}
-
-/// Puts the paragraphs that are pieces of one line in reading order, left to right. By their top
-/// edges alone, which `parts` are sorted by, a piece in a font that reaches higher came first.
-/// All the pieces of a line share one band: two lines beside one large letter are two lines. A line
-/// with letters read from right to left keeps its order: where its pieces stand does not tell it.
-fn read_across(parts: &mut [(f64, f64, Item)]) {
-    /// The block of a paragraph of one line: two are at least 1.8 times the size of their letters high.
-    fn line<'a>(part: &(f64, f64, Item<'a>)) -> Option<&'a Block> {
-        match part.2 {
-            Item::Para(b, _) if b.rect[3] - b.rect[1] < b.size * 1.8 => Some(b),
-            _ => None,
-        }
-    }
-    let mut from = 0;
-    while let Some(first) = parts.get(from) {
-        let mut row = 1;
-        if let Some(first) = line(first) {
-            let mut band = (first.rect[1], first.rect[3]);
-            for piece in parts.iter().skip(from + 1).map_while(line) {
-                if !beside(band, (piece.rect[1], piece.rect[3])) {
-                    break;
-                }
-                band = (band.0.max(piece.rect[1]), band.1.min(piece.rect[3]));
-                row += 1;
-            }
-        }
-        if let Some(row) = parts.get_mut(from..from + row)
-            && !row.iter().filter_map(line).any(|piece| piece.text.chars().any(reads_leftwards))
-        {
-            row.sort_by(|a, b| a.1.total_cmp(&b.1));
-            // An accent over a letter may begin before it, and is read after it: the letter the most of
-            // which, or of itself, they share.
-            let shared = |a: &Block, b: &Block| {
-                let ([a0, _, a1, _], [b0, _, b1, _]) = (a.rect, b.rect);
-                (a1.min(b1) - a0.max(b0)) / (a1 - a0).min(b1 - b0)
-            };
-            let accent = |piece: &Block| piece.text.trim().chars().all(is_accent);
-            for at in 1..row.len() {
-                let before = row.get(..at - 1).unwrap_or_default().iter().rev().filter_map(line).find(|piece| !accent(piece));
-                if let Some([a, b]) = row.get(at - 1..=at)
-                    && let (Some(a), Some(b)) = (line(a), line(b))
-                    && accent(a)
-                    && !accent(b)
-                    && shared(a, b) > 0.5
-                    && before.is_none_or(|before| shared(a, b) > shared(a, before))
-                {
-                    row.swap(at - 1, at);
-                }
-            }
-        }
-        from += row;
-    }
+/// The colour all of `spans` have.
+fn one_color(spans: &[Span]) -> Option<[f64; 3]> {
+    let first = spans.first()?.color;
+    spans.iter().all(|span| rgb8(span.color) == rgb8(first)).then_some(first)
 }
 
 /// Whether a character may appear in the output. XML 1.0 forbids the C0 controls other than tab,
@@ -412,26 +203,46 @@ fn base64(data: &[u8]) -> String {
     s
 }
 
+/// The spans in HTML, and the attribute with the colour of all of them for the element around.
+fn html_spans(spans: &[Span], strong: bool) -> (String, String) {
+    let style = |color: [f64; 3]| hex(color).map_or(String::new(), |h| format!(" style=\"color:#{h}\""));
+    let common = one_color(spans);
+    let mut out = String::new();
+    for span in spans {
+        let mut t = esc(&span.text);
+        if span.italic {
+            t = format!("<em>{t}</em>");
+        }
+        if span.bold && strong {
+            t = format!("<strong>{t}</strong>");
+        }
+        if common.is_none() && hex(span.color).is_some() {
+            t = format!("<span{}>{t}</span>", style(span.color));
+        }
+        out.push_str(&t);
+    }
+    (out, common.map_or(String::new(), style))
+}
+
+fn html_image(im: &Image) -> String {
+    let mime = if im.ext == "jpg" { "image/jpeg" } else { "image/png" };
+    format!("<p><img alt=\"\" src=\"data:{mime};base64,{}\"></p>\n", base64(&im.bytes))
+}
+
 /// One HTML file: headings and paragraphs, tables as real `<table>` elements, images inline, a
 /// rule between pages.
-pub fn html(pages: &[Page], title: &str) -> String {
+pub fn html(pages: &[impl Source], title: &str) -> String {
+    let pages: Vec<Laid> = pages.iter().map(Source::laid).collect();
     let mut s = format!(
         "<!DOCTYPE html>\n<html>\n<head>\n<meta charset=\"utf-8\">\n<title>{}</title>\n<style>body{{max-width:46em;margin:2em auto;font-family:sans-serif;line-height:1.45}}\
 img{{max-width:100%}}hr{{border:0;border-top:1px solid #ccc;margin:2em 0}}\
 table{{border-collapse:collapse;margin:1em 0}}td,th{{border:1px solid #999;padding:2px 6px;vertical-align:top}}</style>\n</head>\n<body>\n",
         esc(title)
     );
-    for it in items(pages) {
+    for it in items(&pages) {
         match it {
-            Item::Para(b, lvl) => {
-                let mut t = esc(&b.text);
-                if b.italic {
-                    t = format!("<em>{t}</em>");
-                }
-                if b.bold && lvl == 0 {
-                    t = format!("<strong>{t}</strong>");
-                }
-                let style = hex(b.color).map_or(String::new(), |h| format!(" style=\"color:#{h}\""));
+            Item::Para(text, lvl) => {
+                let (t, style) = html_spans(&text.spans, lvl == 0);
                 match lvl {
                     0 => s.push_str(&format!("<p{style}>{t}</p>\n")),
                     l => s.push_str(&format!("<h{l}{style}>{t}</h{l}>\n")),
@@ -442,25 +253,15 @@ table{{border-collapse:collapse;margin:1em 0}}td,th{{border:1px solid #999;paddi
                 for row in &t.rows {
                     s.push_str("<tr>");
                     for c in row {
-                        let mut body = esc(&c.text);
-                        if c.italic {
-                            body = format!("<em>{body}</em>");
-                        }
-                        if c.bold {
-                            body = format!("<strong>{body}</strong>");
-                        }
+                        let (body, style) = html_spans(&c.spans, true);
                         let span = if c.span > 1 { format!(" colspan=\"{}\"", c.span) } else { String::new() };
-                        let style = hex(c.color).map_or(String::new(), |h| format!(" style=\"color:#{h}\""));
                         s.push_str(&format!("<td{span}{style}>{body}</td>"));
                     }
                     s.push_str("</tr>\n");
                 }
                 s.push_str("</table>\n");
             }
-            Item::Img(im) => {
-                let mime = if im.ext == "jpg" { "image/jpeg" } else { "image/png" };
-                s.push_str(&format!("<p><img alt=\"\" src=\"data:{mime};base64,{}\"></p>\n", base64(&im.bytes)));
-            }
+            Item::Img(im) => s.push_str(&html_image(im)),
             Item::PageBreak => s.push_str("<hr>\n"),
         }
     }
@@ -481,21 +282,57 @@ fn hex(c: [f64; 3]) -> Option<String> {
 }
 
 /// A formatted text run (shared by paragraphs and table cells).
-fn run_xml(text: &str, size: f64, bold: bool, italic: bool, color: [f64; 3]) -> String {
+fn run_xml(Span { text, size, bold, italic, color }: &Span) -> String {
     let mut rpr = String::new();
-    if bold {
+    if *bold {
         rpr.push_str("<w:b/>");
     }
-    if italic {
+    if *italic {
         rpr.push_str("<w:i/>");
     }
-    if let Some(h) = hex(color) {
+    if let Some(h) = hex(*color) {
         rpr.push_str(&format!("<w:color w:val=\"{h}\"/>"));
     }
     let half_points = if size.is_finite() { (size * 2.0).round().clamp(2.0, 3276.0) as i64 } else { 24 };
     rpr.push_str(&format!("<w:sz w:val=\"{half_points}\"/>"));
     format!("<w:r><w:rPr>{rpr}</w:rPr><w:t xml:space=\"preserve\">{}</w:t></w:r>", esc(text))
 }
+
+fn runs_xml(spans: &[Span]) -> String {
+    spans.iter().map(run_xml).collect()
+}
+
+/// A picture in a paragraph of its own, at its size on the page or as wide as the text at most
+/// (`text_w` points): the `n`th of the file.
+fn picture_xml(im: &Image, n: usize, text_w: f64) -> String {
+    // In EMU (12700 per point).
+    let (w, h) = ((im.rect[2] - im.rect[0]).max(1.0), (im.rect[3] - im.rect[1]).max(1.0));
+    let k = (text_w / w).min(1.0);
+    let (cx, cy) = ((w * k * 12700.0) as i64, (h * k * 12700.0) as i64);
+    let ext = im.ext;
+    format!(
+        "<w:p><w:r><w:drawing><wp:inline><wp:extent cx=\"{cx}\" cy=\"{cy}\"/><wp:docPr id=\"{n}\" name=\"Picture {n}\"/>\
+<a:graphic xmlns:a=\"http://schemas.openxmlformats.org/drawingml/2006/main\"><a:graphicData uri=\"http://schemas.openxmlformats.org/drawingml/2006/picture\">\
+<pic:pic xmlns:pic=\"http://schemas.openxmlformats.org/drawingml/2006/picture\"><pic:nvPicPr><pic:cNvPr id=\"{n}\" name=\"image{n}.{ext}\"/><pic:cNvPicPr/></pic:nvPicPr>\
+<pic:blipFill><a:blip r:embed=\"rIdImg{n}\"/><a:stretch><a:fillRect/></a:stretch></pic:blipFill>\
+<pic:spPr><a:xfrm><a:off x=\"0\" y=\"0\"/><a:ext cx=\"{cx}\" cy=\"{cy}\"/></a:xfrm><a:prstGeom prst=\"rect\"><a:avLst/></a:prstGeom></pic:spPr></pic:pic>\
+</a:graphicData></a:graphic></wp:inline></w:drawing></w:r></w:p>"
+    )
+}
+
+/// The relationship of the `n`th picture of the file.
+fn picture_rel(im: &Image, n: usize) -> String {
+    format!(
+        "<Relationship Id=\"rIdImg{n}\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/image\" Target=\"media/image{n}.{}\"/>",
+        im.ext
+    )
+}
+
+const RELS: &str = "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n<Relationships xmlns=\"http://schemas.openxmlformats.org/package/2006/relationships\">";
+
+/// The names a part with text and pictures uses.
+const PART_NAMES: &str = "xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\" xmlns:r=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships\" \
+xmlns:wp=\"http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing\"";
 
 /// One Word table: explicit single borders (so it renders without a table style), a grid sized
 /// from the detected column edges, `gridSpan` for spanning cells, empty cells for holes.
@@ -525,10 +362,7 @@ fn docx_table(t: &Table) -> String {
         for c in row {
             let span = if c.span > 1 { format!("<w:gridSpan w:val=\"{}\"/>", c.span) } else { String::new() };
             let w: i64 = widths.iter().take(c.span.min(widths.len())).sum();
-            s.push_str(&format!(
-                "<w:tc><w:tcPr><w:tcW w:w=\"{w}\" w:type=\"dxa\"/>{span}</w:tcPr><w:p>{}</w:p></w:tc>",
-                run_xml(&c.text, c.size, c.bold, c.italic, c.color)
-            ));
+            s.push_str(&format!("<w:tc><w:tcPr><w:tcW w:w=\"{w}\" w:type=\"dxa\"/>{span}</w:tcPr><w:p>{}</w:p></w:tc>", runs_xml(&c.spans)));
         }
         // Pad the grid so every row covers all columns (Word rejects short rows).
         let used: usize = row.iter().map(|c| c.span).sum();
@@ -543,7 +377,8 @@ fn docx_table(t: &Table) -> String {
 
 /// A Word document (.docx, Office Open XML): Heading 1/2 and Normal paragraphs, images inline at
 /// their size on the page, page breaks between pages.
-pub fn docx(pages: &[Page], title: &str) -> Vec<u8> {
+pub fn docx(pages: &[impl Source], title: &str) -> Vec<u8> {
+    let pages: Vec<Laid> = pages.iter().map(Source::laid).collect();
     // The first page's size, within what Word accepts (0.1 to 22 in; a long receipt is taller),
     // in twips. Margins are 1 in, less on small pages so text keeps room.
     let twips = |pt: f64| if pt.is_finite() { (pt * 20.0).round().clamp(144.0, 31680.0) as i64 } else { 12240 };
@@ -551,20 +386,23 @@ pub fn docx(pages: &[Page], title: &str) -> Vec<u8> {
     let (mx, my) = ((pw / 8).min(1440), (ph / 8).min(1440));
     // Images are at most the text width, in points.
     let text_w = (pw - 2 * mx) as f64 / 20.0;
+    let mut media: Vec<&Image> = Vec::new();
     let mut body = String::new();
-    let mut media: Vec<(String, &Image)> = Vec::new();
+    let mut doc_rels = String::from(RELS);
+    doc_rels.push_str(
+        "<Relationship Id=\"rIdStyles\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles\" Target=\"styles.xml\"/>",
+    );
     // Word needs a paragraph between adjacent tables and after the last one in the body.
     let mut after_table = false;
-    let run = |b: &Block| run_xml(&b.text, b.size, b.bold, b.italic, b.color);
-    for it in items(pages) {
+    for it in items(&pages) {
         match &it {
-            Item::Para(b, lvl) => {
+            Item::Para(text, lvl) => {
                 let style = match lvl {
                     1 => "<w:pPr><w:pStyle w:val=\"Heading1\"/></w:pPr>",
                     2 => "<w:pPr><w:pStyle w:val=\"Heading2\"/></w:pPr>",
                     _ => "",
                 };
-                body.push_str(&format!("<w:p>{style}{}</w:p>", run(b)));
+                body.push_str(&format!("<w:p>{style}{}</w:p>", runs_xml(&text.spans)));
             }
             Item::Table(t) => {
                 if after_table {
@@ -573,21 +411,10 @@ pub fn docx(pages: &[Page], title: &str) -> Vec<u8> {
                 body.push_str(&docx_table(t));
             }
             Item::Img(im) => {
-                let n = media.len() + 1;
-                let name = format!("image{n}.{}", im.ext);
-                // Size on the page, in EMU (12700 per point), at most the text width.
-                let (w, h) = ((im.rect[2] - im.rect[0]).max(1.0), (im.rect[3] - im.rect[1]).max(1.0));
-                let k = (text_w / w).min(1.0);
-                let (cx, cy) = ((w * k * 12700.0) as i64, (h * k * 12700.0) as i64);
-                body.push_str(&format!(
-                    "<w:p><w:r><w:drawing><wp:inline><wp:extent cx=\"{cx}\" cy=\"{cy}\"/><wp:docPr id=\"{n}\" name=\"Picture {n}\"/>\
-<a:graphic xmlns:a=\"http://schemas.openxmlformats.org/drawingml/2006/main\"><a:graphicData uri=\"http://schemas.openxmlformats.org/drawingml/2006/picture\">\
-<pic:pic xmlns:pic=\"http://schemas.openxmlformats.org/drawingml/2006/picture\"><pic:nvPicPr><pic:cNvPr id=\"{n}\" name=\"{name}\"/><pic:cNvPicPr/></pic:nvPicPr>\
-<pic:blipFill><a:blip r:embed=\"rIdImg{n}\"/><a:stretch><a:fillRect/></a:stretch></pic:blipFill>\
-<pic:spPr><a:xfrm><a:off x=\"0\" y=\"0\"/><a:ext cx=\"{cx}\" cy=\"{cy}\"/></a:xfrm><a:prstGeom prst=\"rect\"><a:avLst/></a:prstGeom></pic:spPr></pic:pic>\
-</a:graphicData></a:graphic></wp:inline></w:drawing></w:r></w:p>"
-                ));
-                media.push((name, im));
+                media.push(im);
+                let n = media.len();
+                body.push_str(&picture_xml(im, n, text_w));
+                doc_rels.push_str(&picture_rel(im, n));
             }
             Item::PageBreak => body.push_str("<w:p><w:r><w:br w:type=\"page\"/></w:r></w:p>"),
         }
@@ -596,13 +423,13 @@ pub fn docx(pages: &[Page], title: &str) -> Vec<u8> {
     if after_table {
         body.push_str("<w:p/>");
     }
-    let doc = format!(
-        "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n\
-<w:document xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\" xmlns:r=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships\" \
-xmlns:wp=\"http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing\"><w:body>{body}\
-<w:sectPr><w:pgSz w:w=\"{pw}\" w:h=\"{ph}\"/><w:pgMar w:top=\"{my}\" w:right=\"{mx}\" w:bottom=\"{my}\" w:left=\"{mx}\" w:header=\"{}\" w:footer=\"{}\" w:gutter=\"0\"/></w:sectPr></w:body></w:document>",
+    let section = format!(
+        "<w:sectPr><w:pgSz w:w=\"{pw}\" w:h=\"{ph}\"/><w:pgMar w:top=\"{my}\" w:right=\"{mx}\" w:bottom=\"{my}\" w:left=\"{mx}\" w:header=\"{}\" w:footer=\"{}\" w:gutter=\"0\"/></w:sectPr>",
         my / 2,
         my / 2
+    );
+    let doc = format!(
+        "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n<w:document {PART_NAMES}><w:body>{body}{section}</w:body></w:document>"
     );
     let mut types = String::from(
         "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n<Types xmlns=\"http://schemas.openxmlformats.org/package/2006/content-types\">\
@@ -613,20 +440,10 @@ xmlns:wp=\"http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawin
 <Override PartName=\"/docProps/core.xml\" ContentType=\"application/vnd.openxmlformats-package.core-properties+xml\"/>",
     );
     types.push_str("</Types>");
+    doc_rels.push_str("</Relationships>");
     let rels = "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n<Relationships xmlns=\"http://schemas.openxmlformats.org/package/2006/relationships\">\
 <Relationship Id=\"rId1\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument\" Target=\"word/document.xml\"/>\
 <Relationship Id=\"rId2\" Type=\"http://schemas.openxmlformats.org/package/2006/relationships/metadata/core-properties\" Target=\"docProps/core.xml\"/></Relationships>";
-    let mut doc_rels = String::from(
-        "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n<Relationships xmlns=\"http://schemas.openxmlformats.org/package/2006/relationships\">\
-<Relationship Id=\"rIdStyles\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles\" Target=\"styles.xml\"/>",
-    );
-    for (i, (name, _)) in media.iter().enumerate() {
-        doc_rels.push_str(&format!(
-            "<Relationship Id=\"rIdImg{}\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/image\" Target=\"media/{name}\"/>",
-            i + 1
-        ));
-    }
-    doc_rels.push_str("</Relationships>");
     let styles = "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n<w:styles xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\">\
 <w:style w:type=\"paragraph\" w:default=\"1\" w:styleId=\"Normal\"><w:name w:val=\"Normal\"/><w:pPr><w:spacing w:after=\"120\"/></w:pPr></w:style>\
 <w:style w:type=\"paragraph\" w:styleId=\"Heading1\"><w:name w:val=\"heading 1\"/><w:basedOn w:val=\"Normal\"/><w:next w:val=\"Normal\"/><w:pPr><w:keepNext/><w:spacing w:before=\"240\"/><w:outlineLvl w:val=\"0\"/></w:pPr><w:rPr><w:b/></w:rPr></w:style>\
@@ -643,8 +460,8 @@ xmlns:wp=\"http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawin
     z.add("word/document.xml", doc.as_bytes(), true);
     z.add("word/styles.xml", styles.as_bytes(), true);
     z.add("word/_rels/document.xml.rels", doc_rels.as_bytes(), true);
-    for (name, im) in &media {
-        z.add(&format!("word/media/{name}"), &im.bytes, false);
+    for (i, im) in media.iter().enumerate() {
+        z.add(&format!("word/media/image{}.{}", i + 1, im.ext), &im.bytes, false);
     }
     z.finish()
 }
@@ -670,51 +487,70 @@ fn rtf_text(s: &str) -> String {
     o
 }
 
-/// Rich Text Format: paragraphs with their sizes and bold/italic, real table rows, page breaks
-/// between pages (images are left out).
-pub fn rtf(pages: &[Page]) -> String {
-    let items = items(pages);
-    // The colour table: entry 0 is the default (auto) colour, then each non-black colour once.
-    let mut colors: Vec<[u8; 3]> = Vec::new();
-    let mut note = |c: [f64; 3]| {
-        let c = rgb8(c);
-        if c != [0, 0, 0] && !colors.contains(&c) {
-            colors.push(c);
+/// The colours of an RTF file: entry 0 is the default (auto) colour, then each non-black colour once.
+struct Colors(Vec<[u8; 3]>);
+
+impl Colors {
+    fn of<'a>(spans: impl Iterator<Item = &'a Span>) -> Self {
+        let mut colors: Vec<[u8; 3]> = Vec::new();
+        for c in spans.map(|span| rgb8(span.color)) {
+            if c != [0, 0, 0] && !colors.contains(&c) {
+                colors.push(c);
+            }
         }
-    };
-    for it in &items {
-        match it {
-            Item::Para(b, _) => note(b.color),
-            Item::Table(t) => t.rows.iter().flatten().for_each(|c| note(c.color)),
-            Item::Img(_) | Item::PageBreak => {}
+        Colors(colors)
+    }
+
+    /// The controls that set text like `span`; black keeps the default colour.
+    fn format(&self, span: &Span) -> String {
+        let mut fmt = format!("\\fs{}", (span.size * 2.0).round() as i64);
+        if span.bold {
+            fmt.push_str("\\b");
+        }
+        if span.italic {
+            fmt.push_str("\\i");
+        }
+        let c = rgb8(span.color);
+        if let Some(i) = self.0.iter().position(|e| *e == c) {
+            fmt.push_str(&format!("\\cf{}", i + 1));
+        }
+        fmt
+    }
+
+    /// `spans` after the controls `before` of their paragraph: a group for each when there are several.
+    fn text(&self, before: &str, spans: &[Span]) -> String {
+        match spans {
+            [span] => format!("{before}{} {}", self.format(span), rtf_text(&span.text)),
+            _ => {
+                let groups: String = spans.iter().map(|span| format!("{{{} {}}}", self.format(span), rtf_text(&span.text))).collect();
+                format!("{before} {groups}")
+            }
         }
     }
-    // `\cfN` for a colour (nothing for black, which keeps the default).
-    let cf = |c: [f64; 3]| {
-        let c = rgb8(c);
-        colors.iter().position(|e| *e == c).map_or(String::new(), |i| format!("\\cf{}", i + 1))
-    };
+}
+
+/// Rich Text Format: paragraphs with their sizes and bold/italic, real table rows, page breaks
+/// between pages (images are left out).
+pub fn rtf(pages: &[impl Source]) -> String {
+    let pages: Vec<Laid> = pages.iter().map(Source::laid).collect();
+    let items = items(&pages);
+    let in_text = items.iter().flat_map(|item| match item {
+        Item::Para(text, _) => text.spans.iter().collect::<Vec<_>>(),
+        Item::Table(t) => t.rows.iter().flatten().flat_map(|c| &c.spans).collect(),
+        Item::Img(_) | Item::PageBreak => Vec::new(),
+    });
+    let colors = Colors::of(in_text);
     let mut s = String::from("{\\rtf1\\ansi\\deff0{\\fonttbl{\\f0 Helvetica;}}\n");
-    if !colors.is_empty() {
+    if !colors.0.is_empty() {
         s.push_str("{\\colortbl;");
-        for [r, g, b] in &colors {
+        for [r, g, b] in &colors.0 {
             s.push_str(&format!("\\red{r}\\green{g}\\blue{b};"));
         }
         s.push_str("}\n");
     }
     for it in items {
         match it {
-            Item::Para(b, _) => {
-                let mut fmt = format!("\\fs{}", (b.size * 2.0).round() as i64);
-                if b.bold {
-                    fmt.push_str("\\b");
-                }
-                if b.italic {
-                    fmt.push_str("\\i");
-                }
-                fmt.push_str(&cf(b.color));
-                s.push_str(&format!("{{\\pard{fmt} {}\\par}}\n", rtf_text(&b.text)));
-            }
+            Item::Para(text, _) => s.push_str(&format!("{{{}\\par}}\n", colors.text("\\pard", &text.spans))),
             Item::Table(t) => {
                 let mut edges = t.cols.clone();
                 edges.push(t.rect[2]);
@@ -731,15 +567,7 @@ pub fn rtf(pages: &[Page]) -> String {
                         }
                     }
                     for c in row {
-                        let mut fmt = format!("\\intbl\\fs{}", (c.size * 2.0).round() as i64);
-                        if c.bold {
-                            fmt.push_str("\\b");
-                        }
-                        if c.italic {
-                            fmt.push_str("\\i");
-                        }
-                        fmt.push_str(&cf(c.color));
-                        s.push_str(&format!("{{{fmt} {}}}\\cell", rtf_text(&c.text)));
+                        s.push_str(&format!("{{{}}}\\cell", colors.text("\\intbl", &c.spans)));
                     }
                     s.push_str("\\row\n");
                 }
@@ -755,6 +583,12 @@ pub fn rtf(pages: &[Page]) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::tables::MAX_COLS;
+
+    fn tables(blocks: &[Block]) -> (Vec<Table>, Vec<bool>) {
+        let texts: Vec<Text> = blocks.iter().map(Text::from).collect();
+        crate::tables::detect(&texts)
+    }
 
     fn page() -> Page {
         let b = |t: &str, y: f64, size: f64, bold: bool| Block {
