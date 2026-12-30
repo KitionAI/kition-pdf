@@ -119,6 +119,8 @@ try {
     for (const item of boxes) {
       const before = await comments()
       await tool('textbox')
+      // The options bar of the tool, and that of the text box made before, move the page as they come and go.
+      await settle()
       const a = await at(item.from)
       const b = await at(item.to)
       await page.mouse.move(a.x, a.y)
