@@ -90,6 +90,11 @@ struct Style {
 }
 
 impl Line {
+    /// Whether it goes on with another line, after a wide space.
+    pub(crate) fn goes_on_after_a_space(&self) -> bool {
+        self.after.is_some()
+    }
+
     /// Whether `other` stands beside this line, on its baseline.
     pub(crate) fn level_with(&self, other: &Line) -> bool {
         (self.baseline - other.baseline).abs() <= 0.3 * self.main.size.min(other.main.size)
@@ -203,6 +208,134 @@ const NEAR: usize = 8;
 /// from each other, also when a space follows the words of one.
 const WORD_GAP: f64 = 0.7;
 
+/// The narrowest space between two columns, and between two words, of the size of their letters: what is
+/// closer is one word drawn in pieces.
+const COLUMN_GAP: f64 = 0.1;
+const SPACE: f64 = 0.2;
+/// The rows next to a table that are looked at for one that lacks a column.
+const ROWS_NEAR: usize = 64;
+
+/// The least and the most of some values.
+#[derive(Clone, Copy)]
+struct Extent(f64, f64);
+
+impl Extent {
+    fn with(self, value: f64) -> Extent {
+        Extent(self.0.min(value), self.1.max(value))
+    }
+
+    fn spread(self) -> f64 {
+        self.1 - self.0
+    }
+}
+
+/// The space before a column in the rows of a table: between the pieces before it and its own.
+#[derive(Clone, Copy)]
+struct Before {
+    /// Where the pieces before it end, and where its own begin.
+    ends: Extent,
+    begins: Extent,
+    /// How wide it is, of the size of the letters, and the least of these.
+    width: Extent,
+    size: f64,
+    /// Whether the pieces on both sides may be parts of one word in every row, and are numbers in every row.
+    of_word: bool,
+    numbers: bool,
+}
+
+impl Before {
+    fn new() -> Before {
+        let none = Extent(f64::MAX, f64::MIN);
+        Before { ends: none, begins: none, width: none, size: f64::MAX, of_word: true, numbers: true }
+    }
+
+    fn with(self, before: &Piece, after: &Piece) -> Before {
+        let size = before.size.min(after.size);
+        let number = |piece: &Piece| piece.text.contains(|c: char| c.is_ascii_digit()) && !piece.text.contains(char::is_alphabetic);
+        let ends = [before.text.chars().next_back(), after.text.chars().next()];
+        Before {
+            ends: self.ends.with(before.rect[2]),
+            begins: self.begins.with(after.rect[0]),
+            width: self.width.with((after.rect[0] - before.rect[2]) / size),
+            size: self.size.min(size),
+            of_word: self.of_word && before.font == after.font && !ends.into_iter().flatten().any(|c| is_edge_space(c) || unspaced(c)),
+            numbers: self.numbers && number(before) && number(after),
+        }
+    }
+
+    /// Whether one side of it is straight.
+    fn straight(&self) -> bool {
+        self.ends.spread().min(self.begins.spread()) <= 0.05 * self.size
+    }
+
+    /// Whether it parts two columns, and not two words: those are as far from each other in every row, and
+    /// no closer than a space is wide.
+    fn parts(&self) -> bool {
+        let Extent(least, most) = self.width;
+        least >= COLUMN_GAP && (most - least > COLUMN_GAP || self.numbers || self.of_word && most < SPACE)
+    }
+
+    /// Whether the pieces `before` and `after` are on its two sides.
+    fn is_between(&self, before: &Piece, after: &Piece) -> bool {
+        before.rect[2] <= self.begins.0 && after.rect[0] >= self.ends.1
+    }
+
+    /// Whether `piece` stands across it.
+    fn meets(&self, piece: &Piece) -> bool {
+        piece.rect[0] < self.ends.1 && piece.rect[2] > self.begins.0
+    }
+}
+
+/// Which of `pieces` begin a column of a table, although they may stand no further from the piece before
+/// than a word does: three rows or more, one under the other, have as many pieces, and each space between
+/// two of them is straight on one side. `of` are the pieces that are not only spaces.
+fn column_starts(pieces: &[&Piece], of: impl Iterator<Item = usize>) -> Vec<bool> {
+    let mut starts = vec![false; pieces.len()];
+    let mut of: Vec<usize> = of.collect();
+    of.sort_by(|a, b| pieces[*b].baseline.total_cmp(&pieces[*a].baseline));
+    let mut rows: Vec<Vec<usize>> = Vec::new();
+    for at in of {
+        match rows.last_mut() {
+            Some(row) if pieces[row[0]].baseline - pieces[at].baseline <= 0.1 * pieces[at].size.min(pieces[row[0]].size) => row.push(at),
+            _ => rows.push(vec![at]),
+        }
+    }
+    for row in &mut rows {
+        row.sort_by(|a, b| pieces[*a].rect[0].total_cmp(&pieces[*b].rect[0]));
+    }
+    let step = |row: usize| pieces[rows[row][0]].baseline - pieces[rows[row + 1][0]].baseline;
+    let mut from = 0;
+    while let Some(columns) = rows.get(from).map(Vec::len) {
+        let mut before = vec![Before::new(); columns - 1];
+        let mut end = from;
+        while let Some(row) = rows.get(end).filter(|row| row.len() == columns && columns > 1) {
+            let with = before.iter().zip(row.windows(2)).map(|(before, pair)| before.with(pieces[pair[0]], pieces[pair[1]]));
+            let with: Vec<Before> = with.collect();
+            if !with.iter().all(Before::straight) {
+                break;
+            }
+            (before, end) = (with, end + 1);
+        }
+        before.retain(Before::parts);
+        if end < from + 3 || before.is_empty() {
+            from = if end < from + 3 { from + 1 } else { end };
+            continue;
+        }
+        // The rows next to them are of the table too, also those that lack a column.
+        let pitch = (from..end - 1).map(step).fold(0.0, f64::max);
+        let whole = |row: &usize| rows[*row].len() > 1 && !rows[*row].iter().any(|at| before.iter().any(|space| space.meets(pieces[*at])));
+        let above = (0..from).rev().take(ROWS_NEAR).take_while(|row| step(*row) <= 2.0 * pitch && whole(row));
+        let below = (end..rows.len()).take(ROWS_NEAR).take_while(|row| step(*row - 1) <= 2.0 * pitch && whole(row));
+        for row in above.chain(from..end).chain(below) {
+            for pair in rows[row].windows(2) {
+                starts[pair[1]] |= before.iter().any(|space| space.is_between(pieces[pair[0]], pieces[pair[1]]));
+            }
+        }
+        from = end;
+    }
+    starts
+}
+
 /// The height of `baseline` in whole points.
 fn row(baseline: f64) -> i64 {
     baseline.floor() as i64
@@ -308,6 +441,7 @@ pub(crate) fn lines(pieces: &[&Piece]) -> Vec<Line> {
         over.is_none()
     });
 
+    let starts = column_starts(pieces, across.iter().copied().filter(|at| !blank(pieces[*at])));
     let mut chains: Vec<Chain> = Vec::new();
     let mut rows: BTreeMap<i64, Vec<usize>> = BTreeMap::new();
     for at in across {
@@ -323,6 +457,7 @@ pub(crate) fn lines(pieces: &[&Piece]) -> Vec<Line> {
         };
         let reach = 0.3 * piece.size.min(100.0);
         let near = rows.range(row(piece.baseline - reach)..=row(piece.baseline + reach)).flat_map(|(_, chains)| chains.iter().rev().take(NEAR));
+        let near = near.filter(|_| !starts[at]);
         let next_to = near.filter_map(|&chain| Some((gap(chains.get(chain)?)?, chain))).min_by(|a, b| a.0.total_cmp(&b.0));
         match next_to.and_then(|(_, chain)| Some((chain, chains.get_mut(chain)?))) {
             Some((number, chain)) => {

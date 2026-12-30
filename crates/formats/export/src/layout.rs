@@ -167,7 +167,8 @@ fn tables_and_paragraphs(lines: Vec<Line>) -> (Vec<Table>, Vec<Text>) {
     let mut in_table = vec![false; lines.len()];
     let of_parts = cells(&lines, |_| false);
     let mut held = vec![false; of_parts.len()];
-    let mut tables = even_rows(&texts(&lines, &of_parts), &mut held);
+    let go_on: Vec<bool> = of_parts.iter().map(|cell| lines[cell.start].goes_on_after_a_space()).collect();
+    let mut tables = even_rows(&texts(&lines, &of_parts), &go_on, &mut held);
     taken(&mut in_table, &of_parts, &held);
     let (lines, mut in_table) = closed(lines, &in_table);
     let of_lines = cells(&lines, |line| in_table[line]);

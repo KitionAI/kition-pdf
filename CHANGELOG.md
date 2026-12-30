@@ -11,7 +11,8 @@
 - An added picture is cropped by as much as was asked for, up to 0.45 of each side, and names what only text has when it is
   given that.
 - A Word, RTF or HTML file exported from a PDF keeps each line whole when its fonts change inside it, with no space put
-  between Chinese characters, and has tables whichever side their columns are aligned to. Every text is in it once.
+  between Chinese characters, and has tables whichever side their columns are aligned to, also when these stand as close
+  as words do. Every text is in it once.
   Text is read along its own lines, so a page that is turned comes out as one that is not.
 - Headers and footers are exported as the headers and footers of the Word or RTF file, with the number of each page, and
   once before and after the text of a web page. Watermarks, backgrounds and the numbers of lines are left out.

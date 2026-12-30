@@ -894,7 +894,8 @@ fn part_of_line(line: &TextLine, runs: Vec<Run>) -> TextLine {
 }
 
 /// The parts of a line that is read from left to right, where the space between two of its words is a wide
-/// one: the cells of a table may be drawn as one text.
+/// one: the cells of a table may be drawn as one text. Chinese characters that stand apart, one by one, are
+/// a line whose letters are spaced out.
 fn part_at_wide_gaps(mut line: TextLine) -> Vec<TextLine> {
     if across(&line).is_none() {
         return vec![line];
@@ -904,16 +905,33 @@ fn part_at_wide_gaps(mut line: TextLine) -> Vec<TextLine> {
     let mut order: Vec<usize> = (0..runs.len()).collect();
     order.sort_by(|a, b| runs[*a].start.total_cmp(&runs[*b].start));
     let mut part_of = vec![0; runs.len()];
-    let (mut part, mut end) = (0, f64::INFINITY);
+    // The signs of each part, and the space before it.
+    let mut signs: Vec<(Vec<char>, f64)> = vec![(Vec::new(), 0.0)];
+    let mut end = f64::INFINITY;
     for at in order {
         if let Some((from, to)) = runs[at].solid {
             if from - end > WIDE_GAP * line.size {
-                part += 1;
+                signs.push((Vec::new(), from - end));
             }
             end = if end.is_finite() { end.max(to) } else { to };
         }
-        part_of[at] = part;
+        if let Some((signs, _)) = signs.last_mut() {
+            signs.extend(runs[at].text.chars().filter(|c| !c.is_whitespace()));
+        }
+        part_of[at] = signs.len() - 1;
     }
+    let mut part = 0;
+    let mut number = vec![0; signs.len()];
+    for (at, pair) in signs.windows(2).enumerate() {
+        let [(before, _), (after, space)] = pair else { continue };
+        let chinese = |sign: Option<&char>| sign.is_some_and(|c| kition_pdf_fonts::is_wide(*c));
+        let one_by_one = before.len().min(after.len()) == 1 && *space < 3.0 * line.size;
+        if !(one_by_one && chinese(before.last()) && chinese(after.first())) {
+            part += 1;
+        }
+        number[at + 1] = part;
+    }
+    part_of.iter_mut().for_each(|of| *of = number[*of]);
     if part == 0 {
         line.runs = runs;
         return vec![line];

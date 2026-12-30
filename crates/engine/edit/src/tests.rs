@@ -1139,6 +1139,14 @@ fn the_pieces_of_a_page_are_read_in_their_order() {
     assert_eq!(parts(&filled), of(&[("$", 72, 79, false), ("/mo", 106, 126, false), ("100", 81, 104, false)]));
     let row = "BT /F1 12 Tf 72 700 Td [(A) -2000 (B) -2000 (C) -500 (D)] TJ ET BT /F2 12 Tf 84 700 Td (x) Tj 32 0 Td (y) Tj ET";
     assert_eq!(read(row), ["A", "B", "C D", "x", "y"]);
+    // Chinese characters that stand apart one by one are a line; words, and one far from the next, are not.
+    let spaced = |spaces: [i64; 4]| {
+        let [a, b, c, d] = spaces;
+        read(&format!("BT /F3 12 Tf 72 700 Td [<5F20> {a} <4E00> {b} <4E00> {c} <5F204E00> {d} <5F204E00>] TJ ET"))
+    };
+    let (one, two) = ("\u{4E00}", "\u{5F20}\u{4E00}");
+    assert_eq!(spaced([-1500, -1500, 0, 0]), [format!("\u{5F20} {one} {one}{two}{two}")]);
+    assert_eq!(spaced([-1500, -3500, -1500, -1500]), [format!("\u{5F20} {one}"), format!("{one} {two}"), two.to_owned()]);
     // Every piece stands in the line it reads along, however that is turned.
     for (matrix, turn) in [("1 0 0 1", 0), ("0 1 -1 0", 9_000), ("-1 0 0 -1", 18_000), ("0 -1 1 0", 27_000), ("0.8 0.6 -0.6 0.8", 3_687)] {
         let pieces = pieces_of(&format!("BT /F1 12 Tf {matrix} 300 400 Tm (One) Tj /F2 12 Tf 25 0 Td (two) Tj ET"));

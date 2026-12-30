@@ -545,6 +545,16 @@ fn cells_drawn_as_one_text_are_cells() {
         let page = shown("F1", 72.0, 740.0, "Before") + &page + &shown("F1", 72.0, 600.0, "After");
         exported(&[&page]).holds(&[said("Before"), table(), said("After")], &page);
     }
+    // One that leaves a cell empty is a row all the same.
+    let rows =
+        ["[(a) -3000 (b) -3000 (c)]", "[(d) -3000 (e) -3000 (f)]", "[(g) -3000 (h) -3000 (i)]", "[(j) -6890 (l)]", "[(m) -3000 (n) -3000 (o)]"];
+    let page: String = rows.iter().enumerate().map(|(r, row)| format!("BT /F1 10 Tf 72 {} Td {row} TJ ET\n", 700 - 30 * r)).collect();
+    let table = grid(&[&cells[0], &cells[1], &cells[2], &["j", "", "l"], &["m", "n", "o"]]);
+    exported(&[&page]).holds(&[table], "a row with an empty cell");
+    // Three lines of Chinese characters that are spaced out.
+    let line = |r: usize| format!("BT /F4 10 Tf 72 {} Td [<53D1> -1500 <6587> -1500 <673A> -1500 <5173>] TJ ET\n", 700 - 30 * r);
+    let spaced = || said("\u{53D1} \u{6587} \u{673A} \u{5173}");
+    exported(&[&(0..3).map(line).collect::<String>()]).holds(&[spaced(), spaced(), spaced()], "letters spaced out");
     // The number of a clause and its words, and a line of three parts: text.
     let list: String = (1..4).map(|n| format!("BT /F1 10 Tf 72 {} Td ({n}.) Tj 30 0 Td (Clause number {n}) Tj ET\n", 700 - 40 * n)).collect();
     let line = "BT /F1 10 Tf 72 500 Td (Date:) Tj 40 0 Td (Place:) Tj 45 0 Td (Name:) Tj ET\n";
@@ -573,6 +583,58 @@ fn a_sentence_between_two_tables_is_in_neither() {
         let page = table(610.0 + 30.0 * over as f64, over, 101) + &between + &table(580.0, under, 201);
         exported(&[&page]).holds(&[cells(over, 101), said(sentence), cells(under, 201)], &format!("{over} rows over it, {under} under it"));
     }
+    // One with wide spaces, and what follows them under the columns of the tables.
+    for (third, sentence) in [(216.0, "[(This) -800 (is a sentence.)]"), (116.0, "[(This) -800 (is) -988.9 (a sentence.)]")] {
+        let table = |top: f64, first: usize| -> String {
+            let digit = |cell: usize| shown("F1", [72.0, 98.89, third][cell % 3], top - 30.0 * (cell / 3) as f64, &(first + cell).to_string());
+            (0..9).map(digit).collect()
+        };
+        let page = table(700.0, 10) + &format!("BT /F1 10 Tf 72 610 Td {sentence} TJ ET\n") + &table(580.0, 20);
+        exported(&[&page]).holds(&[cells(3, 10), said("This is a sentence."), cells(3, 20)], sentence);
+    }
+}
+
+/// The columns of a table may stand as close as the words of a line. They are told by their rows: one side
+/// of the space between two of them is straight. Words that stand under each other are still a line each.
+#[test]
+fn columns_that_stand_close_are_columns() {
+    let numbers = |r: usize, columns: usize| -> Vec<String> { (0..columns).map(|c| (12_345 + 1_111 * (3 * r + c)).to_string()).collect() };
+    // Five digits, 27.8 wide, and 1.5 to the next ones.
+    let row = |r: usize, cells: &[String]| -> String {
+        let shown = |(c, text): (usize, &String)| shown("F1", 72.0 + 29.3 * c as f64, 700.0 - 30.0 * r as f64, text);
+        cells.iter().enumerate().filter(|(_, text)| !text.is_empty()).map(shown).collect()
+    };
+    for (columns, rows) in [(3, 3), (2, 3), (5, 4)] {
+        let cells: Vec<Vec<String>> = (0..rows).map(|r| numbers(r, columns)).collect();
+        let page: String = cells.iter().enumerate().map(|(r, cells)| row(r, cells)).collect();
+        exported(&[&page]).holds(&[Part::Table(cells)], &format!("{rows} rows of {columns}"));
+    }
+    // Rows that leave a cell empty.
+    let mut cells: Vec<Vec<String>> = (0..6).map(|r| numbers(r, 4)).collect();
+    (cells[0][1], cells[4][0]) = (String::new(), String::new());
+    let page: String = cells.iter().enumerate().map(|(r, cells)| row(r, cells)).collect();
+    exported(&[&page]).holds(&[Part::Table(cells)], "rows with an empty cell");
+    // Names of other widths, the widest of which nearly meets the number after it.
+    let names = ["WWWWWWWW", "C", "WRC"].map(|name| [name.to_owned(), format!("{}", 7 * name.len()), "C".to_owned()]);
+    let page: String = (0..3)
+        .map(|r| {
+            let y = 700.0 - 30.0 * r as f64;
+            shown("F1", 72.0, y, &names[r][0]) + &shown("F1", 149.5, y, &names[r][1]) + &shown("F1", 200.0, y, &names[r][2])
+        })
+        .collect();
+    exported(&[&page]).holds(&[Part::Table(names.map(Vec::from).to_vec())], "names and numbers");
+    // Three lines of the same words but for a number, and three with a number between two characters.
+    let step = |r: usize| {
+        let y = 700.0 - 30.0 * r as f64;
+        shown("F1", 72.0, y, "Step") + &shown("F1", 95.35, y, &format!("1{r}")) + &shown("F1", 109.25, y, "done")
+    };
+    let clause = |r: usize| {
+        let y = 600.0 - 30.0 * r as f64;
+        format!("BT /F4 10 Tf 72 {y} Td <7B2C> Tj ET\n{}BT /F4 10 Tf 92.56 {y} Td <7AE0> Tj ET\n", shown("F1", 84.5, y, &r.to_string()))
+    };
+    let page = (0..3).map(step).chain((0..3).map(clause)).collect::<String>();
+    let lines: Vec<Part> = (0..3).map(|r| said(&format!("Step 1{r} done"))).chain((0..3).map(|r| said(&format!("\u{7B2C}{r}\u{7AE0}")))).collect();
+    exported(&[&page]).holds(&lines, "lines alike");
 }
 
 /// However a page is turned, its text is read along its own lines: the pieces of a line are one line, the

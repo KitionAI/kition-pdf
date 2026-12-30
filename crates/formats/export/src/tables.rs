@@ -27,7 +27,7 @@ pub(crate) fn detect(texts: &[Text]) -> (Vec<Table>, Vec<bool>) {
 
 /// [`detect`], where some of the texts are `taken` by a table already.
 pub(crate) fn detect_rest(texts: &[Text], taken: &mut [bool]) -> Vec<Table> {
-    let mut tables = even_rows(texts, taken);
+    let mut tables = even_rows(texts, &[], taken);
     tables.extend(shared_edges(texts, taken));
     tables
 }
@@ -223,24 +223,35 @@ fn with_other_row(columns: &[Column], row: &[[f64; 4]]) -> Option<Vec<Column>> {
 
 /// The tables of three rows or more that have the same number of texts, each under the other, whichever
 /// side they are aligned to; with the rows next to them that fit into their columns. Of the texts not `taken`
-/// before.
-pub(crate) fn even_rows(texts: &[Text], taken: &mut [bool]) -> Vec<Table> {
+/// before. Those that `go_on` are drawn as one text with the one to the left of them.
+pub(crate) fn even_rows(texts: &[Text], go_on: &[bool], taken: &mut [bool]) -> Vec<Table> {
     let mut all = Rows::of(texts, |i| !taken[i] && is_cell_like(&texts[i]));
     for row in &mut all.rows {
         row.sort_by(|a, b| texts[*a].rect[0].total_cmp(&texts[*b].rect[0]));
     }
     let rects: Vec<Vec<[f64; 4]>> = all.rows.iter().map(|row| row.iter().map(|i| texts[*i].rect).collect()).collect();
     let top = |row: usize| rects[row].iter().map(|rect| rect[3]).fold(f64::MIN, f64::max);
+    // A line that is drawn as one text, between rows of texts that are not, is no row: a wide space parts it.
+    let one_text = |row: usize| all.rows[row].len() > 1 && all.rows[row][1..].iter().all(|text| go_on.get(*text) == Some(&true));
+    let is_line = |row: usize| {
+        let of_cells = |row: Option<usize>| row.is_some_and(|row| all.rows[row].len() > 1 && !one_text(row));
+        one_text(row) && of_cells(all.next(row, true)) && of_cells(all.next(row, false))
+    };
     let mut out = Vec::new();
     let mut from = 0;
     // The first row no table before has.
     let mut free = 0;
     while from < rects.len() {
+        if is_line(from) {
+            from += 1;
+            continue;
+        }
         let mut columns: Vec<Column> = rects[from].iter().map(|rect| Column::of(*rect)).collect();
         let mut last = from;
         if (3..=MAX_COLS).contains(&columns.len()) && columns.windows(2).all(|pair| pair[0].to < pair[1].from) {
             while let Some(next) = all.next(last, true)
                 && rects[next].len() == columns.len()
+                && !is_line(next)
                 && let Some(more) = with_row(&columns, &rects[next])
             {
                 (columns, last) = (more, next);
@@ -254,7 +265,7 @@ pub(crate) fn even_rows(texts: &[Text], taken: &mut [bool]) -> Vec<Table> {
         let mut ends = (from, last);
         for down in [true, false] {
             let mut end = if down { last } else { from };
-            while let Some(next) = all.next(end, down).filter(|next| *next >= free)
+            while let Some(next) = all.next(end, down).filter(|next| *next >= free && !is_line(*next))
                 && (top(next) - top(end)).abs() <= 2.0 * pitch
                 && let Some(more) = with_other_row(&columns, &rects[next])
             {

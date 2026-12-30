@@ -74,7 +74,7 @@ pub fn cjk_width(s: &str, size: f64) -> f64 {
 }
 
 /// East Asian wide and full-width characters (Unicode UAX #11 W and F, by block).
-fn is_wide(c: char) -> bool {
+pub fn is_wide(c: char) -> bool {
     matches!(c,
         '\u{1100}'..='\u{115f}' // Hangul Jamo initials
         | '\u{2e80}'..='\u{303e}' // CJK radicals, Kangxi, ideographic description, CJK symbols
