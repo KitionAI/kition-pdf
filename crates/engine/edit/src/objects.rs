@@ -13,6 +13,8 @@ pub const MAX_MOVE_OBJECTS: usize = 1_000;
 const MAX_PAGE_OBJECTS: usize = 10_000;
 const MAX_COORDINATE: f64 = 1e9;
 const MAX_CONTENT_BYTES: usize = 128 * 1024 * 1024;
+/// The most operators a page has whose objects are selected and moved together.
+const MAX_OPERATIONS: usize = 100_000;
 
 /// The source inventory of an editable item. Indexes are zero-based within that inventory.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -54,7 +56,7 @@ fn valid_rect(rect: [f64; 4]) -> bool {
 
 pub fn editable_objects(doc: &Document, page: usize) -> Result<Vec<EditableObject>, EditError> {
     let p = kition_pdf_model::pages(doc).into_iter().nth(page).ok_or(EditError::NoSuchPage(page))?;
-    checked_streams(doc, &p)?;
+    checked_streams(doc, &p, MAX_OPERATIONS)?;
     let added = crate::added::written(doc, &p);
     if added.len() > MAX_PAGE_OBJECTS {
         return Err(EditError::Invalid("this page has too many objects to select together".into()));
@@ -154,7 +156,7 @@ pub(crate) fn added_geometry(doc: &Document, page: &Page) -> Result<(Pieces, Vec
     if added.is_empty() {
         return Ok((Pieces::default(), Vec::new()));
     }
-    let streams = checked_streams(doc, page)?;
+    let streams = checked_streams(doc, page, usize::MAX)?;
     let pieces = Pieces::join(&streams.iter().map(|(_, bytes)| bytes.as_slice()).collect::<Vec<_>>());
     let ops = pieces.parse().ops;
     let owned: BTreeSet<_> = added.iter().map(|(obj, ..)| *obj).collect();
@@ -229,7 +231,7 @@ pub(crate) fn added_geometry(doc: &Document, page: &Page) -> Result<(Pieces, Vec
 
 /// The placement an added item was written with: that of its stream, `current`, unless it was moved
 /// since.
-pub(crate) fn origin_of(doc: &Document, params: &Dict, current: Matrix) -> Result<Matrix, EditError> {
+fn origin_of(doc: &Document, params: &Dict, current: Matrix) -> Result<Matrix, EditError> {
     match params.get(b"MoveOrigin") {
         None => Ok(current),
         Some(o) => doc
@@ -245,7 +247,7 @@ fn translate_added(doc: &mut Document, page: usize, indexes: &[usize], offset: [
         return Ok(());
     }
     let p = kition_pdf_model::pages(doc).into_iter().nth(page).ok_or(EditError::NoSuchPage(page))?;
-    let streams = checked_streams(doc, &p)?;
+    let streams = checked_streams(doc, &p, MAX_OPERATIONS)?;
     crate::text::check_sources(doc, &p.dict, &streams)?;
     let (pieces, geometry) = added_geometry(doc, &p)?;
     let ops = pieces.parse().ops;
@@ -300,7 +302,7 @@ fn translate_added(doc: &mut Document, page: usize, indexes: &[usize], offset: [
 
 /// A missing or undecodable preceding stream can hide graphics state that affects every
 /// later item. Refuse group editing rather than inventing an inventory from partial data.
-fn checked_streams(doc: &Document, page: &Page) -> Result<Vec<(Object, Vec<u8>)>, EditError> {
+fn checked_streams(doc: &Document, page: &Page, most: usize) -> Result<Vec<(Object, Vec<u8>)>, EditError> {
     let contents = match page.dict.get(b"Contents") {
         None => Vec::new(),
         Some(c) => match &*doc.resolve(c) {
@@ -329,7 +331,7 @@ fn checked_streams(doc: &Document, page: &Page) -> Result<Vec<(Object, Vec<u8>)>
             remaining.checked_sub(bytes.len()).ok_or_else(|| EditError::Invalid("the page content is too large for group selection".into()))?;
         let parsed = kition_pdf_content::parse(&bytes);
         operations = operations.saturating_add(parsed.ops.len());
-        if operations > 100_000 {
+        if operations > most {
             return Err(EditError::Invalid("this page has too many content operations for group selection".into()));
         }
         for op in parsed.ops {

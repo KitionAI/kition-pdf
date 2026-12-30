@@ -663,7 +663,8 @@ pub fn remove_marks(doc: &mut Document, pages: &[usize], kind: MarkKind) -> Resu
         }
         if before != kept.len() {
             // The glyphs a mark was drawn with go with it.
-            let fonts: Vec<Vec<u8>> = gone.iter().filter_map(Object::as_ref).flat_map(|r| added::own_fonts(doc, r)).collect();
+            let gone: Vec<kition_pdf_cos::ObjRef> = gone.iter().filter_map(Object::as_ref).collect();
+            let fonts = added::fonts_only_of(doc, &gone, &kept);
             let resources = added::without_fonts(doc, &page.dict, &fonts);
             doc.update_dict(page.obj, |d| {
                 d.set(b"Contents".to_vec(), Object::Array(kept));

@@ -3038,22 +3038,12 @@ fn what_is_written_stays_upright_on_rotated_pages() {
     check(&mut a, reopened, [8, 108, 105, 180]);
 }
 
-/// Text and a picture added to a page stay where they are seen when the page is turned afterwards
-/// (regression `issue-added-content-on-a-page-turned-later`): `content.list` reads their place on the
-/// page as it is shown, and `content.set` changes the words or the look and leaves the place.
 /// A duplicated page is a page of its own: what is added to one of the two changes there alone, and undo
 /// brings it back.
 #[test]
 fn added_content_changes_on_one_of_two_duplicated_pages() {
     let dir = workdir("duplicated");
-    std::fs::write(dir.join("logo.png"), {
-        let mut png = Vec::new();
-        let mut enc = png::Encoder::new(&mut png, 2, 1);
-        enc.set_color(png::ColorType::Rgb);
-        enc.write_header().unwrap().write_image_data(&[60, 60, 60, 200, 200, 200]).unwrap();
-        png
-    })
-    .unwrap();
+    std::fs::write(dir.join("logo.png"), two_dots()).unwrap();
     let picture = |a: &mut Automation, doc: u64, page: u64| {
         let output = a.call("page.render", &json!({ "doc": doc, "page": page, "dpi": 72 })).unwrap();
         let Content::Png { data, .. } = &output[0] else { panic!() };
@@ -3094,6 +3084,9 @@ fn added_content_changes_on_one_of_two_duplicated_pages() {
     }
 }
 
+/// Text and a picture added to a page stay where they are seen when the page is turned afterwards
+/// (regression `issue-added-content-on-a-page-turned-later`): `content.list` reads their place on the
+/// page as it is shown, and `content.set` changes the words or the look and leaves the place.
 #[test]
 fn added_content_stays_in_place_on_a_page_turned_later() {
     let dir = workdir("turned-later");
@@ -3119,6 +3112,7 @@ fn added_content_stays_in_place_on_a_page_turned_later() {
                 found = [found[0].min(x), found[1].min(y), found[2].max(x + 1.0), found[3].max(y + 1.0)];
             }
         }
+        assert!(found[0] < found[2] && found[1] < found[3], "nothing is drawn (the picture: {picture})");
         (found, [f64::from(pixels.width()), f64::from(pixels.height())])
     };
     let within = |inner: [f64; 4], outer: &[f64]| {
@@ -3168,6 +3162,55 @@ fn added_content_stays_in_place_on_a_page_turned_later() {
         assert_eq!(items(&mut a, doc)[1], listed[1], "{turns:?}");
         assert_eq!(drawn(&mut a, doc, true).0, picture, "{turns:?}");
     }
+}
+
+/// Where an item is on a page whose content can't all be read is not told, and the item is left as it is
+/// by every change but its removal.
+#[test]
+fn added_content_on_a_page_that_cannot_all_be_read_is_listed_without_its_place() {
+    let dir = workdir("place-unknown");
+    std::fs::write(dir.join("logo.png"), two_dots()).unwrap();
+    let mut a = auto(&dir);
+    let doc = ok(&mut a, "file.new", json!({ "from": "blank", "width": 300, "height": 300 }))["doc"].as_u64().unwrap();
+    ok(&mut a, "page.addText", json!({ "doc": doc, "page": 1, "text": "Added", "at": [20, 200] }));
+    ok(&mut a, "page_add_image", json!({ "doc": doc, "page": 1, "path": "logo.png", "frame": { "x": 20, "y": 20, "width": 80, "height": 40 } }));
+    ok(&mut a, "doc_save", json!({ "doc": doc, "path": "whole.pdf" }));
+    // Before the items the page now draws a stream that the file does not have.
+    let mut file = kition_pdf_cos::Document::open(std::sync::Arc::new(std::fs::read(dir.join("whole.pdf")).unwrap())).unwrap();
+    let page = kition_pdf_model::pages(&file)[0].clone();
+    let mut contents = file.resolve(page.dict.get(b"Contents").unwrap()).as_array().unwrap().clone();
+    contents.insert(0, kition_pdf_cos::Object::Ref(kition_pdf_cos::ObjRef::new(9_999, 0)));
+    file.update_dict(page.obj, |d| d.set(b"Contents".to_vec(), kition_pdf_cos::Object::Array(contents))).unwrap();
+    std::fs::write(dir.join("part.pdf"), kition_pdf_cos::write_full(&file, &Default::default()).unwrap()).unwrap();
+    let doc = ok(&mut a, "doc_open", json!({ "path": "part.pdf" }))["doc"].as_u64().unwrap();
+    let items = ok(&mut a, "content.list", json!({ "doc": doc }))["items"].clone();
+    assert_eq!((items[0]["text"].as_str(), items[1]["kind"].as_str()), (Some("Added"), Some("image")));
+    for item in items.as_array().unwrap() {
+        assert!(["frame", "rotation", "flipH", "flipV"].iter().all(|name| item.get(name).is_none()), "{item}");
+    }
+    for change in [
+        json!({ "index": 1, "text": "Changed" }),
+        json!({ "index": 1, "frame": { "x": 0, "y": 0, "width": 100, "height": 20 } }),
+        json!({ "index": 2, "rotation": 90 }),
+        json!({ "index": 2, "image": "logo.png" }),
+    ] {
+        let mut args = json!({ "doc": doc, "page": 1 });
+        args.as_object_mut().unwrap().extend(change.as_object().unwrap().clone());
+        let refused = a.call("content.set", &args).unwrap_err().to_string();
+        assert!(refused.contains("page 1") && refused.contains("left as it is"), "{change}: {refused}");
+    }
+    assert_eq!(ok(&mut a, "content.list", json!({ "doc": doc }))["items"], items);
+    ok(&mut a, "content.delete", json!({ "doc": doc, "page": 1, "index": 1 }));
+    assert_eq!(ok(&mut a, "content.list", json!({ "doc": doc }))["count"], 1);
+}
+
+/// A picture of two dots, dark and light.
+fn two_dots() -> Vec<u8> {
+    let mut png = Vec::new();
+    let mut enc = png::Encoder::new(&mut png, 2, 1);
+    enc.set_color(png::ColorType::Rgb);
+    enc.write_header().unwrap().write_image_data(&[60, 60, 60, 200, 200, 200]).unwrap();
+    png
 }
 
 #[test]

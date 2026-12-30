@@ -5,7 +5,8 @@
 - A PDF that names a Chinese or Japanese font without holding it shows that text as soon as its editor is there,
   drawn with a font of the system, until the kit's own font is downloaded. It was left out for up to three seconds.
 - Text and pictures added to a page keep their place and direction when the page is turned or cropped afterwards: listing
-  them reads where they are seen, and changing the words, the font or the colour leaves them there.
+  them reads where they are seen, and changing the words, the font or the colour leaves them there. On a page of an
+  incomplete file, where that can't be told, they are listed without a place, and can be deleted.
 - Text and pictures added to a page change on that page alone, also when it was duplicated.
 - A Word, RTF or HTML file exported from a PDF keeps each line whole when its fonts change inside it, with no space put
   between Chinese characters, and has tables whichever side their columns are aligned to. Every text is in it once.

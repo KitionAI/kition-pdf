@@ -1552,7 +1552,7 @@ const DESCRIPTIONS: &[(&str, &str)] = &[
     ),
     (
         "content.list",
-        "Text and pictures added with page.addText (or Edit a PDF ▸ Add content): each with its id (content.set and content.delete take it), kind (text or image), frame ({x, y, width, height}, points from the top-left of the displayed page), the text's fontFamily, fontSize, bold and italic, and an image's rotation, flipH and flipV.",
+        "Text and pictures added with page.addText (or Edit a PDF ▸ Add content): each with its id (content.set and content.delete take it), kind (text or image), frame ({x, y, width, height}, points from the top-left of the displayed page), the text's fontFamily, fontSize, bold and italic, and an image's rotation, flipH and flipV. An item without a frame is on a page whose content can't all be read, so where it is can't be told: content.set refuses it, content.delete takes it.",
     ),
     (
         "content.set",

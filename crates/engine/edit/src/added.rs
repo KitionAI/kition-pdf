@@ -207,30 +207,33 @@ pub struct Added {
     pub content: Content,
     /// From the space `content` is in to display space: the identity, unless the text no longer
     /// stands upright on the page as shown, because the page was turned after it was added. Such an
-    /// item keeps its direction and the width its text wraps in.
-    pub turn: Matrix,
+    /// item keeps its direction and the width its text wraps in. `None` when it can't be told where
+    /// the item is, because the page's content can't be read up to it: `content` is as it was written.
+    pub turn: Option<Matrix>,
 }
 
 impl Added {
-    /// Where the item is on the page as shown, in display space.
-    pub fn rect(&self) -> [f64; 4] {
-        self.turn.bbox(self.content.rect())
+    /// Where the item is on the page as shown, in display space, when that can be told.
+    pub fn rect(&self) -> Option<[f64; 4]> {
+        Some(self.turn?.bbox(self.content.rect()))
     }
 
     /// The same content moved/resized to `rect` in display space (text keeps its computed height).
-    pub fn with_rect(&self, rect: [f64; 4]) -> Content {
-        self.content.with_rect(self.turn.invert().map_or(rect, |back| back.bbox(rect)))
+    /// `None` when it can't be told where the item is.
+    pub fn with_rect(&self, rect: [f64; 4]) -> Option<Content> {
+        Some(self.content.with_rect(self.turn?.invert()?.bbox(rect)))
     }
 
     /// How far the item runs past the edges of its page (`width` × `height` in display space), in
     /// points, where nobody sees it: a text item with words outside the page, or an image wholly
-    /// outside it (one that crosses an edge may be a bleed). `None` when it is on the page.
+    /// outside it (one that crosses an edge may be a bleed). `None` when it is on the page, or can't
+    /// be told.
     pub fn off_page(&self, width: f64, height: f64) -> Option<f64> {
         let [left, bottom, right, top] = match &self.content {
             Content::Text(t) if t.text.trim().is_empty() => return None,
-            Content::Text(t) => self.turn.bbox(text_extent(t)),
+            Content::Text(t) => self.turn?.bbox(text_extent(t)),
             Content::Image(_) => {
-                let [left, bottom, right, top] = self.rect();
+                let [left, bottom, right, top] = self.rect()?;
                 if right > 0.0 && left < width && top > 0.0 && bottom < height {
                     return None;
                 }
@@ -1127,8 +1130,14 @@ fn write(doc: &mut Document, page: usize, c: &Content, old: Option<&Placed>) -> 
     let view = Matrix(p.view_matrix(doc));
     let view = match old {
         Some(old) => {
-            let back = old.outside.invert().ok_or_else(|| EditError::Invalid("an added item has no area".into()))?;
-            old.item.turn.then(&view).then(&back)
+            let (Some(turn), Some(outside)) = (old.item.turn, old.outside) else {
+                return Err(EditError::Invalid(format!(
+                    "where this item is on page {} can't be told, because the page's content can't all be read: it was left as it is. Delete it and add it again, or open a complete copy of the file",
+                    page + 1
+                )));
+            };
+            let back = outside.invert().ok_or_else(|| EditError::Invalid("an added item has no area".into()))?;
+            turn.then(&view).then(&back)
         }
         None => view,
     };
@@ -1137,8 +1146,12 @@ fn write(doc: &mut Document, page: usize, c: &Content, old: Option<&Placed>) -> 
     // The page gets its own copy of its resources with the item's fonts and images added, and
     // without the Arabic fonts of the version it replaces.
     let mut pres = doc.read_dict(&p.dict, b"Resources")?;
-    if let Some(r) = obj.filter(|r| times_drawn(doc, std::slice::from_ref(p), *r) == 1) {
-        drop_fonts(doc, &mut pres, &own_fonts(doc, r));
+    if let Some(old) = old {
+        let mut others = drawn(doc, p);
+        if old.at < others.len() {
+            others.remove(old.at);
+        }
+        drop_fonts(doc, &mut pres, &fonts_only_of(doc, &[old.item.obj], &others));
     }
     let taken = doc.read_dict(&pres, b"Font")?;
     let (content, res) = draw(doc, c, view, &taken, obj.is_some())?;
@@ -1227,8 +1240,9 @@ struct Placed {
     item: Added,
     /// Which of the page's streams it is.
     at: usize,
-    /// From the space of the item's stream to user space: what the streams before leave behind.
-    outside: Matrix,
+    /// From the space of the item's stream to user space: what the streams before leave behind. `None`
+    /// when they can't be read.
+    outside: Option<Matrix>,
 }
 
 /// The added items of `page` (the `index`th), where they are on it as it is shown.
@@ -1238,16 +1252,15 @@ fn on_page(doc: &Document, index: usize, page: &Page) -> Vec<Placed> {
         return Vec::new();
     }
     let view = Matrix(page.view_matrix(doc));
-    let places: Vec<(Matrix, Matrix)> = match crate::objects::added_geometry(doc, page) {
-        Ok((_, geometry)) => geometry.iter().map(|g| (g.origin, g.outside)).collect(),
-        // Content before the items that can't be read: their own streams still say where they are.
-        Err(_) => items.iter().map(|(obj, params, ..)| (placement(doc, *obj, params).unwrap_or(view), Matrix::IDENTITY)).collect(),
+    let places: Vec<Option<(Matrix, Matrix)>> = match crate::objects::added_geometry(doc, page) {
+        Ok((_, geometry)) => geometry.iter().map(|g| Some((g.origin, g.outside))).collect(),
+        Err(_) => vec![None; items.len()],
     };
     let unit = page.user_unit(doc);
     items
         .into_iter()
         .zip(places)
-        .map(|((obj, params, content, at), (origin, outside))| {
+        .map(|((obj, params, content, at), place)| {
             // Display points depend on the page's /UserUnit. An item records the one it was written
             // for; none means 1, as for items written before display space followed /UserUnit.
             let written = params
@@ -1256,36 +1269,47 @@ fn on_page(doc: &Document, index: usize, page: &Page) -> Vec<Placed> {
                 .filter(|u| u.is_finite() && *u >= 1.0)
                 .map_or(1.0, |u| u.min(kition_pdf_model::MAX_USER_UNIT));
             let scale = unit / written;
-            let turn = Matrix([1.0 / scale, 0.0, 0.0, 1.0 / scale, 0.0, 0.0]).then(&origin).then(&outside);
-            let turn = view.invert().map_or(Matrix::IDENTITY, |back| turn.then(&back));
-            let (content, turn) = upright(content.scaled(scale), turn);
-            Placed { item: Added { page: index, obj, content, turn }, at, outside }
+            let content = content.scaled(scale);
+            let turn = place
+                .zip(view.invert())
+                .map(|((origin, outside), back)| Matrix([1.0 / scale, 0.0, 0.0, 1.0 / scale, 0.0, 0.0]).then(&origin).then(&outside).then(&back));
+            let (content, turn) = match turn {
+                Some(turn) => {
+                    let (content, turn) = upright(content, turn);
+                    (content, Some(turn))
+                }
+                None => (content, None),
+            };
+            Placed { item: Added { page: index, obj, content, turn }, at, outside: place.map(|(_, outside)| outside) }
         })
         .collect()
 }
 
-/// The placement at the start of an item's own stream.
-fn placement(doc: &Document, obj: ObjRef, params: &Dict) -> Option<Matrix> {
-    let Object::Stream(stream) = &*doc.get(obj) else { return None };
-    let ops = kition_pdf_content::parse(&stream.decoded().ok()?).ops;
-    let current = ops.get(1).filter(|op| op.is("cm") && ops.first().is_some_and(|q| q.is("q")))?;
-    crate::objects::origin_of(doc, params, Matrix(current.nums::<6>()?)).ok()
+/// The quarter turns counter-clockwise `m` makes, when it does no more than that, stretch and move.
+fn quarter_turns(m: Matrix) -> Option<u8> {
+    let [a, b, c, d, ..] = m.0;
+    let most = [a, b, c, d].iter().fold(0.0, |most: f64, v| most.max(v.abs()));
+    let nothing = |v: f64| v.abs() <= most * 1e-6;
+    match (nothing(a) && nothing(d), nothing(b) && nothing(c)) {
+        (false, true) if a > 0.0 && d > 0.0 => Some(0),
+        (true, false) if b > 0.0 && c < 0.0 => Some(1),
+        (false, true) if a < 0.0 && d < 0.0 => Some(2),
+        (true, false) if b < 0.0 && c > 0.0 => Some(3),
+        _ => None,
+    }
 }
 
 /// `content` in display space, as far as it can be said there: an image says how it is turned, a
-/// text item is upright. What is left leads on to display space.
+/// text item is upright and as large as it was written. What is left leads on to display space.
 fn upright(content: Content, turn: Matrix) -> (Content, Matrix) {
-    let near = |a: f64, b: f64| (a - b).abs() < 1e-6;
-    let [a, b, c, d, e, f] = turn.0;
-    let quarter = [(1.0, 0.0), (0.0, 1.0), (-1.0, 0.0), (0.0, -1.0)]
-        .iter()
-        .position(|(cos, sin)| near(a, *cos) && near(b, *sin) && near(c, -sin) && near(d, *cos));
-    match (quarter, content) {
+    let [a, _, _, d, e, f] = turn.0;
+    let same_size = (a - 1.0).abs() < 1e-6 && (d - 1.0).abs() < 1e-6;
+    match (quarter_turns(turn), content) {
         // Where it was written, but for the last digit of its placement.
-        (Some(0), content) if e.abs() < 1e-3 && f.abs() < 1e-3 => (content, Matrix::IDENTITY),
-        (Some(0), Content::Text(t)) => (Content::Text(AddedText { rect: turn.bbox(t.rect), ..t }), Matrix::IDENTITY),
+        (Some(0), content) if same_size && e.abs() < 1e-3 && f.abs() < 1e-3 => (content, Matrix::IDENTITY),
+        (Some(0), Content::Text(t)) if same_size => (Content::Text(AddedText { rect: turn.bbox(t.rect), ..t }), Matrix::IDENTITY),
         (Some(turns), Content::Image(i)) => {
-            let rotation = i.rotation % 4 + turns as u8;
+            let rotation = i.rotation % 4 + turns;
             (Content::Image(AddedImage { rect: turn.bbox(i.rect), rotation: rotation % 4, ..i }), Matrix::IDENTITY)
         }
         (_, content) => (content, turn),
@@ -1322,10 +1346,8 @@ pub fn update_content(doc: &mut Document, page: usize, index: usize, c: &Content
 pub fn delete_content(doc: &mut Document, page: usize, index: usize) -> Result<(), EditError> {
     let Placed { item, at, .. } = find(doc, page, index)?;
     let p = page_list(doc).swap_remove(page);
-    // The page may draw the stream again: that is another item, with the same fonts.
-    let again = times_drawn(doc, std::slice::from_ref(&p), item.obj) > 1;
     let list: Vec<Object> = contents(doc, &p)?.into_iter().enumerate().filter(|(i, _)| *i != at).map(|(_, o)| o).collect();
-    let res = without_fonts(doc, &p.dict, &if again { Vec::new() } else { own_fonts(doc, item.obj) });
+    let res = without_fonts(doc, &p.dict, &fonts_only_of(doc, &[item.obj], &list));
     doc.update_dict(p.obj, |d| {
         d.set(b"Contents".to_vec(), Object::Array(list));
         if let Some(r) = res {
@@ -1338,11 +1360,25 @@ pub fn delete_content(doc: &mut Document, page: usize, index: usize) -> Result<(
 /// The Type 3 fonts the stream of an item or a page mark shows text with. Each has its own
 /// (`draw_arabic`, `draw_outlined` and `Outlined::write_for_pages` name them so), so they go when the
 /// item or the mark is replaced or deleted.
-pub(crate) fn own_fonts(doc: &Document, obj: ObjRef) -> Vec<Vec<u8>> {
+fn own_fonts(doc: &Document, obj: ObjRef) -> Vec<Vec<u8>> {
     let Object::Stream(s) = &*doc.get(obj) else { return Vec::new() };
     let Ok(data) = s.decoded() else { return Vec::new() };
     let own = |name: &&[u8]| name.starts_with(b"PCAr") || name.starts_with(b"PCTf");
     data.split(u8::is_ascii_whitespace).filter_map(|w| w.strip_prefix(b"/")).filter(own).map(<[u8]>::to_vec).collect()
+}
+
+/// The [`own_fonts`] of the streams `gone` that none of `kept`, the streams the page still draws, shows
+/// text with: an item and the one it was copied from have the same.
+pub(crate) fn fonts_only_of(doc: &Document, gone: &[ObjRef], kept: &[Object]) -> Vec<Vec<u8>> {
+    let mut names: Vec<Vec<u8>> = gone.iter().flat_map(|obj| own_fonts(doc, *obj)).collect();
+    for obj in kept.iter().filter_map(Object::as_ref) {
+        if names.is_empty() {
+            break;
+        }
+        let used = own_fonts(doc, obj);
+        names.retain(|name| !used.contains(name));
+    }
+    names
 }
 
 /// `page`'s own resources without the fonts `names`: `None` when there is nothing to leave out. Only

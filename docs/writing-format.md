@@ -161,7 +161,7 @@ Defaults the engine states in its schemas (other defaults are named in the param
   - `generation` integer, Use generation returned by object.list to reject a stale selection. (minimum 0)
   - `ids` string[], required, The items to move, by the ids object.list gives ("paragraph:…", "image:…", "content:…"), all on one page.
   - `offset` number[], required, (maxItems 2, minItems 2)
-- `content.list` (reads): Text and pictures added with page.addText (or Edit a PDF ▸ Add content): each with its id (content.set and content.delete take it), kind (text or image), frame ({x, y, width, height}, points from the top-left of the displayed page), the text's fontFamily, fontSize, bold and italic, and an image's rotation, flipH and flipV. No parameters.
+- `content.list` (reads): Text and pictures added with page.addText (or Edit a PDF ▸ Add content): each with its id (content.set and content.delete take it), kind (text or image), frame ({x, y, width, height}, points from the top-left of the displayed page), the text's fontFamily, fontSize, bold and italic, and an image's rotation, flipH and flipV. An item without a frame is on a page whose content can't all be read, so where it is can't be told: content.set refuses it, content.delete takes it. No parameters.
 - `content.set` (writes): Move or resize (frame), retype (text) or restyle (fontFamily, fontSize, bold, italic, color, align) the added item with this id (from content.list). Text keeps the direction it has on the displayed page, also when the page was turned after it was added. Images: rotation (0, 90, 180 or 270 degrees, clockwise), flipH / flipV, crop. Undoable.
   - `align` string, one of `left` | `center` | `right` | `justify`
   - `bold` boolean

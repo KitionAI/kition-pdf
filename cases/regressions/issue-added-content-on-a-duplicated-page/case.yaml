@@ -14,6 +14,7 @@ input: []
 steps:
   - cargo-test: { package: kition-pdf-automation, test: automation, filter: added_content_changes_on_one_of_two_duplicated_pages }
   - cargo-test: { package: kition-pdf-edit, filter: changes_to_shared_added_streams_are_on_one_page_alone }
+  - cargo-test: { package: kition-pdf-edit, filter: the_fonts_of_an_item_stay_while_its_copy_is_drawn_in_them }
 expected:
   - { actual: out:cargo-test, compare: exit, value: 0 }
 since: "2026-12-29"

@@ -98,7 +98,10 @@ impl Automation {
             .map(|it| {
                 let index = per_page.entry(it.page).or_default();
                 let ph = doc.info.pages[it.page].height as f64;
-                let mut v = json!({ "page": it.page + 1, "index": *index + 1, "frame": crate::xywh_rounded(to_view(it.rect(), ph)) });
+                let mut v = json!({ "page": it.page + 1, "index": *index + 1 });
+                if let Some(rect) = it.rect() {
+                    v["frame"] = json!(crate::xywh_rounded(to_view(rect, ph)));
+                }
                 *index += 1;
                 match &it.content {
                     AddedContent::Text(t) => {
@@ -111,9 +114,12 @@ impl Automation {
                     }
                     AddedContent::Image(i) => {
                         v["kind"] = json!("image");
-                        v["rotation"] = json!((360 - u32::from(i.rotation) * 90) % 360);
-                        v["flipH"] = json!(i.flip_h);
-                        v["flipV"] = json!(i.flip_v);
+                        // How it is turned is told on the page as shown, like its frame.
+                        if it.turn.is_some() {
+                            v["rotation"] = json!((360 - u32::from(i.rotation) * 90) % 360);
+                            v["flipH"] = json!(i.flip_h);
+                            v["flipV"] = json!(i.flip_v);
+                        }
                     }
                 }
                 v
@@ -153,7 +159,7 @@ impl Automation {
         let doc = self.doc(a)?;
         let mine: Vec<_> = doc.added.iter().filter(|x| x.page == page).collect();
         out["index"] = json!(mine.len());
-        out["frame"] = json!(mine.last().map(|x| crate::xywh_rounded(to_view(x.rect(), ph))));
+        out["frame"] = json!(mine.last().and_then(|x| x.rect()).map(|rect| crate::xywh_rounded(to_view(rect, ph))));
         Ok(out)
     }
 
@@ -175,7 +181,7 @@ impl Automation {
     pub(crate) fn content_update(&mut self, a: &Args) -> Result<Value> {
         let (page, index, item, ph) = self.item(a)?;
         let mut content = match a.frame("frame")? {
-            Some(r) => item.with_rect(to_display(r, ph)),
+            Some(r) => item.with_rect(to_display(r, ph)).unwrap_or(item.content),
             None => item.content,
         };
         match &mut content {
