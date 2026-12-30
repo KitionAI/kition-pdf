@@ -1556,7 +1556,7 @@ const DESCRIPTIONS: &[(&str, &str)] = &[
     ),
     (
         "content.set",
-        "Move or resize (frame), retype (text) or restyle (fontFamily, fontSize, bold, italic, color, align) the added item with this id (from content.list). Text keeps the direction it has on the displayed page, also when the page was turned after it was added. Images: rotation (0, 90, 180 or 270 degrees, clockwise), flipH / flipV, crop. Undoable.",
+        "Move or resize (frame), retype (text) or restyle (fontFamily, fontSize, bold, italic, color, align) the added item with this id (from content.list). Text keeps the direction it has on the displayed page, also when the page was turned after it was added. Images take frame, rotation (0, 90, 180 or 270 degrees, clockwise), flipH / flipV and crop, from 0 to 0.49 a side. Undoable.",
     ),
     ("content.delete", "Delete the added item with this id (from content.list). Undoable."),
     (

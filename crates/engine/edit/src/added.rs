@@ -140,6 +140,9 @@ pub struct AddedImage {
 }
 
 impl AddedImage {
+    /// The most of an image that can be trimmed from one side: something is left between two.
+    pub const MOST_CROPPED: f64 = 0.49;
+
     pub fn new(rect: [f64; 4], image: ObjRef) -> Self {
         AddedImage { rect, image, rotation: 0, flip_h: false, flip_v: false, crop: [0.0; 4] }
     }
@@ -148,8 +151,8 @@ impl AddedImage {
     /// then fill the box.
     fn matrix(&self) -> Matrix {
         use Matrix as M;
-        let [l, b, r, t] = self.crop.map(|v| v.clamp(0.0, 0.45));
-        let (cw, ch) = ((1.0 - l - r).max(0.05), (1.0 - b - t).max(0.05));
+        let [l, b, r, t] = self.crop.map(|v| v.clamp(0.0, Self::MOST_CROPPED));
+        let (cw, ch) = (1.0 - l - r, 1.0 - b - t);
         let mut m = M([1.0 / cw, 0.0, 0.0, 1.0 / ch, -l / cw, -b / ch]);
         if self.flip_h {
             m = m.then(&M([-1.0, 0.0, 0.0, 1.0, 1.0, 0.0]));

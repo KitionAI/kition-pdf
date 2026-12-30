@@ -2,7 +2,7 @@
 //! move/resize/retype/restyle it, delete it. Geometry is in points from the top-left of the
 //! displayed page (y down), like every other tool.
 
-use kition_pdf_engine::{Added, AddedContent, AddedText, Edit, FontFamily, TextAlign};
+use kition_pdf_engine::{Added, AddedContent, AddedImage, AddedText, Edit, FontFamily, TextAlign};
 use serde_json::{Value, json};
 
 use crate::{Args, Automation, Result, ToolError, failed};
@@ -195,8 +195,8 @@ impl Automation {
                 }
             }
             AddedContent::Image(i) => {
-                if a.get("text").is_some() {
-                    return Err(bad("images have no text"));
+                if ["text", "fontFamily", "fontSize", "bold", "italic", "color", "align"].iter().any(|k| a.get(k).is_some()) {
+                    return Err(bad("text, fontFamily, fontSize, bold, italic, color and align apply to text; this item is an image"));
                 }
                 // `rotation` is how far the image is turned, clockwise (as content.list reads it); the
                 // item keeps quarter turns counter-clockwise.
@@ -215,8 +215,11 @@ impl Automation {
                 }
                 if let Some([left, top, right, bottom]) = a.sides("crop")? {
                     let c = [left, bottom, right, top];
-                    if !c.iter().all(|v| (0.0..0.5).contains(v)) {
-                        return Err(bad("crop takes fractions from 0 to under 0.5 for each of left, top, right and bottom"));
+                    if !c.iter().all(|v| (0.0..=AddedImage::MOST_CROPPED).contains(v)) {
+                        return Err(bad(format!(
+                            "crop: got left {left}, top {top}, right {right}, bottom {bottom}; each is a share of the picture from 0 to {}",
+                            AddedImage::MOST_CROPPED
+                        )));
                     }
                     i.crop = c;
                 }

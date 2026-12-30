@@ -3213,6 +3213,44 @@ fn two_dots() -> Vec<u8> {
     png
 }
 
+/// A picture takes what a picture has: a text's look is refused by name, and a crop is what was asked for
+/// or refused with its range.
+#[test]
+fn an_added_picture_refuses_what_it_does_not_have() {
+    let dir = workdir("picture-members");
+    std::fs::write(dir.join("logo.png"), two_dots()).unwrap();
+    let mut a = auto(&dir);
+    let doc = ok(&mut a, "file.new", json!({ "from": "blank", "width": 300, "height": 300 }))["doc"].as_u64().unwrap();
+    ok(&mut a, "page_add_image", json!({ "doc": doc, "page": 1, "path": "logo.png", "frame": { "x": 100, "y": 100, "width": 100, "height": 100 } }));
+    for (name, value) in [
+        ("text", json!("Words")),
+        ("fontFamily", json!("times")),
+        ("fontSize", json!(20)),
+        ("bold", json!(true)),
+        ("italic", json!(false)),
+        ("color", json!({ "rgb": "#E32222" })),
+        ("align", json!("center")),
+    ] {
+        let mut args = json!({ "doc": doc, "page": 1, "index": 1, "rotation": 90 });
+        args[name] = value;
+        let refused = a.call("content.set", &args).unwrap_err().to_string();
+        assert!(refused.contains(name) && refused.contains("image"), "{name}: {refused}");
+    }
+    assert_eq!(ok(&mut a, "content.list", json!({ "doc": doc }))["items"][0]["rotation"], 0, "nothing of a refused change is done");
+    let crop = |left: f64| json!({ "doc": doc, "page": 1, "index": 1, "crop": { "left": left, "top": 0, "right": 0, "bottom": 0 } });
+    for left in [0.5, 0.495, -0.1] {
+        let refused = a.call("content.set", &crop(left)).unwrap_err().to_string();
+        assert!(refused.contains("crop") && refused.contains("0.49"), "{left}: {refused}");
+    }
+    // The dark half ends at 0.5 of the picture: 0.01 of it are left, of 0.51.
+    ok(&mut a, "content.set", crop(0.49));
+    let output = a.call("page.render", &json!({ "doc": doc, "page": 1, "dpi": 576 })).unwrap();
+    let Content::Png { data, .. } = &output[0] else { panic!() };
+    let pixels = image::load_from_memory(data).unwrap().to_rgba8();
+    let dark = (800..1600).filter(|x| pixels.get_pixel(*x, 1200).0[0] < 130).count();
+    assert!((8..=24).contains(&dark), "{dark} dark pixels of 800");
+}
+
 #[test]
 fn comment_checkmarks_locks_hiding_and_summaries_through_tools() {
     let dir = workdir("comment-polish");
