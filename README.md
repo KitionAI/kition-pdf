@@ -135,8 +135,8 @@ kition agent add claude           # or codex, cursor: registers kition's MCP ser
 
 Without installing it:
 `claude mcp add kition -- npx -y @kition/cli mcp --workspace "$PWD"`. Without Node.js, install
-`kition` with `curl -fsSL https://github.com/KitionPkg/kition-base/releases/latest/download/install.sh | sh`
-(Windows: `irm https://github.com/KitionPkg/kition-base/releases/latest/download/install.ps1 | iex`)
+`kition` with `curl -fsSL https://unpkg.com/@kition/cli/dist/install.sh | sh`
+(Windows: `irm https://unpkg.com/@kition/cli/dist/install.ps1 | iex`)
 and run the same `kition agent add`.
 
 `kition` holds no kit. The first time the agent opens a `.pdf` file, through the `kit_inspect` tool
@@ -218,8 +218,8 @@ Kition is the open pro suite for AI: 16 kits, editors that people and AI agents 
 | Product line | Kits |
 | --- | --- |
 | Office | [Note](https://github.com/KitionAI/kition-note) · [Table](https://github.com/KitionAI/kition-table) · [Board](https://github.com/KitionAI/kition-board) · [Doc](https://github.com/KitionAI/kition-doc) · [Sheet](https://github.com/KitionAI/kition-sheet) · [Slide](https://github.com/KitionAI/kition-slide) · **PDF** · [HTML](https://github.com/KitionAI/kition-html) |
-| Design | [Photo](https://github.com/KitionAI/kition-photo) · [Vector](https://github.com/KitionAI/kition-vector) · [Layout](https://github.com/KitionAI/kition-layout) · [Design](https://github.com/KitionAI/kition-design) |
-| Media | [Film](https://github.com/KitionAI/kition-film) · [Motion](https://github.com/KitionAI/kition-motion) |
+| Design | [Photo](https://github.com/KitionAI/kition-photo) · [Design](https://github.com/KitionAI/kition-design) · [Mockup](https://github.com/KitionAI/kition-mockup) |
+| Media | [Film](https://github.com/KitionAI/kition-film) · [Motion](https://github.com/KitionAI/kition-motion) · [Music](https://github.com/KitionAI/kition-music) |
 | Engineering | [CAD](https://github.com/KitionAI/kition-cad) · [Scene](https://github.com/KitionAI/kition-scene) |
 <!-- kition-family:end -->
 
