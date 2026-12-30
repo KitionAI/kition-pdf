@@ -391,18 +391,21 @@ impl Carry {
 /// What a page says a part of its content is: a mark of the page, not of its text (§14.8.2.2).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Mark {
-    /// A header, or a mark at an edge of the page that is not told to be one or the other.
-    Edge,
+    Header,
     Footer,
-    /// A watermark or a background.
+    /// A mark at an edge of the page that is not told to be one or the other.
+    Edge,
+    /// A watermark, a background or the numbers of the lines.
     Backdrop,
 }
 
-/// The marked content being read (§14.6): what each part that is open is marked as, itself or by the
-/// one around it.
+/// The marked content being read (§14.6): what each part that is open is marked as, by the outermost
+/// mark around it. A page that is a watermark of another one may have a footer of its own.
 #[derive(Default)]
 pub(crate) struct Marks {
     open: Vec<Option<Mark>>,
+    /// Whether a part marked as a footer was read.
+    pub(crate) footer: bool,
     /// The `/Properties` of the resources, for the parts that name their properties there.
     properties: Dict,
 }
@@ -411,7 +414,7 @@ impl Marks {
     /// Those of content with `resources`, drawn where `mark` holds.
     pub(crate) fn within(doc: &Document, resources: &Dict, mark: Option<Mark>) -> Self {
         let properties = resources.get(b"Properties").map(|p| doc.resolve(p)).and_then(|p| p.as_dict().cloned()).unwrap_or_default();
-        Marks { open: mark.map(Some).into_iter().collect(), properties }
+        Marks { open: mark.map(Some).into_iter().collect(), footer: false, properties }
     }
 
     pub(crate) fn current(&self) -> Option<Mark> {
@@ -422,7 +425,11 @@ impl Marks {
     pub(crate) fn read(&mut self, doc: &Document, op: &Op) {
         match op.op.as_slice() {
             b"BMC" => self.open.push(self.current()),
-            b"BDC" => self.open.push(self.own(doc, op).or(self.current())),
+            b"BDC" => {
+                let mark = self.current().or_else(|| self.own(doc, op));
+                self.footer |= mark == Some(Mark::Footer);
+                self.open.push(mark);
+            }
             b"EMC" => {
                 self.open.pop();
             }
@@ -430,8 +437,7 @@ impl Marks {
         }
     }
 
-    /// What `op` itself marks its content as. The marks inside the lines of the text, as the numbers of
-    /// the lines, are read with it.
+    /// What `op` itself marks its content as. What is written over a redaction stands for words of the text.
     fn own(&self, doc: &Document, op: &Op) -> Option<Mark> {
         if op.name(0) != Some(b"Artifact") {
             return None;
@@ -445,9 +451,10 @@ impl Marks {
             return None;
         }
         match properties.name(b"Subtype") {
+            Some(b"Header") => Some(Mark::Header),
             Some(b"Footer") => Some(Mark::Footer),
-            Some(b"Watermark" | b"Background") => Some(Mark::Backdrop),
-            Some(b"LineNum" | b"Redaction") => None,
+            Some(b"Watermark" | b"Background" | b"LineNum") => Some(Mark::Backdrop),
+            Some(b"Redaction") => None,
             _ => Some(Mark::Edge),
         }
     }
@@ -476,6 +483,11 @@ impl Frame {
         let turned = Matrix([cos, -sin, sin, cos, 0.0, 0.0]);
         let [left, bottom, _, top] = turned.bbox([0.0, 0.0, page.0, page.1]);
         Frame { from_page: turned.then(&Matrix([1.0, 0.0, 0.0, 1.0, -left, -bottom])), height: top - bottom }
+    }
+
+    /// The box in this frame of `rect` on the page as it is shown.
+    pub(crate) fn bbox(&self, rect: [f64; 4]) -> [f64; 4] {
+        self.from_page.bbox(rect)
     }
 }
 
@@ -1112,8 +1124,8 @@ const WIDE_GAP: f64 = 0.7;
 /// [`text_lines`] leaves out because it can only rewrite the page's own streams), and lines of only
 /// spaces. Lines from a form carry a stream number past the page's streams, one per form drawn.
 /// Their places are those of the page as it is shown, in the frame of the direction each reads in
-/// ([`Frame`]). The marks of the page come last.
-fn reading_lines(doc: &Document, page: usize) -> Result<Vec<TextLine>, EditError> {
+/// ([`Frame`]). The marks of the page come last; whether one of them is a footer is told, too.
+fn reading_lines(doc: &Document, page: usize) -> Result<(Vec<TextLine>, bool), EditError> {
     struct Walk<'a> {
         doc: &'a Document,
         lines: Vec<TextLine>,
@@ -1121,6 +1133,7 @@ fn reading_lines(doc: &Document, page: usize) -> Result<Vec<TextLine>, EditError
         path: Vec<kition_pdf_cos::ObjRef>,
         visits: usize,
         frames: Option<(f64, f64)>,
+        footer: bool,
     }
     /// `stream_of` is the number of the stream an operator starts in.
     fn walk(w: &mut Walk, ops: &[Op], resources: &Dict, carry: &mut Carry, stream_of: &dyn Fn(&Op) -> usize) {
@@ -1148,6 +1161,7 @@ fn reading_lines(doc: &Document, page: usize) -> Result<Vec<TextLine>, EditError
         for (_, name, ts, mark) in forms {
             enter(w, resources, &name, ts, mark);
         }
+        w.footer |= carry.marks.footer;
     }
     fn enter(w: &mut Walk, resources: &Dict, name: &[u8], ts: Ts, mark: Option<Mark>) {
         let Some(form) = form_call(w.doc, resources, name, ts.ctm, &w.path, &mut w.visits) else { return };
@@ -1169,7 +1183,7 @@ fn reading_lines(doc: &Document, page: usize) -> Result<Vec<TextLine>, EditError
     let res = p.dict.get(b"Resources").map(|r| doc.resolve(r)).and_then(|r| r.as_dict().cloned()).unwrap_or_default();
     let streams = content_streams(doc, &p.dict);
     let frames = Some(p.display_size(doc));
-    let mut w = Walk { doc, lines: Vec::new(), next_stream: streams.len(), path: Vec::new(), visits: 0, frames };
+    let mut w = Walk { doc, lines: Vec::new(), next_stream: streams.len(), path: Vec::new(), visits: 0, frames, footer: false };
     // The streams are one stream in pieces, as [`text_lines`] reads them: a string one piece ends
     // with may be shown by the operator the next one starts with.
     let pieces = Pieces::join(&streams.into_iter().map(|(_, data)| data).collect::<Vec<_>>());
@@ -1183,7 +1197,7 @@ fn reading_lines(doc: &Document, page: usize) -> Result<Vec<TextLine>, EditError
     let (marks, body): (Vec<TextLine>, Vec<TextLine>) = w.lines.into_iter().partition(|line| line.mark.is_some());
     let mut lines = part_around_pieces(body);
     lines.extend(part_around_pieces(marks));
-    Ok(lines)
+    Ok((lines, w.footer))
 }
 
 /// The matrix from the user space of `page` to the page as it is shown: points from its lower left corner.
@@ -1196,18 +1210,21 @@ pub(crate) fn as_shown(doc: &Document, page: &kition_pdf_model::Page) -> Matrix 
 pub enum MarkPlace {
     Header,
     Footer,
-    /// Behind or over the text: a watermark or a background.
+    /// Behind, over or beside the text: a watermark, a background or the numbers of its lines.
     Backdrop,
 }
 
 impl Mark {
-    /// Where the mark in `rect` stands on a page `height` points high. Files say of a footer that it is
-    /// a header, too.
-    pub(crate) fn place(self, rect: [f64; 4], height: f64) -> MarkPlace {
+    /// Where the mark in `rect` stands on a page `height` points high, both in the frame it reads in. Files
+    /// say of a footer that it is a header, too: only where the page has a `footer` that says so is a header
+    /// what it says.
+    pub(crate) fn place(self, rect: [f64; 4], height: f64, footer: bool) -> MarkPlace {
         match self {
-            Mark::Edge if rect[1] + rect[3] > height => MarkPlace::Header,
-            Mark::Edge | Mark::Footer => MarkPlace::Footer,
             Mark::Backdrop => MarkPlace::Backdrop,
+            Mark::Footer => MarkPlace::Footer,
+            Mark::Header if footer => MarkPlace::Header,
+            Mark::Header | Mark::Edge if rect[1] + rect[3] > height => MarkPlace::Header,
+            Mark::Header | Mark::Edge => MarkPlace::Footer,
         }
     }
 }
@@ -1240,6 +1257,7 @@ pub struct TextPiece {
 /// form XObjects and pieces of only spaces (Export to Word, HTML and RTF).
 pub fn reading_pieces(doc: &Document, page: usize) -> Result<Vec<TextPiece>, EditError> {
     let size = page_dict(doc, page)?.display_size(doc);
+    let (lines, footer) = reading_lines(doc, page)?;
     let piece = |line: TextLine, goes_on: bool| {
         let mut rect = line.rect;
         let solid = line.runs.iter().filter_map(|run| run.solid).reduce(|all, run| (all.0.min(run.0), all.1.max(run.1)));
@@ -1247,7 +1265,7 @@ pub fn reading_pieces(doc: &Document, page: usize) -> Result<Vec<TextPiece>, Edi
             (rect[0], rect[2]) = solid;
         }
         TextPiece {
-            mark: line.mark.map(|mark| mark.place(rect, Frame::of(line.turn, size).height)),
+            mark: line.mark.map(|mark| mark.place(rect, Frame::of(line.turn, size).height, footer)),
             text: line.text,
             turn: line.turn,
             rect,
@@ -1260,7 +1278,7 @@ pub fn reading_pieces(doc: &Document, page: usize) -> Result<Vec<TextPiece>, Edi
         }
     };
     let parts = |line: TextLine| part_at_wide_gaps(line).into_iter().enumerate().map(|(part, line)| piece(line, part > 0));
-    Ok(reading_lines(doc, page)?.into_iter().flat_map(parts).collect())
+    Ok(lines.into_iter().flat_map(parts).collect())
 }
 
 fn is_win_ansi_char(c: char) -> bool {
@@ -1876,7 +1894,7 @@ pub fn text_blocks(doc: &Document, page: usize) -> Result<Vec<TextBlock>, EditEr
 /// The paragraphs of the lines [`reading_pieces`] are of.
 #[cfg(test)]
 pub(crate) fn reading_blocks(doc: &Document, page: usize) -> Result<Vec<TextBlock>, EditError> {
-    let mut lines = reading_lines(doc, page)?;
+    let mut lines = reading_lines(doc, page)?.0;
     lines.retain(|line| !line.text.trim().is_empty());
     Ok(group_blocks(&lines))
 }

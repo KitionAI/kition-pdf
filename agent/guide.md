@@ -92,7 +92,8 @@ side.
 or `jpg` (one page a file, the first unless `options.pages` says `"1-3,5"`; `options.dpi`, 150 by
 default), `txt` (the words in reading order), `docx` (the paragraphs, tables and pictures as a Word
 document, with the pages' headers and footers as its own) or `html` (the same as a web page, headers
-once before the text and footers once after). Watermarks and backgrounds are left out of both.
+once before the text and footers once after). Watermarks, backgrounds and the numbers of lines are
+left out of both.
 
 In `pdf_inspect`, a page's optional `media` lists embedded MP4, MOV and M4A Screen renditions by
 `name`, `mime`, `durationMs` (null if unknown), `video` (width and height) and `audio` (channels and

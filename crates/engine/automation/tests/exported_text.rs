@@ -677,3 +677,59 @@ fn marks_in_other_files_are_told_apart_by_their_place() {
     files.holds(&[said("Text"), said("Layout"), said("Unmarked")], "marks of other programs");
     files.is_marked(&[("Top\t\tRight".to_owned(), "\t7\tLow".to_owned())], &["Top", "Right"], &["7", "Low"]);
 }
+
+/// A header stays the header and a footer the footer when the page is turned after they were set, also in
+/// files that call both a header: which one it is, is told in the direction it reads in.
+#[test]
+fn headers_and_footers_hold_on_a_page_turned_later() {
+    let text = shown("F1", 72.0, 400.0, "Text");
+    let set = ("file.setHeaderFooter", json!({ "headerCenter": "Top", "footerRight": "Foot" }));
+    let old = format!(
+        "{text}/Artifact <</Type /Pagination /Subtype /Header /PCMark /HeaderFooter>> BDC\n{}{}EMC\n",
+        shown("F1", 292.0, 770.0, "Top"),
+        shown("F1", 520.0, 20.0, "Foot")
+    );
+    for degrees in [90, 180, 270] {
+        let turn = ("page.rotate", json!({ "pages": [1], "degrees": degrees }));
+        for files in [exported_after(&file(&[&text]), &[set.clone(), turn.clone()]), exported_after(&file(&[&old]), &[turn])] {
+            files.holds(&[said("Text")], &format!("turned by {degrees}"));
+            files.is_marked(&[("\tTop".to_owned(), "\t\tFoot".to_owned())], &["Top"], &["Foot"]);
+        }
+    }
+    // Where a page has a footer that says so, a header is what it says, wherever it is.
+    let marked = |what: &str, text: &str| format!("/Artifact <</Type /Pagination /Subtype /{what}>> BDC\n{text}EMC\n");
+    let page =
+        shown("F1", 72.0, 500.0, "Text") + &marked("Header", &shown("F1", 72.0, 300.0, "Low")) + &marked("Footer", &shown("F1", 72.0, 200.0, "Foot"));
+    let files = exported(&[&page]);
+    files.is_marked(&[("Low".to_owned(), "Foot".to_owned())], &["Low"], &["Foot"]);
+}
+
+/// The numbers of the lines beside a text are no part of it. What is written over a redaction is: it stands
+/// for words of the text.
+#[test]
+fn the_numbers_of_the_lines_are_left_out() {
+    let numbers: String = (0..3).map(|line| shown("F1", 40.0, 700.0 - 40.0 * line as f64, &(line + 1).to_string())).collect();
+    let lines: String =
+        (0..3).map(|line| shown("F1", 72.0, 700.0 - 40.0 * line as f64, &format!("Line {}", ["one", "two", "three"][line]))).collect();
+    let page = format!("/Artifact <</Type /Pagination /Subtype /LineNum>> BDC\n{numbers}EMC\n{lines}")
+        + &format!("/Artifact <</Type /Pagination /Subtype /Redaction>> BDC\n{}EMC\n", shown("F1", 72.0, 540.0, "Name withheld"));
+    let files = exported(&[&page]);
+    files.holds(&[said("Line one"), said("Line two"), said("Line three"), said("Name withheld")], "line numbers");
+    assert_eq!(web_parts(&files.html).1, [Vec::<String>::new(), Vec::new()], "{}", files.html);
+}
+
+/// A web page says a header once when the pages differ by their number alone. Two reports of two years are
+/// two texts.
+#[test]
+fn a_web_page_has_each_header_once() {
+    let header = |text: &str| format!("/Artifact <</Type /Pagination /Subtype /Header>> BDC\n{}EMC\n", shown("F1", 72.0, 770.0, text));
+    let texts = |headers: &[&str]| {
+        let pages: Vec<String> = headers.iter().map(|text| header(text) + &shown("F1", 72.0, 400.0, "Text")).collect();
+        web_parts(&exported(&pages.iter().map(String::as_str).collect::<Vec<_>>()).html).1[0].clone()
+    };
+    assert_eq!(texts(&["Annual report 2024", "Annual report 2025"]), ["Annual report 2024", "Annual report 2025"]);
+    assert_eq!(texts(&["Page 1 of 3", "Page 2 of 3", "Page 3 of 3"]), ["Page 1 of 3"]);
+    assert_eq!(texts(&["Report 2025, 1", "Report 2025, 2"]), ["Report 2025, 1"]);
+    assert_eq!(texts(&["1019", "1020", "1021"]), ["1019"], "a part of a journal");
+    assert_eq!(texts(&["Part 1", "Part 1", "Part 2", "Part 2"]), ["Part 1", "Part 2"]);
+}

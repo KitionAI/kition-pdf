@@ -1,5 +1,6 @@
 //! What a page holds, in reading order: paragraphs, tables and images; and what is in its margins.
 
+use std::collections::{HashMap, HashSet};
 use std::ops::Range;
 
 use crate::lines::{Line, Text, around, beside, by_direction, closed, is_accent, lines, main_direction, reads_leftwards, shared};
@@ -13,6 +14,8 @@ pub trait Source {
 }
 
 pub struct Laid<'a> {
+    /// Which page of its file it is, from 0.
+    pub(crate) number: usize,
     pub(crate) width: f64,
     pub(crate) height: f64,
     /// In reading order.
@@ -139,6 +142,7 @@ impl Source for ReadPage {
         // Turned by a quarter, it is as wide as it was high.
         let sideways = (turn + 4_500) / 9_000 % 2 == 1;
         Laid {
+            number: self.number,
             width: if sideways { height } else { width },
             height: if sideways { width } else { height },
             sizes: all,
@@ -183,6 +187,7 @@ impl Source for Page {
         sizes(&mut all, &texts);
         let paragraphs = texts.into_iter().zip(taken).filter_map(|(text, taken)| (!taken).then_some(text)).collect();
         Laid {
+            number: 0,
             width: self.width,
             height: self.height,
             sizes: all,
@@ -413,9 +418,9 @@ fn margin(edge: &Edge, width: f64, height: f64) -> Margin<'_> {
     Margin { lines: rows.into_iter().map(line).collect(), images }
 }
 
-/// A text of the margins as it is said once for the whole document, with the number of the page (0-based)
-/// it is on: the text of another page that differs from it by the page number alone is the same text.
-pub(crate) fn once_for_all<'a>(margins: impl Iterator<Item = &'a Margin<'a>>) -> Vec<&'a Vec<Span>> {
+/// The texts of `margins`, each with the number (from 0) of the page it is on, as they are said once for the
+/// whole document: texts that differ by the number of their page alone are one.
+pub(crate) fn once_for_all<'a>(margins: impl Iterator<Item = (usize, &'a Margin<'a>)>) -> Vec<&'a Vec<Span>> {
     /// The text without its numbers, and those.
     fn numbers(spans: &[Span]) -> (String, Vec<u64>) {
         let (mut text, mut numbers) = (String::new(), Vec::new());
@@ -435,18 +440,36 @@ pub(crate) fn once_for_all<'a>(margins: impl Iterator<Item = &'a Margin<'a>>) ->
         }
         (text, numbers)
     }
-    let mut seen: std::collections::HashMap<String, Vec<(Vec<u64>, u64)>> = std::collections::HashMap::new();
-    let mut out = Vec::new();
-    for (page, margin) in (0u64..).zip(margins) {
+    let mut texts = Vec::new();
+    // How far each number of a text is from that of the page: on how many pages it is that far.
+    let mut steps: HashMap<(String, usize), HashMap<i128, HashSet<usize>>> = HashMap::new();
+    let mut highest = 0;
+    let from_page = |number: u64, page: usize| i128::from(number) - page as i128;
+    for (page, margin) in margins {
+        highest = highest.max(page as u64 + 1);
         for spans in margin.lines.iter().flatten().filter(|spans| !spans.is_empty()) {
-            let (text, now) = numbers(spans);
-            let seen = seen.entry(text).or_default();
-            let same =
-                |(then, on): &(Vec<u64>, u64)| then.iter().zip(&now).all(|(then, now)| now == then || now.checked_sub(*then) == Some(page - on));
-            if !seen.iter().any(same) {
-                seen.push((now, page));
-                out.push(spans);
+            let (text, numbers) = numbers(spans);
+            for (at, number) in numbers.iter().enumerate() {
+                steps.entry((text.clone(), at)).or_default().entry(from_page(*number, page)).or_default().insert(page);
             }
+            texts.push((page, spans, text, numbers));
+        }
+    }
+    // The number of a page goes up as the pages do, on three of them; or on the two there are, when it is no
+    // higher than theirs: two years do so, too.
+    let mut seen = HashSet::new();
+    let mut out = Vec::new();
+    for (page, spans, text, numbers) in texts {
+        let said = |(at, number): (usize, &u64)| {
+            let step = from_page(*number, page);
+            let steps = steps.get(&(text.clone(), at));
+            let pages = steps.and_then(|steps| steps.get(&step)).map_or(0, HashSet::len);
+            let of_page = pages > 2 || pages == 2 && *number <= highest && steps.is_some_and(|steps| steps.len() == 1);
+            (of_page, if of_page { step } else { i128::from(*number) })
+        };
+        let numbers: Vec<(bool, i128)> = numbers.iter().enumerate().map(said).collect();
+        if seen.insert((text, numbers)) {
+            out.push(spans);
         }
     }
     out

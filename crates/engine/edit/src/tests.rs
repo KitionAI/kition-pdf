@@ -205,6 +205,56 @@ fn page_marks_hold_for_all_they_go_around() {
     assert_eq!(images, [Some(MarkPlace::Header), Some(MarkPlace::Backdrop), None]);
 }
 
+/// The streams of a page are one, split between any two tokens, for its pictures too: a mark whose operator
+/// begins the next stream is around what follows, and a picture named at the end of one is drawn.
+#[test]
+fn page_marks_and_pictures_hold_from_one_stream_to_the_next() {
+    let pieces =
+        ["q 200 0 0 200 100 100 cm /Artifact <</Type /Pagination /Subtype /Watermark>>", "BDC /Im1 Do EMC Q q 20 0 0 10 5 400 cm /Im1", "Do Q"]
+            .map(|piece| stream("", piece));
+    let image = stream("/Type /XObject /Subtype /Image /Width 1 /Height 1 /ColorSpace /DeviceGray /BitsPerComponent 8", "A");
+    let doc = build(&[
+        "<< /Type /Catalog /Pages 2 0 R >>",
+        "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+        "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 600 800] /Resources << /XObject << /Im1 7 0 R >> >> /Contents [4 0 R 5 0 R 6 0 R] >>",
+        &pieces[0],
+        &pieces[1],
+        &pieces[2],
+        &image,
+    ]);
+    let images: Vec<_> = reading_images(&doc, 0).unwrap().into_iter().map(|image| (image.mark, image.rect)).collect();
+    assert_eq!(images, [(Some(MarkPlace::Backdrop), [100.0, 100.0, 300.0, 300.0]), (None, [5.0, 400.0, 25.0, 410.0])]);
+}
+
+/// A page that is the watermark of another one brings its own footer, and its own header: they are of the
+/// watermark, and say nothing of the page.
+#[test]
+fn the_outermost_mark_says_what_its_content_is() {
+    let marked = |what: &str, y: i64, text: &str| {
+        format!("/Artifact <</Type /Pagination /Subtype /{what}>> BDC BT /F1 12 Tf 72 {y} Td ({text}) Tj ET q 9 0 0 9 9 {y} cm /Im1 Do Q EMC ")
+    };
+    let page = stream("", &format!("/Artifact <</Type /Pagination /Subtype /Watermark>> BDC /Fm1 Do EMC {}", marked("Header", 20, "old foot")));
+    let form = stream(
+        "/Type /XObject /Subtype /Form /BBox [0 0 600 800] /Resources << /Font << /F1 5 0 R >> /XObject << /Im1 7 0 R >> >>",
+        &(marked("Footer", 30, "its foot") + &marked("Header", 780, "its head")),
+    );
+    let image = stream("/Type /XObject /Subtype /Image /Width 1 /Height 1 /ColorSpace /DeviceGray /BitsPerComponent 8", "A");
+    let doc = build(&[
+        "<< /Type /Catalog /Pages 2 0 R >>",
+        "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+        "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 600 800] /Resources << /Font << /F1 5 0 R >> /XObject << /Fm1 6 0 R /Im1 7 0 R >> >> /Contents 4 0 R >>",
+        &page,
+        "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
+        &form,
+        &image,
+    ]);
+    let (behind, foot) = (Some(MarkPlace::Backdrop), Some(MarkPlace::Footer));
+    let texts: Vec<_> = reading_pieces(&doc, 0).unwrap().into_iter().map(|piece| (piece.text, piece.mark)).collect();
+    assert_eq!(texts, [("its foot".to_owned(), behind), ("its head".to_owned(), behind), ("old foot".to_owned(), foot)]);
+    let images: Vec<_> = reading_images(&doc, 0).unwrap().into_iter().map(|image| image.mark).collect();
+    assert_eq!(images, [behind, behind, foot]);
+}
+
 #[test]
 fn watermarks_rotate_fade_and_can_go_behind() {
     let mut doc = fixture();

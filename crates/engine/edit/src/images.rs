@@ -3,11 +3,11 @@
 //! `q … cm … Q` with the extra transform), replace (it draws another XObject in the same place),
 //! or delete. Only the stream that draws it is rewritten, as a new object.
 
-use kition_pdf_content::{Matrix, Op, parse, serialize_ops};
+use kition_pdf_content::{Matrix, Op, Pieces, parse, serialize_ops};
 use kition_pdf_cos::{Dict, Document, ObjRef, Object, Stream};
 
 use crate::EditError;
-use crate::text::{MarkPlace, Marks};
+use crate::text::{Frame, Mark, MarkPlace, Marks, turn_of};
 
 /// An image drawn on a page.
 #[derive(Clone, Debug, PartialEq)]
@@ -161,8 +161,7 @@ pub struct ShownImage {
 /// The images page `page` (0-based) shows, in drawing order, including those drawn inside form
 /// XObjects (Export to Word, HTML and RTF).
 pub fn reading_images(doc: &Document, page: usize) -> Result<Vec<ShownImage>, EditError> {
-    /// The CTM and `q` stack carry from one page stream to the next (§7.8.2), and so does the marked
-    /// content; a form starts its own.
+    /// A form starts its own `q` stack and marked content.
     struct State {
         ctm: Matrix,
         stack: Vec<Matrix>,
@@ -170,16 +169,16 @@ pub fn reading_images(doc: &Document, page: usize) -> Result<Vec<ShownImage>, Ed
     }
     struct Walk<'a> {
         doc: &'a Document,
-        /// The height of the page as it is shown.
-        height: f64,
         /// The forms being read (cycle guard) and how many were entered (the page's budget).
         path: Vec<ObjRef>,
         visits: usize,
-        out: Vec<ShownImage>,
+        out: Vec<(ShownImage, Option<Mark>)>,
+        /// Whether a mark of the page is a footer.
+        footer: bool,
     }
-    fn walk(w: &mut Walk, data: &[u8], resources: &Dict, st: &mut State) {
+    fn walk(w: &mut Walk, ops: &[Op], resources: &Dict, st: &mut State) {
         let xo = resources.get(b"XObject").map(|x| w.doc.resolve(x)).and_then(|x| x.as_dict().cloned()).unwrap_or_default();
-        for op in &parse(data).ops {
+        for op in ops {
             st.marks.read(w.doc, op);
             match op.op.as_slice() {
                 b"q" => st.stack.push(st.ctm),
@@ -196,7 +195,7 @@ pub fn reading_images(doc: &Document, page: usize) -> Result<Vec<ShownImage>, Ed
                             w.path.push(r);
                         }
                         let marks = Marks::within(w.doc, &form.resources, st.marks.current());
-                        walk(w, &form.data, &form.resources, &mut State { ctm: form.ctm, stack: Vec::new(), marks });
+                        walk(w, &parse(&form.data).ops, &form.resources, &mut State { ctm: form.ctm, stack: Vec::new(), marks });
                         if form.obj.is_some() {
                             w.path.pop();
                         }
@@ -208,28 +207,37 @@ pub fn reading_images(doc: &Document, page: usize) -> Result<Vec<ShownImage>, Ed
                     if s.dict.name(b"Subtype") != Some(b"Image") {
                         continue;
                     }
-                    let rect = st.ctm.bbox([0.0, 0.0, 1.0, 1.0]);
-                    w.out.push(ShownImage {
-                        rect,
+                    let image = ShownImage {
+                        rect: st.ctm.bbox([0.0, 0.0, 1.0, 1.0]),
                         matrix: st.ctm.0,
                         object,
                         width: s.dict.int(b"Width").unwrap_or(0).max(0) as u32,
                         height: s.dict.int(b"Height").unwrap_or(0).max(0) as u32,
-                        mark: st.marks.current().map(|mark| mark.place(rect, w.height)),
-                    });
+                        mark: None,
+                    };
+                    w.out.push((image, st.marks.current()));
                 }
                 _ => {}
             }
         }
+        w.footer |= st.marks.footer;
     }
     let p = page_of(doc, page)?;
     let res = p.dict.get(b"Resources").map(|r| doc.resolve(r)).and_then(|r| r.as_dict().cloned()).unwrap_or_default();
-    let mut w = Walk { doc, height: p.display_size(doc).1, path: Vec::new(), visits: 0, out: Vec::new() };
+    let mut w = Walk { doc, path: Vec::new(), visits: 0, out: Vec::new(), footer: false };
     let mut st = State { ctm: crate::text::as_shown(doc, &p), stack: Vec::new(), marks: Marks::within(doc, &res, None) };
-    for (_, data) in streams(doc, &p.dict) {
-        walk(&mut w, &data, &res, &mut st);
-    }
-    Ok(w.out)
+    // The page's streams are one stream in pieces (§7.8.2), split between any two tokens.
+    let pieces = Pieces::join(&streams(doc, &p.dict).into_iter().map(|(_, data)| data).collect::<Vec<_>>());
+    walk(&mut w, &pieces.parse().ops, &res, &mut st);
+    let (size, footer) = (p.display_size(doc), w.footer);
+    let placed = |(mut image, mark): (ShownImage, Option<Mark>)| {
+        // A picture reads in the direction its upper edge is over its lower one.
+        let [_, _, up_x, up_y, ..] = image.matrix;
+        let frame = Frame::of(turn_of(up_y, -up_x), size);
+        image.mark = mark.map(|mark| mark.place(frame.bbox(image.rect), frame.height, footer));
+        image
+    };
+    Ok(w.out.into_iter().map(placed).collect())
 }
 
 /// What to do with an image.

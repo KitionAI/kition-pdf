@@ -14,7 +14,7 @@
   between Chinese characters, and has tables whichever side their columns are aligned to. Every text is in it once.
   Text is read along its own lines, so a page that is turned comes out as one that is not.
 - Headers and footers are exported as the headers and footers of the Word or RTF file, with the number of each page, and
-  once before and after the text of a web page. Watermarks and backgrounds are left out.
+  once before and after the text of a web page. Watermarks, backgrounds and the numbers of lines are left out.
 
 ## 0.2.2026122913
 

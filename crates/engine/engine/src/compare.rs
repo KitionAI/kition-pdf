@@ -166,7 +166,7 @@ impl OfficeFormat {
 impl crate::Document {
     /// The pages `pages` (0-based; `None`: all) as the pieces of their lines and images (for Word and
     /// HTML export), including what form XObjects draw, with what stands in their headers and footers;
-    /// watermarks and backgrounds are left out. An `Err` names the pages that can't be read or
+    /// watermarks, backgrounds and the numbers of lines are left out. An `Err` names the pages that can't be read or
     /// whose pictures can't be had: a file without them would look whole and not be.
     pub fn export_pages(&self, pages: Option<&[usize]>) -> Result<Vec<kition_pdf_export::ReadPage>, String> {
         self.pages_read(pages, true)
@@ -201,7 +201,7 @@ impl crate::Document {
         }
         let mut out = Vec::new();
         'pages: for (i, info, pieces, images) in read {
-            let mut page = kition_pdf_export::ReadPage { width: info.width as f64, height: info.height as f64, ..Default::default() };
+            let mut page = kition_pdf_export::ReadPage { number: i, width: info.width as f64, height: info.height as f64, ..Default::default() };
             for piece in pieces {
                 let blocks = match piece.mark {
                     None => &mut page.blocks,
