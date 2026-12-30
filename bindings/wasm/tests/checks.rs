@@ -95,3 +95,21 @@ fn a_fields_text_is_reported_only_when_it_is_cut_off() {
     assert_eq!(fill("Utrecht"), 0);
     assert_eq!(fill(&"The quarterly figures cover every region. ".repeat(8)), 1);
 }
+
+/// Text and pictures added to a page that is turned afterwards are judged where they are seen
+/// (regression `issue-added-content-on-a-page-turned-later`): the check says nothing of what is on
+/// the page, and still tells what is not.
+#[test]
+fn added_content_on_a_page_turned_later_is_judged_where_it_is_seen() {
+    let off_page = |doc: &PdfDocument| doc.check().iter().filter(|d| d.code == "pdf.content-off-page").count();
+    let mut doc = PdfDocument::create("Turned.pdf", 612, 792).unwrap();
+    doc.execute("page.addText", serde_json::json!({ "page": 1, "text": "ABC TEST 123", "at": [72, 70], "width": 480 })).unwrap();
+    for turns in 1..=5 {
+        doc.execute("page.rotate", serde_json::json!({ "pages": [1], "degrees": 90 })).unwrap();
+        assert_eq!(off_page(&doc), 0, "turned {turns} times");
+        doc.execute("content.set", serde_json::json!({ "page": 1, "index": 1, "text": format!("EDITED {turns}") })).unwrap();
+        assert_eq!(off_page(&doc), 0, "turned {turns} times and retyped");
+    }
+    doc.execute("content.set", serde_json::json!({ "page": 1, "index": 1, "frame": { "x": 700, "y": 600, "width": 20, "height": 480 } })).unwrap();
+    assert_eq!(off_page(&doc), 1, "moved out of the page");
+}

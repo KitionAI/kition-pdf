@@ -1,0 +1,23 @@
+format: 1
+id: regressions/issue-added-content-on-a-page-turned-later
+feature: pdf.content
+intent: >-
+  Text and pictures added to a page go with it when it is turned, cropped or given another unit
+  afterwards. content.list reads their place as it is seen, and content.set changes the words, the
+  font or the colour and leaves the place, the direction and the width the text wraps in, also after
+  saving and reopening. The place was read as it was written: retyped text was put outside the page,
+  where nobody sees it, and the check reported text off the page that was on it.
+layer: gate
+dimension: data-safety
+source: { kind: issue, from: a user's regression report of 2026-12-30, license: owned }
+input: []
+steps:
+  - cargo-test: { package: kition-pdf-edit, filter: added_text_is_read_and_retyped_where_it_is_seen_on_a_page_turned_later }
+  - cargo-test: { package: kition-pdf-edit, filter: an_added_image_is_read_and_changed_where_it_is_seen_on_a_page_turned_later }
+  - cargo-test: { package: kition-pdf-edit, filter: added_text_is_read_where_it_is_seen_in_a_page_drawn_smaller }
+  - cargo-test: { package: kition-pdf-automation, test: automation, filter: added_content_stays_in_place_on_a_page_turned_later }
+  - cargo-test: { package: kition-pdf-kit, test: checks, filter: added_content_on_a_page_turned_later_is_judged_where_it_is_seen }
+expected:
+  - { actual: out:cargo-test, compare: exit, value: 0 }
+since: "2026-12-29"
+timeout_s: 300

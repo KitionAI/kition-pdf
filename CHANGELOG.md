@@ -4,6 +4,8 @@
 
 - A PDF that names a Chinese or Japanese font without holding it shows that text as soon as its editor is there,
   drawn with a font of the system, until the kit's own font is downloaded. It was left out for up to three seconds.
+- Text and pictures added to a page keep their place and direction when the page is turned or cropped afterwards: listing
+  them reads where they are seen, and changing the words, the font or the colour leaves them there.
 
 ## 0.2.2026122913
 

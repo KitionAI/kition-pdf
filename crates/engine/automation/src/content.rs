@@ -2,7 +2,7 @@
 //! move/resize/retype/restyle it, delete it. Geometry is in points from the top-left of the
 //! displayed page (y down), like every other tool.
 
-use kition_pdf_engine::{AddedContent, AddedText, Edit, FontFamily, TextAlign};
+use kition_pdf_engine::{Added, AddedContent, AddedText, Edit, FontFamily, TextAlign};
 use serde_json::{Value, json};
 
 use crate::{Args, Automation, Result, ToolError, failed};
@@ -98,7 +98,7 @@ impl Automation {
             .map(|it| {
                 let index = per_page.entry(it.page).or_default();
                 let ph = doc.info.pages[it.page].height as f64;
-                let mut v = json!({ "page": it.page + 1, "index": *index + 1, "frame": crate::xywh_rounded(to_view(it.content.rect(), ph)) });
+                let mut v = json!({ "page": it.page + 1, "index": *index + 1, "frame": crate::xywh_rounded(to_view(it.rect(), ph)) });
                 *index += 1;
                 match &it.content {
                     AddedContent::Text(t) => {
@@ -153,11 +153,11 @@ impl Automation {
         let doc = self.doc(a)?;
         let mine: Vec<_> = doc.added.iter().filter(|x| x.page == page).collect();
         out["index"] = json!(mine.len());
-        out["frame"] = json!(mine.last().map(|x| crate::xywh_rounded(to_view(x.content.rect(), ph))));
+        out["frame"] = json!(mine.last().map(|x| crate::xywh_rounded(to_view(x.rect(), ph))));
         Ok(out)
     }
 
-    fn item(&self, a: &Args) -> Result<(usize, usize, AddedContent, f64)> {
+    fn item(&self, a: &Args) -> Result<(usize, usize, Added, f64)> {
         let page = self.page(a)?;
         let doc = self.doc(a)?;
         let index = a.int("index")?;
@@ -169,14 +169,14 @@ impl Automation {
             .nth((index - 1).max(0) as usize)
             .filter(|_| index >= 1)
             .ok_or_else(|| failed(format!("page {} has no added item {index} (see content.list)", page + 1)))?;
-        Ok((page, index as usize - 1, it.content.clone(), ph))
+        Ok((page, index as usize - 1, it.clone(), ph))
     }
 
     pub(crate) fn content_update(&mut self, a: &Args) -> Result<Value> {
-        let (page, index, content, ph) = self.item(a)?;
+        let (page, index, item, ph) = self.item(a)?;
         let mut content = match a.frame("frame")? {
-            Some(r) => content.with_rect(to_display(r, ph)),
-            None => content,
+            Some(r) => item.with_rect(to_display(r, ph)),
+            None => item.content,
         };
         match &mut content {
             AddedContent::Text(t) => {

@@ -4,14 +4,18 @@
 //! parameters (text, font, size, colour, alignment, box; or image and box) kept in the stream
 //! dictionary under `/PCAdded`. That keeps the item editable later (move, resize, retype,
 //! reformat, delete) without content-stream surgery, while every viewer sees ordinary page
-//! content. Boxes are in display space (points, origin at the bottom-left of the page as shown,
-//! after `/UserUnit` and `/Rotate`), so items stay upright on rotated pages; an item records the
-//! `/UserUnit` it was written for.
+//! content. Boxes are written in display space (points, origin at the bottom-left of the page as
+//! shown, after `/UserUnit` and `/Rotate`), so items are upright on a rotated page they are added to;
+//! an item records the `/UserUnit` it was written for. When the page is turned, cropped or given
+//! another unit afterwards the item goes with it: [`Added::turn`] leads from the space it was written
+//! in to the page as shown now, and everything that reads or writes an item's place goes through it.
 
 use std::collections::HashMap;
 
+use kition_pdf_content::Matrix;
 use kition_pdf_cos::{Dict, Document, ObjRef, Object, PdfString, Stream};
 use kition_pdf_fonts::{DocumentFace, GlyphError, GlyphOutline, ShapedCluster, arabic_glyph, helvetica_width, literal, shape_arabic, win_ansi};
+use kition_pdf_model::Page;
 use unicode_bidi::{Level, ParagraphBidiInfo};
 
 use crate::{EditError, check, contents, n, page_list, place_tagged};
@@ -142,8 +146,8 @@ impl AddedImage {
 
     /// The matrix from image space (the unit square) to display space: crop, flip, rotate,
     /// then fill the box.
-    fn matrix(&self) -> kition_pdf_content::Matrix {
-        use kition_pdf_content::Matrix as M;
+    fn matrix(&self) -> Matrix {
+        use Matrix as M;
         let [l, b, r, t] = self.crop.map(|v| v.clamp(0.0, 0.45));
         let (cw, ch) = ((1.0 - l - r).max(0.05), (1.0 - b - t).max(0.05));
         let mut m = M([1.0 / cw, 0.0, 0.0, 1.0 / ch, -l / cw, -b / ch]);
@@ -201,6 +205,42 @@ pub struct Added {
     /// The item's content stream.
     pub obj: ObjRef,
     pub content: Content,
+    /// From the space `content` is in to display space: the identity, unless the text no longer
+    /// stands upright on the page as shown, because the page was turned after it was added. Such an
+    /// item keeps its direction and the width its text wraps in.
+    pub turn: Matrix,
+}
+
+impl Added {
+    /// Where the item is on the page as shown, in display space.
+    pub fn rect(&self) -> [f64; 4] {
+        self.turn.bbox(self.content.rect())
+    }
+
+    /// The same content moved/resized to `rect` in display space (text keeps its computed height).
+    pub fn with_rect(&self, rect: [f64; 4]) -> Content {
+        self.content.with_rect(self.turn.invert().map_or(rect, |back| back.bbox(rect)))
+    }
+
+    /// How far the item runs past the edges of its page (`width` × `height` in display space), in
+    /// points, where nobody sees it: a text item with words outside the page, or an image wholly
+    /// outside it (one that crosses an edge may be a bleed). `None` when it is on the page.
+    pub fn off_page(&self, width: f64, height: f64) -> Option<f64> {
+        let [left, bottom, right, top] = match &self.content {
+            Content::Text(t) if t.text.trim().is_empty() => return None,
+            Content::Text(t) => self.turn.bbox(text_extent(t)),
+            Content::Image(_) => {
+                let [left, bottom, right, top] = self.rect();
+                if right > 0.0 && left < width && top > 0.0 && bottom < height {
+                    return None;
+                }
+                [left, bottom, right, top]
+            }
+        };
+        let past = (-left).max(-bottom).max(right - width).max(top - height);
+        // Less than a point is rounding.
+        (past > 1.0).then_some(past)
+    }
 }
 
 fn nums(doc: &Document, o: Option<&Object>) -> Vec<f64> {
@@ -393,7 +433,7 @@ pub fn text_rect(t: &AddedText) -> [f64; 4] {
     [r[0], r[3] - h, r[2], r[3]]
 }
 
-/// Where a text item's words are, in display space: its lines at the item's alignment, whatever
+/// Where a text item's words are, in the space of its box: its lines at the item's alignment, whatever
 /// the width of its box.
 fn text_extent(t: &AddedText) -> [f64; 4] {
     let [left, bottom, right, top] = text_rect(t);
@@ -409,26 +449,6 @@ fn text_extent(t: &AddedText) -> [f64; 4] {
         Align::Right => left + spare,
     };
     [start, bottom, start + widest, top]
-}
-
-/// How far an item runs past the edges of its page (`width` × `height` in display space), in
-/// points, where nobody sees it: a text item with words outside the page, or an image wholly
-/// outside it (one that crosses an edge may be a bleed). `None` when it is on the page.
-pub fn off_page(content: &Content, width: f64, height: f64) -> Option<f64> {
-    let [left, bottom, right, top] = match content {
-        Content::Text(t) if t.text.trim().is_empty() => return None,
-        Content::Text(t) => text_extent(t),
-        Content::Image(i) => {
-            let [left, bottom, right, top] = norm(i.rect);
-            if right > 0.0 && left < width && top > 0.0 && bottom < height {
-                return None;
-            }
-            [left, bottom, right, top]
-        }
-    };
-    let past = (-left).max(-bottom).max(right - width).max(top - height);
-    // Less than a point is rounding.
-    (past > 1.0).then_some(past)
 }
 
 fn font_name(base: &str) -> String {
@@ -624,9 +644,10 @@ fn type3_arabic(doc: &mut Document, clusters: &[&ShapedCluster], outlines: &Hash
 /// Content and resources for an item; `view` maps display space to user space. `taken` holds the
 /// page's font names. `existing`: the item is being replaced, so a build without the Arabic face
 /// keeps drawing its Arabic as `?`, as before Arabic was supported, rather than refusing to move it.
-fn draw(doc: &mut Document, c: &Content, view: [f64; 6], taken: &Dict, existing: bool) -> Result<(Vec<u8>, Dict), EditError> {
+/// `view`: from the space `c` is in to the space of the item's stream.
+fn draw(doc: &mut Document, c: &Content, view: Matrix, taken: &Dict, existing: bool) -> Result<(Vec<u8>, Dict), EditError> {
     let mut res = Dict::new();
-    let mut out = format!("q {} {} {} {} {} {} cm\n", n(view[0]), n(view[1]), n(view[2]), n(view[3]), n(view[4]), n(view[5])).into_bytes();
+    let mut out = format!("q {} cm\n", view.0.map(exact).join(" ")).into_bytes();
     match c {
         Content::Text(t) => {
             let base = t.family.base_font(t.bold, t.italic);
@@ -1089,13 +1110,29 @@ fn validate(c: &Content) -> Result<(), EditError> {
     Ok(())
 }
 
-/// Write an item's stream (new, or replacing `obj`) and make its resources available to the page.
-fn write(doc: &mut Document, page: usize, c: &Content, obj: Option<ObjRef>) -> Result<ObjRef, EditError> {
+/// A number of a placement, which the item is found by again: a `/UserUnit` of 3 is 0.3333333333.
+fn exact(v: f64) -> String {
+    let s = format!("{v:.10}");
+    let s = s.trim_end_matches('0').trim_end_matches('.');
+    if s == "-0" { "0".into() } else { s.into() }
+}
+
+/// Write an item's stream (new, or in place of `old`) and make its resources available to the page.
+/// `c` is in display space, or in the space `old`'s content is in.
+fn write(doc: &mut Document, page: usize, c: &Content, old: Option<&Placed>) -> Result<ObjRef, EditError> {
     validate(c)?;
     let all = page_list(doc);
     check(&[page], all.len())?;
     let p = &all[page];
-    let view = p.view_matrix(doc);
+    let view = Matrix(p.view_matrix(doc));
+    let view = match old {
+        Some(old) => {
+            let back = old.outside.invert().ok_or_else(|| EditError::Invalid("an added item has no area".into()))?;
+            old.item.turn.then(&view).then(&back)
+        }
+        None => view,
+    };
+    let obj = old.map(|old| old.item.obj);
     let user_unit = p.user_unit(doc);
     // The page gets its own copy of its resources with the item's fonts and images added, and
     // without the Arabic fonts of the version it replaces.
@@ -1140,66 +1177,128 @@ fn write(doc: &mut Document, page: usize, c: &Content, obj: Option<ObjRef>) -> R
 
 /// Every added item, page by page, in drawing order.
 pub fn list_added(doc: &Document) -> Vec<Added> {
-    let mut out = Vec::new();
-    for (pi, p) in page_list(doc).iter().enumerate() {
-        let list: Vec<Object> = match p.dict.get(b"Contents") {
-            Some(c) => match &*doc.resolve(c) {
-                Object::Array(a) => a.clone(),
-                _ => vec![c.clone()],
-            },
-            None => Vec::new(),
-        };
-        for o in list {
-            let Some(r) = o.as_ref() else { continue };
-            let obj = doc.get(r);
-            let Some(d) = obj.as_dict() else { continue };
-            if d.name(b"PCMark") != Some(TAG.as_bytes()) {
-                continue;
-            }
-            let Some(params) = d.get(b"PCAdded").and_then(|o| doc.resolve(o).as_dict().cloned()) else { continue };
-            if let Some(c) = parse(doc, &params) {
-                // Display points depend on the page's /UserUnit. An item records the one it was
-                // written for; none means 1, as for items written before display space followed
-                // /UserUnit.
-                let written = params
-                    .get(b"UserUnit")
-                    .and_then(Object::as_f64)
-                    .filter(|u| u.is_finite() && *u >= 1.0)
-                    .map_or(1.0, |u| u.min(kition_pdf_model::MAX_USER_UNIT));
-                out.push(Added { page: pi, obj: r, content: c.scaled(p.user_unit(doc) / written) });
-            }
-        }
-    }
-    out
+    page_list(doc).iter().enumerate().flat_map(|(i, p)| on_page(doc, i, p)).map(|placed| placed.item).collect()
 }
 
-/// Add an item to a page (0-based). Returns its index among the page's added items.
+/// The added items of `page` as their streams hold them, in drawing order: each with its parameters
+/// and its content in the space it was written in.
+pub(crate) fn written(doc: &Document, page: &Page) -> Vec<(ObjRef, Dict, Content)> {
+    let list: Vec<Object> = match page.dict.get(b"Contents") {
+        Some(c) => match &*doc.resolve(c) {
+            Object::Array(a) => a.clone(),
+            _ => vec![c.clone()],
+        },
+        None => Vec::new(),
+    };
+    list.iter()
+        .filter_map(|o| {
+            let obj = o.as_ref()?;
+            let stream = doc.get(obj);
+            let d = stream.as_dict().filter(|d| d.name(b"PCMark") == Some(TAG.as_bytes()))?;
+            let params = d.get(b"PCAdded").and_then(|o| doc.resolve(o).as_dict().cloned())?;
+            let content = parse(doc, &params)?;
+            Some((obj, params, content))
+        })
+        .collect()
+}
+
+/// An added item, and what its stream is drawn under.
+struct Placed {
+    item: Added,
+    /// From the space of the item's stream to user space: what the streams before leave behind.
+    outside: Matrix,
+}
+
+/// The added items of `page` (the `index`th), where they are on it as it is shown.
+fn on_page(doc: &Document, index: usize, page: &Page) -> Vec<Placed> {
+    let items = written(doc, page);
+    if items.is_empty() {
+        return Vec::new();
+    }
+    let view = Matrix(page.view_matrix(doc));
+    let places: Vec<(Matrix, Matrix)> = match crate::objects::added_geometry(doc, page) {
+        Ok((_, geometry)) => geometry.iter().map(|g| (g.origin, g.outside)).collect(),
+        // Content before the items that can't be read: their own streams still say where they are.
+        Err(_) => items.iter().map(|(obj, params, _)| (placement(doc, *obj, params).unwrap_or(view), Matrix::IDENTITY)).collect(),
+    };
+    let unit = page.user_unit(doc);
+    items
+        .into_iter()
+        .zip(places)
+        .map(|((obj, params, content), (origin, outside))| {
+            // Display points depend on the page's /UserUnit. An item records the one it was written
+            // for; none means 1, as for items written before display space followed /UserUnit.
+            let written = params
+                .get(b"UserUnit")
+                .and_then(Object::as_f64)
+                .filter(|u| u.is_finite() && *u >= 1.0)
+                .map_or(1.0, |u| u.min(kition_pdf_model::MAX_USER_UNIT));
+            let scale = unit / written;
+            let turn = Matrix([1.0 / scale, 0.0, 0.0, 1.0 / scale, 0.0, 0.0]).then(&origin).then(&outside);
+            let turn = view.invert().map_or(Matrix::IDENTITY, |back| turn.then(&back));
+            let (content, turn) = upright(content.scaled(scale), turn);
+            Placed { item: Added { page: index, obj, content, turn }, outside }
+        })
+        .collect()
+}
+
+/// The placement at the start of an item's own stream.
+fn placement(doc: &Document, obj: ObjRef, params: &Dict) -> Option<Matrix> {
+    let Object::Stream(stream) = &*doc.get(obj) else { return None };
+    let ops = kition_pdf_content::parse(&stream.decoded().ok()?).ops;
+    let current = ops.get(1).filter(|op| op.is("cm") && ops.first().is_some_and(|q| q.is("q")))?;
+    crate::objects::origin_of(doc, params, Matrix(current.nums::<6>()?)).ok()
+}
+
+/// `content` in display space, as far as it can be said there: an image says how it is turned, a
+/// text item is upright. What is left leads on to display space.
+fn upright(content: Content, turn: Matrix) -> (Content, Matrix) {
+    let near = |a: f64, b: f64| (a - b).abs() < 1e-6;
+    let [a, b, c, d, e, f] = turn.0;
+    let quarter = [(1.0, 0.0), (0.0, 1.0), (-1.0, 0.0), (0.0, -1.0)]
+        .iter()
+        .position(|(cos, sin)| near(a, *cos) && near(b, *sin) && near(c, -sin) && near(d, *cos));
+    match (quarter, content) {
+        // Where it was written, but for the last digit of its placement.
+        (Some(0), content) if e.abs() < 1e-3 && f.abs() < 1e-3 => (content, Matrix::IDENTITY),
+        (Some(0), Content::Text(t)) => (Content::Text(AddedText { rect: turn.bbox(t.rect), ..t }), Matrix::IDENTITY),
+        (Some(turns), Content::Image(i)) => {
+            let rotation = i.rotation % 4 + turns as u8;
+            (Content::Image(AddedImage { rect: turn.bbox(i.rect), rotation: rotation % 4, ..i }), Matrix::IDENTITY)
+        }
+        (_, content) => (content, turn),
+    }
+}
+
+/// Add an item to a page (0-based), upright in a box of display space. Returns its index among the
+/// page's added items.
 pub fn add_content(doc: &mut Document, page: usize, c: &Content) -> Result<usize, EditError> {
     write(doc, page, c, None)?;
-    Ok(list_added(doc).iter().filter(|a| a.page == page).count() - 1)
+    Ok(page_list(doc).get(page).map_or(0, |p| written(doc, p).len()).saturating_sub(1))
 }
 
-fn find(doc: &Document, page: usize, index: usize) -> Result<Added, EditError> {
-    list_added(doc)
-        .into_iter()
-        .filter(|a| a.page == page)
-        .nth(index)
+fn find(doc: &Document, page: usize, index: usize) -> Result<Placed, EditError> {
+    page_list(doc)
+        .get(page)
+        .and_then(|p| on_page(doc, page, p).into_iter().nth(index))
         .ok_or_else(|| EditError::Invalid(format!("page {} has no added item {}", page + 1, index + 1)))
 }
 
-/// Replace item `index` of `page` (moved, resized, retyped or reformatted).
+/// Replace item `index` of `page` (moved, resized, retyped or reformatted). `c` is in the space
+/// [`list_added`] gives the item's content in ([`Added::with_rect`] for another place): the item
+/// keeps its direction on the page.
 pub fn update_content(doc: &mut Document, page: usize, index: usize, c: &Content) -> Result<(), EditError> {
     let a = find(doc, page, index)?;
-    if std::mem::discriminant(&a.content) != std::mem::discriminant(c) {
+    if std::mem::discriminant(&a.item.content) != std::mem::discriminant(c) {
         return Err(EditError::Invalid("an item can't change between text and image".into()));
     }
-    write(doc, page, c, Some(a.obj))?;
+    write(doc, page, c, Some(&a))?;
     Ok(())
 }
 
 /// Remove item `index` of `page`.
 pub fn delete_content(doc: &mut Document, page: usize, index: usize) -> Result<(), EditError> {
-    let a = find(doc, page, index)?;
+    let a = find(doc, page, index)?.item;
     let p = page_list(doc).swap_remove(page);
     let list: Vec<Object> = contents(doc, &p)?.into_iter().filter(|o| o.as_ref() != Some(a.obj)).collect();
     let res = without_fonts(doc, &p.dict, &own_fonts(doc, a.obj));

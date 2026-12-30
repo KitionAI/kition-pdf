@@ -2155,6 +2155,193 @@ fn moving_added_content_after_page_rotation_preserves_streams_and_resources() {
     }
 }
 
+/// Turns, crops and gives a unit to the page of `doc`.
+fn set_page(doc: &mut Document, rotation: i64, crop: Option<[i64; 4]>, unit: Option<i64>) {
+    let page = kition_pdf_model::pages(doc)[0].obj;
+    doc.update_dict(page, |d| {
+        d.set(b"Rotate".to_vec(), Object::Int(rotation));
+        if let Some(crop) = crop {
+            d.set(b"CropBox".to_vec(), Object::Array(crop.map(Object::Int).to_vec()));
+        }
+        if let Some(unit) = unit {
+            d.set(b"UserUnit".to_vec(), Object::Int(unit));
+        }
+    })
+    .unwrap();
+}
+
+/// A box of user space on the page as it is shown.
+fn as_shown(doc: &Document, rect: [f64; 4]) -> [f64; 4] {
+    kition_pdf_content::Matrix(kition_pdf_model::pages(doc)[0].view_matrix(doc)).invert().unwrap().bbox(rect)
+}
+
+fn within(inner: [f64; 4], outer: [f64; 4]) -> bool {
+    inner[0] >= outer[0] - 0.01 && inner[1] >= outer[1] - 0.01 && inner[2] <= outer[2] + 0.01 && inner[3] <= outer[3] + 0.01
+}
+
+/// Where the lines of the added text are really drawn, on the page as it is shown.
+fn drawn_lines(doc: &Document, texts: &[&str]) -> Vec<[f64; 4]> {
+    let lines = text::text_lines(doc, 0).unwrap();
+    texts.iter().map(|t| as_shown(doc, lines.iter().find(|l| l.text == *t).unwrap_or_else(|| panic!("{t}: {lines:?}")).rect)).collect()
+}
+
+/// The states a page may be brought to after something was added to it: turned once or more, cropped,
+/// and of another unit.
+type PageState = (i64, Option<[i64; 4]>, Option<i64>);
+const PAGE_STATES: [&[PageState]; 8] = [
+    &[(90, None, None)],
+    &[(180, None, None)],
+    &[(270, None, None)],
+    &[(90, None, None), (180, None, None), (270, None, None), (0, None, None), (90, None, None)],
+    &[(0, Some([30, 40, 560, 760]), None)],
+    &[(90, Some([30, 40, 560, 760]), None)],
+    &[(270, None, Some(3))],
+    &[(180, Some([30, 40, 560, 760]), Some(2)), (90, None, None)],
+];
+
+#[test]
+fn added_text_is_read_and_retyped_where_it_is_seen_on_a_page_turned_later() {
+    for states in PAGE_STATES {
+        let mut doc = text_page("BT /F1 12 Tf 40 400 Td (Native) Tj ET");
+        let width = 160.0;
+        let text = AddedText { text: "ABC TEST 123 that wraps in its box".into(), rect: [72.0, 640.0, 72.0 + width, 722.0], ..Default::default() };
+        let texts = lines_of(&text);
+        assert_eq!(texts.len(), 2);
+        add_content(&mut doc, 0, &Content::Text(text)).unwrap();
+        for (rotation, crop, unit) in states {
+            set_page(&mut doc, *rotation, *crop, *unit);
+            doc = reopen(&doc);
+            let texts: Vec<&str> = texts.iter().map(String::as_str).collect();
+            let seen = drawn_lines(&doc, &texts);
+            let item = list_added(&doc).remove(0);
+            for line in &seen {
+                assert!(within(*line, item.rect()), "{states:?}: drawn at {line:?}, read at {:?}", item.rect());
+            }
+            let page = kition_pdf_model::pages(&doc)[0].clone();
+            let (w, h) = page.display_size(&doc);
+            assert_eq!(item.off_page(w, h), None, "{states:?}");
+            // Written back as it was read, then twice with a change that moves nothing.
+            let Content::Text(read) = item.content.clone() else { panic!() };
+            update_content(&mut doc, 0, 0, &item.content).unwrap();
+            assert!(drawn_lines(&doc, &texts).iter().zip(&seen).all(|(now, was)| close3(*now, *was)), "{states:?}: written back");
+            for color in [[1.0, 0.0, 0.0], [0.0, 0.0, 1.0]] {
+                let Content::Text(read) = list_added(&doc).remove(0).content else { panic!() };
+                update_content(&mut doc, 0, 0, &Content::Text(AddedText { color, ..read })).unwrap();
+                doc = reopen(&doc);
+                assert!(drawn_lines(&doc, &texts).iter().zip(&seen).all(|(now, was)| close3(*now, *was)), "{states:?}: recoloured");
+                assert!(close3(list_added(&doc)[0].rect(), item.rect()), "{states:?}");
+            }
+            // Another text starts where the first did, runs the same way and wraps in the same width.
+            let retyped = AddedText { text: "EDITED ABC with other words, and one line more than before".into(), ..read.clone() };
+            let lines = lines_of(&retyped);
+            assert_eq!(lines.len(), 3, "{states:?}: {lines:?}");
+            let mut edited = doc.clone();
+            update_content(&mut edited, 0, 0, &Content::Text(retyped)).unwrap();
+            let lines: Vec<&str> = lines.iter().map(String::as_str).collect();
+            let now = drawn_lines(&edited, &lines);
+            let place = list_added(&edited)[0].rect();
+            assert!(now.iter().all(|line| within(*line, place) && within(*line, [0.0, 0.0, w, h])), "{states:?}: {now:?} in {place:?}");
+            let first = |line: [f64; 4], turns: i64| match turns {
+                0 => [line[0], line[3]],
+                90 => [line[2], line[3]],
+                180 => [line[2], line[1]],
+                _ => [line[0], line[1]],
+            };
+            let (was, is) = (first(seen[0], *rotation), first(now[0], *rotation));
+            assert!((was[0] - is[0]).abs() < 0.01 && (was[1] - is[1]).abs() < 0.01, "{states:?}: from {was:?} to {is:?}");
+            // A place of its own keeps the direction, and what lies outside the page is told.
+            let [x0, y0, x1, y1] = item.rect();
+            update_content(&mut edited, 0, 0, &item.with_rect([x0 - 20.0, y0 + 10.0, x1 - 20.0, y1 + 10.0])).unwrap();
+            let moved = drawn_lines(&edited, &texts);
+            assert!(
+                moved.iter().zip(&seen).all(|(now, was)| close3(*now, [was[0] - 20.0, was[1] + 10.0, was[2] - 20.0, was[3] + 10.0])),
+                "{states:?}"
+            );
+            update_content(&mut edited, 0, 0, &item.with_rect([x0 - w, y0, x1 - w, y1])).unwrap();
+            assert!(list_added(&edited)[0].off_page(w, h).is_some_and(|past| past > 1.0), "{states:?}: outside the page");
+        }
+    }
+}
+
+/// The lines a text item wraps to.
+fn lines_of(text: &AddedText) -> Vec<String> {
+    added::lines(text)
+}
+
+fn close3(a: [f64; 4], b: [f64; 4]) -> bool {
+    a.iter().zip(b).all(|(x, y)| (x - y).abs() < 0.01)
+}
+
+#[test]
+fn an_added_image_is_read_and_changed_where_it_is_seen_on_a_page_turned_later() {
+    for states in PAGE_STATES {
+        let mut doc = image_page();
+        let image = images::page_images(&doc, 0).unwrap()[0].object.unwrap();
+        // The corners of the picture as it is seen: they tell how it is turned and mirrored.
+        let corners = |doc: &Document| {
+            let ops = kition_pdf_content::parse(&page_content_bytes(doc, 0)).ops;
+            let mut ctm = kition_pdf_content::Matrix::IDENTITY;
+            let mut at = ctm;
+            for op in &ops {
+                match op.nums::<6>() {
+                    Some(m) if op.is("cm") => ctm = kition_pdf_content::Matrix(m).then(&ctm),
+                    _ if op.is("q") => ctm = kition_pdf_content::Matrix::IDENTITY,
+                    _ if op.is("Do") => at = ctm,
+                    _ => {}
+                }
+            }
+            let view = kition_pdf_content::Matrix(kition_pdf_model::pages(doc)[0].view_matrix(doc)).invert().unwrap();
+            let at = at.then(&view);
+            [(0.0, 0.0), (1.0, 0.0), (0.0, 1.0)].map(|(x, y)| at.apply(x, y))
+        };
+        let near = |a: [(f64, f64); 3], b: [(f64, f64); 3]| a.iter().zip(b).all(|(a, b)| (a.0 - b.0).abs() < 0.01 && (a.1 - b.1).abs() < 0.01);
+        let content = AddedImage { rotation: 1, flip_h: true, ..AddedImage::new([100.0, 300.0, 220.0, 360.0], image) };
+        add_content(&mut doc, 0, &Content::Image(content)).unwrap();
+        for (rotation, crop, unit) in states {
+            set_page(&mut doc, *rotation, *crop, *unit);
+            doc = reopen(&doc);
+            let seen = corners(&doc);
+            let item = list_added(&doc).remove(0);
+            let Content::Image(read) = item.content.clone() else { panic!() };
+            let bounds =
+                seen.iter().fold([f64::MAX, f64::MAX, f64::MIN, f64::MIN], |b, p| [b[0].min(p.0), b[1].min(p.1), b[2].max(p.0), b[3].max(p.1)]);
+            assert!(close3(item.rect(), bounds), "{states:?}: read at {:?}, drawn at {bounds:?}", item.rect());
+            assert_eq!(i64::from(read.rotation), (450 - rotation) % 360 / 90, "{states:?}: turned with the page");
+            update_content(&mut doc, 0, 0, &item.content).unwrap();
+            assert!(near(corners(&doc), seen), "{states:?}: {:?} is not {seen:?}", corners(&doc));
+            // Upright, as it is seen, in the same box.
+            let mut upright = doc.clone();
+            update_content(&mut upright, 0, 0, &Content::Image(AddedImage { rotation: 0, flip_h: false, ..read })).unwrap();
+            let [x0, y0, x1, y1] = item.rect();
+            assert!(near(corners(&upright), [(x0, y0), (x1, y0), (x0, y1)]), "{states:?}: {:?}", corners(&upright));
+        }
+    }
+}
+
+/// Another program may draw the whole page smaller, what was added with it: the item is read, and
+/// written, where it is seen then too. One that can't be read whole still says where it is.
+#[test]
+fn added_text_is_read_where_it_is_seen_in_a_page_drawn_smaller() {
+    let mut doc = text_page("BT /F1 12 Tf 40 400 Td (Native) Tj ET");
+    add_content(&mut doc, 0, &Content::Text(AddedText { text: "Added".into(), rect: [100.0, 500.0, 300.0, 520.0], ..Default::default() })).unwrap();
+    let p = kition_pdf_model::pages(&doc)[0].clone();
+    let list = p.dict.get(b"Contents").and_then(|c| c.as_array().cloned()).unwrap();
+    let smaller = doc.add(Object::Stream(Stream::from_raw(Dict::new(), b"0.5 0 0 0.5 30 40 cm\n".to_vec())));
+    let list: Vec<Object> = std::iter::once(Object::Ref(smaller)).chain(list).collect();
+    doc.update_dict(p.obj, |d| d.set(b"Contents".to_vec(), Object::Array(list.clone()))).unwrap();
+    let seen = drawn_lines(&doc, &["Added"]);
+    let item = list_added(&doc).remove(0);
+    assert!(close3(item.rect(), [80.0, 292.8, 180.0, 300.0]), "{:?}", item.rect());
+    assert!(within(seen[0], item.rect()));
+    update_content(&mut doc, 0, 0, &item.content).unwrap();
+    assert!(close3(drawn_lines(&doc, &["Added"])[0], seen[0]));
+    // The content before it is missing.
+    let missing: Vec<Object> = std::iter::once(Object::Ref(kition_pdf_cos::ObjRef::new(999, 0))).chain(list.into_iter().skip(1)).collect();
+    doc.update_dict(p.obj, |d| d.set(b"Contents".to_vec(), Object::Array(missing))).unwrap();
+    set_page(&mut doc, 90, None, None);
+    assert_eq!(list_added(&doc).len(), 1);
+}
+
 #[test]
 fn group_moves_of_shared_added_streams_change_only_the_selected_page() {
     let mut doc = fixture();

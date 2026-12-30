@@ -3038,6 +3038,85 @@ fn what_is_written_stays_upright_on_rotated_pages() {
     check(&mut a, reopened, [8, 108, 105, 180]);
 }
 
+/// Text and a picture added to a page stay where they are seen when the page is turned afterwards
+/// (regression `issue-added-content-on-a-page-turned-later`): `content.list` reads their place on the
+/// page as it is shown, and `content.set` changes the words or the look and leaves the place.
+#[test]
+fn added_content_stays_in_place_on_a_page_turned_later() {
+    let dir = workdir("turned-later");
+    let mut png = Vec::new();
+    {
+        let mut enc = png::Encoder::new(&mut png, 40, 20);
+        enc.set_color(png::ColorType::Rgb);
+        let mut w = enc.write_header().unwrap();
+        w.write_image_data(&[60u8; 2400]).unwrap();
+    }
+    std::fs::write(dir.join("logo.png"), png).unwrap();
+    // The boxes of what is drawn, in points from the top-left of the page as it is shown: `what`
+    // tells the picture's gray from the text's black.
+    let drawn = |a: &mut Automation, doc: u64, picture: bool| {
+        let output = a.call("page.render", &json!({ "doc": doc, "page": 1, "dpi": 72 })).unwrap();
+        let Content::Png { data, .. } = &output[0] else { panic!() };
+        let pixels = image::load_from_memory(data).unwrap().to_rgba8();
+        let mut found = [f64::MAX, f64::MAX, f64::MIN, f64::MIN];
+        for (x, y, pixel) in pixels.enumerate_pixels() {
+            let gray = pixel.0[..3].iter().all(|v| *v == 60);
+            if if picture { gray } else { pixel.0[0] < 40 } {
+                let (x, y) = (f64::from(x), f64::from(y));
+                found = [found[0].min(x), found[1].min(y), found[2].max(x + 1.0), found[3].max(y + 1.0)];
+            }
+        }
+        (found, [f64::from(pixels.width()), f64::from(pixels.height())])
+    };
+    let within = |inner: [f64; 4], outer: &[f64]| {
+        inner[0] >= outer[0] - 1.0 && inner[1] >= outer[1] - 1.0 && inner[2] <= outer[2] + 1.0 && inner[3] <= outer[3] + 1.0
+    };
+    for turns in [&[90][..], &[180], &[270], &[90, 90, 270, 180]] {
+        let mut a = auto(&dir);
+        let doc = ok(&mut a, "file.new", json!({ "from": "blank", "width": 612, "height": 792 }))["doc"].as_u64().unwrap();
+        ok(&mut a, "page.addText", json!({ "doc": doc, "page": 1, "text": "ABC TEST 123", "at": [72, 70], "width": 480 }));
+        ok(
+            &mut a,
+            "page_add_image",
+            json!({ "doc": doc, "page": 1, "path": "logo.png", "frame": { "x": 100, "y": 300, "width": 80, "height": 40 } }),
+        );
+        for degrees in turns {
+            ok(&mut a, "page.rotate", json!({ "doc": doc, "pages": [1], "degrees": degrees }));
+        }
+        let items = |a: &mut Automation, doc: u64| ok(a, "content.list", json!({ "doc": doc }))["items"].as_array().unwrap().clone();
+        let listed = items(&mut a, doc);
+        let (text, page) = drawn(&mut a, doc, false);
+        let (picture, _) = drawn(&mut a, doc, true);
+        assert!(within(text, &corners(&listed[0]["frame"])), "{turns:?}: drawn at {text:?}, read as {}", listed[0]);
+        assert!(
+            corners(&listed[1]["frame"]).iter().zip(picture).all(|(read, drawn)| (read - drawn).abs() < 1.0),
+            "{turns:?}: {picture:?}, {}",
+            listed[1]
+        );
+        // Saved and opened again, the words and the look change and the place stays.
+        ok(&mut a, "doc_save", json!({ "doc": doc, "path": "turned.pdf" }));
+        let doc = ok(&mut a, "doc_open", json!({ "path": "turned.pdf" }))["doc"].as_u64().unwrap();
+        for change in [json!({ "text": "EDITED ABC" }), json!({ "fontFamily": "times", "bold": true }), json!({ "color": { "rgb": "#100000" } })] {
+            let mut args = json!({ "doc": doc, "page": 1, "index": 1 });
+            args.as_object_mut().unwrap().extend(change.as_object().unwrap().clone());
+            ok(&mut a, "content.set", args);
+            let (now, _) = drawn(&mut a, doc, false);
+            assert!(within(now, &[0.0, 0.0, page[0], page[1]]) && within(now, &corners(&listed[0]["frame"])), "{turns:?} {change}: {now:?}");
+            assert_eq!(items(&mut a, doc)[0]["frame"], listed[0]["frame"], "{turns:?} {change}");
+        }
+        // What was read goes back unchanged, the picture's too.
+        for item in &listed {
+            let mut args = json!({ "doc": doc, "page": 1, "index": item["index"], "frame": item["frame"] });
+            if item["kind"] == "image" {
+                args["rotation"] = item["rotation"].clone();
+            }
+            ok(&mut a, "content.set", args);
+        }
+        assert_eq!(items(&mut a, doc)[1], listed[1], "{turns:?}");
+        assert_eq!(drawn(&mut a, doc, true).0, picture, "{turns:?}");
+    }
+}
+
 #[test]
 fn comment_checkmarks_locks_hiding_and_summaries_through_tools() {
     let dir = workdir("comment-polish");

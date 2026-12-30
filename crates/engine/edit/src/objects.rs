@@ -5,6 +5,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use kition_pdf_content::{Matrix, Op, Pieces};
 use kition_pdf_cos::{Dict, Document, Object};
+use kition_pdf_model::Page;
 
 use crate::{Content, EditError};
 
@@ -52,16 +53,17 @@ fn valid_rect(rect: [f64; 4]) -> bool {
 }
 
 pub fn editable_objects(doc: &Document, page: usize) -> Result<Vec<EditableObject>, EditError> {
-    checked_streams(doc, page)?;
-    let added: Vec<_> = crate::list_added(doc).into_iter().filter(|a| a.page == page).collect();
+    let p = kition_pdf_model::pages(doc).into_iter().nth(page).ok_or(EditError::NoSuchPage(page))?;
+    checked_streams(doc, &p)?;
+    let added = crate::added::written(doc, &p);
     if added.len() > MAX_PAGE_OBJECTS {
         return Err(EditError::Invalid("this page has too many objects to select together".into()));
     }
-    let geometry = added_geometry(doc, page)?.1;
-    let excluded = added.iter().map(|a| a.obj).collect();
+    let geometry = added_geometry(doc, &p)?.1;
+    let excluded = added.iter().map(|(obj, ..)| *obj).collect();
     let mut objects = Vec::new();
-    for (index, a) in added.into_iter().enumerate() {
-        let (content_kind, text) = match &a.content {
+    for (index, (_, _, content)) in added.into_iter().enumerate() {
+        let (content_kind, text) = match &content {
             Content::Text(t) => ("text", Some(t.text.clone())),
             Content::Image(_) => ("image", None),
         };
@@ -131,11 +133,13 @@ pub fn move_objects(doc: &mut Document, page: usize, targets: &[ObjectTarget], o
     Ok(())
 }
 
-struct AddedGeometry {
+pub(crate) struct AddedGeometry {
     rect: [f64; 4],
     local_rect: [f64; 4],
-    origin: Matrix,
-    outside: Matrix,
+    /// From the space the item's box and text are written in to the space of its stream.
+    pub origin: Matrix,
+    /// From there to the page's user space: what the streams before leave behind.
+    pub outside: Matrix,
     current: Matrix,
     stream: usize,
     op: usize,
@@ -145,15 +149,15 @@ struct AddedGeometry {
 /// An added item's metadata is in the coordinate space it was written in, which can differ
 /// from today's page rotation/crop/UserUnit. Read its original placement, including graphics
 /// state from preceding streams. MoveOrigin retains that basis after a byte-preserving move.
-fn added_geometry(doc: &Document, page: usize) -> Result<(Pieces, Vec<AddedGeometry>), EditError> {
-    let added: Vec<_> = crate::list_added(doc).into_iter().filter(|a| a.page == page).collect();
+pub(crate) fn added_geometry(doc: &Document, page: &Page) -> Result<(Pieces, Vec<AddedGeometry>), EditError> {
+    let added = crate::added::written(doc, page);
     if added.is_empty() {
         return Ok((Pieces::default(), Vec::new()));
     }
     let streams = checked_streams(doc, page)?;
     let pieces = Pieces::join(&streams.iter().map(|(_, bytes)| bytes.as_slice()).collect::<Vec<_>>());
     let ops = pieces.parse().ops;
-    let owned: BTreeSet<_> = added.iter().map(|a| a.obj).collect();
+    let owned: BTreeSet<_> = added.iter().map(|(obj, ..)| *obj).collect();
     let mut geometry = BTreeMap::new();
     let mut first = BTreeMap::new();
     let mut matrix = Matrix::IDENTITY;
@@ -177,14 +181,7 @@ fn added_geometry(doc: &Document, page: usize) -> Result<(Pieces, Vec<AddedGeome
                     .and_then(|r| doc.get(r).as_dict().and_then(|d| d.get(b"PCAdded")).map(|p| doc.resolve(p)))
                     .and_then(|p| p.as_dict().cloned())
                     .ok_or_else(|| EditError::Invalid("an added item has no parameters".into()))?;
-                let origin = match params.get(b"MoveOrigin") {
-                    None => current,
-                    Some(o) => doc
-                        .resolve(o)
-                        .as_array()
-                        .and_then(|a| Matrix::from_operands(a))
-                        .ok_or_else(|| EditError::Invalid("an added item has invalid geometry".into()))?,
-                };
+                let origin = origin_of(doc, &params, current)?;
                 let raw = params
                     .get(b"Rect")
                     .map(|r| doc.resolve(r))
@@ -230,14 +227,27 @@ fn added_geometry(doc: &Document, page: usize) -> Result<(Pieces, Vec<AddedGeome
     Ok((pieces, geometry))
 }
 
+/// The placement an added item was written with: that of its stream, `current`, unless it was moved
+/// since.
+pub(crate) fn origin_of(doc: &Document, params: &Dict, current: Matrix) -> Result<Matrix, EditError> {
+    match params.get(b"MoveOrigin") {
+        None => Ok(current),
+        Some(o) => doc
+            .resolve(o)
+            .as_array()
+            .and_then(|a| Matrix::from_operands(a))
+            .ok_or_else(|| EditError::Invalid("an added item has invalid geometry".into())),
+    }
+}
+
 fn translate_added(doc: &mut Document, page: usize, indexes: &[usize], offset: [f64; 2]) -> Result<(), EditError> {
     if indexes.is_empty() {
         return Ok(());
     }
     let p = kition_pdf_model::pages(doc).into_iter().nth(page).ok_or(EditError::NoSuchPage(page))?;
-    let streams = checked_streams(doc, page)?;
+    let streams = checked_streams(doc, &p)?;
     crate::text::check_sources(doc, &p.dict, &streams)?;
-    let (pieces, geometry) = added_geometry(doc, page)?;
+    let (pieces, geometry) = added_geometry(doc, &p)?;
     let ops = pieces.parse().ops;
     let mut replacements = BTreeMap::new();
     let mut parameters = Vec::new();
@@ -290,9 +300,8 @@ fn translate_added(doc: &mut Document, page: usize, indexes: &[usize], offset: [
 
 /// A missing or undecodable preceding stream can hide graphics state that affects every
 /// later item. Refuse group editing rather than inventing an inventory from partial data.
-fn checked_streams(doc: &Document, page: usize) -> Result<Vec<(Object, Vec<u8>)>, EditError> {
-    let p = kition_pdf_model::pages(doc).into_iter().nth(page).ok_or(EditError::NoSuchPage(page))?;
-    let contents = match p.dict.get(b"Contents") {
+fn checked_streams(doc: &Document, page: &Page) -> Result<Vec<(Object, Vec<u8>)>, EditError> {
+    let contents = match page.dict.get(b"Contents") {
         None => Vec::new(),
         Some(c) => match &*doc.resolve(c) {
             Object::Array(a) => {
