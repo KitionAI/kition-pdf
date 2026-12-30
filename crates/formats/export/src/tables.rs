@@ -21,28 +21,37 @@ fn is_cell_like(text: &Text) -> bool {
 /// text, whether a table holds it (so it is dropped from the paragraph flow): each is in one place.
 pub(crate) fn detect(texts: &[Text]) -> (Vec<Table>, Vec<bool>) {
     let mut taken = vec![false; texts.len()];
-    let mut tables = even_rows(texts, &mut taken);
-    tables.extend(shared_edges(texts, &mut taken));
+    let tables = detect_rest(texts, &mut taken);
     (tables, taken)
+}
+
+/// [`detect`], where some of the texts are `taken` by a table already.
+pub(crate) fn detect_rest(texts: &[Text], taken: &mut [bool]) -> Vec<Table> {
+    let mut tables = even_rows(texts, taken);
+    tables.extend(shared_edges(texts, taken));
+    tables
 }
 
 /// Texts by the rows they stand in.
 struct Rows {
     /// Each from its topmost text on.
     rows: Vec<Vec<usize>>,
-    /// Whether a text that is in no row stands between each row and the one before.
-    parted: Vec<bool>,
+    /// The texts in no row that stand between each row and the one before, and after the last row, from the
+    /// top.
+    between: Vec<Vec<usize>>,
     /// The texts in no row that stand beside one: the text and the row.
     beside: Vec<(usize, usize)>,
 }
 
 impl Rows {
     fn of(texts: &[Text], member: impl Fn(usize) -> bool) -> Rows {
-        let (mut members, others): (Vec<usize>, Vec<usize>) = (0..texts.len()).filter(|i| !texts[*i].is_blank()).partition(|i| member(*i));
-        members.sort_by(|a, b| {
-            let (a, b) = (texts[*a].rect, texts[*b].rect);
-            b[3].total_cmp(&a[3]).then(a[0].total_cmp(&b[0]))
-        });
+        let (mut members, mut others): (Vec<usize>, Vec<usize>) = (0..texts.len()).filter(|i| !texts[*i].is_blank()).partition(|i| member(*i));
+        for texts_of in [&mut members, &mut others] {
+            texts_of.sort_by(|a, b| {
+                let (a, b) = (texts[*a].rect, texts[*b].rect);
+                b[3].total_cmp(&a[3]).then(a[0].total_cmp(&b[0]))
+            });
+        }
         let mut rows: Vec<Vec<usize>> = Vec::new();
         for i in members {
             match rows.last_mut() {
@@ -51,27 +60,35 @@ impl Rows {
             }
         }
         let bands: Vec<[f64; 4]> = rows.iter().map(|row| row.iter().map(|i| texts[*i].rect).fold(texts[row[0]].rect, around)).collect();
-        let mut parted = vec![false; rows.len()];
+        let mut between = vec![Vec::new(); rows.len() + 1];
         let mut next_to = Vec::new();
         for i in others {
             let rect = texts[i].rect;
             let at = bands.partition_point(|band| band[3] >= rect[3]);
             match [at.checked_sub(1), Some(at)].into_iter().flatten().find(|row| bands.get(*row).is_some_and(|band| beside(*band, rect))) {
                 Some(row) => next_to.push((i, row)),
-                None => {
-                    if let Some(parted) = parted.get_mut(at) {
-                        *parted = true;
-                    }
-                }
+                None => between[at].push(i),
             }
         }
-        Rows { rows, parted, beside: next_to }
+        Rows { rows, between, beside: next_to }
+    }
+
+    /// Whether a text that is in no row stands between `row` and the one before.
+    fn parted(&self, row: usize) -> bool {
+        self.between.get(row).is_none_or(|texts| !texts.is_empty())
+    }
+
+    /// Whether the next text after `row`, or before it, is one of a table: one of those `taken`.
+    fn at_table(&self, row: usize, down: bool, taken: &[bool]) -> bool {
+        let near =
+            if down { self.between.get(row + 1).and_then(|texts| texts.first()) } else { self.between.get(row).and_then(|texts| texts.last()) };
+        near.is_some_and(|text| taken[*text])
     }
 
     /// The row after `row`, or the one before it, when nothing is between them.
     fn next(&self, row: usize, down: bool) -> Option<usize> {
         let (next, below) = if down { (row + 1, row + 1) } else { (row.checked_sub(1)?, row) };
-        (next < self.rows.len() && !self.parted.get(below).copied().unwrap_or(true)).then_some(next)
+        (next < self.rows.len() && !self.parted(below)).then_some(next)
     }
 }
 
@@ -205,9 +222,10 @@ fn with_other_row(columns: &[Column], row: &[[f64; 4]]) -> Option<Vec<Column>> {
 }
 
 /// The tables of three rows or more that have the same number of texts, each under the other, whichever
-/// side they are aligned to; with the rows next to them that fit into their columns.
-fn even_rows(texts: &[Text], taken: &mut [bool]) -> Vec<Table> {
-    let mut all = Rows::of(texts, |i| is_cell_like(&texts[i]));
+/// side they are aligned to; with the rows next to them that fit into their columns. Of the texts not `taken`
+/// before.
+pub(crate) fn even_rows(texts: &[Text], taken: &mut [bool]) -> Vec<Table> {
+    let mut all = Rows::of(texts, |i| !taken[i] && is_cell_like(&texts[i]));
     for row in &mut all.rows {
         row.sort_by(|a, b| texts[*a].rect[0].total_cmp(&texts[*b].rect[0]));
     }
@@ -243,7 +261,7 @@ fn even_rows(texts: &[Text], taken: &mut [bool]) -> Vec<Table> {
                 if let [rect] = rects[next][..] {
                     // One text joins when it covers columns, and is no line between two tables.
                     let covers = over(&columns, rect).is_some_and(|(_, wide)| wide > 1);
-                    let between = all.next(next, down).is_some_and(|beyond| rects[beyond].len() > 1);
+                    let between = all.next(next, down).is_some_and(|beyond| rects[beyond].len() > 1) || all.at_table(next, down, taken);
                     if covers && !between {
                         end = next;
                     }
@@ -291,7 +309,8 @@ fn shared_edges(texts: &[Text], taken: &mut [bool]) -> Vec<Table> {
         let k = cols.partition_point(|edge| *edge < x - COL_TOL);
         cols.get(k).filter(|edge| (**edge - x).abs() <= COL_TOL).map(|_| k)
     };
-    let Rows { rows, parted, beside } = Rows::of(texts, |i| !taken[i] && is_cell_like(&texts[i]) && column_at(texts[i].rect[0]).is_some());
+    let all = Rows::of(texts, |i| !taken[i] && is_cell_like(&texts[i]) && column_at(texts[i].rect[0]).is_some());
+    let rows = &all.rows;
     let columns_of = |rows: &[Vec<usize>]| -> Vec<usize> {
         let mut of: Vec<usize> = rows.iter().flatten().filter_map(|i| column_at(texts[*i].rect[0])).collect();
         of.sort_unstable();
@@ -300,7 +319,7 @@ fn shared_edges(texts: &[Text], taken: &mut [bool]) -> Vec<Table> {
     };
     let several: Vec<bool> = rows.iter().map(|row| columns_of(std::slice::from_ref(row)).len() >= 2).collect();
     let several = |row: Option<usize>| row.and_then(|row| several.get(row).copied()).unwrap_or(false);
-    let parted = |row: usize| parted.get(row).copied().unwrap_or(true);
+    let parted = |row: usize| all.parted(row);
     // Runs of consecutive rows with two or more distinct columns are tables. A row on either side of a run
     // that holds a single text over two columns or more, and ends with the last one of them, joins the table
     // (a header band, a totals row); other single texts (captions, following text) stay paragraphs, and so
@@ -331,6 +350,7 @@ fn shared_edges(texts: &[Text], taken: &mut [bool]) -> Vec<Table> {
             && let [text] = rows[above][..]
             && !parted(start)
             && !(several(above.checked_sub(1)) && !parted(above))
+            && !all.at_table(above, false, taken)
             && covers(&edges, run, text)
         {
             start = above;
@@ -338,6 +358,7 @@ fn shared_edges(texts: &[Text], taken: &mut [bool]) -> Vec<Table> {
         if let Some(&[text]) = rows.get(end).map(Vec::as_slice)
             && !parted(end)
             && !(several(Some(end + 1)) && !parted(end + 1))
+            && !all.at_table(end, true, taken)
             && covers(&edges, run, text)
         {
             end += 1;
@@ -352,7 +373,7 @@ fn shared_edges(texts: &[Text], taken: &mut [bool]) -> Vec<Table> {
         };
         let mut placed: Vec<Vec<Placed>> = rows[start..end].iter().map(|row| row.iter().filter_map(|i| place(*i)).collect()).collect();
         // A text between the edges of a column nothing of its row is in is in that column.
-        for &(text, row) in &beside {
+        for &(text, row) in &all.beside {
             let rect = texts[text].rect;
             let column = edges.partition_point(|edge| *edge <= rect[0]).checked_sub(1);
             if let Some(row) = row.checked_sub(start).and_then(|row| placed.get_mut(row))

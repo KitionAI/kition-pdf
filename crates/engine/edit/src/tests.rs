@@ -1037,6 +1037,71 @@ fn a_line_is_parted_where_a_piece_of_another_font_stands_in_it() {
     assert_eq!(read(&many).len(), 12_000);
 }
 
+/// The pieces of a page with the content `content`, whose fonts are Helvetica, its bold, and a Chinese one
+/// that names a predefined CMap: the text of each, and whether it goes on with the one before.
+fn pieces_of(content: &str) -> Vec<TextPiece> {
+    let doc = document_of(&[
+        "<< /Type /Catalog /Pages 2 0 R >>".into(),
+        "<< /Type /Pages /Kids [3 0 R] /Count 1 >>".into(),
+        "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 600 800] /Contents 4 0 R /Resources << /Font << /F1 5 0 R /F2 6 0 R /F3 7 0 R >> >> >>".into(),
+        stream("", content),
+        "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>".into(),
+        "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold /Encoding /WinAnsiEncoding >>".into(),
+        "<< /Type /Font /Subtype /Type0 /BaseFont /Any-Light /Encoding /UniGB-UCS2-H /DescendantFonts [8 0 R] >>".into(),
+        "<< /Type /Font /Subtype /CIDFontType0 /BaseFont /Any-Light /DW 500 /CIDSystemInfo << /Registry (Adobe) /Ordering (GB1) /Supplement 4 >> >>"
+            .into(),
+    ]);
+    reading_pieces(&doc, 0).unwrap()
+}
+
+/// What is exported is read as the lines are: across the streams of a page, from left to right in whatever
+/// order it is drawn, parted around the pieces of other lines and at wide spaces, and through forms.
+#[test]
+fn the_pieces_of_a_page_are_read_in_their_order() {
+    let texts = |pieces: &[TextPiece]| -> Vec<String> { pieces.iter().map(|piece| piece.text.clone()).collect() };
+    let read = |content: &str| texts(&pieces_of(content));
+    assert_eq!(texts(&reading_pieces(&split_streams_page(), 0).unwrap()), ["Target", "Afterwards"]);
+    for (content, text) in [
+        ("75.3 700 Td (i) Tj -3.3 0 Td (I) Tj", "Ii"),
+        ("84 700 Td (c) Tj -5.5 0 Td (b) Tj -5 0 Td (a) Tj 17 0 Td (d) Tj", "abcd"),
+        ("78.5 700 Td (i) Tj -6.1 0 Td (I) Tj", "I i"),
+        ("84 700 Td [(c) 958 (b) 973 (a) -861 (d)] TJ", "abcd"),
+        ("72 700 Td [(A) -667 (C) 1389 (B)] TJ", "ABC"),
+        ("72 700 Td [(A) -667 (C)] TJ [1389 (B)] TJ", "ABC"),
+        ("110 Tz 72 700 Td [(B) -190 (g) 746 (i)] TJ", "Big"),
+        ("72 700 Td (i) Tj 3 0 Td (t) Tj -3.7 0 Td (\\264) Tj", "i\u{B4}t"),
+        ("72 700 Td (i) Tj 2.664 0 Td (j) Tj -4.146 0 Td (^) Tj 2.664 0 Td (^) Tj", "i^j^"),
+        ("72 700 Td [(A) 120 (V) -20 (A) -400 (V)] TJ", "AVA V"),
+        ("40 Tz 72 700 Td [(i) -1000 (n)] TJ", "i n"),
+    ] {
+        assert_eq!(read(&format!("BT /F1 12 Tf {content} ET")), [text], "{content}");
+    }
+    assert_eq!(read("BT /F3 12 Tf 84 700 Td <05D0> Tj -5.9 0 Td <05D1> Tj ET"), ["\u{5D0}\u{5D1}"], "as it is drawn, from right to left");
+    // A wide space parts a text, whose parts say that they are of one; a piece that stands in it parts two.
+    let parts = |content: &str| {
+        let of = |piece: TextPiece| (piece.text, piece.rect[0].round() as i64, piece.rect[2].round() as i64, piece.goes_on);
+        pieces_of(content).into_iter().map(of).collect::<Vec<_>>()
+    };
+    let of = |parts: &[(&str, i64, i64, bool)]| parts.iter().map(|(text, from, to, on)| ((*text).to_owned(), *from, *to, *on)).collect::<Vec<_>>();
+    let price = "BT /F1 12 Tf 72 700 Td ($) Tj 34 0 Td (/mo) Tj ET";
+    assert_eq!(parts(price), of(&[("$", 72, 79, false), ("/mo", 106, 126, true)]));
+    let filled = format!("{price} BT /F2 14 Tf 81 700 Td (100) Tj ET");
+    assert_eq!(parts(&filled), of(&[("$", 72, 79, false), ("/mo", 106, 126, false), ("100", 81, 104, false)]));
+    let row = "BT /F1 12 Tf 72 700 Td [(A) -2000 (B) -2000 (C) -500 (D)] TJ ET BT /F2 12 Tf 84 700 Td (x) Tj 32 0 Td (y) Tj ET";
+    assert_eq!(read(row), ["A", "B", "C D", "x", "y"]);
+    // Every piece stands in the line it reads along, however that is turned.
+    for (matrix, turn) in [("1 0 0 1", 0), ("0 1 -1 0", 9_000), ("-1 0 0 -1", 18_000), ("0 -1 1 0", 27_000), ("0.8 0.6 -0.6 0.8", 3_687)] {
+        let pieces = pieces_of(&format!("BT /F1 12 Tf {matrix} 300 400 Tm (One) Tj /F2 12 Tf 25 0 Td (two) Tj ET"));
+        assert_eq!(texts(&pieces), ["One", "two"]);
+        assert!(pieces.iter().all(|piece| piece.turn == turn), "{pieces:?}");
+        let [one, two] = &pieces[..] else { panic!("{pieces:?}") };
+        assert!((one.baseline - two.baseline).abs() < 0.05 && (two.rect[0] - one.rect[0] - 25.0).abs() < 0.05, "{matrix}: {pieces:?}");
+        assert!(one.rect[1] < one.baseline && one.baseline < one.rect[3], "{matrix}: {pieces:?}");
+    }
+    let doc = page_of_a_font_without_a_unicode_map();
+    assert_eq!(texts(&reading_pieces(&doc, 0).unwrap()), ["Latin", "\u{5F20}\u{4E00}", "\u{4E8C}"]);
+}
+
 /// A page with a line in Helvetica, one in a font that names a predefined CMap and has no
 /// `ToUnicode` map, and one more of that font drawn by a form.
 fn page_of_a_font_without_a_unicode_map() -> Document {
@@ -1840,6 +1905,13 @@ fn reading_follows_form_xobjects() {
     assert!(close(nested.rect[0], 110.0) && close(nested.size, 20.0), "{nested:?}");
     assert_eq!(own.base_font, "Courier");
 
+    // The pieces that are exported say the same.
+    let pieces = reading_pieces(&doc, 0).unwrap();
+    let said: Vec<_> = pieces.iter().map(|piece| (piece.text.as_str(), piece.font.as_str(), piece.rect[0].round(), piece.size)).collect();
+    assert_eq!(said[0], ("Hello from a test invoice", "Helvetica", 82.0, 18.0));
+    assert_eq!(said[1], ("Nested", "Times-Bold", 110.0, 20.0));
+    assert_eq!((said.len(), said[2].0, said[2].1), (3, "Page text", "Courier"));
+
     let images = images::reading_images(&doc, 0).unwrap();
     assert_eq!(images.len(), 1, "{images:?}");
     let r = images[0].rect;
@@ -1882,6 +1954,7 @@ fn form_xobjects_that_fan_out_stop_at_the_visit_budget() {
     let doc = build(&refs);
     let start = std::time::Instant::now();
     let _ = text::reading_blocks(&doc, 0).unwrap();
+    let _ = reading_pieces(&doc, 0).unwrap();
     assert!(images::reading_images(&doc, 0).unwrap().is_empty());
     assert!(start.elapsed() < std::time::Duration::from_secs(30), "took {:?}", start.elapsed());
 }
@@ -1920,6 +1993,8 @@ fn hostile_form_xobjects_are_read_once() {
     ]);
     let texts: Vec<String> = text::reading_blocks(&doc, 0).unwrap().into_iter().map(|b| b.text).collect();
     assert_eq!(texts, ["once", "from b", "from a", "inherited", "bad matrix"]);
+    let pieces: Vec<String> = reading_pieces(&doc, 0).unwrap().into_iter().map(|piece| piece.text).collect();
+    assert_eq!(pieces, texts, "the pieces that are exported");
     assert!(images::reading_images(&doc, 0).unwrap().is_empty());
 }
 

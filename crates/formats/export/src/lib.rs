@@ -2,7 +2,8 @@
 //!
 //! The engine reduces each page to [`ReadPage`]: the pieces of its lines (text, box, size, bold/italic),
 //! its images (encoded bytes and box), and what stands in its header and footer. Pieces are put together
-//! to lines ([`lines`]), lines to tables ([`tables`]) and paragraphs ([`layout`]). The writers turn that
+//! to lines ([`lines`]), lines to tables ([`tables`]) and paragraphs ([`layout`]), all by the direction the
+//! text reads in, however the page is turned. The writers turn that
 //! into a flowing document: headings are the paragraphs set larger than the body text, and images sit
 //! where they fall between paragraphs.
 
@@ -53,12 +54,15 @@ pub struct Page {
 #[derive(Clone, Debug, PartialEq)]
 pub struct Piece {
     pub text: String,
-    /// [x0, y0, x1, y1] on the page as it is shown (y up), from its first sign to its last one.
+    /// How far it is turned counter-clockwise on the page as it is shown, in hundredths of a degree.
+    pub turn: u16,
+    /// [x0, y0, x1, y1] (y up), from its first sign to its last one, on the page turned so that the text runs
+    /// to the right: from the lower left corner of what the page covers then.
     pub rect: [f64; 4],
-    /// The height of its baseline.
+    /// The height of its baseline, on that page.
     pub baseline: f64,
-    /// Whether it stands upright.
-    pub upright: bool,
+    /// Whether it goes on with the piece before it, after a wide space.
+    pub goes_on: bool,
     /// What its font is called.
     pub font: String,
     /// Font size in points.
@@ -165,8 +169,8 @@ fn items<'a>(pages: &'a [Laid]) -> Vec<Item<'a>> {
         }
         out.extend(page.parts.iter().map(|part| match part {
             Part::Text(text) => Item::Para(text, level(text, body)),
-            Part::Table(table) => Item::Table(table),
-            Part::Image(image) => Item::Img(image),
+            Part::Table(table, _) => Item::Table(table),
+            Part::Image(image, _) => Item::Img(image),
         }));
     }
     out

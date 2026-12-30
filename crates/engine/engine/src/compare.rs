@@ -212,9 +212,10 @@ impl crate::Document {
                 let f = piece.font.to_ascii_lowercase();
                 blocks.push(kition_pdf_export::Piece {
                     text: piece.text,
+                    turn: piece.turn,
                     rect: piece.rect,
                     baseline: piece.baseline,
-                    upright: piece.upright,
+                    goes_on: piece.goes_on,
                     size: piece.size,
                     bold: f.contains("bold") || f.contains("black") || f.contains("heavy"),
                     italic: f.contains("italic") || f.contains("oblique"),

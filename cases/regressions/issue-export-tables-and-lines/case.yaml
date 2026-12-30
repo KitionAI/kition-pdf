@@ -6,8 +6,9 @@ intent: >-
   line is drawn in, a font each, are one line with each piece in its own style, and no space comes
   between Chinese characters. A table is known by its rows, whichever side its columns are aligned to
   and in whichever order its cells are drawn: a cell keeps its words beside a wide one, a wrapped cell
-  is one cell, and the text over, under and between tables stays text. A heading is short by its
-  characters.
+  is one cell, and the text over, under and between tables stays text. Cells drawn as one text, far
+  apart, are cells, and a wide space in a line that is in no table is a space. A page that is turned, or
+  whose text is, says the same: text is read along its own lines. A heading is short by its characters.
 layer: gate
 dimension: function
 source: { kind: issue, from: a user's regression report of 2026-12-30, license: owned }
@@ -17,6 +18,10 @@ steps:
   - cargo-test: { package: kition-pdf-automation, test: exported_text, filter: a_table_is_known_by_its_rows }
   - cargo-test: { package: kition-pdf-automation, test: exported_text, filter: a_wrapped_cell_is_one_cell }
   - cargo-test: { package: kition-pdf-automation, test: exported_text, filter: a_line_in_several_fonts_is_one_line }
+  - cargo-test: { package: kition-pdf-automation, test: exported_text, filter: cells_drawn_as_one_text_are_cells }
+  - cargo-test: { package: kition-pdf-automation, test: exported_text, filter: a_sentence_between_two_tables_is_in_neither }
+  - cargo-test: { package: kition-pdf-automation, test: exported_text, filter: a_turned_page_says_the_same }
+  - cargo-test: { package: kition-pdf-edit, filter: the_pieces_of_a_page_are_read_in_their_order }
 expected:
   - { actual: out:cargo-test, compare: exit, value: 0 }
 since: "2026-12-29"

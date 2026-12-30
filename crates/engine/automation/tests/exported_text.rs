@@ -20,23 +20,18 @@ fn stream(data: &str) -> String {
 /// One page: a price whose number is drawn last and in another font, a line in a font that names a
 /// predefined CMap and has no `ToUnicode` map, and one in a font whose map leaves a character out.
 fn page() -> Vec<u8> {
-    file(&["BT /F1 12 Tf 72 700 Td ($) Tj 30.6 0 Td (/mo) Tj ET BT /F2 14 Tf 79 700 Td (100) Tj ET \
-            BT /F3 12 Tf 72 600 Td <41D5C5D2BB> Tj ET BT /F4 12 Tf 72 500 Td <4E2D6587> Tj ET"])
-}
-
-/// A file with a page for each of `contents`, which have Helvetica as `/F1`, its bold as `/F2`, and two
-/// Chinese fonts: `/F3` with the codes of a Chinese character set and `/F4` with Unicode ones.
-fn file(contents: &[&str]) -> Vec<u8> {
+    let content = "BT /F1 12 Tf 72 700 Td ($) Tj 30.6 0 Td (/mo) Tj ET BT /F2 14 Tf 79 700 Td (100) Tj ET \
+                   BT /F3 12 Tf 72 600 Td <41D5C5D2BB> Tj ET BT /F4 12 Tf 72 500 Td <4E2D6587> Tj ET";
     let map = "/CIDInit /ProcSet findresource begin 12 dict begin begincmap /CMapName /Part def /CMapType 2 def \
                1 begincodespacerange <0000> <ffff> endcodespacerange 1 beginbfchar <4E2D> <4E2D> endbfchar endcmap end end";
     let descendant =
         "<< /Type /Font /Subtype /CIDFontType0 /BaseFont /Any-Light /DW 1000 /CIDSystemInfo << /Registry (Adobe) /Ordering (GB1) /Supplement 4 >> >>";
-    let kids: Vec<String> = (0..contents.len()).map(|page| format!("{} 0 R", 11 + 2 * page)).collect();
-    let mut objects = vec![
+    let objects = [
         "<< /Type /Catalog /Pages 2 0 R >>".to_owned(),
-        format!("<< /Type /Pages /Kids [{}] /Count {} >>", kids.join(" "), kids.len()),
-        "<< /Font << /F1 5 0 R /F2 6 0 R /F3 7 0 R /F4 8 0 R >> >>".to_owned(),
-        "null".to_owned(),
+        "<< /Type /Pages /Kids [3 0 R] /Count 1 >>".to_owned(),
+        "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 600 800] /Contents 4 0 R /Resources << /Font << /F1 5 0 R /F2 6 0 R /F3 7 0 R /F4 8 0 R >> >> >>"
+            .to_owned(),
+        stream(content),
         "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>".to_owned(),
         "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold /Encoding /WinAnsiEncoding >>".to_owned(),
         "<< /Type /Font /Subtype /Type0 /BaseFont /Any-Light /Encoding /GBK-EUC-H /DescendantFonts [9 0 R] >>".to_owned(),
@@ -44,11 +39,6 @@ fn file(contents: &[&str]) -> Vec<u8> {
         descendant.to_owned(),
         stream(map),
     ];
-    for (page, content) in contents.iter().enumerate() {
-        let contents = 12 + 2 * page;
-        objects.push(format!("<< /Type /Page /Parent 2 0 R /MediaBox [0 0 600 800] /Contents {contents} 0 R /Resources 3 0 R >>"));
-        objects.push(stream(content));
-    }
     let mut out = b"%PDF-1.7\n".to_vec();
     let mut offsets = Vec::new();
     for (i, object) in objects.iter().enumerate() {
@@ -125,24 +115,80 @@ fn shown(font: &str, x: f64, y: f64, text: &str) -> String {
     format!("BT /{font} 10 Tf {x} {y} Td ({text}) Tj ET\n")
 }
 
-/// Exports a file with the pages `contents`, as `ext`.
-fn exported(contents: &[&str], ext: &str) -> Vec<u8> {
+/// A file with a page for each of `contents`, which have Helvetica as `/F1`, its bold as `/F2`, and two
+/// Chinese fonts: `/F3` with the codes of a Chinese character set and `/F4` with Unicode ones.
+fn file(contents: &[&str]) -> Vec<u8> {
+    let map = "/CIDInit /ProcSet findresource begin 12 dict begin begincmap /CMapName /Part def /CMapType 2 def \
+               1 begincodespacerange <0000> <ffff> endcodespacerange 1 beginbfchar <4E2D> <4E2D> endbfchar endcmap end end";
+    let descendant =
+        "<< /Type /Font /Subtype /CIDFontType0 /BaseFont /Any-Light /DW 1000 /CIDSystemInfo << /Registry (Adobe) /Ordering (GB1) /Supplement 4 >> >>";
+    let kids: Vec<String> = (0..contents.len()).map(|page| format!("{} 0 R", 10 + 2 * page)).collect();
+    let mut objects = vec![
+        "<< /Type /Catalog /Pages 2 0 R >>".to_owned(),
+        format!("<< /Type /Pages /Kids [{}] /Count {} >>", kids.join(" "), kids.len()),
+        "<< /Font << /F1 4 0 R /F2 5 0 R /F3 6 0 R /F4 7 0 R >> >>".to_owned(),
+        "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>".to_owned(),
+        "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold /Encoding /WinAnsiEncoding >>".to_owned(),
+        "<< /Type /Font /Subtype /Type0 /BaseFont /Any-Light /Encoding /GBK-EUC-H /DescendantFonts [8 0 R] >>".to_owned(),
+        "<< /Type /Font /Subtype /Type0 /BaseFont /Any-Light /Encoding /UniGB-UCS2-H /DescendantFonts [8 0 R] /ToUnicode 9 0 R >>".to_owned(),
+        descendant.to_owned(),
+        stream(map),
+    ];
+    for (page, content) in contents.iter().enumerate() {
+        let contents = 11 + 2 * page;
+        objects.push(format!("<< /Type /Page /Parent 2 0 R /MediaBox [0 0 600 800] /Contents {contents} 0 R /Resources 3 0 R >>"));
+        objects.push(stream(content));
+    }
+    let mut out = b"%PDF-1.7\n".to_vec();
+    let mut offsets = Vec::new();
+    for (i, object) in objects.iter().enumerate() {
+        offsets.push(out.len());
+        out.extend(format!("{} 0 obj\n{object}\nendobj\n", i + 1).bytes());
+    }
+    let xref = out.len();
+    out.extend(format!("xref\n0 {}\n0000000000 65535 f \n", offsets.len() + 1).bytes());
+    out.extend(offsets.iter().flat_map(|offset| format!("{offset:010} 00000 n \n").into_bytes()));
+    out.extend(format!("trailer\n<< /Size {} /Root 1 0 R >>\nstartxref\n{xref}\n%%EOF\n", offsets.len() + 1).bytes());
+    out
+}
+
+/// What a file is exported to.
+struct Exported {
+    docx: Vec<u8>,
+    html: String,
+    rtf: String,
+}
+
+/// Opens `file`, runs `edits` on it and exports it.
+fn exported_after(file: &[u8], edits: &[(&str, Value)]) -> Exported {
     static FILES: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
     let number = FILES.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-    let dir = std::env::temp_dir().join(format!("kition-pdf-exported-text-{}-{number}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("kition-pdf-exported-files-{}-{number}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
-    std::fs::write(dir.join("page.pdf"), file(contents)).unwrap();
+    std::fs::write(dir.join("page.pdf"), file).unwrap();
     let mut a = Automation::new().with_root(&dir).unwrap();
     let doc = tool(&mut a, "doc_open", json!({ "path": "page.pdf" }))["doc"].as_u64().unwrap();
-    tool(&mut a, "doc_export_office", json!({ "doc": doc, "path": format!("out.{ext}") }));
-    let out = std::fs::read(dir.join(format!("out.{ext}"))).unwrap();
+    for (name, args) in edits {
+        let mut args = args.clone();
+        args["doc"] = json!(doc);
+        a.call(name, &args).unwrap();
+    }
+    let [docx, html, rtf] = ["docx", "html", "rtf"].map(|ext| {
+        tool(&mut a, "doc_export_office", json!({ "doc": doc, "path": format!("out.{ext}") }));
+        std::fs::read(dir.join(format!("out.{ext}"))).unwrap()
+    });
     std::fs::remove_dir_all(&dir).unwrap();
-    out
+    Exported { docx, html: String::from_utf8(html).unwrap(), rtf: String::from_utf8(rtf).unwrap() }
+}
+
+/// Exports a file with the pages `contents`.
+fn exported(contents: &[&str]) -> Exported {
+    exported_after(&file(contents), &[])
 }
 
 /// What a Word file holds, in order: a paragraph with its style, or the cells of each row of a table, one
 /// that covers three columns as `text*3`.
-#[derive(Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 enum Part {
     Text(String, String),
     Table(Vec<Vec<String>>),
@@ -169,6 +215,165 @@ fn parts(docx: &[u8]) -> Vec<Part> {
         out.extend(paragraphs.filter(|p| !matches!(p, Part::Text(_, text) if text.is_empty())));
     }
     out
+}
+
+/// The rows of a table, each filled up with empty cells to all its columns.
+fn filled(mut rows: Vec<Vec<String>>) -> Part {
+    let covers = |cell: &String| cell.rsplit_once('*').map_or(1, |(_, span)| span.parse().unwrap());
+    let width = |row: &Vec<String>| row.iter().map(covers).sum::<usize>();
+    let columns = rows.iter().map(width).max().unwrap_or(0);
+    for row in &mut rows {
+        let missing = columns - width(row);
+        row.extend(std::iter::repeat_n(String::new(), missing));
+    }
+    Part::Table(rows)
+}
+
+/// `markup` without its tags.
+fn untagged(markup: &str) -> String {
+    markup.split('<').enumerate().map(|(i, part)| if i == 0 { part } else { part.split_once('>').unwrap().1 }).collect()
+}
+
+/// What a web page holds, in order; and what is before and after all of it as its header and footer.
+fn web_parts(html: &str) -> (Vec<Part>, [Vec<String>; 2]) {
+    let mut body = html.split_once("<body>").unwrap().1.split_once("</body>").unwrap().0.trim().to_owned();
+    let margin = |body: &mut String, tag: &str| {
+        let (open, close) = (format!("<{tag}>"), format!("</{tag}>"));
+        let Some((before, rest)) = body.split_once(&open) else { return Vec::new() };
+        let (inside, after) = rest.split_once(&close).unwrap();
+        assert!(if tag == "header" { before.is_empty() } else { after.is_empty() }, "{body}");
+        let texts = inside.split("</p>").map(|text| untagged(text).trim().to_owned()).filter(|text| !text.is_empty()).collect();
+        *body = format!("{before}{after}");
+        texts
+    };
+    let margins = [margin(&mut body, "header"), margin(&mut body, "footer")];
+    let mut out = Vec::new();
+    for (i, piece) in body.split("<table>").enumerate() {
+        let mut rest = piece;
+        if i > 0 {
+            let (table, after) = piece.split_once("</table>").unwrap();
+            let cell = |cell: &str| {
+                let text = untagged(&format!("<{}", cell.split_once("</td>").unwrap().0));
+                match cell.strip_prefix(" colspan=\"") {
+                    Some(span) => format!("{text}*{}", span.split('"').next().unwrap()),
+                    None => text,
+                }
+            };
+            out.push(filled(table.split("<tr>").skip(1).map(|row| row.split("<td").skip(1).map(cell).collect()).collect()));
+            rest = after;
+        }
+        for line in rest.lines().filter(|line| !line.is_empty() && *line != "<hr>" && !line.contains("<img ")) {
+            let style = line.strip_prefix("<h").map_or(String::new(), |level| format!("Heading{}", &level[..1]));
+            out.push(Part::Text(style, untagged(line)));
+        }
+    }
+    (out, margins)
+}
+
+/// What an RTF file holds, in order; and the header and footer of each of its sections.
+fn rtf_parts(rtf: &str) -> (Vec<Part>, Vec<(String, String)>) {
+    let (mut out, mut sections): (Vec<Part>, Vec<(String, String)>) = (Vec::new(), Vec::new());
+    // The rows of the table being read: the text of each cell and where it ends.
+    let mut rows: Vec<Vec<(String, i64)>> = Vec::new();
+    let (mut ends, mut cells, mut text) = (Vec::new(), Vec::new(), String::new());
+    fn table(rows: &mut Vec<Vec<(String, i64)>>) -> Option<Part> {
+        let mut edges: Vec<i64> = rows.iter().flatten().map(|(_, end)| *end).collect();
+        edges.sort_unstable();
+        edges.dedup();
+        let row = |row: Vec<(String, i64)>| {
+            let mut from = 0;
+            let cell = |(text, end): (String, i64)| {
+                let to = edges.iter().position(|edge| *edge == end).unwrap() + 1;
+                let span = to - std::mem::replace(&mut from, to);
+                if span > 1 { format!("{text}*{span}") } else { text }
+            };
+            row.into_iter().map(cell).collect()
+        };
+        let rows: Vec<Vec<String>> = std::mem::take(rows).into_iter().map(row).collect();
+        (!rows.is_empty()).then(|| filled(rows))
+    }
+    // Where the text of each open group goes.
+    let mut into = vec!["body"];
+    let mut rest = rtf;
+    while let Some(c) = rest.chars().next() {
+        let after = &rest[c.len_utf8()..];
+        match c {
+            '{' => into.push(into.last().unwrap()),
+            '}' => {
+                into.pop();
+            }
+            '\n' => {}
+            '\\' if after.starts_with(['\\', '{', '}']) => {
+                text.push_str(&after[..1]);
+                rest = &after[1..];
+                continue;
+            }
+            '\\' => {
+                let word = &after[..after.find(|c: char| !c.is_ascii_alphabetic()).unwrap()];
+                let after = &after[word.len()..];
+                let number = &after[..after.find(|c: char| !(c.is_ascii_digit() || c == '-')).unwrap()];
+                rest = after[number.len()..].strip_prefix(' ').unwrap_or(&after[number.len()..]);
+                let place = into.last_mut().unwrap();
+                match word {
+                    "fonttbl" | "colortbl" => *place = "nowhere",
+                    "header" | "footer" => *place = if word == "header" { "header" } else { "footer" },
+                    "sectd" => sections.push(Default::default()),
+                    "u" => {
+                        // A sign past the first plane is two units; these tests have none.
+                        text.push(char::from_u32(u32::from(number.parse::<i32>().unwrap() as u16)).unwrap());
+                        rest = rest.strip_prefix('?').unwrap();
+                    }
+                    "tab" => text.push('\t'),
+                    "cellx" => ends.push(number.parse().unwrap()),
+                    "cell" => cells.push(std::mem::take(&mut text)),
+                    "row" => rows.push(cells.drain(..).zip(ends.drain(..)).collect()),
+                    "par" => {
+                        let text = std::mem::take(&mut text);
+                        match *place {
+                            "body" => {
+                                out.extend(table(&mut rows));
+                                out.push(Part::Text(String::new(), text));
+                            }
+                            place => {
+                                let (header, footer) = sections.last_mut().unwrap();
+                                let margin = if place == "header" { header } else { footer };
+                                *margin = format!("{margin}\n{}", text.trim_end_matches('\t')).trim_start_matches('\n').to_owned();
+                            }
+                        }
+                    }
+                    _ => {}
+                }
+                continue;
+            }
+            c if *into.last().unwrap() != "nowhere" => text.push(c),
+            _ => {}
+        }
+        rest = after;
+    }
+    assert!(text.is_empty() && cells.is_empty(), "{text:?}, {cells:?}");
+    out.extend(table(&mut rows));
+    (out, sections)
+}
+
+impl Exported {
+    /// Every paragraph and every cell of the three files is as `expected`. RTF files have no headings.
+    fn holds(&self, expected: &[Part], what: &str) {
+        assert_eq!(parts(&self.docx), expected, "{what}, docx");
+        assert_eq!(web_parts(&self.html).0, expected, "{what}, html: {}", self.html);
+        let plain = |part: &Part| match part {
+            Part::Text(_, text) => said(text),
+            Part::Table(rows) => Part::Table(rows.clone()),
+        };
+        assert_eq!(rtf_parts(&self.rtf).0, expected.iter().map(plain).collect::<Vec<_>>(), "{what}, rtf: {}", self.rtf);
+    }
+
+    /// The header and the footer of each page after one with others, in Word and RTF files; and the texts
+    /// before and after the text of the web page.
+    fn is_marked(&self, sections: &[(String, String)], header: &[&str], footer: &[&str]) {
+        assert_eq!(margins(&self.docx), sections, "docx");
+        assert_eq!(rtf_parts(&self.rtf).1, sections, "rtf: {}", self.rtf);
+        assert_eq!(web_parts(&self.html).1, [header, footer], "html: {}", self.html);
+    }
 }
 
 fn said(text: &str) -> Part {
@@ -198,20 +403,11 @@ fn a_table_keeps_its_cells_and_the_text_around_it_stays_text() {
     let page =
         shown("F1", 72.0, 700.0, over) + &table(682.0) + &shown("F1", 72.0, 626.0, between) + &table(608.0) + &shown("F1", 72.0, 552.0, "End.");
     let cells = || grid(&[&HEAD, &NORTH, &SOUTH]);
-    assert_eq!(parts(&exported(&[&page], "docx")), [said(over), cells(), said(between), cells(), said("End.")]);
-    // A web page and an RTF file hold the same.
-    for ext in ["html", "rtf"] {
-        let file = String::from_utf8(exported(&[&page], ext)).unwrap();
-        let count = |text: &str| {
-            file.matches(&format!("{text}<")).count() + file.matches(&format!("{text}}}")).count() + file.matches(&format!("{text}\\par")).count()
-        };
-        assert_eq!((count("Quarter two"), count("Q1"), count(over), count(between)), (2, 2, 1, 1), "{ext}: {file}");
-        assert_eq!(file.matches(if ext == "html" { "<table>" } else { "\\row" }).count(), if ext == "html" { 2 } else { 6 }, "{file}");
-    }
+    exported(&[&page]).holds(&[said(over), cells(), said(between), cells(), said("End.")], "between text");
     // A first cell filled up with spaces does not cover the one beside it.
     let filled = shown("F1", 72.0, 700.0, &format!("Name{}", " ".repeat(36))) + &row(700.0, &HEAD).replacen("(Name)", "( )", 1);
     let page = filled + &row(682.0, &NORTH) + &row(664.0, &SOUTH);
-    assert_eq!(parts(&exported(&[&page], "docx")), [cells()]);
+    exported(&[&page]).holds(&[cells()], "a cell filled up with spaces");
     // A cell that stands away from its column, beside one that reaches into it.
     let moved = "R0C0WWWWWWWWWW";
     let first = shown("F1", 60.0, 640.0, moved)
@@ -220,7 +416,7 @@ fn a_table_keeps_its_cells_and_the_text_around_it_stays_text() {
         + &shown("F1", 384.0, 640.0, "R0C3");
     let other = |r: usize| (0..4).map(|c| shown("F1", 60.0 + 108.0 * c as f64, 640.0 - 22.0 * r as f64, &format!("R{r}C{c}"))).collect::<String>();
     let table = grid(&[&[moved, "R0C1", "R0C2", "R0C3"], &["R1C0", "R1C1", "R1C2", "R1C3"], &["R2C0", "R2C1", "R2C2", "R2C3"]]);
-    assert_eq!(parts(&exported(&[&(first + &other(1) + &other(2))], "docx")), [table]);
+    exported(&[&(first + &other(1) + &other(2))]).holds(&[table], "a cell away from its column");
 }
 
 /// Tables of three rows or more are tables whichever side their columns are aligned to, and in whichever
@@ -241,7 +437,7 @@ fn a_table_is_known_by_its_rows() {
     let centred = |width: f64, c: usize| 110.0 + 108.0 * c as f64 - width / 2.0;
     let right = |width: f64, c: usize| 160.0 + 108.0 * c as f64 - width;
     for page in [cells(&left, false), cells(&left, true), cells(&centred, false), cells(&centred, true), cells(&right, false), cells(&right, true)] {
-        assert_eq!(parts(&exported(&[&page], "docx")), [said("Before"), Part::Table(texts.clone()), said("After")], "{page}");
+        exported(&[&page]).holds(&[said("Before"), Part::Table(texts.clone()), said("After")], &page);
     }
     // The header and the total of a centred table that leave cells empty are rows of it.
     let centre =
@@ -253,12 +449,12 @@ fn a_table_is_known_by_its_rows() {
         + &centre(560.0, &[(0, "CCC"), (3, "366")]);
     let table =
         grid(&[&["", "R1", "R2", "R3"], &["C1", "10", "20", "30"], &["C2", "1", "2", "3"], &["C3", "111", "222", "333"], &["CCC", "", "", "366"]]);
-    assert_eq!(parts(&exported(&[&page], "docx")), [table]);
+    exported(&[&page]).holds(&[table], "rows with empty cells");
     // Three columns of running text are no table.
     let words = "running words of a column that go on";
     let column = |c: usize| (0..9).map(|line| shown("F1", 40.0 + 180.0 * c as f64, 700.0 - 12.0 * line as f64, words)).collect::<String>();
-    let running = vec![words; 9].join(" ");
-    assert_eq!(parts(&exported(&[&(column(0) + &column(1) + &column(2))], "docx")), [said(&running), said(&running), said(&running)]);
+    let running = [words; 9].join(" ");
+    exported(&[&(column(0) + &column(1) + &column(2))]).holds(&[said(&running), said(&running), said(&running)], "running text");
 }
 
 /// A cell of two lines is one cell, also between cells of one.
@@ -274,7 +470,7 @@ fn a_wrapped_cell_is_one_cell() {
     };
     let page: String = (0..3).map(line).collect();
     let two = "a description of two lines";
-    assert_eq!(parts(&exported(&[&page], "docx")), [grid(&[&["Row 0", two, "000"], &["Row 1", two, "100"], &["Row 2", two, "200"]])]);
+    exported(&[&page]).holds(&[grid(&[&["Row 0", two, "000"], &["Row 1", two, "100"], &["Row 2", two, "200"]])], "wrapped cells");
 }
 
 /// The pieces a line is drawn in, a font each, are one line with each piece in its own style; no spaces
@@ -310,7 +506,7 @@ fn a_line_in_several_fonts_is_one_line() {
         chinese(5.0, 72.0, 520.0, &long),
         chinese(14.0, 72.0, 480.0, &long[..210]),
     ];
-    let file = exported(&[&page.concat()], "docx");
+    let files = exported(&[&page.concat()]);
     let heading = |level: u8, text: &str| Part::Text(format!("Heading{level}"), text.to_owned());
     let expected = [
         heading(1, "\u{5B63}\u{5EA6}\u{5C0F}\u{7ED3}"),
@@ -321,35 +517,90 @@ fn a_line_in_several_fonts_is_one_line() {
         said(&long),
         heading(2, &long[..210]),
     ];
-    assert_eq!(parts(&file), expected);
-    let document = part(&file, "word/document.xml");
+    files.holds(&expected, "several fonts");
+    let document = part(&files.docx, "word/document.xml");
     assert!(
         document.contains(">The </w:t></w:r><w:r><w:rPr><w:b/><w:sz w:val=\"20\"/></w:rPr><w:t xml:space=\"preserve\">total</w:t>"),
         "{document}"
     );
 }
 
-/// Opens a file with the pages `contents`, runs `edits` on it and exports it as a Word file, a web page and
-/// an RTF file.
-fn exported_after(file: &[u8], edits: &[(&str, Value)]) -> (Vec<u8>, String, String) {
-    static FILES: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
-    let number = FILES.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-    let dir = std::env::temp_dir().join(format!("kition-pdf-exported-marks-{}-{number}", std::process::id()));
-    std::fs::create_dir_all(&dir).unwrap();
-    std::fs::write(dir.join("page.pdf"), file).unwrap();
-    let mut a = Automation::new().with_root(&dir).unwrap();
-    let doc = tool(&mut a, "doc_open", json!({ "path": "page.pdf" }))["doc"].as_u64().unwrap();
-    for (name, args) in edits {
-        let mut args = args.clone();
-        args["doc"] = json!(doc);
-        a.call(name, &args).unwrap();
+/// The cells of a row may be shown by one text object, which moves from one to the next. A wide space in a
+/// line that is no row of a table is a space.
+#[test]
+fn cells_drawn_as_one_text_are_cells() {
+    // Each row in a text object of its own, and all of them in one.
+    let cells = [["a", "b", "c"], ["d", "e", "f"], ["g", "h", "i"]];
+    let row = |cells: &[&str; 3]| format!("({}) Tj 30 0 Td ({}) Tj 30 0 Td ({}) Tj", cells[0], cells[1], cells[2]);
+    let apart: String = cells.iter().enumerate().map(|(r, cells)| format!("BT /F1 10 Tf 72 {} Td {} ET\n", 700 - 30 * r, row(cells))).collect();
+    let one = format!("BT /F1 10 Tf 72 700 Td {} ET\n", cells.each_ref().map(row).join(" -60 -30 Td "));
+    // The spaces between the cells as moves of one operator.
+    let moves: String = cells
+        .iter()
+        .enumerate()
+        .map(|(r, c)| format!("BT /F1 10 Tf 72 {} Td [({}) -3000 ({}) -3000 ({})] TJ ET\n", 700 - 30 * r, c[0], c[1], c[2]))
+        .collect();
+    let table = || grid(&[&cells[0], &cells[1], &cells[2]]);
+    for page in [apart, one, moves] {
+        let page = shown("F1", 72.0, 740.0, "Before") + &page + &shown("F1", 72.0, 600.0, "After");
+        exported(&[&page]).holds(&[said("Before"), table(), said("After")], &page);
     }
-    let [docx, html, rtf] = ["docx", "html", "rtf"].map(|ext| {
-        tool(&mut a, "doc_export_office", json!({ "doc": doc, "path": format!("out.{ext}") }));
-        std::fs::read(dir.join(format!("out.{ext}"))).unwrap()
-    });
-    std::fs::remove_dir_all(&dir).unwrap();
-    (docx, String::from_utf8(html).unwrap(), String::from_utf8(rtf).unwrap())
+    // The number of a clause and its words, and a line of three parts: text.
+    let list: String = (1..4).map(|n| format!("BT /F1 10 Tf 72 {} Td ({n}.) Tj 30 0 Td (Clause number {n}) Tj ET\n", 700 - 40 * n)).collect();
+    let line = "BT /F1 10 Tf 72 500 Td (Date:) Tj 40 0 Td (Place:) Tj 45 0 Td (Name:) Tj ET\n";
+    let clauses = [said("1. Clause number 1"), said("2. Clause number 2"), said("3. Clause number 3"), said("Date: Place: Name:")];
+    exported(&[&(list + line)]).holds(&clauses, "clauses");
+}
+
+/// A sentence between two tables is a sentence, also when it ends where a column of the table under it does,
+/// and when the tables are found in different ways: the one over it by its rows, the other by its columns.
+#[test]
+fn a_sentence_between_two_tables_is_in_neither() {
+    let table = |top: f64, rows: usize, first: usize| -> String {
+        let cells = (0..rows * 3).map(|cell| {
+            let (r, c) = (cell / 3, cell % 3);
+            shown("F1", 72.0 + 108.0 * c as f64, top - 30.0 * r as f64, &(first + cell).to_string())
+        });
+        cells.collect()
+    };
+    let cells = |rows: usize, first: usize| Part::Table((0..rows).map(|r| (0..3).map(|c| (first + 3 * r + c).to_string()).collect()).collect());
+    // Set as wide as it takes to end with the second column of the table under it: a number of three digits,
+    // 16.68 wide, from 180.
+    let sentence = "This is a sentence.";
+    let (is, ends) = (83.37, 196.68);
+    let between = format!("BT /F1 10 Tf {:.3} Tz 72 610 Td ({sentence}) Tj ET\n", (ends - 72.0) / is * 100.0);
+    for (over, under) in [(3, 2), (2, 3), (3, 3), (2, 2)] {
+        let page = table(610.0 + 30.0 * over as f64, over, 101) + &between + &table(580.0, under, 201);
+        exported(&[&page]).holds(&[cells(over, 101), said(sentence), cells(under, 201)], &format!("{over} rows over it, {under} under it"));
+    }
+}
+
+/// However a page is turned, its text is read along its own lines: the pieces of a line are one line, the
+/// cells of a table a table, and paragraphs follow each other as they are read.
+#[test]
+fn a_turned_page_says_the_same() {
+    let page = shown("F1", 72.0, 700.0, "One line in")
+        + &shown("F2", 122.58, 700.0, "two fonts.")
+        + &row(660.0, &HEAD)
+        + &row(642.0, &NORTH)
+        + &row(624.0, &SOUTH)
+        + &shown("F1", 72.0, 560.0, "The first line of a paragraph and")
+        + &shown("F1", 72.0, 548.0, "the second one.");
+    let expected = [said("One line in two fonts."), grid(&[&HEAD, &NORTH, &SOUTH]), said("The first line of a paragraph and the second one.")];
+    exported(&[&page]).holds(&expected, "upright");
+    for degrees in [90, 180, 270] {
+        let edits = [("page.rotate", json!({ "pages": [1], "degrees": degrees }))];
+        exported_after(&file(&[&page]), &edits).holds(&expected, &format!("the page turned by {degrees}"));
+    }
+    // Turned in the content itself, on a page that is not; by a slant as well.
+    for (degrees, x, y) in [(90, 600.0, 0.0), (180, 600.0, 800.0), (270, 0.0, 800.0), (20, 200.0, -100.0), (200, 400.0, 900.0)] {
+        let (sin, cos) = f64::from(degrees).to_radians().sin_cos();
+        let turned = format!("q {cos:.6} {sin:.6} {:.6} {cos:.6} {x} {y} cm\n{page}Q\n", -sin);
+        exported(&[&turned]).holds(&expected, &format!("the text turned by {degrees}"));
+    }
+    // A slanted line in several pieces on an upright page is one line of it.
+    let slanted = format!("q 0.866025 0.5 -0.5 0.866025 300 300 cm\n{}{}Q\n", shown("F2", 0.0, 0.0, "Not for"), shown("F1", 35.6, 0.0, "sale"));
+    exported(&[&(slanted + &page)]).holds(&[&expected[..], &[said("Not for sale")]].concat(), "a slanted line");
 }
 
 /// The headers and footers of the sections of a Word file, in order: their texts, with a tab between what
@@ -362,7 +613,8 @@ fn margins(docx: &[u8]) -> Vec<(String, String)> {
         let target = rels.split_once(&format!("Id=\"{id}\"")).unwrap().1.split_once("Target=\"").unwrap().1.split('"').next().unwrap();
         assert!(types.contains(&format!("PartName=\"/word/{target}\"")), "{types}");
         let margin = part(docx, &format!("word/{target}")).replace("<w:tab/>", "<w:t >\t<");
-        margin.split('<').filter_map(|part| Some(part.strip_prefix("w:t ")?.split_once('>')?.1)).collect::<String>()
+        let line = |line: &str| line.split('<').filter_map(|part| Some(part.strip_prefix("w:t ")?.split_once('>')?.1)).collect::<String>();
+        margin.split("</w:p>").map(line).filter(|line| !line.is_empty()).collect::<Vec<_>>().join("\n")
     };
     document.split("<w:sectPr>").skip(1).map(|section| (of(section, "header"), of(section, "footer"))).collect()
 }
@@ -381,28 +633,21 @@ fn headers_and_footers_are_exported_as_such() {
             json!({ "headerLeft": "Internal report of the year", "headerRight": "R\u{E9}sum\u{E9}", "footerCenter": "Page <<1>> of three", "fontSize": 19 }),
         ),
     ];
-    let (docx, html, rtf) = exported_after(&file(&pages.each_ref().map(String::as_str)), &marks);
+    let pages = || file(&pages.each_ref().map(String::as_str));
+    let files = exported_after(&pages(), &marks);
     let table = || grid(&[&["R0", "C1", "C2"], &["R1", "C1", "C2"], &["R2", "C1", "C2"]]);
-    assert_eq!(parts(&docx), [said("One"), table(), said("Two"), table(), said("Three"), table()]);
+    files.holds(&[said("One"), table(), said("Two"), table(), said("Three"), table()], "with marks");
     let header = "Internal report of the year\t\tR\u{E9}sum\u{E9}";
-    let expected: Vec<(String, String)> = (1..4).map(|page| (header.to_owned(), format!("\tPage {page} of three"))).collect();
-    assert_eq!(margins(&docx), expected);
-    let text = html.split_once("<body>").unwrap().1;
-    assert!(text.trim_start().starts_with("<header>\n<p>Internal report of the year</p>\n<p>R\u{E9}sum\u{E9}</p>\n</header>\n<p>One</p>"), "{html}");
-    assert!(text.contains("</table>\n<footer>\n<p>Page 1 of three</p>\n</footer>\n</body>"), "{html}");
-    assert!(!html.contains("DRAFT") && !rtf.contains("DRAFT"));
-    assert_eq!((html.matches("Internal").count(), html.matches("of three").count()), (1, 1), "{html}");
-    for page in 1..4 {
-        assert_eq!(rtf.matches(&format!("Page {page} of three")).count(), 1, "{rtf}");
-    }
-    assert_eq!((rtf.matches("{\\header ").count(), rtf.matches("{\\footer ").count(), rtf.matches("\\sect\n").count()), (3, 3, 2), "{rtf}");
+    let sections: Vec<(String, String)> = (1..4).map(|page| (header.to_owned(), format!("\tPage {page} of three"))).collect();
+    files.is_marked(&sections, &["Internal report of the year", "R\u{E9}sum\u{E9}"], &["Page 1 of three"]);
+    assert_eq!(files.rtf.matches("\\sect\n").count(), 2, "{}", files.rtf);
 
     // The same on every page: one section, with a page break between the pages.
     let marks = [("file.setHeaderFooter", json!({ "footerLeft": "Acme" }))];
-    let (docx, _, rtf) = exported_after(&file(&pages.each_ref().map(String::as_str)), &marks);
-    assert_eq!(margins(&docx), [(String::new(), "Acme".to_owned())]);
-    assert_eq!(part(&docx, "word/document.xml").matches("w:type=\"page\"").count(), 2);
-    assert_eq!((rtf.matches("Acme").count(), rtf.matches("\\page\n").count()), (1, 2), "{rtf}");
+    let files = exported_after(&pages(), &marks);
+    files.is_marked(&[(String::new(), "Acme".to_owned())], &[], &["Acme"]);
+    assert_eq!(part(&files.docx, "word/document.xml").matches("w:type=\"page\"").count(), 2);
+    assert_eq!(files.rtf.matches("\\page\n").count(), 2, "{}", files.rtf);
 
     // On a page without one it is empty, not the one of the page before; and on a page shown turned it
     // is the header.
@@ -410,9 +655,9 @@ fn headers_and_footers_are_exported_as_such() {
         ("page.rotate", json!({ "pages": [1], "degrees": 90 })),
         ("file.setHeaderFooter", json!({ "headerCenter": "Acme", "footerRight": "End", "pages": [1, 3] })),
     ];
-    let (docx, ..) = exported_after(&file(&pages.each_ref().map(String::as_str)), &marks);
+    let files = exported_after(&pages(), &marks);
     let marked = || ("\tAcme".to_owned(), "\t\tEnd".to_owned());
-    assert_eq!(margins(&docx), [marked(), (String::new(), String::new()), marked()]);
+    files.is_marked(&[marked(), (String::new(), String::new()), marked()], &["Acme"], &["End"]);
 }
 
 /// Files say of a footer that it is a header, and other programs' files name the marks in their own way;
@@ -428,8 +673,7 @@ fn marks_in_other_files_are_told_apart_by_their_place() {
         + &marked("<</Type /Pagination /Subtype /Header>>", &format!("/Span <</Lang (en)>> BDC\n{}EMC\n", shown("F1", 500.0, 770.0, "Right")))
         + &marked("<</Type /Layout>>", &shown("F1", 72.0, 200.0, "Layout"))
         + &shown("F1", 72.0, 10.0, "Unmarked");
-    let (docx, html, _) = exported_after(&file(&[&page]), &[]);
-    assert_eq!(parts(&docx), [said("Text"), said("Layout"), said("Unmarked")]);
-    assert_eq!(margins(&docx), [("Top\t\tRight".to_owned(), "\t7\tLow".to_owned())]);
-    assert!(!html.contains("Seal"), "{html}");
+    let files = exported(&[&page]);
+    files.holds(&[said("Text"), said("Layout"), said("Unmarked")], "marks of other programs");
+    files.is_marked(&[("Top\t\tRight".to_owned(), "\t7\tLow".to_owned())], &["Top", "Right"], &["7", "Low"]);
 }

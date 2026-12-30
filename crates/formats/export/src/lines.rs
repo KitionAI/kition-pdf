@@ -76,7 +76,8 @@ pub(crate) struct Line {
     fonts: Vec<String>,
     /// The stream that shows its first piece.
     stream: usize,
-    upright: bool,
+    /// The line that it goes on with, after a wide space.
+    after: Option<usize>,
 }
 
 #[derive(Clone, Debug)]
@@ -91,7 +92,24 @@ struct Style {
 impl Line {
     /// Whether `other` stands beside this line, on its baseline.
     pub(crate) fn level_with(&self, other: &Line) -> bool {
-        self.upright && other.upright && (self.baseline - other.baseline).abs() <= 0.3 * self.main.size.min(other.main.size)
+        (self.baseline - other.baseline).abs() <= 0.3 * self.main.size.min(other.main.size)
+    }
+
+    /// Adds `next`, which goes on with this line after a wide space.
+    fn close(&mut self, next: Line) {
+        let signs = |line: &Line| line.text.chars().filter(|c| !c.is_whitespace()).count();
+        if signs(&next) > signs(self) {
+            (self.baseline, self.text.size, self.main) = (next.baseline, next.text.size, next.main);
+        }
+        if let Some(last) = self.text.spans.last_mut() {
+            last.text.push(' ');
+        }
+        self.text.append(&next.text);
+        for font in next.fonts {
+            if !self.fonts.contains(&font) {
+                self.fonts.push(font);
+            }
+        }
     }
 
     /// Whether `below` goes on with the paragraph this line is of: set alike, on the same left edge,
@@ -190,29 +208,85 @@ fn row(baseline: f64) -> i64 {
     baseline.floor() as i64
 }
 
-/// The lines of `pieces`, in the order they are drawn: pieces that touch on one baseline are one line.
-/// A piece that is turned, or read from right to left, is a line of its own: where it stands does not
+/// The pieces of each direction, from the one to the right on.
+pub(crate) fn by_direction(pieces: &[Piece]) -> BTreeMap<u16, Vec<&Piece>> {
+    let mut by: BTreeMap<u16, Vec<&Piece>> = BTreeMap::new();
+    for piece in pieces {
+        by.entry(piece.turn).or_default().push(piece);
+    }
+    by
+}
+
+/// The direction most of the signs of `pieces` read in.
+pub(crate) fn main_direction(pieces: &[Piece]) -> u16 {
+    let signs = |pieces: &[&Piece]| -> usize { pieces.iter().map(|piece| piece.text.chars().filter(|c| !c.is_whitespace()).count()).sum() };
+    let mut main = (0, 0);
+    for (turn, pieces) in by_direction(pieces) {
+        let signs = signs(&pieces);
+        if signs > main.1 {
+            main = (turn, signs);
+        }
+    }
+    main.0
+}
+
+/// `lines` with those that go on with each other after a wide space as one line, where `apart` holds of
+/// neither; and whether it holds of each.
+pub(crate) fn closed(lines: Vec<Line>, apart: &[bool]) -> (Vec<Line>, Vec<bool>) {
+    let is_apart = |line: usize| apart.get(line).copied().unwrap_or(false);
+    // The first line of those that are one.
+    let mut first: Vec<usize> = (0..lines.len()).collect();
+    fn of(first: &[usize], mut line: usize) -> usize {
+        while let Some(before) = first.get(line).filter(|before| **before != line) {
+            line = *before;
+        }
+        line
+    }
+    for (line, before) in lines.iter().enumerate().filter_map(|(line, of)| Some((line, of.after?))) {
+        if !is_apart(line) && !is_apart(before) {
+            let (a, b) = (of(&first, line), of(&first, before));
+            if let Some(first) = first.get_mut(a.max(b)) {
+                *first = a.min(b);
+            }
+        }
+    }
+    let mut together: BTreeMap<usize, Vec<Line>> = BTreeMap::new();
+    for (line, text) in lines.into_iter().enumerate() {
+        together.entry(of(&first, line)).or_default().push(Line { after: None, ..text });
+    }
+    let mut out = (Vec::with_capacity(together.len()), Vec::with_capacity(together.len()));
+    for (first, mut parts) in together {
+        parts.sort_by(|a, b| a.text.rect[0].total_cmp(&b.text.rect[0]));
+        let line = parts.into_iter().reduce(|mut line, next| {
+            line.close(next);
+            line
+        });
+        out.0.extend(line);
+        out.1.push(is_apart(first));
+    }
+    out
+}
+
+/// The lines of `pieces`, which read in one direction, in the order they are drawn: pieces that touch on one
+/// baseline are one line. A piece read from right to left is a line of its own: where it stands does not
 /// tell what it is read after.
-pub(crate) fn lines(pieces: &[Piece]) -> Vec<Line> {
+pub(crate) fn lines(pieces: &[&Piece]) -> Vec<Line> {
     let blank = |piece: &Piece| piece.text.chars().all(is_edge_space);
     let joins = |piece: &Piece| {
-        piece.upright
-            && piece.size > 0.0
-            && piece.rect.iter().chain([&piece.baseline, &piece.size]).all(|v| v.is_finite())
-            && !piece.text.chars().any(reads_leftwards)
+        piece.size > 0.0 && piece.rect.iter().chain([&piece.baseline, &piece.size]).all(|v| v.is_finite()) && !piece.text.chars().any(reads_leftwards)
     };
-    let (mut across, alone): (Vec<usize>, Vec<usize>) = (0..pieces.len()).partition(|at| joins(&pieces[*at]));
+    let (mut across, alone): (Vec<usize>, Vec<usize>) = (0..pieces.len()).partition(|at| joins(pieces[*at]));
     across.sort_by(|a, b| pieces[*a].rect[0].total_cmp(&pieces[*b].rect[0]).then(a.cmp(b)));
 
     // An accent drawn over a letter is read after it.
     let accent = |piece: &Piece| !blank(piece) && piece.text.trim().chars().all(is_accent);
     let mut letters: BTreeMap<i64, Vec<usize>> = BTreeMap::new();
-    for &at in across.iter().filter(|at| !blank(&pieces[**at]) && !accent(&pieces[**at])) {
+    for &at in across.iter().filter(|at| !blank(pieces[**at]) && !accent(pieces[**at])) {
         letters.entry(row(pieces[at].baseline)).or_default().push(at);
     }
     let mut accents: BTreeMap<usize, Vec<usize>> = BTreeMap::new();
     across.retain(|&at| {
-        let piece = &pieces[at];
+        let piece = pieces[at];
         if !accent(piece) {
             return true;
         }
@@ -237,7 +311,7 @@ pub(crate) fn lines(pieces: &[Piece]) -> Vec<Line> {
     let mut chains: Vec<Chain> = Vec::new();
     let mut rows: BTreeMap<i64, Vec<usize>> = BTreeMap::new();
     for at in across {
-        let piece = &pieces[at];
+        let piece = pieces[at];
         let blank = blank(piece);
         // How far `piece` is from the end of `chain`, when it goes on with it.
         let gap = |chain: &Chain| -> Option<f64> {
@@ -274,14 +348,23 @@ pub(crate) fn lines(pieces: &[Piece]) -> Vec<Line> {
         chain.pieces.into_iter().flat_map(|at| std::iter::once(at).chain(accents.get(&at).into_iter().flatten().copied())).collect()
     };
     let mut all: Vec<Vec<usize>> = chains.into_iter().map(with_accents).collect();
-    all.extend(alone.into_iter().filter(|at| !blank(&pieces[*at])).map(|at| vec![at]));
+    all.extend(alone.into_iter().filter(|at| !blank(pieces[*at])).map(|at| vec![at]));
     all.sort_by_key(|line| line.iter().min().copied());
-    all.iter().filter_map(|line| line_of(pieces, line)).collect()
+    let mut lines: Vec<(Vec<usize>, Line)> = all.into_iter().filter_map(|of| line_of(pieces, &of).map(|line| (of, line))).collect();
+    let mut number: Vec<Option<usize>> = vec![None; pieces.len()];
+    for (line, (of, _)) in lines.iter().enumerate() {
+        of.iter().for_each(|piece| number[*piece] = Some(line));
+    }
+    for (line, (of, text)) in lines.iter_mut().enumerate() {
+        let before = |piece: usize| (0..piece).rev().take_while(|at| pieces[at + 1].goes_on).find_map(|at| number[at]);
+        text.after = of.iter().filter_map(|piece| before(*piece)).find(|before| *before != line);
+    }
+    lines.into_iter().map(|(_, line)| line).collect()
 }
 
 /// The line of the pieces `of`, which are in reading order.
-fn line_of(pieces: &[Piece], of: &[usize]) -> Option<Line> {
-    let of: Vec<&Piece> = of.iter().filter_map(|at| pieces.get(*at)).collect();
+fn line_of(pieces: &[&Piece], of: &[usize]) -> Option<Line> {
+    let of: Vec<&Piece> = of.iter().filter_map(|at| pieces.get(*at).copied()).collect();
     let main = of.iter().rev().max_by_key(|piece| piece.text.chars().filter(|c| !c.is_whitespace()).count())?;
     let mut spans: Vec<Span> = Vec::new();
     let mut before: Option<&Piece> = None;
@@ -319,6 +402,6 @@ fn line_of(pieces: &[Piece], of: &[usize]) -> Option<Line> {
         main: Style { font: main.font.clone(), size: main.size, bold: main.bold, italic: main.italic, color: main.color },
         fonts,
         stream: of.iter().min_by(|a, b| a.rect[0].total_cmp(&b.rect[0]))?.stream,
-        upright: main.upright,
+        after: None,
     })
 }

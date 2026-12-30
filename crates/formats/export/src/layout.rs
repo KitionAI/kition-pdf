@@ -2,8 +2,8 @@
 
 use std::ops::Range;
 
-use crate::lines::{Line, Text, around, beside, is_accent, lines, reads_leftwards, shared};
-use crate::tables::{MAX_COLS, detect};
+use crate::lines::{Line, Text, around, beside, by_direction, closed, is_accent, lines, main_direction, reads_leftwards, shared};
+use crate::tables::{MAX_COLS, detect, detect_rest, even_rows};
 use crate::{Block, Edge, Image, Page, ReadPage, Span, Table};
 
 /// A page the writers take: as it was read ([`ReadPage`]), or with its paragraphs put together
@@ -25,16 +25,17 @@ pub struct Laid<'a> {
 
 pub(crate) enum Part<'a> {
     Text(Text),
-    Table(Table),
-    Image(&'a Image),
+    /// A table and where it is on the page.
+    Table(Table, [f64; 4]),
+    /// A picture and where it is.
+    Image(&'a Image, [f64; 4]),
 }
 
 impl Part<'_> {
     fn rect(&self) -> [f64; 4] {
         match self {
             Part::Text(text) => text.rect,
-            Part::Table(table) => table.rect,
-            Part::Image(image) => image.rect,
+            Part::Table(_, rect) | Part::Image(_, rect) => *rect,
         }
     }
 }
@@ -53,40 +54,143 @@ impl Margin<'_> {
     }
 }
 
-impl Source for ReadPage {
-    fn laid(&self) -> Laid<'_> {
-        let lines = lines(&self.blocks);
-        let cells = cells(&lines);
-        let texts: Vec<Text> = cells.iter().map(|cell| joined(&lines[cell.clone()])).collect();
-        let (tables, taken) = detect(&texts);
-        let mut in_table = vec![false; lines.len()];
-        for cell in cells.iter().zip(taken).filter_map(|(cell, taken)| taken.then_some(cell)) {
-            in_table[cell.clone()].fill(true);
+/// The page turned so that text of one direction runs to the right, as [`Piece::rect`](crate::Piece::rect)
+/// is told.
+struct Frame {
+    turn: u16,
+    sin: f64,
+    cos: f64,
+    /// The lower left corner of what the page covers, turned, and how wide and high that is.
+    corner: [f64; 2],
+    size: [f64; 2],
+}
+
+impl Frame {
+    fn of(turn: u16, width: f64, height: f64) -> Frame {
+        let (sin, cos) = match turn {
+            0 => (0.0, 1.0),
+            9_000 => (1.0, 0.0),
+            18_000 => (0.0, -1.0),
+            27_000 => (-1.0, 0.0),
+            _ => (f64::from(turn) / 100.0).to_radians().sin_cos(),
+        };
+        let page = Frame { turn, sin, cos, corner: [0.0; 2], size: [0.0; 2] };
+        let [left, bottom, right, top] = page.bbox([0.0, 0.0, width, height]);
+        Frame { corner: [left, bottom], size: [right - left, top - bottom], ..page }
+    }
+
+    /// A point of the page as it is shown, in this frame.
+    fn at(&self, [x, y]: [f64; 2]) -> [f64; 2] {
+        [x * self.cos + y * self.sin - self.corner[0], y * self.cos - x * self.sin - self.corner[1]]
+    }
+
+    /// A point of this frame, on the page as it is shown.
+    fn on_page(&self, [x, y]: [f64; 2]) -> [f64; 2] {
+        let (x, y) = (x + self.corner[0], y + self.corner[1]);
+        [x * self.cos - y * self.sin, x * self.sin + y * self.cos]
+    }
+
+    /// The box in this frame of `rect` on the page as it is shown.
+    fn bbox(&self, rect: [f64; 4]) -> [f64; 4] {
+        bounds(rect, |point| self.at(point))
+    }
+
+    /// The box in this frame of `rect` in the frame `from`.
+    fn take(&self, rect: [f64; 4], from: &Frame) -> [f64; 4] {
+        if self.turn == from.turn { rect } else { bounds(rect, |point| self.at(from.on_page(point))) }
+    }
+
+    /// The box in this frame of a picture that is shown in `rect`: as wide and high as it is.
+    fn picture(&self, rect: [f64; 4]) -> [f64; 4] {
+        if self.turn == 0 {
+            return rect;
         }
-        let paragraphs = stacks(&lines, |line| in_table[line]).into_iter().filter(|lines| !in_table[lines.start]);
-        let paragraphs = paragraphs.map(|stack| joined(&lines[stack])).collect();
+        let [x, y] = self.at([(rect[0] + rect[2]) / 2.0, (rect[1] + rect[3]) / 2.0]);
+        let (width, height) = ((rect[2] - rect[0]) / 2.0, (rect[3] - rect[1]) / 2.0);
+        [x - width, y - height, x + width, y + height]
+    }
+}
+
+/// The box of where `to` brings the corners of `rect`.
+fn bounds(rect: [f64; 4], to: impl Fn([f64; 2]) -> [f64; 2]) -> [f64; 4] {
+    let corners = [[rect[0], rect[1]], [rect[2], rect[1]], [rect[0], rect[3]], [rect[2], rect[3]]].map(to);
+    corners.iter().fold([f64::MAX, f64::MAX, f64::MIN, f64::MIN], |b, p| [b[0].min(p[0]), b[1].min(p[1]), b[2].max(p[0]), b[3].max(p[1])])
+}
+
+impl Source for ReadPage {
+    /// The page as most of its text reads: a page that is turned says the same as one that is not.
+    fn laid(&self) -> Laid<'_> {
+        let (width, height) = (self.width, self.height);
+        let turn = main_direction(&self.blocks);
+        let frame = Frame::of(turn, width, height);
+        let (mut all, mut paragraphs, mut tables) = (Vec::new(), Vec::new(), Vec::new());
+        for (turn, pieces) in by_direction(&self.blocks) {
+            let own = Frame::of(turn, width, height);
+            let lines = lines(&pieces);
+            sizes(&mut all, lines.iter().map(|line| &line.text));
+            let (of_lines, texts) = tables_and_paragraphs(lines);
+            tables.extend(of_lines.into_iter().map(|table| {
+                let rect = frame.take(table.rect, &own);
+                Part::Table(table, rect)
+            }));
+            paragraphs.extend(texts.into_iter().map(|text| Text { rect: frame.take(text.rect, &own), ..text }));
+        }
+        let images = self.images.iter().map(|image| Part::Image(image, frame.picture(image.rect)));
+        // Turned by a quarter, it is as wide as it was high.
+        let sideways = (turn + 4_500) / 9_000 % 2 == 1;
         Laid {
-            width: self.width,
-            height: self.height,
-            sizes: sizes(lines.iter().map(|line| &line.text)),
-            parts: in_order(paragraphs, tables, &self.images),
-            header: margin(&self.header, self.width),
-            footer: margin(&self.footer, self.width),
+            width: if sideways { height } else { width },
+            height: if sideways { width } else { height },
+            sizes: all,
+            parts: in_order(paragraphs, tables, images),
+            header: margin(&self.header, width, height),
+            footer: margin(&self.footer, width, height),
         }
     }
+}
+
+/// The tables of `lines`, and the paragraphs of the others.
+fn tables_and_paragraphs(lines: Vec<Line>) -> (Vec<Table>, Vec<Text>) {
+    fn texts(lines: &[Line], cells: &[Range<usize>]) -> Vec<Text> {
+        cells.iter().map(|cell| joined(&lines[cell.clone()])).collect()
+    }
+    fn taken(in_table: &mut [bool], cells: &[Range<usize>], taken: &[bool]) {
+        for (cell, _) in cells.iter().zip(taken).filter(|(_, taken)| **taken) {
+            in_table[cell.clone()].fill(true);
+        }
+    }
+    // The cells of a row may be parts of one line, which wide spaces part.
+    let mut in_table = vec![false; lines.len()];
+    let of_parts = cells(&lines, |_| false);
+    let mut held = vec![false; of_parts.len()];
+    let mut tables = even_rows(&texts(&lines, &of_parts), &mut held);
+    taken(&mut in_table, &of_parts, &held);
+    let (lines, mut in_table) = closed(lines, &in_table);
+    let of_lines = cells(&lines, |line| in_table[line]);
+    let mut held: Vec<bool> = of_lines.iter().map(|cell| in_table[cell.start]).collect();
+    tables.extend(detect_rest(&texts(&lines, &of_lines), &mut held));
+    taken(&mut in_table, &of_lines, &held);
+    let paragraphs = stacks(&lines, |line| in_table[line]).into_iter().filter(|lines| !in_table[lines.start]);
+    let paragraphs = paragraphs.map(|stack| joined(&lines[stack])).collect();
+    (tables, paragraphs)
 }
 
 impl Source for Page {
     fn laid(&self) -> Laid<'_> {
         let texts: Vec<Text> = self.blocks.iter().map(Text::from).collect();
         let (tables, taken) = detect(&texts);
-        let sizes = sizes(&texts);
+        let mut all = Vec::new();
+        sizes(&mut all, &texts);
         let paragraphs = texts.into_iter().zip(taken).filter_map(|(text, taken)| (!taken).then_some(text)).collect();
         Laid {
             width: self.width,
             height: self.height,
-            sizes,
-            parts: in_order(paragraphs, tables, &self.images),
+            sizes: all,
+            parts: in_order(
+                paragraphs,
+                tables.into_iter().map(|table| Part::Table(table.clone(), table.rect)).collect(),
+                self.images.iter().map(|image| Part::Image(image, image.rect)),
+            ),
             header: Margin::default(),
             footer: Margin::default(),
         }
@@ -100,8 +204,8 @@ impl From<&Block> for Text {
     }
 }
 
-fn sizes<'a>(texts: impl IntoIterator<Item = &'a Text>) -> Vec<(i64, usize)> {
-    let mut by: Vec<(i64, usize)> = Vec::new();
+/// Counts the characters of `texts` in each size, in half points.
+fn sizes<'a>(by: &mut Vec<(i64, usize)>, texts: impl IntoIterator<Item = &'a Text>) {
     for span in texts.into_iter().flat_map(|text| &text.spans) {
         let (size, chars) = ((span.size * 2.0).round() as i64, span.text.chars().count());
         match by.iter_mut().find(|e| e.0 == size) {
@@ -109,7 +213,6 @@ fn sizes<'a>(texts: impl IntoIterator<Item = &'a Text>) -> Vec<(i64, usize)> {
             None => by.push((size, chars)),
         }
     }
-    by
 }
 
 /// The text of `lines`, one under the other.
@@ -141,10 +244,10 @@ fn stacks(lines: &[Line], apart: impl Fn(usize) -> bool) -> Vec<Range<usize>> {
 
 /// The lines that may be the cells of a table, wrapped ones with all their lines. The lines of a paragraph
 /// ([`stacks`]) are parted where one of them has a neighbour in its row: the text over a table and the first
-/// cell under it often share a left edge.
-fn cells(lines: &[Line]) -> Vec<Range<usize>> {
+/// cell under it often share a left edge. A line that is `apart` is one of its own.
+fn cells(lines: &[Line], apart: impl Fn(usize) -> bool) -> Vec<Range<usize>> {
     let mut out = Vec::new();
-    for stack in stacks(lines, |_| false) {
+    for stack in stacks(lines, apart) {
         if stack.len() == 1 {
             out.push(stack);
             continue;
@@ -208,10 +311,10 @@ fn are_rows(lines: &[Line], rows: usize) -> bool {
 }
 
 /// By their top edges, top to bottom, and the pieces of a line left to right.
-fn in_order(texts: Vec<Text>, tables: Vec<Table>, images: &[Image]) -> Vec<Part<'_>> {
+fn in_order<'a>(texts: Vec<Text>, tables: Vec<Part<'a>>, images: impl Iterator<Item = Part<'a>>) -> Vec<Part<'a>> {
     let mut parts: Vec<Part> = texts.into_iter().map(Part::Text).collect();
-    parts.extend(tables.into_iter().map(Part::Table));
-    parts.extend(images.iter().map(Part::Image));
+    parts.extend(tables);
+    parts.extend(images);
     parts.sort_by(|a, b| {
         let (a, b) = (a.rect(), b.rect());
         b[3].total_cmp(&a[3]).then(a[0].total_cmp(&b[0]))
@@ -269,9 +372,14 @@ fn read_across(parts: &mut [Part]) {
     }
 }
 
-/// What stands in a margin of a page `width` points wide.
-fn margin(edge: &Edge, width: f64) -> Margin<'_> {
-    let mut texts: Vec<Text> = lines(&edge.blocks).into_iter().map(|line| line.text).collect();
+/// What stands in a margin of a page as wide and high as it says, as most of that reads.
+fn margin(edge: &Edge, width: f64, height: f64) -> Margin<'_> {
+    let frame = Frame::of(main_direction(&edge.blocks), width, height);
+    let mut texts: Vec<Text> = Vec::new();
+    for (turn, pieces) in by_direction(&edge.blocks) {
+        let own = Frame::of(turn, width, height);
+        texts.extend(closed(lines(&pieces), &[]).0.into_iter().map(|Line { text, .. }| Text { rect: frame.take(text.rect, &own), ..text }));
+    }
     texts.sort_by(|a, b| b.rect[3].total_cmp(&a.rect[3]));
     let mut rows: Vec<Vec<Text>> = Vec::new();
     for text in texts {
@@ -284,7 +392,7 @@ fn margin(edge: &Edge, width: f64) -> Margin<'_> {
         row.sort_by(|a, b| a.rect[0].total_cmp(&b.rect[0]));
         let mut line: [Vec<Span>; 3] = Default::default();
         for text in row {
-            let middle = (text.rect[0] + text.rect[2]) / 2.0 / width;
+            let middle = (text.rect[0] + text.rect[2]) / 2.0 / frame.size[0];
             let [left, centre, right] = &mut line;
             let place = if (0.4..=0.6).contains(&middle) {
                 centre

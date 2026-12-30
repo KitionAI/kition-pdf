@@ -50,6 +50,8 @@ pub struct TextLine {
     ops: Vec<usize>,
     /// Its runs, as they are drawn, when it is read to be shown elsewhere.
     runs: Vec<Run>,
+    /// The direction it reads in then ([`Frame`]).
+    turn: u16,
     /// What the page marks it as, when it is read to be shown elsewhere.
     mark: Option<Mark>,
     /// Where the line starts: text matrix (text space), the state there, and its `BT`.
@@ -298,6 +300,7 @@ struct Shown {
     text: String,
     /// Its runs, as they are drawn.
     runs: Vec<Run>,
+    turn: u16,
     mark: Option<Mark>,
     rect: [f64; 4],
     baseline: f64,
@@ -362,6 +365,9 @@ struct Carry {
     ts: Ts,
     stack: Vec<Ts>,
     marks: Marks,
+    /// The width and height of the page, when each text is placed in the frame of its own direction
+    /// ([`Frame`]).
+    frames: Option<(f64, f64)>,
 }
 
 impl Carry {
@@ -378,7 +384,7 @@ impl Carry {
             rise: 0.0,
             render_mode: 0,
         };
-        Carry { ts, stack: Vec::new(), marks: Marks::default() }
+        Carry { ts, stack: Vec::new(), marks: Marks::default(), frames: None }
     }
 }
 
@@ -445,6 +451,44 @@ impl Marks {
             _ => Some(Mark::Edge),
         }
     }
+}
+
+/// The page as it is shown, turned so that text of one direction runs to the right: points from the lower
+/// left corner of what the page covers then. Where text stands in its line, and the lines under each other,
+/// is told in the frame of its own direction.
+pub(crate) struct Frame {
+    /// From the page as it is shown.
+    from_page: Matrix,
+    pub(crate) height: f64,
+}
+
+impl Frame {
+    /// The frame for text turned counter-clockwise by `turn` hundredths of a degree, on a page as wide and
+    /// high as `page`.
+    pub(crate) fn of(turn: u16, page: (f64, f64)) -> Frame {
+        let (sin, cos) = match turn {
+            0 => (0.0, 1.0),
+            9_000 => (1.0, 0.0),
+            18_000 => (0.0, -1.0),
+            27_000 => (-1.0, 0.0),
+            _ => (f64::from(turn) / 100.0).to_radians().sin_cos(),
+        };
+        let turned = Matrix([cos, -sin, sin, cos, 0.0, 0.0]);
+        let [left, bottom, _, top] = turned.bbox([0.0, 0.0, page.0, page.1]);
+        Frame { from_page: turned.then(&Matrix([1.0, 0.0, 0.0, 1.0, -left, -bottom])), height: top - bottom }
+    }
+}
+
+/// How far the direction (`x`, `y`) is turned counter-clockwise from the one to the right, in hundredths of a
+/// degree. Text within a degree of a side of the page stands straight on it.
+pub(crate) fn turn_of(x: f64, y: f64) -> u16 {
+    let turn = (y.atan2(x).to_degrees() * 100.0).round();
+    if !turn.is_finite() {
+        return 0;
+    }
+    let turn = (turn as i32).rem_euclid(36_000);
+    let side = (turn + 4_500) / 9_000 * 9_000;
+    (if (turn - side).abs() <= 100 { side % 36_000 } else { turn }) as u16
 }
 
 /// A `Do` met while interpreting: its operator index, XObject name, the state there and what it is
@@ -547,7 +591,17 @@ fn interpret(
                 let Some((name, m)) = ts.font.clone() else { continue };
                 // Pieces: strings, and TJ number adjustments.
                 let pieces = shown_pieces(op);
-                let trm0 = tm.then(&ts.ctm);
+                let (turn, ctm) = match carry.frames {
+                    Some(page) => {
+                        let [x, y, ..] = tm.then(&ts.ctm).0;
+                        // A size or a scale below zero turns the text back.
+                        let back = if (ts.size < 0.0) != (ts.scale < 0.0) { -1.0 } else { 1.0 };
+                        let turn = turn_of(x * back, y * back);
+                        (turn, ts.ctm.then(&Frame::of(turn, page).from_page))
+                    }
+                    None => (0, ts.ctm),
+                };
+                let trm0 = tm.then(&ctm);
                 let start = trm0.apply(0.0, ts.rise);
                 let mut text = String::new();
                 let mut decodable = true;
@@ -556,12 +610,12 @@ fn interpret(
                 // another may be drawn between: where each starts and ends along the line, and in
                 // the text; and where its signs do that are not spaces.
                 let room = 0.1 * ts.size * ts.scale.min(1.0);
-                let mut parts: Vec<(f64, f64, std::ops::Range<usize>, Option<(f64, f64)>)> = Vec::new();
+                let mut parts: Vec<(Run, std::ops::Range<usize>)> = Vec::new();
                 let mut sign = 0.0;
                 steps(&ts, &m, &pieces, |step| match step {
                     Step::Code { code, advance, .. } => {
-                        if !parts.last().is_some_and(|(_, end, ..)| x_text >= sign && x_text - end <= room) {
-                            parts.push((x_text, x_text, text.len()..text.len(), None));
+                        if !parts.last().is_some_and(|(run, _)| x_text >= sign && x_text - run.end <= room) {
+                            parts.push((Run { start: x_text, end: x_text, text: String::new(), solid: None }, text.len()..text.len()));
                         }
                         let before = text.len();
                         match m.text_of(code) {
@@ -571,11 +625,11 @@ fn interpret(
                         let blank = text.get(before..).is_some_and(|sign| !sign.is_empty() && sign.trim().is_empty());
                         sign = x_text.min(x_text + advance);
                         x_text += advance;
-                        if let Some((_, end, of, solid)) = parts.last_mut() {
-                            (*end, of.end) = (x_text, text.len());
+                        if let Some((run, of)) = parts.last_mut() {
+                            (run.end, of.end) = (x_text, text.len());
                             if !blank {
-                                let (from, to) = solid.unwrap_or((sign, x_text));
-                                *solid = Some((from.min(sign), to.max(x_text)));
+                                let (from, to) = run.solid.unwrap_or((sign, x_text));
+                                run.solid = Some((from.min(sign), to.max(x_text)));
                             }
                         }
                     }
@@ -587,15 +641,15 @@ fn interpret(
                     }
                 });
                 let at = |x: f64| trm0.apply(x, ts.rise).0;
-                let run = |(start, end, of, solid): (f64, f64, std::ops::Range<usize>, Option<(f64, f64)>)| Run {
-                    start: at(start),
-                    end: at(end),
+                let run = |(run, of): (Run, std::ops::Range<usize>)| Run {
+                    start: at(run.start),
+                    end: at(run.end),
                     text: text.get(of).unwrap_or_default().to_owned(),
-                    solid: solid.map(|(from, to)| (at(from), at(to))),
+                    solid: run.solid.map(|(from, to)| (at(from), at(to))),
                 };
                 let runs = parts.into_iter().map(run).collect();
                 tm = Matrix([1.0, 0.0, 0.0, 1.0, x_text, 0.0]).then(&tm);
-                let end = tm.then(&ts.ctm).apply(0.0, ts.rise);
+                let end = tm.then(&ctm).apply(0.0, ts.rise);
                 // The box: from descent to ascent along the run.
                 let corners = [
                     trm0.apply(0.0, ts.rise + m.descent * ts.size),
@@ -615,13 +669,14 @@ fn interpret(
                 out.push(Shown {
                     op: i,
                     tm: Matrix([tm.0[0], tm.0[1], tm.0[2], tm.0[3], tm.0[4] - x_text * tm.0[0], tm.0[5] - x_text * tm.0[1]]),
-                    state: ts.clone(),
+                    state: Ts { ctm, ..ts.clone() },
                     tlm,
                     bt_op: at_bt.0,
                     bt_state: at_bt.1.clone(),
                     advance: x_text,
                     text,
                     runs,
+                    turn,
                     mark: carry.marks.current(),
                     rect,
                     baseline: start.1,
@@ -697,6 +752,7 @@ pub fn text_lines(doc: &Document, page: usize) -> Result<Vec<TextLine>, EditErro
                 stream: si,
                 ops: vec![s.op],
                 runs: Vec::new(),
+                turn: s.turn,
                 mark: s.mark,
                 origin: Origin {
                     tm: s.tm.0,
@@ -797,20 +853,71 @@ fn end_line(lines: &mut [TextLine], reading: &mut Option<Reading>) {
     }
 }
 
+/// Where the runs of a line that is read from left to right start and end.
+fn across(line: &TextLine) -> Option<(f64, f64)> {
+    let read = |run: &Run| run.end > run.start && !right_to_left(&run.text);
+    (!line.runs.is_empty() && line.runs.iter().all(read)).then(|| {
+        let ends = line.runs.iter().map(|run| (run.start, run.end));
+        ends.fold((f64::MAX, f64::MIN), |(start, end), run| (start.min(run.0), end.max(run.1)))
+    })
+}
+
+/// The part of `line` that has the runs `runs`.
+fn part_of_line(line: &TextLine, runs: Vec<Run>) -> TextLine {
+    let mut text = String::new();
+    let mut end = f64::INFINITY;
+    for run in &runs {
+        if reads_as_space(run.start - end, line.size) && !text.ends_with(' ') && !run.text.starts_with(' ') {
+            text.push(' ');
+        }
+        text.push_str(&run.text);
+        end = run.end;
+    }
+    let text = left_to_right(&runs, line.size).unwrap_or(text);
+    let mut part = TextLine { text, runs, ..line.clone() };
+    if let Some((start, end)) = across(&part) {
+        (part.rect[0], part.rect[2], part.origin.x) = (start, end, start);
+    }
+    part
+}
+
+/// The parts of a line that is read from left to right, where the space between two of its words is a wide
+/// one: the cells of a table may be drawn as one text.
+fn part_at_wide_gaps(mut line: TextLine) -> Vec<TextLine> {
+    if across(&line).is_none() {
+        return vec![line];
+    }
+    let mut runs = std::mem::take(&mut line.runs);
+    // An accent is read with the letter it is over: only what begins after all before it is another part.
+    let mut order: Vec<usize> = (0..runs.len()).collect();
+    order.sort_by(|a, b| runs[*a].start.total_cmp(&runs[*b].start));
+    let mut part_of = vec![0; runs.len()];
+    let (mut part, mut end) = (0, f64::INFINITY);
+    for at in order {
+        if let Some((from, to)) = runs[at].solid {
+            if from - end > WIDE_GAP * line.size {
+                part += 1;
+            }
+            end = if end.is_finite() { end.max(to) } else { to };
+        }
+        part_of[at] = part;
+    }
+    if part == 0 {
+        line.runs = runs;
+        return vec![line];
+    }
+    let mut parts: Vec<Vec<Run>> = vec![Vec::new(); part + 1];
+    for (run, of) in runs.drain(..).zip(part_of) {
+        parts[of].push(run);
+    }
+    parts.into_iter().map(|runs| part_of_line(&line, runs)).collect()
+}
+
 /// Parts each line where a piece of another one, in another font for one, stands in a gap of it: the
 /// piece was drawn when the line was, and read after all of it.
 fn part_around_pieces(lines: Vec<TextLine>) -> Vec<TextLine> {
-    /// Where the runs of an upright line that is read from left to right start and end.
-    fn across(line: &TextLine) -> Option<(f64, f64)> {
-        let upright = Matrix(line.origin.tm).then(&Matrix(line.origin.ctm)).0;
-        let read = |run: &Run| run.end > run.start && !right_to_left(&run.text);
-        (upright[1].abs() < 1e-6 && upright[0] > 0.0 && !line.runs.is_empty() && line.runs.iter().all(read)).then(|| {
-            let ends = line.runs.iter().map(|run| (run.start, run.end));
-            ends.fold((f64::MAX, f64::MIN), |(start, end), run| (start.min(run.0), end.max(run.1)))
-        })
-    }
-    // The pieces of each line, which spaces part, by the height it stands at (a point a row) and where
-    // they start.
+    // The pieces of each line, which spaces part, by its direction and the height it stands at (a point a
+    // row), and where they start.
     let row = |baseline: f64| baseline.floor() as i64;
     struct Piece {
         line: usize,
@@ -818,10 +925,10 @@ fn part_around_pieces(lines: Vec<TextLine>) -> Vec<TextLine> {
         end: f64,
         baseline: f64,
     }
-    let mut rows: BTreeMap<i64, Vec<Piece>> = BTreeMap::new();
+    let mut rows: BTreeMap<(u16, i64), Vec<Piece>> = BTreeMap::new();
     for (number, line) in lines.iter().enumerate().filter(|(_, line)| across(line).is_some()) {
         let baseline = line.origin.baseline;
-        let pieces = rows.entry(row(baseline)).or_default();
+        let pieces = rows.entry((line.turn, row(baseline))).or_default();
         let mut runs: Vec<&Run> = line.runs.iter().filter(|run| !run.text.trim().is_empty()).collect();
         runs.sort_by(|a, b| a.start.total_cmp(&b.start));
         let first = pieces.len();
@@ -841,7 +948,7 @@ fn part_around_pieces(lines: Vec<TextLine>) -> Vec<TextLine> {
     let stands = |number: usize, line: &TextLine, from: f64, to: f64| {
         let (size, baseline) = (line.size, line.origin.baseline);
         let (reach, room) = (size.min(100.0) * 0.3, size * 0.1);
-        rows.range(row(baseline - reach)..=row(baseline + reach)).any(|(_, pieces)| {
+        rows.range((line.turn, row(baseline - reach))..=(line.turn, row(baseline + reach))).any(|(_, pieces)| {
             let first = pieces.partition_point(|piece| piece.start < from - room);
             let near = pieces.iter().skip(first).take_while(|piece| piece.start < to);
             near.filter(|piece| piece.line != number).any(|piece| piece.end <= to + room && (piece.baseline - baseline).abs() < reach)
@@ -877,23 +984,7 @@ fn part_around_pieces(lines: Vec<TextLine>) -> Vec<TextLine> {
         }
         // Lines that are read are not edited: which operators show a part is not told.
         (line.ops, line.text) = (Vec::new(), String::new());
-        for runs in parts {
-            let mut text = String::new();
-            let mut end = f64::INFINITY;
-            for run in &runs {
-                if reads_as_space(run.start - end, line.size) && !text.ends_with(' ') && !run.text.starts_with(' ') {
-                    text.push(' ');
-                }
-                text.push_str(&run.text);
-                end = run.end;
-            }
-            let text = left_to_right(&runs, line.size).unwrap_or(text);
-            let mut piece = TextLine { text, runs, ..line.clone() };
-            if let Some((start, end)) = across(&piece) {
-                (piece.rect[0], piece.rect[2], piece.origin.x) = (start, end, start);
-            }
-            out.push(piece);
-        }
+        out.extend(parts.into_iter().map(|runs| part_of_line(&line, runs)));
     }
     out
 }
@@ -903,7 +994,7 @@ fn add_shown(lines: &mut Vec<TextLine>, last: &mut Option<Reading>, mut s: Shown
     let mut added = std::mem::take(&mut s.runs);
     let joins = last.as_ref().is_some_and(|&Reading { bt, baseline: base, end, size, .. }| {
         bt == s.bt
-            && lines.last().is_some_and(|l| l.font.as_bytes() == s.font.as_slice() && l.mark == s.mark)
+            && lines.last().is_some_and(|l| l.font.as_bytes() == s.font.as_slice() && l.mark == s.mark && l.turn == s.turn)
             && lines
                 .last()
                 .is_some_and(|l| (s.size - l.size).abs() < 0.01 && s.bold == l.bold && s.italic == l.italic && fill_color(&s.state.fill) == l.color)
@@ -940,6 +1031,7 @@ fn add_shown(lines: &mut Vec<TextLine>, last: &mut Option<Reading>, mut s: Shown
         stream,
         ops: vec![s.op],
         runs: Vec::new(),
+        turn: s.turn,
         mark: s.mark,
         origin: Origin {
             tm: s.tm.0,
@@ -1013,10 +1105,14 @@ pub(crate) fn form_call(
     })
 }
 
+/// The widest space between two words of a line, of the size of its letters.
+const WIDE_GAP: f64 = 0.7;
+
 /// The lines a page shows as it reads, including text drawn by form XObjects (which
 /// [`text_lines`] leaves out because it can only rewrite the page's own streams), and lines of only
 /// spaces. Lines from a form carry a stream number past the page's streams, one per form drawn.
-/// Their places are those of the page as it is shown ([`as_shown`]). The marks of the page come last.
+/// Their places are those of the page as it is shown, in the frame of the direction each reads in
+/// ([`Frame`]). The marks of the page come last.
 fn reading_lines(doc: &Document, page: usize) -> Result<Vec<TextLine>, EditError> {
     struct Walk<'a> {
         doc: &'a Document,
@@ -1024,6 +1120,7 @@ fn reading_lines(doc: &Document, page: usize) -> Result<Vec<TextLine>, EditError
         next_stream: usize,
         path: Vec<kition_pdf_cos::ObjRef>,
         visits: usize,
+        frames: Option<(f64, f64)>,
     }
     /// `stream_of` is the number of the stream an operator starts in.
     fn walk(w: &mut Walk, ops: &[Op], resources: &Dict, carry: &mut Carry, stream_of: &dyn Fn(&Op) -> usize) {
@@ -1057,7 +1154,7 @@ fn reading_lines(doc: &Document, page: usize) -> Result<Vec<TextLine>, EditError
         let ops = parse(&form.data).ops;
         // The form starts with the graphics state at its `Do`, its own matrix applied.
         let marks = Marks::within(w.doc, &form.resources, mark);
-        let mut carry = Carry { ts: Ts { ctm: form.ctm, ..ts }, stack: Vec::new(), marks };
+        let mut carry = Carry { ts: Ts { ctm: form.ctm, ..ts }, stack: Vec::new(), marks, frames: w.frames };
         let stream = w.next_stream;
         w.next_stream = w.next_stream.saturating_add(1);
         if let Some(r) = form.obj {
@@ -1071,11 +1168,12 @@ fn reading_lines(doc: &Document, page: usize) -> Result<Vec<TextLine>, EditError
     let p = page_dict(doc, page)?;
     let res = p.dict.get(b"Resources").map(|r| doc.resolve(r)).and_then(|r| r.as_dict().cloned()).unwrap_or_default();
     let streams = content_streams(doc, &p.dict);
-    let mut w = Walk { doc, lines: Vec::new(), next_stream: streams.len(), path: Vec::new(), visits: 0 };
+    let frames = Some(p.display_size(doc));
+    let mut w = Walk { doc, lines: Vec::new(), next_stream: streams.len(), path: Vec::new(), visits: 0, frames };
     // The streams are one stream in pieces, as [`text_lines`] reads them: a string one piece ends
     // with may be shown by the operator the next one starts with.
     let pieces = Pieces::join(&streams.into_iter().map(|(_, data)| data).collect::<Vec<_>>());
-    let mut carry = Carry { marks: Marks::within(doc, &res, None), ..Carry::new() };
+    let mut carry = Carry { marks: Marks::within(doc, &res, None), frames, ..Carry::new() };
     carry.ts.ctm = as_shown(doc, &p);
     walk(&mut w, &pieces.parse().ops, &res, &mut carry, &|op| pieces.pieces_of(op).0);
     // A font may be set in a size below zero, and mirrored back: it reads as one above.
@@ -1118,13 +1216,15 @@ impl Mark {
 #[derive(Clone, Debug, PartialEq)]
 pub struct TextPiece {
     pub text: String,
-    /// Its box on the page as it is shown, in points from the lower left corner; from its first sign that
-    /// is not a space to the last one.
+    /// How far it is turned counter-clockwise on the page as it is shown, in hundredths of a degree.
+    pub turn: u16,
+    /// Its box, from its first sign that is not a space to the last one, on the page turned so that the text
+    /// runs to the right: in points from the lower left corner of what the page covers then.
     pub rect: [f64; 4],
-    /// The height of its baseline.
+    /// The height of its baseline, on that page.
     pub baseline: f64,
-    /// Whether it stands upright.
-    pub upright: bool,
+    /// Whether it goes on with the piece before it in the same text, after a wide space.
+    pub goes_on: bool,
     /// The font's `/BaseFont`.
     pub font: String,
     pub size: f64,
@@ -1139,28 +1239,28 @@ pub struct TextPiece {
 /// The pieces of the lines a page (0-based) shows, in the order they are drawn, including text drawn by
 /// form XObjects and pieces of only spaces (Export to Word, HTML and RTF).
 pub fn reading_pieces(doc: &Document, page: usize) -> Result<Vec<TextPiece>, EditError> {
-    let height = page_dict(doc, page)?.display_size(doc).1;
-    let piece = |line: TextLine| {
-        let along = Matrix(line.origin.tm).then(&Matrix(line.origin.ctm)).0;
-        let upright = along[1].abs() < 1e-6 * along[0].abs() && along[0] > 0.0;
+    let size = page_dict(doc, page)?.display_size(doc);
+    let piece = |line: TextLine, goes_on: bool| {
         let mut rect = line.rect;
         let solid = line.runs.iter().filter_map(|run| run.solid).reduce(|all, run| (all.0.min(run.0), all.1.max(run.1)));
-        if upright && let Some(solid) = solid {
+        if let Some(solid) = solid {
             (rect[0], rect[2]) = solid;
         }
         TextPiece {
-            mark: line.mark.map(|mark| mark.place(rect, height)),
+            mark: line.mark.map(|mark| mark.place(rect, Frame::of(line.turn, size).height)),
             text: line.text,
+            turn: line.turn,
             rect,
             baseline: line.origin.baseline,
-            upright,
+            goes_on,
             font: line.base_font,
             size: line.size,
             color: line.color,
             stream: line.stream,
         }
     };
-    Ok(reading_lines(doc, page)?.into_iter().map(piece).collect())
+    let parts = |line: TextLine| part_at_wide_gaps(line).into_iter().enumerate().map(|(part, line)| piece(line, part > 0));
+    Ok(reading_lines(doc, page)?.into_iter().flat_map(parts).collect())
 }
 
 fn is_win_ansi_char(c: char) -> bool {
