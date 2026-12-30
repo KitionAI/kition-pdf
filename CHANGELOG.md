@@ -6,6 +6,7 @@
   drawn with a font of the system, until the kit's own font is downloaded. It was left out for up to three seconds.
 - Text and pictures added to a page keep their place and direction when the page is turned or cropped afterwards: listing
   them reads where they are seen, and changing the words, the font or the colour leaves them there.
+- Text and pictures added to a page change on that page alone, also when it was duplicated.
 
 ## 0.2.2026122913
 

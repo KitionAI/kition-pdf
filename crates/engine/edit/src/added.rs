@@ -1137,7 +1137,7 @@ fn write(doc: &mut Document, page: usize, c: &Content, old: Option<&Placed>) -> 
     // The page gets its own copy of its resources with the item's fonts and images added, and
     // without the Arabic fonts of the version it replaces.
     let mut pres = doc.read_dict(&p.dict, b"Resources")?;
-    if let Some(r) = obj {
+    if let Some(r) = obj.filter(|r| times_drawn(doc, std::slice::from_ref(p), *r) == 1) {
         drop_fonts(doc, &mut pres, &own_fonts(doc, r));
     }
     let taken = doc.read_dict(&pres, b"Font")?;
@@ -1158,9 +1158,18 @@ fn write(doc: &mut Document, page: usize, c: &Content, old: Option<&Placed>) -> 
     }
     sd.set(b"PCAdded".to_vec(), Object::Dict(added));
     let stream = Stream::flate(sd, &content);
-    match obj {
-        Some(r) => {
-            doc.set(r, Object::Stream(stream));
+    match old {
+        Some(old) if times_drawn(doc, &all, old.item.obj) == 1 => {
+            doc.set(old.item.obj, Object::Stream(stream));
+            Ok(old.item.obj)
+        }
+        // Pages copied from each other draw the same streams: the others keep this one as it is.
+        Some(old) => {
+            let mut list = contents(doc, p)?;
+            let drawn = list.get_mut(old.at).ok_or_else(|| EditError::Invalid("the added item is no longer on the page".into()))?;
+            let r = doc.add(Object::Stream(stream));
+            *drawn = Object::Ref(r);
+            doc.update_dict(p.obj, |d| d.set(b"Contents".to_vec(), Object::Array(list)))?;
             Ok(r)
         }
         None => {
@@ -1180,24 +1189,35 @@ pub fn list_added(doc: &Document) -> Vec<Added> {
     page_list(doc).iter().enumerate().flat_map(|(i, p)| on_page(doc, i, p)).map(|placed| placed.item).collect()
 }
 
-/// The added items of `page` as their streams hold them, in drawing order: each with its parameters
-/// and its content in the space it was written in.
-pub(crate) fn written(doc: &Document, page: &Page) -> Vec<(ObjRef, Dict, Content)> {
-    let list: Vec<Object> = match page.dict.get(b"Contents") {
+/// The streams of `page`, in drawing order.
+fn drawn(doc: &Document, page: &Page) -> Vec<Object> {
+    match page.dict.get(b"Contents") {
         Some(c) => match &*doc.resolve(c) {
             Object::Array(a) => a.clone(),
             _ => vec![c.clone()],
         },
         None => Vec::new(),
-    };
-    list.iter()
-        .filter_map(|o| {
+    }
+}
+
+/// How many times `pages` draw the stream `obj`.
+fn times_drawn(doc: &Document, pages: &[Page], obj: ObjRef) -> usize {
+    pages.iter().map(|page| drawn(doc, page).iter().filter(|o| o.as_ref() == Some(obj)).count()).sum()
+}
+
+/// The added items of `page` as their streams hold them, in drawing order: each with its parameters,
+/// its content in the space it was written in, and which of the page's streams it is.
+pub(crate) fn written(doc: &Document, page: &Page) -> Vec<(ObjRef, Dict, Content, usize)> {
+    drawn(doc, page)
+        .iter()
+        .enumerate()
+        .filter_map(|(at, o)| {
             let obj = o.as_ref()?;
             let stream = doc.get(obj);
             let d = stream.as_dict().filter(|d| d.name(b"PCMark") == Some(TAG.as_bytes()))?;
             let params = d.get(b"PCAdded").and_then(|o| doc.resolve(o).as_dict().cloned())?;
             let content = parse(doc, &params)?;
-            Some((obj, params, content))
+            Some((obj, params, content, at))
         })
         .collect()
 }
@@ -1205,6 +1225,8 @@ pub(crate) fn written(doc: &Document, page: &Page) -> Vec<(ObjRef, Dict, Content
 /// An added item, and what its stream is drawn under.
 struct Placed {
     item: Added,
+    /// Which of the page's streams it is.
+    at: usize,
     /// From the space of the item's stream to user space: what the streams before leave behind.
     outside: Matrix,
 }
@@ -1219,13 +1241,13 @@ fn on_page(doc: &Document, index: usize, page: &Page) -> Vec<Placed> {
     let places: Vec<(Matrix, Matrix)> = match crate::objects::added_geometry(doc, page) {
         Ok((_, geometry)) => geometry.iter().map(|g| (g.origin, g.outside)).collect(),
         // Content before the items that can't be read: their own streams still say where they are.
-        Err(_) => items.iter().map(|(obj, params, _)| (placement(doc, *obj, params).unwrap_or(view), Matrix::IDENTITY)).collect(),
+        Err(_) => items.iter().map(|(obj, params, ..)| (placement(doc, *obj, params).unwrap_or(view), Matrix::IDENTITY)).collect(),
     };
     let unit = page.user_unit(doc);
     items
         .into_iter()
         .zip(places)
-        .map(|((obj, params, content), (origin, outside))| {
+        .map(|((obj, params, content, at), (origin, outside))| {
             // Display points depend on the page's /UserUnit. An item records the one it was written
             // for; none means 1, as for items written before display space followed /UserUnit.
             let written = params
@@ -1237,7 +1259,7 @@ fn on_page(doc: &Document, index: usize, page: &Page) -> Vec<Placed> {
             let turn = Matrix([1.0 / scale, 0.0, 0.0, 1.0 / scale, 0.0, 0.0]).then(&origin).then(&outside);
             let turn = view.invert().map_or(Matrix::IDENTITY, |back| turn.then(&back));
             let (content, turn) = upright(content.scaled(scale), turn);
-            Placed { item: Added { page: index, obj, content, turn }, outside }
+            Placed { item: Added { page: index, obj, content, turn }, at, outside }
         })
         .collect()
 }
@@ -1298,10 +1320,12 @@ pub fn update_content(doc: &mut Document, page: usize, index: usize, c: &Content
 
 /// Remove item `index` of `page`.
 pub fn delete_content(doc: &mut Document, page: usize, index: usize) -> Result<(), EditError> {
-    let a = find(doc, page, index)?.item;
+    let Placed { item, at, .. } = find(doc, page, index)?;
     let p = page_list(doc).swap_remove(page);
-    let list: Vec<Object> = contents(doc, &p)?.into_iter().filter(|o| o.as_ref() != Some(a.obj)).collect();
-    let res = without_fonts(doc, &p.dict, &own_fonts(doc, a.obj));
+    // The page may draw the stream again: that is another item, with the same fonts.
+    let again = times_drawn(doc, std::slice::from_ref(&p), item.obj) > 1;
+    let list: Vec<Object> = contents(doc, &p)?.into_iter().enumerate().filter(|(i, _)| *i != at).map(|(_, o)| o).collect();
+    let res = without_fonts(doc, &p.dict, &if again { Vec::new() } else { own_fonts(doc, item.obj) });
     doc.update_dict(p.obj, |d| {
         d.set(b"Contents".to_vec(), Object::Array(list));
         if let Some(r) = res {

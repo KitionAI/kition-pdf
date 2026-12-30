@@ -2364,6 +2364,88 @@ fn group_moves_of_shared_added_streams_change_only_the_selected_page() {
     assert_ne!(added::list_added(&doc).iter().find(|a| a.page == 0).unwrap().obj, added::list_added(&doc).iter().find(|a| a.page == 1).unwrap().obj);
 }
 
+/// Pages copied from each other draw the same streams. What is added, changed or taken away on one of
+/// them, an item, a header or a watermark, is on that page alone; and of two items that are one stream on
+/// one page, only the one that is meant.
+#[test]
+fn changes_to_shared_added_streams_are_on_one_page_alone() {
+    let item = |text: &str| Content::Text(AddedText { text: text.into(), rect: [40.0, 400.0, 240.0, 420.0], ..Default::default() });
+    // Arabic is drawn in fonts of the item's own, which go with it.
+    kition_pdf_fonts::check_test_faces(&[Script("Arab")]).unwrap_or_else(|e| panic!("{e}"));
+    let arabic = kition_pdf_fonts::document_arabic_font().is_some();
+    if !arabic {
+        eprintln!("the item is Latin: built without kition-resources (KITION_RESOURCES_DIR unset)");
+    }
+    let words = if arabic { "مرحبا" } else { "Shared" };
+    let mut doc = fixture();
+    let mut dict = Dict::new();
+    for (k, v) in [("Width", 1), ("Height", 1), ("BitsPerComponent", 8)] {
+        dict.set(k.as_bytes().to_vec(), Object::Int(v));
+    }
+    dict.set(b"ColorSpace".to_vec(), Object::name("DeviceGray"));
+    dict.set(b"Subtype".to_vec(), Object::name("Image"));
+    let image = doc.add(Object::Stream(Stream::flate(dict, &[128])));
+    let picture = |rotation: u8| Content::Image(AddedImage { rotation, ..AddedImage::new([100.0, 100.0, 200.0, 200.0], image) });
+    add_content(&mut doc, 0, &item(words)).unwrap();
+    add_content(&mut doc, 0, &picture(0)).unwrap();
+    add_header_footer(&mut doc, &[0], &HeaderFooter { text: std::array::from_fn(|_| "Top".into()), ..Default::default() }, true, &cx()).unwrap();
+    // The first page twice, and on the last page the text twice.
+    let pages = page_list(&doc);
+    let (first, own) = (pages[0].dict.clone(), pages[0].dict.get(b"Contents").and_then(Object::as_array).unwrap().clone());
+    let text = Object::Ref(list_added(&doc)[0].obj);
+    let resources = first.get(b"Resources").cloned().unwrap();
+    for (page, contents) in [(&pages[1], own), (&pages[2], vec![text.clone(), text])] {
+        doc.update_dict(page.obj, |d| {
+            d.remove(b"Rotate");
+            d.set(b"Contents".to_vec(), Object::Array(contents));
+            d.set(b"Resources".to_vec(), resources.clone());
+        })
+        .unwrap();
+    }
+    let doc = reopen(&doc);
+    let shown = |doc: &Document, page: usize| (streams(doc, page), doc.read_dict(&page_list(doc)[page].dict, b"Resources").unwrap());
+    let before: Vec<_> = (0..3).map(|page| shown(&doc, page)).collect();
+    let hf = HeaderFooter { text: std::array::from_fn(|_| "Other".into()), ..Default::default() };
+    let draft = Watermark { text: "Draft".into(), ..Default::default() };
+    type Change<'a> = (&'a str, Box<dyn Fn(&mut Document, usize) + 'a>);
+    let changes: [Change; 8] = [
+        ("change a text", Box::new(|doc, page| update_content(doc, page, 0, &item("Changed")).unwrap())),
+        ("change a picture", Box::new(|doc, page| update_content(doc, page, 1, &picture(1)).unwrap())),
+        ("delete", Box::new(|doc, page| delete_content(doc, page, 0).unwrap())),
+        ("add", Box::new(|doc, page| add_content(doc, page, &item("New")).map(drop).unwrap())),
+        ("replace the header", Box::new(|doc, page| add_header_footer(doc, &[page], &hf, true, &cx()).unwrap())),
+        ("remove the header", Box::new(|doc, page| assert_eq!(remove_marks(doc, &[page], MarkKind::HeaderFooter).unwrap(), 1))),
+        ("add a watermark", Box::new(|doc, page| add_watermark(doc, &[page], &draft, true).unwrap())),
+        ("move", Box::new(|doc, page| move_objects(doc, page, &[ObjectTarget { kind: ObjectKind::Added, index: 0 }], [5.0, 5.0]).unwrap())),
+    ];
+    for (what, change) in changes {
+        for page in [0, 1] {
+            let mut changed = doc.clone();
+            change(&mut changed, page);
+            let changed = reopen(&changed);
+            for (other, before) in before.iter().enumerate() {
+                assert_eq!(shown(&changed, other) == *before, other != page, "{what} on page {page}: page {other}");
+            }
+        }
+    }
+    let texts = |doc: &Document| -> Vec<String> {
+        let items = list_added(doc).into_iter().filter(|item| item.page == 2);
+        items.filter_map(|item| if let Content::Text(text) = item.content { Some(text.text) } else { None }).collect()
+    };
+    for (index, left) in [(0, ["Changed", words]), (1, [words, "Changed"])] {
+        let mut changed = doc.clone();
+        update_content(&mut changed, 2, index, &item("Changed")).unwrap();
+        assert_eq!(texts(&reopen(&changed)), left);
+        // The other one still has the fonts it is drawn in.
+        let drawn = streams(&changed, 2)[1 - index].clone();
+        let fonts = changed.read_dict(&shown(&changed, 2).1, b"Font").unwrap();
+        let named: Vec<&str> = drawn.split_whitespace().filter_map(|word| word.strip_prefix("/PCAr")).collect();
+        assert!(named.is_empty() != arabic && named.iter().all(|name| fonts.contains(format!("PCAr{name}").as_bytes())), "{named:?}: {fonts:?}");
+        delete_content(&mut changed, 2, index).unwrap();
+        assert_eq!(texts(&reopen(&changed)), [words]);
+    }
+}
+
 #[test]
 fn group_moves_handle_added_content_under_inherited_graphics_state() {
     let mut doc = text_page("2 0 0 2 10 20 cm BT /F1 12 Tf 40 250 Td (Native) Tj ET");

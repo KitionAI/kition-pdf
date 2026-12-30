@@ -3041,6 +3041,59 @@ fn what_is_written_stays_upright_on_rotated_pages() {
 /// Text and a picture added to a page stay where they are seen when the page is turned afterwards
 /// (regression `issue-added-content-on-a-page-turned-later`): `content.list` reads their place on the
 /// page as it is shown, and `content.set` changes the words or the look and leaves the place.
+/// A duplicated page is a page of its own: what is added to one of the two changes there alone, and undo
+/// brings it back.
+#[test]
+fn added_content_changes_on_one_of_two_duplicated_pages() {
+    let dir = workdir("duplicated");
+    std::fs::write(dir.join("logo.png"), {
+        let mut png = Vec::new();
+        let mut enc = png::Encoder::new(&mut png, 2, 1);
+        enc.set_color(png::ColorType::Rgb);
+        enc.write_header().unwrap().write_image_data(&[60, 60, 60, 200, 200, 200]).unwrap();
+        png
+    })
+    .unwrap();
+    let picture = |a: &mut Automation, doc: u64, page: u64| {
+        let output = a.call("page.render", &json!({ "doc": doc, "page": page, "dpi": 72 })).unwrap();
+        let Content::Png { data, .. } = &output[0] else { panic!() };
+        data.clone()
+    };
+    for page in [1, 2] {
+        let mut a = auto(&dir);
+        let doc = ok(&mut a, "doc_open", json!({ "path": "a.pdf" }))["doc"].as_u64().unwrap();
+        ok(&mut a, "page.addText", json!({ "doc": doc, "page": 1, "text": "first", "at": [20, 200], "width": 150 }));
+        ok(&mut a, "page_add_image", json!({ "doc": doc, "page": 1, "path": "logo.png", "frame": { "x": 20, "y": 20, "width": 80, "height": 40 } }));
+        ok(&mut a, "page.duplicate", json!({ "doc": doc, "pages": [1] }));
+        // The pages as they are, also after the file was saved and opened.
+        let path = format!("copies-{page}.pdf");
+        ok(&mut a, "doc_save", json!({ "doc": doc, "path": path }));
+        let saved = ok(&mut a, "doc_open", json!({ "path": path }))["doc"].as_u64().unwrap();
+        for doc in [doc, saved] {
+            let before = page_text(&mut a, doc);
+            assert!(before[0].contains("first") && before[0] == before[1] && before.len() == 4, "{before:?}");
+            let looks: Vec<_> = (1..=4).map(|page| picture(&mut a, doc, page)).collect();
+            ok(&mut a, "content.set", json!({ "doc": doc, "page": page, "index": 1, "text": "changed" }));
+            let mut after = before.clone();
+            after[page - 1] = after[page - 1].replace("first", "changed");
+            assert_eq!(page_text(&mut a, doc), after);
+            ok(&mut a, "edit_undo", json!({ "doc": doc }));
+            assert_eq!(page_text(&mut a, doc), before);
+            ok(&mut a, "content.set", json!({ "doc": doc, "page": page, "index": 2, "rotation": 90 }));
+            for (at, look) in (1..=4).zip(&looks) {
+                assert_eq!(picture(&mut a, doc, at) == *look, at as usize != page, "a picture turned on page {page}: page {at}");
+            }
+            ok(&mut a, "edit_undo", json!({ "doc": doc }));
+            assert!((1..=4).zip(&looks).all(|(at, look)| picture(&mut a, doc, at) == *look));
+            ok(&mut a, "content.set", json!({ "doc": doc, "page": page, "index": 1, "text": "changed" }));
+            let path = format!("changed-{page}-{doc}.pdf");
+            ok(&mut a, "doc_save", json!({ "doc": doc, "path": path }));
+            let reopened = ok(&mut a, "doc_open", json!({ "path": path }))["doc"].as_u64().unwrap();
+            assert_eq!(page_text(&mut a, reopened), after);
+        }
+    }
+}
+
 #[test]
 fn added_content_stays_in_place_on_a_page_turned_later() {
     let dir = workdir("turned-later");

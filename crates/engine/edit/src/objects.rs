@@ -62,7 +62,7 @@ pub fn editable_objects(doc: &Document, page: usize) -> Result<Vec<EditableObjec
     let geometry = added_geometry(doc, &p)?.1;
     let excluded = added.iter().map(|(obj, ..)| *obj).collect();
     let mut objects = Vec::new();
-    for (index, (_, _, content)) in added.into_iter().enumerate() {
+    for (index, (_, _, content, _)) in added.into_iter().enumerate() {
         let (content_kind, text) = match &content {
             Content::Text(t) => ("text", Some(t.text.clone())),
             Content::Image(_) => ("image", None),
