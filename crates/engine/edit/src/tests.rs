@@ -2640,6 +2640,40 @@ fn the_fonts_of_an_item_stay_while_its_copy_is_drawn_in_them() {
     }
 }
 
+/// An item recorded with more trimmed off than was drawn is moved as it is seen: what is shown of the
+/// picture stays, until another crop is asked for.
+#[test]
+fn an_added_image_moved_shows_the_part_it_showed() {
+    let mut doc = image_page();
+    let image = images::page_images(&doc, 0).unwrap()[0].object.unwrap();
+    let cropped = |left: f64| AddedImage { crop: [left, 0.0, 0.0, 0.0], ..AddedImage::new([100.0, 300.0, 200.0, 400.0], image) };
+    add_content(&mut doc, 0, &Content::Image(cropped(0.45))).unwrap();
+    // From the picture to its box: the last placement before it is drawn.
+    let shown = |doc: &Document| {
+        let ops = kition_pdf_content::parse(&page_content_bytes(doc, 0)).ops;
+        let at = ops.iter().rposition(|op| op.is("Do")).unwrap();
+        ops[..at].iter().rfind(|op| op.is("cm")).and_then(|op| op.nums::<6>()).unwrap()
+    };
+    let before = shown(&doc);
+    let obj = list_added(&doc)[0].obj;
+    doc.update_dict(obj, |d| {
+        let mut added = d.get(b"PCAdded").and_then(|a| a.as_dict().cloned()).unwrap();
+        added.set(b"Crop".to_vec(), Object::Array([0.49, 0.0, 0.0, 0.0].map(Object::Real).to_vec()));
+        d.set(b"PCAdded".to_vec(), Object::Dict(added));
+    })
+    .unwrap();
+    let doc = reopen(&doc);
+    let item = list_added(&doc).remove(0);
+    let mut moved = doc.clone();
+    update_content(&mut moved, 0, 0, &item.with_rect([110.0, 320.0, 210.0, 420.0]).unwrap()).unwrap();
+    let [a, b, c, d, e, f] = before;
+    let now = shown(&moved);
+    assert!(now.iter().zip([a, b, c, d, e + 10.0, f + 20.0]).all(|(now, was)| (now - was).abs() < 0.001), "{now:?} after {before:?}");
+    let mut whole = doc.clone();
+    update_content(&mut whole, 0, 0, &Content::Image(cropped(0.0))).unwrap();
+    assert_eq!(shown(&whole), [100.0, 0.0, 0.0, 100.0, 100.0, 300.0]);
+}
+
 /// What is drawn after an item says nothing about it: the item is read and changed on a page of very many
 /// streams, and when one after it is missing.
 #[test]

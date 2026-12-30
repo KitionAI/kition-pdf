@@ -713,7 +713,7 @@ pub fn tools() -> Vec<ToolDef> {
                     "bold": { "type": "boolean" }, "italic": { "type": "boolean" }, "color": rgb_color(),
                     "align": { "type": "string", "enum": ["left", "center", "right", "justify"] },
                     "rotation": { "type": "integer", "unit": "deg", "enum": [0, 90, 180, 270], "description": "How far the image is turned, clockwise, as content.list reads it." }, "flipH": { "type": "boolean", "description": "Whether the image is mirrored left to right, as content.list reads it." }, "flipV": { "type": "boolean", "description": "Whether the image is mirrored top to bottom, as content.list reads it." },
-                    "crop": sides("Images: the share of the picture trimmed from each side {left, top, right, bottom}, from 0 to 0.49, as the picture is upright.", "ratio", 0.0, Some(kition_pdf_engine::AddedImage::MOST_CROPPED)),
+                    "crop": sides("Images: the share of the picture trimmed from each side {left, top, right, bottom}, from 0 to 0.45, as the picture is upright.", "ratio", 0.0, Some(kition_pdf_engine::AddedImage::MOST_CROPPED)),
                     "image": { "type": "string", "description": "Replace the picture with this file." },
                 }),
                 &["doc", "page", "index"],

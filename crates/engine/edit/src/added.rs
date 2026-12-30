@@ -140,8 +140,8 @@ pub struct AddedImage {
 }
 
 impl AddedImage {
-    /// The most of an image that can be trimmed from one side: something is left between two.
-    pub const MOST_CROPPED: f64 = 0.49;
+    /// The most of an image that is trimmed from one side: something is left between two.
+    pub const MOST_CROPPED: f64 = 0.45;
 
     pub fn new(rect: [f64; 4], image: ObjRef) -> Self {
         AddedImage { rect, image, rotation: 0, flip_h: false, flip_v: false, crop: [0.0; 4] }

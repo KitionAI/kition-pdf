@@ -4,14 +4,16 @@ feature: pdf.content
 intent: >-
   content.set on a picture that was added to a page takes what a picture has. A size, a font, bold,
   italic, a colour, an alignment or words are refused by name, and nothing else of that call is done:
-  they were accepted and changed nothing. A crop is what was asked for, up to 0.49 a side, and past
-  that it is refused with its range: 0.49 was accepted and cut 0.45.
+  they were accepted and changed nothing. A crop is what was asked for, up to 0.45 a side, and past
+  that it is refused with its range: 0.49 was accepted and cut 0.45. A picture recorded with more
+  than was drawn keeps showing the part it showed when it is moved.
 layer: gate
 dimension: function
 source: { kind: synthetic, from: crates/engine/automation/tests/automation.rs, license: owned }
 input: []
 steps:
   - cargo-test: { package: kition-pdf-automation, test: automation, filter: an_added_picture_refuses_what_it_does_not_have }
+  - cargo-test: { package: kition-pdf-edit, filter: an_added_image_moved_shows_the_part_it_showed }
 expected:
   - { actual: out:cargo-test, compare: exit, value: 0 }
 since: "2026-12-29"

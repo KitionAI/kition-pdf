@@ -8,7 +8,7 @@
   them reads where they are seen, and changing the words, the font or the colour leaves them there. On a page of an
   incomplete file, where that can't be told, they are listed without a place, and can be deleted.
 - Text and pictures added to a page change on that page alone, also when it was duplicated.
-- An added picture is cropped by as much as was asked for, up to 0.49 of each side, and names what only text has when it is
+- An added picture is cropped by as much as was asked for, up to 0.45 of each side, and names what only text has when it is
   given that.
 - A Word, RTF or HTML file exported from a PDF keeps each line whole when its fonts change inside it, with no space put
   between Chinese characters, and has tables whichever side their columns are aligned to. Every text is in it once.

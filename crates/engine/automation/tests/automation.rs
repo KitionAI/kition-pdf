@@ -3304,17 +3304,17 @@ fn an_added_picture_refuses_what_it_does_not_have() {
     }
     assert_eq!(ok(&mut a, "content.list", json!({ "doc": doc }))["items"][0]["rotation"], 0, "nothing of a refused change is done");
     let crop = |left: f64| json!({ "doc": doc, "page": 1, "index": 1, "crop": { "left": left, "top": 0, "right": 0, "bottom": 0 } });
-    for left in [0.5, 0.495, -0.1] {
+    for left in [0.5, 0.46, -0.1] {
         let refused = a.call("content.set", &crop(left)).unwrap_err().to_string();
-        assert!(refused.contains("crop") && refused.contains("0.49"), "{left}: {refused}");
+        assert!(refused.contains("crop") && refused.contains("0.45"), "{left}: {refused}");
     }
-    // The dark half ends at 0.5 of the picture: 0.01 of it are left, of 0.51.
-    ok(&mut a, "content.set", crop(0.49));
+    // The dark half ends at 0.5 of the picture: 0.05 of it are left, of 0.55.
+    ok(&mut a, "content.set", crop(0.45));
     let output = a.call("page.render", &json!({ "doc": doc, "page": 1, "dpi": 576 })).unwrap();
     let Content::Png { data, .. } = &output[0] else { panic!() };
     let pixels = image::load_from_memory(data).unwrap().to_rgba8();
     let dark = (800..1600).filter(|x| pixels.get_pixel(*x, 1200).0[0] < 130).count();
-    assert!((8..=24).contains(&dark), "{dark} dark pixels of 800");
+    assert!((65..=81).contains(&dark), "{dark} dark pixels of 800");
 }
 
 #[test]
