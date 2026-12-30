@@ -12,7 +12,7 @@
 
 use std::collections::HashMap;
 
-use kition_pdf_content::Matrix;
+use kition_pdf_content::{Matrix, Pieces};
 use kition_pdf_cos::{Dict, Document, ObjRef, Object, PdfString, Stream};
 use kition_pdf_fonts::{DocumentFace, GlyphError, GlyphOutline, ShapedCluster, arabic_glyph, helvetica_width, literal, shape_arabic, win_ansi};
 use kition_pdf_model::Page;
@@ -222,9 +222,29 @@ impl Added {
     }
 
     /// The same content moved/resized to `rect` in display space (text keeps its computed height).
-    /// `None` when it can't be told where the item is.
-    pub fn with_rect(&self, rect: [f64; 4]) -> Option<Content> {
-        Some(self.content.with_rect(self.turn?.invert()?.bbox(rect)))
+    /// An item that is drawn aslant has a box around it, which says where it is and not how large: it
+    /// can be moved. Refused when that isn't what `rect` does, or it can't be told where the item is.
+    pub fn with_rect(&self, rect: [f64; 4]) -> Result<Content, EditError> {
+        let turn = self.turn.ok_or_else(|| unknown_place(self.page))?;
+        let back = turn.invert().ok_or_else(|| no_area(self.page))?;
+        if quarter_turns(turn).is_some() {
+            return Ok(self.content.with_rect(back.bbox(rect)));
+        }
+        let from = turn.bbox(self.content.rect());
+        let [dx, dy] = [rect[0] - from[0], rect[1] - from[1]];
+        // The frame of an item is told in hundredths of a point.
+        if (rect[2] - from[2] - dx).abs() > 0.011 || (rect[3] - from[3] - dy).abs() > 0.011 {
+            return Err(EditError::Invalid(format!(
+                "this item is drawn aslant on page {}, so a frame can move it and not resize it: keep the width {:.2} and the height {:.2} it is listed with, or delete it and add it again",
+                self.page + 1,
+                from[2] - from[0],
+                from[3] - from[1]
+            )));
+        }
+        let [a, b, c, d, ..] = back.0;
+        let [dx, dy] = [a * dx + c * dy, b * dx + d * dy];
+        let [x0, y0, x1, y1] = self.content.rect();
+        Ok(self.content.with_rect([x0 + dx, y0 + dy, x1 + dx, y1 + dy]))
     }
 
     /// How far the item runs past the edges of its page (`width` × `height` in display space), in
@@ -247,6 +267,22 @@ impl Added {
         // Less than a point is rounding.
         (past > 1.0).then_some(past)
     }
+}
+
+/// The refusal to change an item of `page` when what is drawn before it can't be read.
+fn unknown_place(page: usize) -> EditError {
+    EditError::Invalid(format!(
+        "where this item is on page {} can't be told, because the page's content can't all be read: it was left as it is. Delete it and add it again, or open a complete copy of the file",
+        page + 1
+    ))
+}
+
+/// The refusal to change an item of `page` that is drawn with no width or no height.
+fn no_area(page: usize) -> EditError {
+    EditError::Invalid(format!(
+        "this item has no area on page {}, so it can't be seen or changed there: it was left as it is. Delete it and add it again",
+        page + 1
+    ))
 }
 
 fn nums(doc: &Document, o: Option<&Object>) -> Vec<f64> {
@@ -1133,13 +1169,8 @@ fn write(doc: &mut Document, page: usize, c: &Content, old: Option<&Placed>) -> 
     let view = Matrix(p.view_matrix(doc));
     let view = match old {
         Some(old) => {
-            let (Some(turn), Some(outside)) = (old.item.turn, old.outside) else {
-                return Err(EditError::Invalid(format!(
-                    "where this item is on page {} can't be told, because the page's content can't all be read: it was left as it is. Delete it and add it again, or open a complete copy of the file",
-                    page + 1
-                )));
-            };
-            let back = outside.invert().ok_or_else(|| EditError::Invalid("an added item has no area".into()))?;
+            let (Some(turn), Some(outside)) = (old.item.turn, old.outside) else { return Err(unknown_place(page)) };
+            let (Some(_), Some(back)) = (turn.invert(), outside.invert()) else { return Err(no_area(page)) };
             turn.then(&view).then(&back)
         }
         None => view,
@@ -1206,7 +1237,7 @@ pub fn list_added(doc: &Document) -> Vec<Added> {
 }
 
 /// The streams of `page`, in drawing order.
-fn drawn(doc: &Document, page: &Page) -> Vec<Object> {
+pub(crate) fn drawn(doc: &Document, page: &Page) -> Vec<Object> {
     match page.dict.get(b"Contents") {
         Some(c) => match &*doc.resolve(c) {
             Object::Array(a) => a.clone(),
@@ -1221,9 +1252,18 @@ fn times_drawn(doc: &Document, pages: &[Page], obj: ObjRef) -> usize {
     pages.iter().map(|page| drawn(doc, page).iter().filter(|o| o.as_ref() == Some(obj)).count()).sum()
 }
 
-/// The added items of `page` as their streams hold them, in drawing order: each with its parameters,
-/// its content in the space it was written in, and which of the page's streams it is.
-pub(crate) fn written(doc: &Document, page: &Page) -> Vec<(ObjRef, Dict, Content, usize)> {
+/// An added item as its stream holds it.
+pub(crate) struct Written {
+    pub obj: ObjRef,
+    pub params: Dict,
+    /// In the space it was written in.
+    pub content: Content,
+    /// Which of the page's streams it is.
+    pub at: usize,
+}
+
+/// The added items of `page` as their streams hold them, in drawing order.
+pub(crate) fn written(doc: &Document, page: &Page) -> Vec<Written> {
     drawn(doc, page)
         .iter()
         .enumerate()
@@ -1233,7 +1273,7 @@ pub(crate) fn written(doc: &Document, page: &Page) -> Vec<(ObjRef, Dict, Content
             let d = stream.as_dict().filter(|d| d.name(b"PCMark") == Some(TAG.as_bytes()))?;
             let params = d.get(b"PCAdded").and_then(|o| doc.resolve(o).as_dict().cloned())?;
             let content = parse(doc, &params)?;
-            Some((obj, params, content, at))
+            Some(Written { obj, params, content, at })
         })
         .collect()
 }
@@ -1255,15 +1295,12 @@ fn on_page(doc: &Document, index: usize, page: &Page) -> Vec<Placed> {
         return Vec::new();
     }
     let view = Matrix(page.view_matrix(doc));
-    let places: Vec<Option<(Matrix, Matrix)>> = match crate::objects::added_geometry(doc, page) {
-        Ok((_, geometry)) => geometry.iter().map(|g| Some((g.origin, g.outside))).collect(),
-        Err(_) => vec![None; items.len()],
-    };
+    let places = crate::objects::places(doc, page, &items);
     let unit = page.user_unit(doc);
     items
         .into_iter()
         .zip(places)
-        .map(|((obj, params, content, at), place)| {
+        .map(|(Written { obj, params, content, at }, place)| {
             // Display points depend on the page's /UserUnit. An item records the one it was written
             // for; none means 1, as for items written before display space followed /UserUnit.
             let written = params
@@ -1360,25 +1397,24 @@ pub fn delete_content(doc: &mut Document, page: usize, index: usize) -> Result<(
     Ok(())
 }
 
-/// The Type 3 fonts the stream of an item or a page mark shows text with. Each has its own
-/// (`draw_arabic`, `draw_outlined` and `Outlined::write_for_pages` name them so), so they go when the
-/// item or the mark is replaced or deleted.
-fn own_fonts(doc: &Document, obj: ObjRef) -> Vec<Vec<u8>> {
-    let Object::Stream(s) = &*doc.get(obj) else { return Vec::new() };
-    let Ok(data) = s.decoded() else { return Vec::new() };
+/// The Type 3 fonts of items and page marks that `streams`, drawn one after the other, show text with.
+/// Each item and mark has its own (`draw_arabic`, `draw_outlined` and `Outlined::write_for_pages` name
+/// them so), so they go when the item or the mark is replaced or deleted.
+fn own_fonts(doc: &Document, streams: impl Iterator<Item = ObjRef>) -> Vec<Vec<u8>> {
+    let streams: Vec<Vec<u8>> = streams.filter_map(|obj| crate::stream_bytes(doc, &Object::Ref(obj))).collect();
     let own = |name: &&[u8]| name.starts_with(b"PCAr") || name.starts_with(b"PCTf");
-    data.split(u8::is_ascii_whitespace).filter_map(|w| w.strip_prefix(b"/")).filter(own).map(<[u8]>::to_vec).collect()
+    let ops = Pieces::join(&streams).parse().ops;
+    // The name and the size.
+    let names = ops.iter().filter(|op| op.is("Tf")).filter_map(|op| op.operands.iter().rev().nth(1)?.as_name());
+    names.filter(own).map(<[u8]>::to_vec).collect()
 }
 
 /// The [`own_fonts`] of the streams `gone` that none of `kept`, the streams the page still draws, shows
 /// text with: an item and the one it was copied from have the same.
 pub(crate) fn fonts_only_of(doc: &Document, gone: &[ObjRef], kept: &[Object]) -> Vec<Vec<u8>> {
-    let mut names: Vec<Vec<u8>> = gone.iter().flat_map(|obj| own_fonts(doc, *obj)).collect();
-    for obj in kept.iter().filter_map(Object::as_ref) {
-        if names.is_empty() {
-            break;
-        }
-        let used = own_fonts(doc, obj);
+    let mut names = own_fonts(doc, gone.iter().copied());
+    if !names.is_empty() {
+        let used = own_fonts(doc, kept.iter().filter_map(Object::as_ref));
         names.retain(|name| !used.contains(name));
     }
     names

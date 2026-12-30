@@ -3164,6 +3164,77 @@ fn added_content_stays_in_place_on_a_page_turned_later() {
     }
 }
 
+/// The file `from` with a stream of `content` (or one that the file does not have) drawn before the rest of
+/// its first page, as another program may leave it.
+fn draw_first(dir: &std::path::Path, from: &str, content: Option<&str>, to: &str) {
+    use kition_pdf_cos::{Dict, Document, ObjRef, Object, Stream};
+    let mut file = Document::open(std::sync::Arc::new(std::fs::read(dir.join(from)).unwrap())).unwrap();
+    let page = kition_pdf_model::pages(&file)[0].clone();
+    let mut contents = file.resolve(page.dict.get(b"Contents").unwrap()).as_array().unwrap().clone();
+    let first = content.map(|bytes| file.add(Object::Stream(Stream::flate(Dict::new(), bytes.as_bytes()))));
+    contents.insert(0, Object::Ref(first.unwrap_or(ObjRef::new(9_999, 0))));
+    file.update_dict(page.obj, |d| d.set(b"Contents".to_vec(), Object::Array(contents))).unwrap();
+    std::fs::write(dir.join(to), kition_pdf_cos::write_full(&file, &Default::default()).unwrap()).unwrap();
+}
+
+/// The box around an item that is drawn aslant says where the item is: given back it changes nothing, and
+/// a box of that size moves the item. Another size, and any change of an item that is drawn with no area,
+/// is refused and leaves the item as it is.
+#[test]
+fn a_frame_of_an_added_item_moves_it_or_is_refused() {
+    let dir = workdir("frames-aslant");
+    std::fs::write(dir.join("logo.png"), two_dots()).unwrap();
+    let mut a = auto(&dir);
+    let doc = ok(&mut a, "file.new", json!({ "from": "blank", "width": 300, "height": 300 }))["doc"].as_u64().unwrap();
+    ok(&mut a, "page_add_image", json!({ "doc": doc, "page": 1, "path": "logo.png", "frame": { "x": 20, "y": 200, "width": 100, "height": 40 } }));
+    ok(&mut a, "page.addText", json!({ "doc": doc, "page": 1, "text": "Added", "at": [20, 250], "width": 100 }));
+    ok(&mut a, "doc_save", json!({ "doc": doc, "path": "straight.pdf" }));
+    let frame = |v: &Value, by: [f64; 4]| {
+        let [x, y, right, bottom]: [f64; 4] = corners(v).try_into().unwrap();
+        json!({ "x": x + by[0], "y": y + by[1], "width": right - x + by[2], "height": bottom - y + by[3] })
+    };
+    draw_first(&dir, "straight.pdf", Some("1 0 0.5 1 0 0 cm"), "aslant.pdf");
+    let doc = ok(&mut a, "doc_open", json!({ "path": "aslant.pdf" }))["doc"].as_u64().unwrap();
+    let items = |a: &mut Automation, doc: u64| ok(a, "content.list", json!({ "doc": doc }))["items"].clone();
+    let seen = |a: &mut Automation, doc: u64| match &a.call("page.render", &json!({ "doc": doc, "page": 1, "dpi": 72 })).unwrap()[0] {
+        Content::Png { data, .. } => data.clone(),
+        _ => panic!(),
+    };
+    let (listed, drawn) = (items(&mut a, doc), seen(&mut a, doc));
+    assert_eq!(listed[0]["frame"]["width"], 120.0);
+    for index in [0, 1] {
+        ok(&mut a, "content.set", json!({ "doc": doc, "page": 1, "index": index + 1, "frame": listed[index]["frame"] }));
+    }
+    assert_eq!(items(&mut a, doc), listed);
+    assert!(seen(&mut a, doc) == drawn, "what was read is given back: nothing changes");
+    for index in [0, 1] {
+        let to = frame(&listed[index]["frame"], [10.5, -20.0, 0.0, 0.0]);
+        ok(&mut a, "content.set", json!({ "doc": doc, "page": 1, "index": index + 1, "frame": to }));
+        let now = corners(&items(&mut a, doc)[index]["frame"]);
+        assert!(now.iter().zip(corners(&to)).all(|(now, to)| (now - to).abs() < 0.02), "{now:?} is not {to}");
+        let larger = json!({ "doc": doc, "page": 1, "index": index + 1, "frame": frame(&to, [0.0, 0.0, 40.0, 0.0]) });
+        let refused = a.call("content.set", &larger).unwrap_err().to_string();
+        assert!(refused.contains("aslant") && refused.contains("page 1") && refused.contains("width"), "{refused}");
+        assert_eq!(corners(&items(&mut a, doc)[index]["frame"]), now, "a refused change changes nothing");
+    }
+
+    draw_first(&dir, "straight.pdf", Some("0 0 0 0 30 40 cm"), "nowhere.pdf");
+    let doc = ok(&mut a, "doc_open", json!({ "path": "nowhere.pdf" }))["doc"].as_u64().unwrap();
+    let listed = items(&mut a, doc);
+    for change in [
+        json!({ "index": 1, "frame": { "x": 20, "y": 20, "width": 100, "height": 40 } }),
+        json!({ "index": 1, "rotation": 90 }),
+        json!({ "index": 2, "text": "Changed" }),
+    ] {
+        let mut args = json!({ "doc": doc, "page": 1 });
+        args.as_object_mut().unwrap().extend(change.as_object().unwrap().clone());
+        let refused = a.call("content.set", &args).unwrap_err().to_string();
+        assert!(refused.contains("no area on page 1") && refused.contains("left as it is"), "{change}: {refused}");
+    }
+    assert_eq!(items(&mut a, doc), listed);
+    ok(&mut a, "content.delete", json!({ "doc": doc, "page": 1, "index": 1 }));
+}
+
 /// Where an item is on a page whose content can't all be read is not told, and the item is left as it is
 /// by every change but its removal.
 #[test]
@@ -3176,12 +3247,7 @@ fn added_content_on_a_page_that_cannot_all_be_read_is_listed_without_its_place()
     ok(&mut a, "page_add_image", json!({ "doc": doc, "page": 1, "path": "logo.png", "frame": { "x": 20, "y": 20, "width": 80, "height": 40 } }));
     ok(&mut a, "doc_save", json!({ "doc": doc, "path": "whole.pdf" }));
     // Before the items the page now draws a stream that the file does not have.
-    let mut file = kition_pdf_cos::Document::open(std::sync::Arc::new(std::fs::read(dir.join("whole.pdf")).unwrap())).unwrap();
-    let page = kition_pdf_model::pages(&file)[0].clone();
-    let mut contents = file.resolve(page.dict.get(b"Contents").unwrap()).as_array().unwrap().clone();
-    contents.insert(0, kition_pdf_cos::Object::Ref(kition_pdf_cos::ObjRef::new(9_999, 0)));
-    file.update_dict(page.obj, |d| d.set(b"Contents".to_vec(), kition_pdf_cos::Object::Array(contents))).unwrap();
-    std::fs::write(dir.join("part.pdf"), kition_pdf_cos::write_full(&file, &Default::default()).unwrap()).unwrap();
+    draw_first(&dir, "whole.pdf", None, "part.pdf");
     let doc = ok(&mut a, "doc_open", json!({ "path": "part.pdf" }))["doc"].as_u64().unwrap();
     let items = ok(&mut a, "content.list", json!({ "doc": doc }))["items"].clone();
     assert_eq!((items[0]["text"].as_str(), items[1]["kind"].as_str()), (Some("Added"), Some("image")));

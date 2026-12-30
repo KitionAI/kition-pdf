@@ -6,8 +6,10 @@ intent: >-
   afterwards. content.list reads their place as it is seen, and content.set changes the words, the
   font or the colour and leaves the place, the direction and the width the text wraps in, also after
   saving and reopening. How a picture is turned is read whatever its size was written as. On a page whose
-  content can't all be read, an item is listed without a place, and content.set refuses it instead of
-  writing it at another one. The place was read as it was written: retyped text was put outside the page,
+  content can't all be read up to it, an item is listed without a place, and content.set refuses it
+  instead of writing it at another one; what is drawn after an item changes nothing for it. A frame given
+  back as it was read changes nothing, one of the same size moves an item that is drawn aslant, and what
+  can't be worked out exactly is refused. The place was read as it was written: retyped text was put outside the page,
   where nobody sees it, and the check reported text off the page that was on it.
 layer: gate
 dimension: data-safety
@@ -20,6 +22,8 @@ steps:
   - cargo-test: { package: kition-pdf-automation, test: automation, filter: added_content_stays_in_place_on_a_page_turned_later }
   - cargo-test: { package: kition-pdf-edit, filter: an_added_image_placed_with_three_digits_is_read_as_it_is_turned }
   - cargo-test: { package: kition-pdf-automation, test: automation, filter: added_content_on_a_page_that_cannot_all_be_read_is_listed_without_its_place }
+  - cargo-test: { package: kition-pdf-automation, test: automation, filter: a_frame_of_an_added_item_moves_it_or_is_refused }
+  - cargo-test: { package: kition-pdf-edit, filter: an_added_item_is_told_by_what_is_drawn_before_it }
   - cargo-test: { package: kition-pdf-kit, test: checks, filter: added_content_on_a_page_turned_later_is_judged_where_it_is_seen }
 expected:
   - { actual: out:cargo-test, compare: exit, value: 0 }

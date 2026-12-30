@@ -180,9 +180,11 @@ impl Automation {
 
     pub(crate) fn content_update(&mut self, a: &Args) -> Result<Value> {
         let (page, index, item, ph) = self.item(a)?;
+        let listed = item.rect().map(|rect| crate::xywh_rounded(to_view(rect, ph)));
         let mut content = match a.frame("frame")? {
-            Some(r) => item.with_rect(to_display(r, ph)).unwrap_or(item.content),
-            None => item.content,
+            // A frame as content.list tells it is where the item is.
+            Some(frame) if listed != Some(crate::xywh_rounded(frame)) => item.with_rect(to_display(frame, ph)).map_err(failed)?,
+            _ => item.content,
         };
         match &mut content {
             AddedContent::Text(t) => {

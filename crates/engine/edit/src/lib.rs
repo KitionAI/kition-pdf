@@ -332,7 +332,6 @@ fn add_resources(
 const WRAP_OPEN: &[u8] = b"q %Kition PDF\n";
 const WRAP_CLOSE: &[u8] = b"Q %Kition PDF\n";
 
-#[cfg(test)]
 fn stream_bytes(doc: &Document, o: &Object) -> Option<Vec<u8>> {
     match &*doc.resolve(o) {
         Object::Stream(s) => s.decoded().ok(),

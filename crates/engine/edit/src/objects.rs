@@ -56,15 +56,15 @@ fn valid_rect(rect: [f64; 4]) -> bool {
 
 pub fn editable_objects(doc: &Document, page: usize) -> Result<Vec<EditableObject>, EditError> {
     let p = kition_pdf_model::pages(doc).into_iter().nth(page).ok_or(EditError::NoSuchPage(page))?;
-    checked_streams(doc, &p, MAX_OPERATIONS)?;
+    checked_streams(doc, &p)?;
     let added = crate::added::written(doc, &p);
     if added.len() > MAX_PAGE_OBJECTS {
         return Err(EditError::Invalid("this page has too many objects to select together".into()));
     }
     let geometry = added_geometry(doc, &p)?.1;
-    let excluded = added.iter().map(|(obj, ..)| *obj).collect();
+    let excluded = added.iter().map(|item| item.obj).collect();
     let mut objects = Vec::new();
-    for (index, (_, _, content, _)) in added.into_iter().enumerate() {
+    for (index, crate::added::Written { content, .. }) in added.into_iter().enumerate() {
         let (content_kind, text) = match &content {
             Content::Text(t) => ("text", Some(t.text.clone())),
             Content::Image(_) => ("image", None),
@@ -135,84 +135,75 @@ pub fn move_objects(doc: &mut Document, page: usize, targets: &[ObjectTarget], o
     Ok(())
 }
 
-pub(crate) struct AddedGeometry {
+struct AddedGeometry {
     rect: [f64; 4],
     local_rect: [f64; 4],
     /// From the space the item's box and text are written in to the space of its stream.
-    pub origin: Matrix,
+    origin: Matrix,
     /// From there to the page's user space: what the streams before leave behind.
-    pub outside: Matrix,
+    outside: Matrix,
     current: Matrix,
     stream: usize,
     op: usize,
     params: Dict,
 }
 
-/// An added item's metadata is in the coordinate space it was written in, which can differ
-/// from today's page rotation/crop/UserUnit. Read its original placement, including graphics
-/// state from preceding streams. MoveOrigin retains that basis after a byte-preserving move.
-pub(crate) fn added_geometry(doc: &Document, page: &Page) -> Result<(Pieces, Vec<AddedGeometry>), EditError> {
+/// The added items of `page`, each with where it is, to select and move them with the rest of the page.
+fn added_geometry(doc: &Document, page: &Page) -> Result<(Pieces, Vec<AddedGeometry>), EditError> {
     let added = crate::added::written(doc, page);
     if added.is_empty() {
         return Ok((Pieces::default(), Vec::new()));
     }
-    let streams = checked_streams(doc, page, usize::MAX)?;
+    let streams = checked_streams(doc, page)?;
     let pieces = Pieces::join(&streams.iter().map(|(_, bytes)| bytes.as_slice()).collect::<Vec<_>>());
-    let ops = pieces.parse().ops;
-    let owned: BTreeSet<_> = added.iter().map(|(obj, ..)| *obj).collect();
+    let geometry = placements(doc, &added, &pieces).into_iter().collect::<Result<_, _>>()?;
+    Ok((pieces, geometry))
+}
+
+/// Where each of the items `added` to `page` is: from the space it was written in to that of its
+/// stream, and from there to user space. Only what is drawn before an item says it, so an item is told
+/// apart from what follows it; `None` for one that a stream which can't be read is drawn before.
+pub(crate) fn places(doc: &Document, page: &Page, added: &[crate::added::Written]) -> Vec<Option<(Matrix, Matrix)>> {
+    let last = added.iter().map(|item| item.at).max().map_or(0, |at| at.saturating_add(1));
+    let readable: Vec<Vec<u8>> = crate::added::drawn(doc, page).iter().take(last).map_while(|o| crate::stream_bytes(doc, o)).collect();
+    placements(doc, added, &Pieces::join(&readable)).into_iter().map(|g| g.ok().map(|g| (g.origin, g.outside))).collect()
+}
+
+/// Where each of `added` is on the page that draws `pieces`, or the start of it. An added item's metadata
+/// is in the coordinate space it was written in, which can differ from today's page
+/// rotation/crop/UserUnit. Read its original placement, including graphics state from preceding streams.
+/// MoveOrigin retains that basis after a byte-preserving move.
+fn placements(doc: &Document, added: &[crate::added::Written], pieces: &Pieces) -> Vec<Result<AddedGeometry, EditError>> {
+    let items: BTreeMap<usize, &Dict> = added.iter().map(|item| (item.at, &item.params)).collect();
     let mut geometry = BTreeMap::new();
-    let mut first = BTreeMap::new();
+    // The first operator of each item's stream, and what it is drawn under.
+    let mut first: BTreeMap<usize, (usize, Matrix)> = BTreeMap::new();
     let mut matrix = Matrix::IDENTITY;
     let mut stack = Vec::new();
-    for (index, op) in ops.iter().enumerate() {
+    for (index, op) in pieces.parse().ops.iter().enumerate() {
         let (stream, end) = pieces.pieces_of(op);
-        let object = streams.get(stream).and_then(|(r, _)| r.as_ref());
-        if object.is_some_and(|r| owned.contains(&r)) {
-            if let std::collections::btree_map::Entry::Vacant(entry) = first.entry(stream) {
-                if stream != end || !op.is("q") {
-                    return Err(EditError::Invalid("an added item has an unsupported placement".into()));
+        if let Some(params) = items.get(&stream) {
+            let whole = stream == end;
+            match first.get(&stream) {
+                None => {
+                    first.insert(stream, (index, matrix));
+                    if !whole || !op.is("q") {
+                        geometry.insert(stream, Err(EditError::Invalid("an added item has an unsupported placement".into())));
+                    }
                 }
-                entry.insert((index, matrix));
-            } else if first.get(&stream).is_some_and(|(i, _)| i.checked_add(1) == Some(index)) {
-                if stream != end || !op.is("cm") {
-                    return Err(EditError::Invalid("an added item has an unsupported placement".into()));
+                Some((start, outside)) if start.checked_add(1) == Some(index) && !geometry.contains_key(&stream) => {
+                    let placed = if whole && op.is("cm") {
+                        placement(doc, params, op, *outside).map(|g| AddedGeometry { stream, op: index, ..g })
+                    } else {
+                        Err(EditError::Invalid("an added item has an unsupported placement".into()))
+                    };
+                    geometry.insert(stream, placed);
                 }
-                let current = op.nums::<6>().map(Matrix).ok_or_else(|| EditError::Invalid("an added item has invalid geometry".into()))?;
-                let outside = first.get(&stream).map_or(Matrix::IDENTITY, |(_, m)| *m);
-                let params = object
-                    .and_then(|r| doc.get(r).as_dict().and_then(|d| d.get(b"PCAdded")).map(|p| doc.resolve(p)))
-                    .and_then(|p| p.as_dict().cloned())
-                    .ok_or_else(|| EditError::Invalid("an added item has no parameters".into()))?;
-                let origin = origin_of(doc, &params, current)?;
-                let raw = params
-                    .get(b"Rect")
-                    .map(|r| doc.resolve(r))
-                    .and_then(|r| r.as_array().cloned())
-                    .ok_or_else(|| EditError::Invalid("an added item has no rectangle".into()))?;
-                let local_rect = raw
-                    .iter()
-                    .map(Object::as_f64)
-                    .collect::<Option<Vec<_>>>()
-                    .and_then(|r| <[f64; 4]>::try_from(r).ok())
-                    .ok_or_else(|| EditError::Invalid("an added item has invalid geometry".into()))?;
-                if !current.0.iter().chain(origin.0.iter()).chain(outside.0.iter()).all(|v| v.is_finite() && v.abs() <= 1e12)
-                    || !valid_rect(local_rect)
-                {
-                    return Err(EditError::Invalid("an added item has invalid geometry".into()));
-                }
-                geometry.insert(
-                    stream,
-                    AddedGeometry { rect: origin.then(&outside).bbox(local_rect), local_rect, origin, outside, current, stream, op: index, params },
-                );
+                Some(_) => {}
             }
         }
         match op.op.as_slice() {
-            b"q" => {
-                if stack.len() >= 1024 {
-                    return Err(EditError::Invalid("the page graphics state is nested too deeply".into()));
-                }
-                stack.push(matrix);
-            }
+            b"q" => stack.push(matrix),
             b"Q" => matrix = stack.pop().unwrap_or(matrix),
             b"cm" => {
                 if let Some(m) = op.nums::<6>() {
@@ -222,11 +213,25 @@ pub(crate) fn added_geometry(doc: &Document, page: &Page) -> Result<(Pieces, Vec
             _ => {}
         }
     }
-    let geometry: Vec<_> = geometry.into_values().collect();
-    if geometry.len() != added.len() {
-        return Err(EditError::Invalid("an added item has no placement".into()));
+    added.iter().map(|item| geometry.remove(&item.at).unwrap_or_else(|| Err(EditError::Invalid("an added item has no placement".into())))).collect()
+}
+
+/// Where the item with `params` is that `op` places, drawn under `outside`.
+fn placement(doc: &Document, params: &Dict, op: &Op, outside: Matrix) -> Result<AddedGeometry, EditError> {
+    let invalid = || EditError::Invalid("an added item has invalid geometry".into());
+    let current = op.nums::<6>().map(Matrix).ok_or_else(invalid)?;
+    let origin = origin_of(doc, params, current)?;
+    let raw = params
+        .get(b"Rect")
+        .map(|r| doc.resolve(r))
+        .and_then(|r| r.as_array().cloned())
+        .ok_or_else(|| EditError::Invalid("an added item has no rectangle".into()))?;
+    let local_rect = raw.iter().map(Object::as_f64).collect::<Option<Vec<_>>>().and_then(|r| <[f64; 4]>::try_from(r).ok()).ok_or_else(invalid)?;
+    if !current.0.iter().chain(origin.0.iter()).chain(outside.0.iter()).all(|v| v.is_finite() && v.abs() <= 1e12) || !valid_rect(local_rect) {
+        return Err(invalid());
     }
-    Ok((pieces, geometry))
+    let rect = origin.then(&outside).bbox(local_rect);
+    Ok(AddedGeometry { rect, local_rect, origin, outside, current, stream: 0, op: 0, params: params.clone() })
 }
 
 /// The placement an added item was written with: that of its stream, `current`, unless it was moved
@@ -247,7 +252,7 @@ fn translate_added(doc: &mut Document, page: usize, indexes: &[usize], offset: [
         return Ok(());
     }
     let p = kition_pdf_model::pages(doc).into_iter().nth(page).ok_or(EditError::NoSuchPage(page))?;
-    let streams = checked_streams(doc, &p, MAX_OPERATIONS)?;
+    let streams = checked_streams(doc, &p)?;
     crate::text::check_sources(doc, &p.dict, &streams)?;
     let (pieces, geometry) = added_geometry(doc, &p)?;
     let ops = pieces.parse().ops;
@@ -302,7 +307,7 @@ fn translate_added(doc: &mut Document, page: usize, indexes: &[usize], offset: [
 
 /// A missing or undecodable preceding stream can hide graphics state that affects every
 /// later item. Refuse group editing rather than inventing an inventory from partial data.
-fn checked_streams(doc: &Document, page: &Page, most: usize) -> Result<Vec<(Object, Vec<u8>)>, EditError> {
+fn checked_streams(doc: &Document, page: &Page) -> Result<Vec<(Object, Vec<u8>)>, EditError> {
     let contents = match page.dict.get(b"Contents") {
         None => Vec::new(),
         Some(c) => match &*doc.resolve(c) {
@@ -331,7 +336,7 @@ fn checked_streams(doc: &Document, page: &Page, most: usize) -> Result<Vec<(Obje
             remaining.checked_sub(bytes.len()).ok_or_else(|| EditError::Invalid("the page content is too large for group selection".into()))?;
         let parsed = kition_pdf_content::parse(&bytes);
         operations = operations.saturating_add(parsed.ops.len());
-        if operations > most {
+        if operations > MAX_OPERATIONS {
             return Err(EditError::Invalid("this page has too many content operations for group selection".into()));
         }
         for op in parsed.ops {

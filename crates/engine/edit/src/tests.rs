@@ -2534,7 +2534,7 @@ fn added_text_is_read_where_it_is_seen_in_a_page_drawn_smaller() {
     // Where the item is can't be told then: nothing says a place, and nothing is written at one.
     let item = list_added(&doc).remove(0);
     assert_eq!((item.rect(), item.off_page(1.0, 1.0)), (None, None));
-    assert!(item.with_rect([0.0, 0.0, 10.0, 10.0]).is_none());
+    item.with_rect([0.0, 0.0, 10.0, 10.0]).unwrap_err();
     let before = kition_pdf_cos::write_full(&doc, &SaveOptions::default()).unwrap();
     let refused = update_content(&mut doc, 0, 0, &item.content).unwrap_err();
     assert!(matches!(&refused, EditError::Invalid(m) if m.contains("page 1") && m.contains("left as it is")), "{refused:?}");
@@ -2626,8 +2626,53 @@ fn the_fonts_of_an_item_stay_while_its_copy_is_drawn_in_them() {
             assert!(has_font(&reopen(&retyped)), "{moved} moved, {changed} retyped");
             update_content(&mut retyped, 0, 1 - changed, &item("Other")).unwrap();
             assert!(!has_font(&retyped), "nothing is drawn in it now");
+            // A name needs no space before it, and its operator may be in the next stream.
+            let kept = list_added(&doc)[1 - changed].obj;
+            for (from, to) in [("BT /PCArOwn", "BT/PCArOwn"), ("BT /PCArOwn 12 Tf", "BT/PCArOwn 12%\nTf")] {
+                let mut other = doc.clone();
+                rewrite(&mut other, kept, from, to);
+                delete_content(&mut other, 0, changed).unwrap();
+                assert!(has_font(&reopen(&other)), "{moved} moved, {changed} deleted, {to:?}");
+                delete_content(&mut other, 0, 0).unwrap();
+                assert!(!has_font(&other), "nothing is drawn in it now");
+            }
         }
     }
+}
+
+/// What is drawn after an item says nothing about it: the item is read and changed on a page of very many
+/// streams, and when one after it is missing.
+#[test]
+fn an_added_item_is_told_by_what_is_drawn_before_it() {
+    let mut doc = fixture();
+    let item = |text: &str| Content::Text(AddedText { text: text.into(), rect: [40.0, 400.0, 240.0, 420.0], ..Default::default() });
+    add_content(&mut doc, 0, &item("Added")).unwrap();
+    add_content(&mut doc, 0, &item("Last")).unwrap();
+    let page = page_list(&doc)[0].clone();
+    let list = added::drawn(&doc, &page);
+    let nothing = Object::Ref(doc.add(Object::Stream(Stream::flate(Dict::new(), b"q Q\n"))));
+    let missing = Object::Ref(kition_pdf_cos::ObjRef::new(9_999, 0));
+    let last = list.len() - 1;
+    let with = |doc: &Document, between: Vec<Object>| {
+        let mut doc = doc.clone();
+        let all: Vec<Object> = list[..last].iter().cloned().chain(between).chain([list[last].clone()]).collect();
+        doc.update_dict(page.obj, |d| d.set(b"Contents".to_vec(), Object::Array(all))).unwrap();
+        doc
+    };
+    let place = [40.0, 405.6, 240.0, 420.0];
+    let mut many = with(&doc, vec![nothing; 10_000]);
+    let items = list_added(&many);
+    assert!(items.iter().all(|item| item.rect().is_some_and(|rect| close(rect, place))), "{:?}", items[0].rect());
+    for index in [0, 1] {
+        update_content(&mut many, 0, index, &item("Changed")).unwrap();
+    }
+    assert!(list_added(&many).iter().all(|item| matches!(&item.content, Content::Text(t) if t.text == "Changed")));
+    let mut part = with(&doc, vec![missing]);
+    let items = list_added(&part);
+    assert!(items[0].rect().is_some_and(|rect| close(rect, place)), "{:?}", items[0].rect());
+    assert_eq!(items[1].rect(), None, "a missing stream is drawn before it");
+    update_content(&mut part, 0, 0, &item("Changed")).unwrap();
+    update_content(&mut part, 0, 1, &item("Changed")).unwrap_err();
 }
 
 #[test]
