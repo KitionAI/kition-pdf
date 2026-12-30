@@ -139,6 +139,72 @@ fn replace_and_remove_restore_the_original_content() {
     assert_eq!(streams(&reopen(&doc), 0), original, "back to exactly the original content");
 }
 
+/// A header and a footer say which they are. The ones of files that call both a header are found all the
+/// same, to be replaced and to be removed.
+#[test]
+fn footers_are_marked_as_footers_and_marks_of_older_files_are_replaced() {
+    let page = stream("", "BT /F1 12 Tf 72 400 Td (Text) Tj ET");
+    let old = stream(
+        "/PCMark /HeaderFooter",
+        "q\n/Artifact <</Type /Pagination /Subtype /Header /PCMark /HeaderFooter>> BDC\n1 0 0 1 0 0 cm\nBT\n/F1 8 Tf\n1 0 0 1 72 750 Tm (Old top) Tj\n1 0 0 1 72 36 Tm (Old foot) Tj\nET\nEMC\nQ\n",
+    );
+    let mut doc = build(&[
+        "<< /Type /Catalog /Pages 2 0 R >>",
+        "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+        "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 600 800] /Resources << /Font << /F1 5 0 R >> >> /Contents [4 0 R 6 0 R] >>",
+        &page,
+        "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
+        &old,
+    ]);
+    let read = |doc: &Document| -> Vec<(String, Option<MarkPlace>)> {
+        reading_pieces(doc, 0).unwrap().into_iter().map(|piece| (piece.text, piece.mark)).collect()
+    };
+    let text = || ("Text".to_owned(), None);
+    let of = |text: &str, place: MarkPlace| (text.to_owned(), Some(place));
+    assert_eq!(read(&doc), [text(), of("Old top", MarkPlace::Header), of("Old foot", MarkPlace::Footer)]);
+    let mut hf = HeaderFooter::default();
+    (hf.text[0], hf.text[4]) = ("Top".into(), "Foot".into());
+    add_header_footer(&mut doc, &[0], &hf, true, &cx()).unwrap();
+    let doc_now = reopen(&doc);
+    assert_eq!(read(&doc_now), [text(), of("Top", MarkPlace::Header), of("Foot", MarkPlace::Footer)]);
+    let marks: Vec<String> = streams(&doc_now, 0).into_iter().filter(|content| content.contains("/PCMark")).collect();
+    let [mark] = &marks[..] else { panic!("{marks:?}") };
+    let (header, footer) = mark.split_once("EMC").unwrap();
+    assert!(header.contains("/Subtype /Header") && header.contains("(Top)"), "{mark}");
+    assert!(footer.contains("/Subtype /Footer") && footer.contains("(Foot)"), "{mark}");
+    assert_eq!(remove_marks(&mut doc, &[0], MarkKind::HeaderFooter).unwrap(), 1);
+    assert_eq!(read(&reopen(&doc)), [text()]);
+}
+
+/// What marks the content of a page holds inside it too: in the forms and the images drawn there, by
+/// properties in the resources, and from one content stream to the next.
+#[test]
+fn page_marks_hold_for_all_they_go_around() {
+    let first = stream("", "/Artifact /Edge BDC /Fm1 Do q 20 0 0 10 5 770 cm /Im1 Do Q BT /F1 12 Tf 72 20 Td (foot) Tj ET");
+    let second = stream(
+        "",
+        "EMC BT /F1 12 Tf 72 400 Td (text) Tj ET /Artifact <</Type /Pagination /Subtype /Watermark>> BDC q 200 0 0 200 100 100 cm /Im1 Do Q EMC q 9 0 0 9 9 9 cm /Im1 Do Q",
+    );
+    let form =
+        stream("/Type /XObject /Subtype /Form /BBox [0 0 600 800] /Resources << /Font << /F1 6 0 R >> >>", "BT /F1 12 Tf 72 780 Td (head) Tj ET");
+    let image = stream("/Type /XObject /Subtype /Image /Width 1 /Height 1 /ColorSpace /DeviceGray /BitsPerComponent 8", "A");
+    let doc = build(&[
+        "<< /Type /Catalog /Pages 2 0 R >>",
+        "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+        "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 600 800] /Resources << /Font << /F1 6 0 R >> /XObject << /Fm1 7 0 R /Im1 8 0 R >> /Properties << /Edge << /Type /Pagination >> >> >> /Contents [4 0 R 5 0 R] >>",
+        &first,
+        &second,
+        "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
+        &form,
+        &image,
+    ]);
+    let texts: Vec<_> = reading_pieces(&doc, 0).unwrap().into_iter().map(|piece| (piece.text, piece.mark)).collect();
+    let expected = [("text", None), ("head", Some(MarkPlace::Header)), ("foot", Some(MarkPlace::Footer))];
+    assert_eq!(texts, expected.map(|(text, mark)| (text.to_owned(), mark)));
+    let images: Vec<_> = reading_images(&doc, 0).unwrap().into_iter().map(|image| image.mark).collect();
+    assert_eq!(images, [Some(MarkPlace::Header), Some(MarkPlace::Backdrop), None]);
+}
+
 #[test]
 fn watermarks_rotate_fade_and_can_go_behind() {
     let mut doc = fixture();

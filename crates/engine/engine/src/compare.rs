@@ -5,6 +5,7 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 use kition_pdf_cos::{Dict, ObjRef, Object, SaveOptions, Stream, write_full};
+use kition_pdf_edit::MarkPlace;
 
 pub use kition_pdf_compare::{Change, Comparison, Kind, Side};
 
@@ -164,7 +165,8 @@ impl OfficeFormat {
 
 impl crate::Document {
     /// The pages `pages` (0-based; `None`: all) as the pieces of their lines and images (for Word and
-    /// HTML export), including what form XObjects draw. An `Err` names the pages that can't be read or
+    /// HTML export), including what form XObjects draw, with what stands in their headers and footers;
+    /// watermarks and backgrounds are left out. An `Err` names the pages that can't be read or
     /// whose pictures can't be had: a file without them would look whole and not be.
     pub fn export_pages(&self, pages: Option<&[usize]>) -> Result<Vec<kition_pdf_export::ReadPage>, String> {
         self.pages_read(pages, true)
@@ -181,7 +183,10 @@ impl crate::Document {
         for &i in pages.unwrap_or(&all) {
             let images = if pictures { kition_pdf_edit::reading_images(cos, i) } else { Ok(Vec::new()) };
             match (self.info.pages.get(i), kition_pdf_edit::reading_pieces(cos, i), images) {
-                (Some(info), Ok(pieces), Ok(images)) => read.push((i, info, pieces, images)),
+                (Some(info), Ok(pieces), Ok(mut images)) => {
+                    images.retain(|image| image.mark != Some(MarkPlace::Backdrop));
+                    read.push((i, info, pieces, images));
+                }
                 _ => unread.push(i),
             }
         }
@@ -198,8 +203,14 @@ impl crate::Document {
         'pages: for (i, info, pieces, images) in read {
             let mut page = kition_pdf_export::ReadPage { width: info.width as f64, height: info.height as f64, ..Default::default() };
             for piece in pieces {
+                let blocks = match piece.mark {
+                    None => &mut page.blocks,
+                    Some(MarkPlace::Header) => &mut page.header.blocks,
+                    Some(MarkPlace::Footer) => &mut page.footer.blocks,
+                    Some(MarkPlace::Backdrop) => continue,
+                };
                 let f = piece.font.to_ascii_lowercase();
-                page.blocks.push(kition_pdf_export::Piece {
+                blocks.push(kition_pdf_export::Piece {
                     text: piece.text,
                     rect: piece.rect,
                     baseline: piece.baseline,
@@ -217,7 +228,12 @@ impl crate::Document {
                     unread.push(i);
                     continue 'pages;
                 };
-                page.images.push(kition_pdf_export::Image {
+                let placed = match image.mark {
+                    Some(MarkPlace::Header) => &mut page.header.images,
+                    Some(MarkPlace::Footer) => &mut page.footer.images,
+                    _ => &mut page.images,
+                };
+                placed.push(kition_pdf_export::Image {
                     ext: if *ext == "jpg" { "jpg" } else { "png" },
                     bytes: bytes.clone(),
                     rect: as_it_is(&image),

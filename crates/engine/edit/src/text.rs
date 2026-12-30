@@ -50,6 +50,8 @@ pub struct TextLine {
     ops: Vec<usize>,
     /// Its runs, as they are drawn, when it is read to be shown elsewhere.
     runs: Vec<Run>,
+    /// What the page marks it as, when it is read to be shown elsewhere.
+    mark: Option<Mark>,
     /// Where the line starts: text matrix (text space), the state there, and its `BT`.
     origin: Origin,
 }
@@ -296,6 +298,7 @@ struct Shown {
     text: String,
     /// Its runs, as they are drawn.
     runs: Vec<Run>,
+    mark: Option<Mark>,
     rect: [f64; 4],
     baseline: f64,
     start_x: f64,
@@ -358,6 +361,7 @@ fn reads_as_space(moved: f64, size: f64) -> bool {
 struct Carry {
     ts: Ts,
     stack: Vec<Ts>,
+    marks: Marks,
 }
 
 impl Carry {
@@ -374,12 +378,78 @@ impl Carry {
             rise: 0.0,
             render_mode: 0,
         };
-        Carry { ts, stack: Vec::new() }
+        Carry { ts, stack: Vec::new(), marks: Marks::default() }
     }
 }
 
-/// A `Do` met while interpreting: its operator index, XObject name and the state there.
-type Invocation = (usize, Vec<u8>, Ts);
+/// What a page says a part of its content is: a mark of the page, not of its text (§14.8.2.2).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Mark {
+    /// A header, or a mark at an edge of the page that is not told to be one or the other.
+    Edge,
+    Footer,
+    /// A watermark or a background.
+    Backdrop,
+}
+
+/// The marked content being read (§14.6): what each part that is open is marked as, itself or by the
+/// one around it.
+#[derive(Default)]
+pub(crate) struct Marks {
+    open: Vec<Option<Mark>>,
+    /// The `/Properties` of the resources, for the parts that name their properties there.
+    properties: Dict,
+}
+
+impl Marks {
+    /// Those of content with `resources`, drawn where `mark` holds.
+    pub(crate) fn within(doc: &Document, resources: &Dict, mark: Option<Mark>) -> Self {
+        let properties = resources.get(b"Properties").map(|p| doc.resolve(p)).and_then(|p| p.as_dict().cloned()).unwrap_or_default();
+        Marks { open: mark.map(Some).into_iter().collect(), properties }
+    }
+
+    pub(crate) fn current(&self) -> Option<Mark> {
+        self.open.last().copied().flatten()
+    }
+
+    /// Reads `op`, when it begins or ends marked content.
+    pub(crate) fn read(&mut self, doc: &Document, op: &Op) {
+        match op.op.as_slice() {
+            b"BMC" => self.open.push(self.current()),
+            b"BDC" => self.open.push(self.own(doc, op).or(self.current())),
+            b"EMC" => {
+                self.open.pop();
+            }
+            _ => {}
+        }
+    }
+
+    /// What `op` itself marks its content as. The marks inside the lines of the text, as the numbers of
+    /// the lines, are read with it.
+    fn own(&self, doc: &Document, op: &Op) -> Option<Mark> {
+        if op.name(0) != Some(b"Artifact") {
+            return None;
+        }
+        let properties = match op.operands.get(1)? {
+            Object::Name(name) => doc.resolve(self.properties.get(name)?),
+            other => doc.resolve(other),
+        };
+        let properties = properties.as_dict()?;
+        if properties.name(b"Type") != Some(b"Pagination") {
+            return None;
+        }
+        match properties.name(b"Subtype") {
+            Some(b"Footer") => Some(Mark::Footer),
+            Some(b"Watermark" | b"Background") => Some(Mark::Backdrop),
+            Some(b"LineNum" | b"Redaction") => None,
+            _ => Some(Mark::Edge),
+        }
+    }
+}
+
+/// A `Do` met while interpreting: its operator index, XObject name, the state there and what it is
+/// marked as.
+type Invocation = (usize, Vec<u8>, Ts, Option<Mark>);
 
 fn interpret(
     doc: &Document,
@@ -396,6 +466,7 @@ fn interpret(
     let (mut tm, mut tlm) = (Matrix::IDENTITY, Matrix::IDENTITY);
     let mut bt = 0usize;
     for (i, op) in ops.iter().enumerate() {
+        carry.marks.read(doc, op);
         match op.op.as_slice() {
             b"q" => stack.push(ts.clone()),
             b"Q" => {
@@ -442,7 +513,7 @@ fn interpret(
             b"Tr" => ts.render_mode = op.operands.first().and_then(Object::as_int).unwrap_or(-1),
             b"Do" => {
                 if let (Some(list), Some(name)) = (invoked.as_deref_mut(), op.name(0)) {
-                    list.push((i, name.to_vec(), ts.clone()));
+                    list.push((i, name.to_vec(), ts.clone(), carry.marks.current()));
                 }
             }
             b"Td" | b"TD" => {
@@ -551,6 +622,7 @@ fn interpret(
                     advance: x_text,
                     text,
                     runs,
+                    mark: carry.marks.current(),
                     rect,
                     baseline: start.1,
                     start_x: start.0,
@@ -625,6 +697,7 @@ pub fn text_lines(doc: &Document, page: usize) -> Result<Vec<TextLine>, EditErro
                 stream: si,
                 ops: vec![s.op],
                 runs: Vec::new(),
+                mark: s.mark,
                 origin: Origin {
                     tm: s.tm.0,
                     tlm: s.tlm.0,
@@ -830,7 +903,7 @@ fn add_shown(lines: &mut Vec<TextLine>, last: &mut Option<Reading>, mut s: Shown
     let mut added = std::mem::take(&mut s.runs);
     let joins = last.as_ref().is_some_and(|&Reading { bt, baseline: base, end, size, .. }| {
         bt == s.bt
-            && lines.last().is_some_and(|l| l.font.as_bytes() == s.font.as_slice())
+            && lines.last().is_some_and(|l| l.font.as_bytes() == s.font.as_slice() && l.mark == s.mark)
             && lines
                 .last()
                 .is_some_and(|l| (s.size - l.size).abs() < 0.01 && s.bold == l.bold && s.italic == l.italic && fill_color(&s.state.fill) == l.color)
@@ -867,6 +940,7 @@ fn add_shown(lines: &mut Vec<TextLine>, last: &mut Option<Reading>, mut s: Shown
         stream,
         ops: vec![s.op],
         runs: Vec::new(),
+        mark: s.mark,
         origin: Origin {
             tm: s.tm.0,
             tlm: s.tlm.0,
@@ -942,7 +1016,7 @@ pub(crate) fn form_call(
 /// The lines a page shows as it reads, including text drawn by form XObjects (which
 /// [`text_lines`] leaves out because it can only rewrite the page's own streams), and lines of only
 /// spaces. Lines from a form carry a stream number past the page's streams, one per form drawn.
-/// Their places are those of the page as it is shown ([`as_shown`]).
+/// Their places are those of the page as it is shown ([`as_shown`]). The marks of the page come last.
 fn reading_lines(doc: &Document, page: usize) -> Result<Vec<TextLine>, EditError> {
     struct Walk<'a> {
         doc: &'a Document,
@@ -966,23 +1040,24 @@ fn reading_lines(doc: &Document, page: usize) -> Result<Vec<TextLine>, EditError
             if last_stream.replace(stream) != Some(stream) {
                 end_line(&mut w.lines, &mut last);
             }
-            while let Some((_, name, ts)) = forms.next_if(|f| f.0 < s.op) {
+            while let Some((_, name, ts, mark)) = forms.next_if(|f| f.0 < s.op) {
                 // So does text after a form.
                 end_line(&mut w.lines, &mut last);
-                enter(w, resources, &name, ts);
+                enter(w, resources, &name, ts, mark);
             }
             add_shown(&mut w.lines, &mut last, s, stream);
         }
         end_line(&mut w.lines, &mut last);
-        for (_, name, ts) in forms {
-            enter(w, resources, &name, ts);
+        for (_, name, ts, mark) in forms {
+            enter(w, resources, &name, ts, mark);
         }
     }
-    fn enter(w: &mut Walk, resources: &Dict, name: &[u8], ts: Ts) {
+    fn enter(w: &mut Walk, resources: &Dict, name: &[u8], ts: Ts, mark: Option<Mark>) {
         let Some(form) = form_call(w.doc, resources, name, ts.ctm, &w.path, &mut w.visits) else { return };
         let ops = parse(&form.data).ops;
         // The form starts with the graphics state at its `Do`, its own matrix applied.
-        let mut carry = Carry { ts: Ts { ctm: form.ctm, ..ts }, stack: Vec::new() };
+        let marks = Marks::within(w.doc, &form.resources, mark);
+        let mut carry = Carry { ts: Ts { ctm: form.ctm, ..ts }, stack: Vec::new(), marks };
         let stream = w.next_stream;
         w.next_stream = w.next_stream.saturating_add(1);
         if let Some(r) = form.obj {
@@ -1000,19 +1075,43 @@ fn reading_lines(doc: &Document, page: usize) -> Result<Vec<TextLine>, EditError
     // The streams are one stream in pieces, as [`text_lines`] reads them: a string one piece ends
     // with may be shown by the operator the next one starts with.
     let pieces = Pieces::join(&streams.into_iter().map(|(_, data)| data).collect::<Vec<_>>());
-    let mut carry = Carry::new();
+    let mut carry = Carry { marks: Marks::within(doc, &res, None), ..Carry::new() };
     carry.ts.ctm = as_shown(doc, &p);
     walk(&mut w, &pieces.parse().ops, &res, &mut carry, &|op| pieces.pieces_of(op).0);
     // A font may be set in a size below zero, and mirrored back: it reads as one above.
     for line in &mut w.lines {
         line.size = line.size.abs();
     }
-    Ok(part_around_pieces(w.lines))
+    let (marks, body): (Vec<TextLine>, Vec<TextLine>) = w.lines.into_iter().partition(|line| line.mark.is_some());
+    let mut lines = part_around_pieces(body);
+    lines.extend(part_around_pieces(marks));
+    Ok(lines)
 }
 
 /// The matrix from the user space of `page` to the page as it is shown: points from its lower left corner.
 pub(crate) fn as_shown(doc: &Document, page: &kition_pdf_model::Page) -> Matrix {
     Matrix(page.view_matrix(doc)).invert().unwrap_or(Matrix::IDENTITY)
+}
+
+/// Where a mark of a page stands, which a file for another program has places of its own for.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum MarkPlace {
+    Header,
+    Footer,
+    /// Behind or over the text: a watermark or a background.
+    Backdrop,
+}
+
+impl Mark {
+    /// Where the mark in `rect` stands on a page `height` points high. Files say of a footer that it is
+    /// a header, too.
+    pub(crate) fn place(self, rect: [f64; 4], height: f64) -> MarkPlace {
+        match self {
+            Mark::Edge if rect[1] + rect[3] > height => MarkPlace::Header,
+            Mark::Edge | Mark::Footer => MarkPlace::Footer,
+            Mark::Backdrop => MarkPlace::Backdrop,
+        }
+    }
 }
 
 /// A piece of a line as a page shows it, in one style.
@@ -1033,11 +1132,14 @@ pub struct TextPiece {
     pub color: [f64; 3],
     /// The page's content stream, or the form, that shows it.
     pub stream: usize,
+    /// The place of the page mark it is of.
+    pub mark: Option<MarkPlace>,
 }
 
 /// The pieces of the lines a page (0-based) shows, in the order they are drawn, including text drawn by
 /// form XObjects and pieces of only spaces (Export to Word, HTML and RTF).
 pub fn reading_pieces(doc: &Document, page: usize) -> Result<Vec<TextPiece>, EditError> {
+    let height = page_dict(doc, page)?.display_size(doc).1;
     let piece = |line: TextLine| {
         let along = Matrix(line.origin.tm).then(&Matrix(line.origin.ctm)).0;
         let upright = along[1].abs() < 1e-6 * along[0].abs() && along[0] > 0.0;
@@ -1047,6 +1149,7 @@ pub fn reading_pieces(doc: &Document, page: usize) -> Result<Vec<TextPiece>, Edi
             (rect[0], rect[2]) = solid;
         }
         TextPiece {
+            mark: line.mark.map(|mark| mark.place(rect, height)),
             text: line.text,
             rect,
             baseline: line.origin.baseline,

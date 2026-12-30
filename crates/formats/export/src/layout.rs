@@ -1,10 +1,10 @@
-//! What a page holds, in reading order: paragraphs, tables and images.
+//! What a page holds, in reading order: paragraphs, tables and images; and what is in its margins.
 
 use std::ops::Range;
 
 use crate::lines::{Line, Text, around, beside, is_accent, lines, reads_leftwards, shared};
 use crate::tables::{MAX_COLS, detect};
-use crate::{Block, Image, Page, ReadPage, Span, Table};
+use crate::{Block, Edge, Image, Page, ReadPage, Span, Table};
 
 /// A page the writers take: as it was read ([`ReadPage`]), or with its paragraphs put together
 /// already ([`Page`]).
@@ -19,6 +19,8 @@ pub struct Laid<'a> {
     pub(crate) parts: Vec<Part<'a>>,
     /// How many characters of the page are set in each size, in half points.
     pub(crate) sizes: Vec<(i64, usize)>,
+    pub(crate) header: Margin<'a>,
+    pub(crate) footer: Margin<'a>,
 }
 
 pub(crate) enum Part<'a> {
@@ -34,6 +36,20 @@ impl Part<'_> {
             Part::Table(table) => table.rect,
             Part::Image(image) => image.rect,
         }
+    }
+}
+
+/// The header or the footer of a page.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub(crate) struct Margin<'a> {
+    /// Its lines, each with what stands on the left, in the middle and on the right.
+    pub(crate) lines: Vec<[Vec<Span>; 3]>,
+    pub(crate) images: Vec<&'a Image>,
+}
+
+impl Margin<'_> {
+    pub(crate) fn is_empty(&self) -> bool {
+        self.lines.is_empty() && self.images.is_empty()
     }
 }
 
@@ -54,6 +70,8 @@ impl Source for ReadPage {
             height: self.height,
             sizes: sizes(lines.iter().map(|line| &line.text)),
             parts: in_order(paragraphs, tables, &self.images),
+            header: margin(&self.header, self.width),
+            footer: margin(&self.footer, self.width),
         }
     }
 }
@@ -64,7 +82,14 @@ impl Source for Page {
         let (tables, taken) = detect(&texts);
         let sizes = sizes(&texts);
         let paragraphs = texts.into_iter().zip(taken).filter_map(|(text, taken)| (!taken).then_some(text)).collect();
-        Laid { width: self.width, height: self.height, sizes, parts: in_order(paragraphs, tables, &self.images) }
+        Laid {
+            width: self.width,
+            height: self.height,
+            sizes,
+            parts: in_order(paragraphs, tables, &self.images),
+            header: Margin::default(),
+            footer: Margin::default(),
+        }
     }
 }
 
@@ -242,4 +267,79 @@ fn read_across(parts: &mut [Part]) {
         }
         from += row;
     }
+}
+
+/// What stands in a margin of a page `width` points wide.
+fn margin(edge: &Edge, width: f64) -> Margin<'_> {
+    let mut texts: Vec<Text> = lines(&edge.blocks).into_iter().map(|line| line.text).collect();
+    texts.sort_by(|a, b| b.rect[3].total_cmp(&a.rect[3]));
+    let mut rows: Vec<Vec<Text>> = Vec::new();
+    for text in texts {
+        match rows.last_mut() {
+            Some(row) if row.first().is_some_and(|first| beside(first.rect, text.rect)) => row.push(text),
+            _ => rows.push(vec![text]),
+        }
+    }
+    let line = |mut row: Vec<Text>| {
+        row.sort_by(|a, b| a.rect[0].total_cmp(&b.rect[0]));
+        let mut line: [Vec<Span>; 3] = Default::default();
+        for text in row {
+            let middle = (text.rect[0] + text.rect[2]) / 2.0 / width;
+            let [left, centre, right] = &mut line;
+            let place = if (0.4..=0.6).contains(&middle) {
+                centre
+            } else if middle < 0.5 {
+                left
+            } else {
+                right
+            };
+            if let Some(last) = place.last_mut() {
+                last.text.push(' ');
+            }
+            place.extend(text.spans);
+        }
+        line
+    };
+    let mut images: Vec<&Image> = edge.images.iter().collect();
+    images.sort_by(|a, b| b.rect[3].total_cmp(&a.rect[3]).then(a.rect[0].total_cmp(&b.rect[0])));
+    Margin { lines: rows.into_iter().map(line).collect(), images }
+}
+
+/// A text of the margins as it is said once for the whole document, with the number of the page (0-based)
+/// it is on: the text of another page that differs from it by the page number alone is the same text.
+pub(crate) fn once_for_all<'a>(margins: impl Iterator<Item = &'a Margin<'a>>) -> Vec<&'a Vec<Span>> {
+    /// The text without its numbers, and those.
+    fn numbers(spans: &[Span]) -> (String, Vec<u64>) {
+        let (mut text, mut numbers) = (String::new(), Vec::new());
+        for c in spans.iter().flat_map(|span| span.text.chars()) {
+            match c.to_digit(10) {
+                Some(digit) if text.ends_with('\0') => {
+                    if let Some(last) = numbers.last_mut() {
+                        *last = u64::saturating_add(u64::saturating_mul(*last, 10), digit.into());
+                    }
+                }
+                Some(digit) => {
+                    text.push('\0');
+                    numbers.push(digit.into());
+                }
+                None => text.push(c),
+            }
+        }
+        (text, numbers)
+    }
+    let mut seen: std::collections::HashMap<String, Vec<(Vec<u64>, u64)>> = std::collections::HashMap::new();
+    let mut out = Vec::new();
+    for (page, margin) in (0u64..).zip(margins) {
+        for spans in margin.lines.iter().flatten().filter(|spans| !spans.is_empty()) {
+            let (text, now) = numbers(spans);
+            let seen = seen.entry(text).or_default();
+            let same =
+                |(then, on): &(Vec<u64>, u64)| then.iter().zip(&now).all(|(then, now)| now == then || now.checked_sub(*then) == Some(page - on));
+            if !seen.iter().any(same) {
+                seen.push((now, page));
+                out.push(spans);
+            }
+        }
+    }
+    out
 }

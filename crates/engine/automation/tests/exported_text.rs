@@ -151,7 +151,7 @@ enum Part {
 fn parts(docx: &[u8]) -> Vec<Part> {
     let document = part(docx, "word/document.xml");
     let after = |markup: &str, key: &str| Some(markup.split_once(key)?.1.split('"').next()?.to_owned());
-    let body = document.split_once("<w:body>").unwrap().1.split_once("<w:sectPr>").unwrap().0;
+    let body = document.split_once("<w:body>").unwrap().1.rsplit_once("<w:sectPr>").unwrap().0;
     let text = |markup: &str| markup.split('<').filter_map(|part| Some(part.strip_prefix("w:t ")?.split_once('>')?.1)).collect::<String>();
     let mut out = Vec::new();
     for (i, piece) in body.split("<w:tbl>").enumerate() {
@@ -327,4 +327,109 @@ fn a_line_in_several_fonts_is_one_line() {
         document.contains(">The </w:t></w:r><w:r><w:rPr><w:b/><w:sz w:val=\"20\"/></w:rPr><w:t xml:space=\"preserve\">total</w:t>"),
         "{document}"
     );
+}
+
+/// Opens a file with the pages `contents`, runs `edits` on it and exports it as a Word file, a web page and
+/// an RTF file.
+fn exported_after(file: &[u8], edits: &[(&str, Value)]) -> (Vec<u8>, String, String) {
+    static FILES: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+    let number = FILES.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let dir = std::env::temp_dir().join(format!("kition-pdf-exported-marks-{}-{number}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("page.pdf"), file).unwrap();
+    let mut a = Automation::new().with_root(&dir).unwrap();
+    let doc = tool(&mut a, "doc_open", json!({ "path": "page.pdf" }))["doc"].as_u64().unwrap();
+    for (name, args) in edits {
+        let mut args = args.clone();
+        args["doc"] = json!(doc);
+        a.call(name, &args).unwrap();
+    }
+    let [docx, html, rtf] = ["docx", "html", "rtf"].map(|ext| {
+        tool(&mut a, "doc_export_office", json!({ "doc": doc, "path": format!("out.{ext}") }));
+        std::fs::read(dir.join(format!("out.{ext}"))).unwrap()
+    });
+    std::fs::remove_dir_all(&dir).unwrap();
+    (docx, String::from_utf8(html).unwrap(), String::from_utf8(rtf).unwrap())
+}
+
+/// The headers and footers of the sections of a Word file, in order: their texts, with a tab between what
+/// stands on the left, in the middle and on the right.
+fn margins(docx: &[u8]) -> Vec<(String, String)> {
+    let (document, rels) = (part(docx, "word/document.xml"), part(docx, "word/_rels/document.xml.rels"));
+    let types = part(docx, "[Content_Types].xml");
+    let of = |section: &str, kind: &str| {
+        let id = section.split_once(&format!("<w:{kind}Reference w:type=\"default\" r:id=\"")).unwrap().1.split('"').next().unwrap();
+        let target = rels.split_once(&format!("Id=\"{id}\"")).unwrap().1.split_once("Target=\"").unwrap().1.split('"').next().unwrap();
+        assert!(types.contains(&format!("PartName=\"/word/{target}\"")), "{types}");
+        let margin = part(docx, &format!("word/{target}")).replace("<w:tab/>", "<w:t >\t<");
+        margin.split('<').filter_map(|part| Some(part.strip_prefix("w:t ")?.split_once('>')?.1)).collect::<String>()
+    };
+    document.split("<w:sectPr>").skip(1).map(|section| (of(section, "header"), of(section, "footer"))).collect()
+}
+
+/// Headers, footers and watermarks are no part of the text of the pages: they take no part in what is a
+/// heading or a table. Word and RTF files have them as their own headers and footers, with the number of
+/// each page, a web page once before and once after the text.
+#[test]
+fn headers_and_footers_are_exported_as_such() {
+    let table: String = ["R0", "R1", "R2"].iter().enumerate().map(|(r, text)| row(500.0 - 20.0 * r as f64, &[text, "C1", "C2"])).collect();
+    let pages = ["One", "Two", "Three"].map(|text| shown("F1", 72.0, 700.0, text) + &table);
+    let marks = [
+        ("file.setWatermark", json!({ "text": "DRAFT COPY" })),
+        (
+            "file.setHeaderFooter",
+            json!({ "headerLeft": "Internal report of the year", "headerRight": "R\u{E9}sum\u{E9}", "footerCenter": "Page <<1>> of three", "fontSize": 19 }),
+        ),
+    ];
+    let (docx, html, rtf) = exported_after(&file(&pages.each_ref().map(String::as_str)), &marks);
+    let table = || grid(&[&["R0", "C1", "C2"], &["R1", "C1", "C2"], &["R2", "C1", "C2"]]);
+    assert_eq!(parts(&docx), [said("One"), table(), said("Two"), table(), said("Three"), table()]);
+    let header = "Internal report of the year\t\tR\u{E9}sum\u{E9}";
+    let expected: Vec<(String, String)> = (1..4).map(|page| (header.to_owned(), format!("\tPage {page} of three"))).collect();
+    assert_eq!(margins(&docx), expected);
+    let text = html.split_once("<body>").unwrap().1;
+    assert!(text.trim_start().starts_with("<header>\n<p>Internal report of the year</p>\n<p>R\u{E9}sum\u{E9}</p>\n</header>\n<p>One</p>"), "{html}");
+    assert!(text.contains("</table>\n<footer>\n<p>Page 1 of three</p>\n</footer>\n</body>"), "{html}");
+    assert!(!html.contains("DRAFT") && !rtf.contains("DRAFT"));
+    assert_eq!((html.matches("Internal").count(), html.matches("of three").count()), (1, 1), "{html}");
+    for page in 1..4 {
+        assert_eq!(rtf.matches(&format!("Page {page} of three")).count(), 1, "{rtf}");
+    }
+    assert_eq!((rtf.matches("{\\header ").count(), rtf.matches("{\\footer ").count(), rtf.matches("\\sect\n").count()), (3, 3, 2), "{rtf}");
+
+    // The same on every page: one section, with a page break between the pages.
+    let marks = [("file.setHeaderFooter", json!({ "footerLeft": "Acme" }))];
+    let (docx, _, rtf) = exported_after(&file(&pages.each_ref().map(String::as_str)), &marks);
+    assert_eq!(margins(&docx), [(String::new(), "Acme".to_owned())]);
+    assert_eq!(part(&docx, "word/document.xml").matches("w:type=\"page\"").count(), 2);
+    assert_eq!((rtf.matches("Acme").count(), rtf.matches("\\page\n").count()), (1, 2), "{rtf}");
+
+    // On a page without one it is empty, not the one of the page before; and on a page shown turned it
+    // is the header.
+    let marks = [
+        ("page.rotate", json!({ "pages": [1], "degrees": 90 })),
+        ("file.setHeaderFooter", json!({ "headerCenter": "Acme", "footerRight": "End", "pages": [1, 3] })),
+    ];
+    let (docx, ..) = exported_after(&file(&pages.each_ref().map(String::as_str)), &marks);
+    let marked = || ("\tAcme".to_owned(), "\t\tEnd".to_owned());
+    assert_eq!(margins(&docx), [marked(), (String::new(), String::new()), marked()]);
+}
+
+/// Files say of a footer that it is a header, and other programs' files name the marks in their own way;
+/// where one stands on the page tells which it is. Text without a mark is text of the page.
+#[test]
+fn marks_in_other_files_are_told_apart_by_their_place() {
+    let marked = |properties: &str, text: &str| format!("/Artifact {properties} BDC\n{text}EMC\n");
+    let both = shown("F1", 72.0, 770.0, "Top") + &shown("F1", 300.0, 20.0, "7");
+    let page = shown("F1", 72.0, 400.0, "Text")
+        + &marked("<</Type /Pagination /Subtype /Header /PCMark /HeaderFooter>>", &both)
+        + &marked("<</Type /Pagination>>", &shown("F1", 500.0, 20.0, "Low"))
+        + &marked("<</Type /Pagination /Subtype /Watermark>>", &shown("F1", 72.0, 300.0, "Seal"))
+        + &marked("<</Type /Pagination /Subtype /Header>>", &format!("/Span <</Lang (en)>> BDC\n{}EMC\n", shown("F1", 500.0, 770.0, "Right")))
+        + &marked("<</Type /Layout>>", &shown("F1", 72.0, 200.0, "Layout"))
+        + &shown("F1", 72.0, 10.0, "Unmarked");
+    let (docx, html, _) = exported_after(&file(&[&page]), &[]);
+    assert_eq!(parts(&docx), [said("Text"), said("Layout"), said("Unmarked")]);
+    assert_eq!(margins(&docx), [("Top\t\tRight".to_owned(), "\t7\tLow".to_owned())]);
+    assert!(!html.contains("Seal"), "{html}");
 }

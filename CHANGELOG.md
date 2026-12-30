@@ -9,6 +9,8 @@
 - Text and pictures added to a page change on that page alone, also when it was duplicated.
 - A Word, RTF or HTML file exported from a PDF keeps each line whole when its fonts change inside it, with no space put
   between Chinese characters, and has tables whichever side their columns are aligned to. Every text is in it once.
+- Headers and footers are exported as the headers and footers of the Word or RTF file, with the number of each page, and
+  once before and after the text of a web page. Watermarks and backgrounds are left out.
 
 ## 0.2.2026122913
 

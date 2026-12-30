@@ -1,7 +1,7 @@
 //! kition-pdf-export — Export a PDF ▸ Word, HTML, RTF (L4).
 //!
-//! The engine reduces each page to [`ReadPage`]: the pieces of its lines (text, box, size, bold/italic)
-//! and its images (encoded bytes and box). Pieces are put together
+//! The engine reduces each page to [`ReadPage`]: the pieces of its lines (text, box, size, bold/italic),
+//! its images (encoded bytes and box), and what stands in its header and footer. Pieces are put together
 //! to lines ([`lines`]), lines to tables ([`tables`]) and paragraphs ([`layout`]). The writers turn that
 //! into a flowing document: headings are the paragraphs set larger than the body text, and images sit
 //! where they fall between paragraphs.
@@ -13,7 +13,7 @@ mod lines;
 mod tables;
 mod zip;
 
-use layout::{Laid, Part, Source};
+use layout::{Laid, Margin, Part, Source, once_for_all};
 use lines::Text;
 pub use zip::Zip;
 
@@ -76,6 +76,15 @@ pub struct Piece {
 pub struct ReadPage {
     pub width: f64,
     pub height: f64,
+    pub blocks: Vec<Piece>,
+    pub images: Vec<Image>,
+    pub header: Edge,
+    pub footer: Edge,
+}
+
+/// What stands in the header or the footer of a page.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Edge {
     pub blocks: Vec<Piece>,
     pub images: Vec<Image>,
 }
@@ -229,8 +238,25 @@ fn html_image(im: &Image) -> String {
     format!("<p><img alt=\"\" src=\"data:{mime};base64,{}\"></p>\n", base64(&im.bytes))
 }
 
+/// The headers or the footers of all pages, each text and picture once.
+fn html_margin<'a>(tag: &str, margins: impl Iterator<Item = &'a Margin<'a>> + Clone) -> String {
+    let mut inside = String::new();
+    for spans in once_for_all(margins.clone()) {
+        let (text, style) = html_spans(spans, true);
+        inside.push_str(&format!("<p{style}>{text}</p>\n"));
+    }
+    let mut images: Vec<&Image> = Vec::new();
+    for &image in margins.flat_map(|margin| &margin.images) {
+        if !images.iter().any(|seen| seen.bytes == image.bytes) {
+            images.push(image);
+            inside.push_str(&html_image(image));
+        }
+    }
+    if inside.is_empty() { inside } else { format!("<{tag}>\n{inside}</{tag}>\n") }
+}
+
 /// One HTML file: headings and paragraphs, tables as real `<table>` elements, images inline, a
-/// rule between pages.
+/// rule between pages; the header before all of it and the footer after.
 pub fn html(pages: &[impl Source], title: &str) -> String {
     let pages: Vec<Laid> = pages.iter().map(Source::laid).collect();
     let mut s = format!(
@@ -239,6 +265,7 @@ img{{max-width:100%}}hr{{border:0;border-top:1px solid #ccc;margin:2em 0}}\
 table{{border-collapse:collapse;margin:1em 0}}td,th{{border:1px solid #999;padding:2px 6px;vertical-align:top}}</style>\n</head>\n<body>\n",
         esc(title)
     );
+    s.push_str(&html_margin("header", pages.iter().map(|page| &page.header)));
     for it in items(&pages) {
         match it {
             Item::Para(text, lvl) => {
@@ -265,6 +292,7 @@ table{{border-collapse:collapse;margin:1em 0}}td,th{{border:1px solid #999;paddi
             Item::PageBreak => s.push_str("<hr>\n"),
         }
     }
+    s.push_str(&html_margin("footer", pages.iter().map(|page| &page.footer)));
     s.push_str("</body>\n</html>\n");
     s
 }
@@ -281,7 +309,7 @@ fn hex(c: [f64; 3]) -> Option<String> {
     (r | g | b != 0).then(|| format!("{r:02X}{g:02X}{b:02X}"))
 }
 
-/// A formatted text run (shared by paragraphs and table cells).
+/// A formatted text run (shared by paragraphs, table cells and the margins).
 fn run_xml(Span { text, size, bold, italic, color }: &Span) -> String {
     let mut rpr = String::new();
     if *bold {
@@ -334,6 +362,109 @@ const RELS: &str = "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?
 const PART_NAMES: &str = "xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\" xmlns:r=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships\" \
 xmlns:wp=\"http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing\"";
 
+/// A header or footer part of a Word document.
+struct MarginPart {
+    /// `header` or `footer`, and its number.
+    kind: &'static str,
+    n: usize,
+    xml: String,
+    rels: String,
+}
+
+impl MarginPart {
+    /// `text_w` is the width of the text in twips; `media` gets the pictures.
+    fn new<'a>(kind: &'static str, n: usize, margin: &Margin<'a>, text_w: i64, media: &mut Vec<&'a Image>) -> Self {
+        let tag = if kind == "header" { "hdr" } else { "ftr" };
+        let mut xml = format!("<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n<w:{tag} {PART_NAMES}>");
+        let mut rels = String::from(RELS);
+        for [left, centre, right] in &margin.lines {
+            xml.push_str(&format!(
+                "<w:p><w:pPr><w:tabs><w:tab w:val=\"center\" w:pos=\"{}\"/><w:tab w:val=\"right\" w:pos=\"{text_w}\"/></w:tabs></w:pPr>{}",
+                text_w / 2,
+                runs_xml(left)
+            ));
+            if !(centre.is_empty() && right.is_empty()) {
+                xml.push_str(&format!("<w:r><w:tab/></w:r>{}", runs_xml(centre)));
+            }
+            if !right.is_empty() {
+                xml.push_str(&format!("<w:r><w:tab/></w:r>{}", runs_xml(right)));
+            }
+            xml.push_str("</w:p>");
+        }
+        for &image in &margin.images {
+            // A picture on every page is in the file once.
+            let at = media.iter().position(|seen| seen.bytes == image.bytes).unwrap_or_else(|| {
+                media.push(image);
+                media.len() - 1
+            });
+            xml.push_str(&picture_xml(image, at + 1, text_w as f64 / 20.0));
+            let rel = picture_rel(image, at + 1);
+            if !rels.contains(&rel) {
+                rels.push_str(&rel);
+            }
+        }
+        if margin.is_empty() {
+            xml.push_str("<w:p/>");
+        }
+        xml.push_str(&format!("</w:{tag}>"));
+        rels.push_str("</Relationships>");
+        MarginPart { kind, n, xml, rels }
+    }
+
+    /// Its relationship in the document.
+    fn id(&self) -> String {
+        format!("rId{}{}", self.kind, self.n)
+    }
+
+    fn name(&self) -> String {
+        format!("{}{}.xml", self.kind, self.n)
+    }
+}
+
+/// The sections of a Word document: each the pages after each other that have the same header and footer.
+struct Sections<'a> {
+    pages: &'a [Laid<'a>],
+    /// The width and height of the pages, and their margins at the sides and at the top and bottom, in twips.
+    paper: [i64; 4],
+    /// Whether any page has a header or a footer.
+    marked: bool,
+    parts: Vec<MarginPart>,
+    /// All pictures of the file.
+    media: Vec<&'a Image>,
+    /// How the section now refers to its header and its footer.
+    refs: [String; 2],
+}
+
+impl<'a> Sections<'a> {
+    fn new(pages: &'a [Laid<'a>], paper: [i64; 4]) -> Self {
+        let marked = pages.iter().any(|page| !(page.header.is_empty() && page.footer.is_empty()));
+        Sections { pages, paper, marked, parts: Vec::new(), media: Vec::new(), refs: Default::default() }
+    }
+
+    /// What the section of the page `now` is, which comes after the page `before`. It refers to a header and a
+    /// footer, empty ones too: Word gives a section without them those of the section before.
+    fn next(&mut self, before: Option<usize>, now: usize) -> String {
+        let [width, height, side, end] = self.paper;
+        let pages = self.pages;
+        for (kind, reference) in ["header", "footer"].into_iter().zip(&mut self.refs).filter(|_| self.marked) {
+            let of = |page: usize| pages.get(page).map(|page| if kind == "header" { &page.header } else { &page.footer });
+            if before.is_none_or(|before| of(before) != of(now))
+                && let Some(margin) = of(now)
+            {
+                let part = MarginPart::new(kind, self.parts.len() + 1, margin, width - 2 * side, &mut self.media);
+                *reference = format!("<w:{kind}Reference w:type=\"default\" r:id=\"{}\"/>", part.id());
+                self.parts.push(part);
+            }
+        }
+        format!(
+            "<w:sectPr>{}<w:pgSz w:w=\"{width}\" w:h=\"{height}\"/><w:pgMar w:top=\"{end}\" w:right=\"{side}\" w:bottom=\"{end}\" w:left=\"{side}\" w:header=\"{}\" w:footer=\"{}\" w:gutter=\"0\"/></w:sectPr>",
+            self.refs.concat(),
+            end / 2,
+            end / 2
+        )
+    }
+}
+
 /// One Word table: explicit single borders (so it renders without a table style), a grid sized
 /// from the detected column edges, `gridSpan` for spanning cells, empty cells for holes.
 fn docx_table(t: &Table) -> String {
@@ -376,7 +507,8 @@ fn docx_table(t: &Table) -> String {
 }
 
 /// A Word document (.docx, Office Open XML): Heading 1/2 and Normal paragraphs, images inline at
-/// their size on the page, page breaks between pages.
+/// their size on the page, page breaks between pages. Pages with the same header and footer are one
+/// section, so each page has its own.
 pub fn docx(pages: &[impl Source], title: &str) -> Vec<u8> {
     let pages: Vec<Laid> = pages.iter().map(Source::laid).collect();
     // The first page's size, within what Word accepts (0.1 to 22 in; a long receipt is taller),
@@ -386,7 +518,9 @@ pub fn docx(pages: &[impl Source], title: &str) -> Vec<u8> {
     let (mx, my) = ((pw / 8).min(1440), (ph / 8).min(1440));
     // Images are at most the text width, in points.
     let text_w = (pw - 2 * mx) as f64 / 20.0;
-    let mut media: Vec<&Image> = Vec::new();
+    let mut sections = Sections::new(&pages, [pw, ph, mx, my]);
+    let mut now = sections.next(None, 0);
+    let mut page = 0;
     let mut body = String::new();
     let mut doc_rels = String::from(RELS);
     doc_rels.push_str(
@@ -411,26 +545,30 @@ pub fn docx(pages: &[impl Source], title: &str) -> Vec<u8> {
                 body.push_str(&docx_table(t));
             }
             Item::Img(im) => {
-                media.push(im);
-                let n = media.len();
+                sections.media.push(im);
+                let n = sections.media.len();
                 body.push_str(&picture_xml(im, n, text_w));
                 doc_rels.push_str(&picture_rel(im, n));
             }
-            Item::PageBreak => body.push_str("<w:p><w:r><w:br w:type=\"page\"/></w:r></w:p>"),
+            Item::PageBreak => {
+                let next = sections.next(Some(page), page + 1);
+                if next == now {
+                    body.push_str("<w:p><w:r><w:br w:type=\"page\"/></w:r></w:p>");
+                } else {
+                    // The last paragraph of a section says what the section is.
+                    body.push_str(&format!("<w:p><w:pPr>{}</w:pPr></w:p>", std::mem::replace(&mut now, next)));
+                }
+                page += 1;
+            }
         }
         after_table = matches!(it, Item::Table(_));
     }
     if after_table {
         body.push_str("<w:p/>");
     }
-    let section = format!(
-        "<w:sectPr><w:pgSz w:w=\"{pw}\" w:h=\"{ph}\"/><w:pgMar w:top=\"{my}\" w:right=\"{mx}\" w:bottom=\"{my}\" w:left=\"{mx}\" w:header=\"{}\" w:footer=\"{}\" w:gutter=\"0\"/></w:sectPr>",
-        my / 2,
-        my / 2
-    );
-    let doc = format!(
-        "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n<w:document {PART_NAMES}><w:body>{body}{section}</w:body></w:document>"
-    );
+    let Sections { parts, media, .. } = sections;
+    let doc =
+        format!("<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n<w:document {PART_NAMES}><w:body>{body}{now}</w:body></w:document>");
     let mut types = String::from(
         "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n<Types xmlns=\"http://schemas.openxmlformats.org/package/2006/content-types\">\
 <Default Extension=\"rels\" ContentType=\"application/vnd.openxmlformats-package.relationships+xml\"/><Default Extension=\"xml\" ContentType=\"application/xml\"/>\
@@ -439,6 +577,16 @@ pub fn docx(pages: &[impl Source], title: &str) -> Vec<u8> {
 <Override PartName=\"/word/styles.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.wordprocessingml.styles+xml\"/>\
 <Override PartName=\"/docProps/core.xml\" ContentType=\"application/vnd.openxmlformats-package.core-properties+xml\"/>",
     );
+    for part in &parts {
+        let (kind, name) = (part.kind, part.name());
+        types.push_str(&format!(
+            "<Override PartName=\"/word/{name}\" ContentType=\"application/vnd.openxmlformats-officedocument.wordprocessingml.{kind}+xml\"/>"
+        ));
+        doc_rels.push_str(&format!(
+            "<Relationship Id=\"{}\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/{kind}\" Target=\"{name}\"/>",
+            part.id()
+        ));
+    }
     types.push_str("</Types>");
     doc_rels.push_str("</Relationships>");
     let rels = "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n<Relationships xmlns=\"http://schemas.openxmlformats.org/package/2006/relationships\">\
@@ -460,6 +608,10 @@ pub fn docx(pages: &[impl Source], title: &str) -> Vec<u8> {
     z.add("word/document.xml", doc.as_bytes(), true);
     z.add("word/styles.xml", styles.as_bytes(), true);
     z.add("word/_rels/document.xml.rels", doc_rels.as_bytes(), true);
+    for part in &parts {
+        z.add(&format!("word/{}", part.name()), part.xml.as_bytes(), true);
+        z.add(&format!("word/_rels/{}.rels", part.name()), part.rels.as_bytes(), true);
+    }
     for (i, im) in media.iter().enumerate() {
         z.add(&format!("word/media/image{}.{}", i + 1, im.ext), &im.bytes, false);
     }
@@ -527,19 +679,45 @@ impl Colors {
             }
         }
     }
+
+    /// The headers and footers of a section.
+    fn margins(&self, header: &Margin, footer: &Margin) -> String {
+        let mut s = String::from("\\sectd");
+        for (name, margin) in [("header", header), ("footer", footer)] {
+            s.push_str(&format!("{{\\{name} "));
+            for [left, centre, right] in &margin.lines {
+                // The text is 8640 twips wide: 8.5 inches without margins of 1.25.
+                s.push_str("{\\pard\\tqc\\tx4320\\tqr\\tx8640 ");
+                for (i, part) in [left, centre, right].into_iter().enumerate() {
+                    s.push_str(if i == 0 { "" } else { "\\tab " });
+                    s.push_str(&part.iter().map(|span| format!("{{{} {}}}", self.format(span), rtf_text(&span.text))).collect::<String>());
+                }
+                s.push_str("\\par}");
+            }
+            if margin.lines.is_empty() {
+                s.push_str("\\pard\\par");
+            }
+            s.push('}');
+        }
+        s.push('\n');
+        s
+    }
 }
 
 /// Rich Text Format: paragraphs with their sizes and bold/italic, real table rows, page breaks
-/// between pages (images are left out).
+/// between pages, a section for the pages with the same header and footer (images are left out).
 pub fn rtf(pages: &[impl Source]) -> String {
     let pages: Vec<Laid> = pages.iter().map(Source::laid).collect();
     let items = items(&pages);
+    let margins = || pages.iter().flat_map(|page| [&page.header, &page.footer]);
+    let marked = margins().any(|margin| !margin.lines.is_empty());
+    let in_margins = margins().flat_map(|margin| margin.lines.iter().flatten().flatten());
     let in_text = items.iter().flat_map(|item| match item {
         Item::Para(text, _) => text.spans.iter().collect::<Vec<_>>(),
         Item::Table(t) => t.rows.iter().flatten().flat_map(|c| &c.spans).collect(),
         Item::Img(_) | Item::PageBreak => Vec::new(),
     });
-    let colors = Colors::of(in_text);
+    let colors = Colors::of(in_text.chain(in_margins));
     let mut s = String::from("{\\rtf1\\ansi\\deff0{\\fonttbl{\\f0 Helvetica;}}\n");
     if !colors.0.is_empty() {
         s.push_str("{\\colortbl;");
@@ -548,6 +726,11 @@ pub fn rtf(pages: &[impl Source]) -> String {
         }
         s.push_str("}\n");
     }
+    let mut section = pages.first().filter(|_| marked);
+    if let Some(page) = section {
+        s.push_str(&colors.margins(&page.header, &page.footer));
+    }
+    let mut next = pages.iter().skip(1);
     for it in items {
         match it {
             Item::Para(text, _) => s.push_str(&format!("{{{}\\par}}\n", colors.text("\\pard", &text.spans))),
@@ -573,7 +756,14 @@ pub fn rtf(pages: &[impl Source]) -> String {
                 }
             }
             Item::Img(_) => {}
-            Item::PageBreak => s.push_str("\\page\n"),
+            Item::PageBreak => match (section, next.next()) {
+                (Some(before), Some(page)) if (&before.header.lines, &before.footer.lines) != (&page.header.lines, &page.footer.lines) => {
+                    section = Some(page);
+                    s.push_str("\\sect\n");
+                    s.push_str(&colors.margins(&page.header, &page.footer));
+                }
+                _ => s.push_str("\\page\n"),
+            },
         }
     }
     s.push('}');
