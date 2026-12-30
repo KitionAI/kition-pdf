@@ -337,17 +337,17 @@ fn runs_xml(spans: &[Span]) -> String {
 }
 
 /// A picture in a paragraph of its own, at its size on the page or as wide as the text at most
-/// (`text_w` points): the `n`th of the file.
-fn picture_xml(im: &Image, n: usize, text_w: f64) -> String {
+/// (`text_w` points): the `n`th of the file, and the `id`th that is shown.
+fn picture_xml(im: &Image, n: usize, id: usize, text_w: f64) -> String {
     // In EMU (12700 per point).
     let (w, h) = ((im.rect[2] - im.rect[0]).max(1.0), (im.rect[3] - im.rect[1]).max(1.0));
     let k = (text_w / w).min(1.0);
     let (cx, cy) = ((w * k * 12700.0) as i64, (h * k * 12700.0) as i64);
     let ext = im.ext;
     format!(
-        "<w:p><w:r><w:drawing><wp:inline><wp:extent cx=\"{cx}\" cy=\"{cy}\"/><wp:docPr id=\"{n}\" name=\"Picture {n}\"/>\
+        "<w:p><w:r><w:drawing><wp:inline><wp:extent cx=\"{cx}\" cy=\"{cy}\"/><wp:docPr id=\"{id}\" name=\"Picture {id}\"/>\
 <a:graphic xmlns:a=\"http://schemas.openxmlformats.org/drawingml/2006/main\"><a:graphicData uri=\"http://schemas.openxmlformats.org/drawingml/2006/picture\">\
-<pic:pic xmlns:pic=\"http://schemas.openxmlformats.org/drawingml/2006/picture\"><pic:nvPicPr><pic:cNvPr id=\"{n}\" name=\"image{n}.{ext}\"/><pic:cNvPicPr/></pic:nvPicPr>\
+<pic:pic xmlns:pic=\"http://schemas.openxmlformats.org/drawingml/2006/picture\"><pic:nvPicPr><pic:cNvPr id=\"{id}\" name=\"image{n}.{ext}\"/><pic:cNvPicPr/></pic:nvPicPr>\
 <pic:blipFill><a:blip r:embed=\"rIdImg{n}\"/><a:stretch><a:fillRect/></a:stretch></pic:blipFill>\
 <pic:spPr><a:xfrm><a:off x=\"0\" y=\"0\"/><a:ext cx=\"{cx}\" cy=\"{cy}\"/></a:xfrm><a:prstGeom prst=\"rect\"><a:avLst/></a:prstGeom></pic:spPr></pic:pic>\
 </a:graphicData></a:graphic></wp:inline></w:drawing></w:r></w:p>"
@@ -368,18 +368,27 @@ const RELS: &str = "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?
 const PART_NAMES: &str = "xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\" xmlns:r=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships\" \
 xmlns:wp=\"http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing\"";
 
+/// The pictures of a Word document: the files, and how many times one is shown. Each time has a number of
+/// its own, in the text and the margins together.
+#[derive(Default)]
+struct Pictures<'a> {
+    files: Vec<&'a Image>,
+    shown: usize,
+}
+
 /// A header or footer part of a Word document.
 struct MarginPart {
     /// `header` or `footer`, and its number.
     kind: &'static str,
     n: usize,
     xml: String,
-    rels: String,
+    /// The relationships of its pictures.
+    rels: Option<String>,
 }
 
 impl MarginPart {
-    /// `text_w` is the width of the text in twips; `media` gets the pictures.
-    fn new<'a>(kind: &'static str, n: usize, margin: &Margin<'a>, text_w: i64, media: &mut Vec<&'a Image>) -> Self {
+    /// `text_w` is the width of the text in twips; `pictures` gets its pictures.
+    fn new<'a>(kind: &'static str, n: usize, margin: &Margin<'a>, text_w: i64, pictures: &mut Pictures<'a>) -> Self {
         let tag = if kind == "header" { "hdr" } else { "ftr" };
         let mut xml = format!("<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n<w:{tag} {PART_NAMES}>");
         let mut rels = String::from(RELS);
@@ -399,11 +408,12 @@ impl MarginPart {
         }
         for &image in &margin.images {
             // A picture on every page is in the file once.
-            let at = media.iter().position(|seen| seen.bytes == image.bytes).unwrap_or_else(|| {
-                media.push(image);
-                media.len() - 1
+            let at = pictures.files.iter().position(|seen| seen.bytes == image.bytes).unwrap_or_else(|| {
+                pictures.files.push(image);
+                pictures.files.len() - 1
             });
-            xml.push_str(&picture_xml(image, at + 1, text_w as f64 / 20.0));
+            pictures.shown += 1;
+            xml.push_str(&picture_xml(image, at + 1, pictures.shown, text_w as f64 / 20.0));
             let rel = picture_rel(image, at + 1);
             if !rels.contains(&rel) {
                 rels.push_str(&rel);
@@ -414,7 +424,7 @@ impl MarginPart {
         }
         xml.push_str(&format!("</w:{tag}>"));
         rels.push_str("</Relationships>");
-        MarginPart { kind, n, xml, rels }
+        MarginPart { kind, n, xml, rels: (!margin.images.is_empty()).then_some(rels) }
     }
 
     /// Its relationship in the document.
@@ -435,8 +445,7 @@ struct Sections<'a> {
     /// Whether any page has a header or a footer.
     marked: bool,
     parts: Vec<MarginPart>,
-    /// All pictures of the file.
-    media: Vec<&'a Image>,
+    pictures: Pictures<'a>,
     /// How the section now refers to its header and its footer.
     refs: [String; 2],
 }
@@ -444,7 +453,7 @@ struct Sections<'a> {
 impl<'a> Sections<'a> {
     fn new(pages: &'a [Laid<'a>], paper: [i64; 4]) -> Self {
         let marked = pages.iter().any(|page| !(page.header.is_empty() && page.footer.is_empty()));
-        Sections { pages, paper, marked, parts: Vec::new(), media: Vec::new(), refs: Default::default() }
+        Sections { pages, paper, marked, parts: Vec::new(), pictures: Pictures::default(), refs: Default::default() }
     }
 
     /// What the section of the page `now` is, which comes after the page `before`. It refers to a header and a
@@ -457,7 +466,7 @@ impl<'a> Sections<'a> {
             if before.is_none_or(|before| of(before) != of(now))
                 && let Some(margin) = of(now)
             {
-                let part = MarginPart::new(kind, self.parts.len() + 1, margin, width - 2 * side, &mut self.media);
+                let part = MarginPart::new(kind, self.parts.len() + 1, margin, width - 2 * side, &mut self.pictures);
                 *reference = format!("<w:{kind}Reference w:type=\"default\" r:id=\"{}\"/>", part.id());
                 self.parts.push(part);
             }
@@ -514,8 +523,8 @@ fn docx_table(t: &Table) -> String {
 
 /// A Word document (.docx, Office Open XML): Heading 1/2 and Normal paragraphs, images inline at
 /// their size on the page, page breaks between pages. Pages with the same header and footer are one
-/// section, so each page has its own.
-pub fn docx(pages: &[impl Source], title: &str) -> Vec<u8> {
+/// section, so each page has its own. An `Err` says that it can't hold that many pages.
+pub fn docx(pages: &[impl Source], title: &str) -> Result<Vec<u8>, String> {
     let pages: Vec<Laid> = pages.iter().map(Source::laid).collect();
     // The first page's size, within what Word accepts (0.1 to 22 in; a long receipt is taller),
     // in twips. Margins are 1 in, less on small pages so text keeps room.
@@ -551,9 +560,10 @@ pub fn docx(pages: &[impl Source], title: &str) -> Vec<u8> {
                 body.push_str(&docx_table(t));
             }
             Item::Img(im) => {
-                sections.media.push(im);
-                let n = sections.media.len();
-                body.push_str(&picture_xml(im, n, text_w));
+                sections.pictures.files.push(im);
+                sections.pictures.shown += 1;
+                let n = sections.pictures.files.len();
+                body.push_str(&picture_xml(im, n, sections.pictures.shown, text_w));
                 doc_rels.push_str(&picture_rel(im, n));
             }
             Item::PageBreak => {
@@ -572,7 +582,7 @@ pub fn docx(pages: &[impl Source], title: &str) -> Vec<u8> {
     if after_table {
         body.push_str("<w:p/>");
     }
-    let Sections { parts, media, .. } = sections;
+    let Sections { parts, pictures, .. } = sections;
     let doc =
         format!("<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n<w:document {PART_NAMES}><w:body>{body}{now}</w:body></w:document>");
     let mut types = String::from(
@@ -616,12 +626,20 @@ pub fn docx(pages: &[impl Source], title: &str) -> Vec<u8> {
     z.add("word/_rels/document.xml.rels", doc_rels.as_bytes(), true);
     for part in &parts {
         z.add(&format!("word/{}", part.name()), part.xml.as_bytes(), true);
-        z.add(&format!("word/_rels/{}.rels", part.name()), part.rels.as_bytes(), true);
+        if let Some(rels) = &part.rels {
+            z.add(&format!("word/_rels/{}.rels", part.name()), rels.as_bytes(), true);
+        }
     }
-    for (i, im) in media.iter().enumerate() {
+    for (i, im) in pictures.files.iter().enumerate() {
         z.add(&format!("word/media/image{}.{}", i + 1, im.ext), &im.bytes, false);
     }
-    z.finish()
+    if z.is_too_large() {
+        return Err(format!(
+            "one Word file can't hold {} pages with all their headers, footers and pictures: export fewer pages at a time",
+            pages.len()
+        ));
+    }
+    Ok(z.finish())
 }
 
 fn rtf_text(s: &str) -> String {
@@ -781,6 +799,10 @@ mod tests {
     use super::*;
     use crate::tables::MAX_COLS;
 
+    fn docx(pages: &[impl Source], title: &str) -> Vec<u8> {
+        super::docx(pages, title).unwrap()
+    }
+
     fn tables(blocks: &[Block]) -> (Vec<Table>, Vec<bool>) {
         let texts: Vec<Text> = blocks.iter().map(Text::from).collect();
         crate::tables::detect(&texts)
@@ -906,6 +928,67 @@ mod tests {
             i = data + size;
         }
         panic!("{name} missing")
+    }
+
+    /// Every picture that is shown has a number of its own, also when it is one in the margins of several pages,
+    /// whose file is there once. A part without pictures has no list of them.
+    #[test]
+    fn pictures_in_word_have_a_number_each() {
+        let image = |byte: u8| Image { ext: "png", bytes: vec![byte], rect: [0.0, 0.0, 20.0, 10.0] };
+        let text = |text: &str| Piece {
+            text: text.into(),
+            turn: 0,
+            rect: [72.0, 20.0, 100.0, 30.0],
+            baseline: 22.0,
+            goes_on: false,
+            font: "Helvetica".into(),
+            size: 10.0,
+            bold: false,
+            italic: false,
+            color: [0.0; 3],
+            stream: 0,
+        };
+        let page = |number: usize| ReadPage {
+            number,
+            width: 612.0,
+            height: 792.0,
+            images: vec![image(number as u8), image(9)],
+            header: Edge { blocks: Vec::new(), images: vec![image(7), image(7)] },
+            footer: Edge { blocks: vec![text(&format!("Page {number}"))], images: if number == 2 { vec![image(7)] } else { Vec::new() } },
+            ..Default::default()
+        };
+        let file = docx(&[page(0), page(1), page(2)], "Pictures");
+        let names = String::from_utf8_lossy(&file).into_owned();
+        let parts = ["document", "header1", "footer2", "footer3", "footer4"].map(|name| part(&file, &format!("word/{name}.xml")));
+        let ids = |key: &str| -> Vec<usize> {
+            let mut ids: Vec<usize> =
+                parts.iter().flat_map(|part| part.split(key).skip(1)).map(|rest| rest.split('"').next().unwrap().parse().unwrap()).collect();
+            ids.sort_unstable();
+            ids
+        };
+        // Two in the header, which all pages share, two on each page, and one in the last footer.
+        assert_eq!(ids("<wp:docPr id=\""), (1..10).collect::<Vec<_>>());
+        assert_eq!(ids("<pic:cNvPr id=\""), (1..10).collect::<Vec<_>>());
+        // The file of the one in the margins, and those on the pages; each is named twice in the archive.
+        assert_eq!(names.matches("word/media/image").count(), 2 * 7);
+        let lists = ["header1", "footer2", "footer3", "footer4"].map(|name| names.contains(&format!("word/_rels/{name}.xml.rels")));
+        assert_eq!(lists, [true, false, false, true]);
+    }
+
+    /// More pages with headers and footers of their own than a Word file has room for are refused.
+    #[test]
+    fn a_word_file_of_too_many_parts_is_refused() {
+        let page = |number: usize| {
+            let edge = |byte: u8| Edge {
+                blocks: Vec::new(),
+                images: vec![Image { ext: "png", bytes: vec![byte, number as u8, (number >> 8) as u8], rect: [0.0; 4] }],
+            };
+            ReadPage { number, width: 612.0, height: 792.0, header: edge(0), footer: edge(1), ..Default::default() }
+        };
+        let pages: Vec<ReadPage> = (0..11_000).map(page).collect();
+        assert!(super::docx(&pages[..100], "Book").is_ok());
+        let refused = super::docx(&pages, "Book").unwrap_err();
+        assert!(refused.contains("11000 pages") && refused.contains("fewer pages"), "{refused}");
     }
 
     #[test]

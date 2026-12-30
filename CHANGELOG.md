@@ -15,6 +15,7 @@
   Text is read along its own lines, so a page that is turned comes out as one that is not.
 - Headers and footers are exported as the headers and footers of the Word or RTF file, with the number of each page, and
   once before and after the text of a web page. Watermarks, backgrounds and the numbers of lines are left out.
+  A Word file of more pages than it has room for, each with its own header or footer, asks for fewer pages at a time.
 
 ## 0.2.2026122913
 

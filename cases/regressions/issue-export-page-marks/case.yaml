@@ -9,7 +9,8 @@ intent: >-
   written as a footer; one a file calls a header is told by its place in the direction it reads in, also
   on a page turned later, and still replaced and removed. The outermost mark says what its content is,
   whichever stream or form that is in. The numbers of the lines are left out, and text without a mark of
-  the page is text of the page.
+  the page is text of the page. In a Word file every picture that is shown has a number of its own, and a
+  file with more headers and footers than it has room for is refused.
 layer: gate
 dimension: function
 source: { kind: issue, from: a user's regression report of 2026-12-30, license: owned }
@@ -25,6 +26,8 @@ steps:
   - cargo-test: { package: kition-pdf-automation, test: exported_text, filter: the_numbers_of_the_lines_are_left_out }
   - cargo-test: { package: kition-pdf-automation, test: exported_text, filter: a_web_page_has_each_header_once }
   - cargo-test: { package: kition-pdf-kit, test: preview_export, filter: a_web_page_of_some_pages_has_their_footer_once }
+  - cargo-test: { package: kition-pdf-export, filter: pictures_in_word_have_a_number_each }
+  - cargo-test: { package: kition-pdf-export, filter: a_word_file_of_too_many_parts_is_refused }
 expected:
   - { actual: out:cargo-test, compare: exit, value: 0 }
 since: "2026-12-29"

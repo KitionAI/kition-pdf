@@ -255,21 +255,21 @@ impl crate::Document {
 
     /// The document as a Word, HTML or RTF file ([`Self::export_pages`]).
     pub fn export_office(&self, format: OfficeFormat) -> Result<Vec<u8>, String> {
-        Ok(self.office_file(format, self.pages_read(None, format != OfficeFormat::Rtf)?))
+        self.office_file(format, self.pages_read(None, format != OfficeFormat::Rtf)?)
     }
 
     /// The pages `pages` (0-based, in that order) as a Word, HTML or RTF file.
     pub fn export_office_of(&self, format: OfficeFormat, pages: &[usize]) -> Result<Vec<u8>, String> {
-        Ok(self.office_file(format, self.pages_read(Some(pages), format != OfficeFormat::Rtf)?))
+        self.office_file(format, self.pages_read(Some(pages), format != OfficeFormat::Rtf)?)
     }
 
-    fn office_file(&self, format: OfficeFormat, pages: Vec<kition_pdf_export::ReadPage>) -> Vec<u8> {
+    fn office_file(&self, format: OfficeFormat, pages: Vec<kition_pdf_export::ReadPage>) -> Result<Vec<u8>, String> {
         let title = self.info.title.clone().unwrap_or_else(|| self.name.trim_end_matches(".pdf").to_string());
-        match format {
-            OfficeFormat::Docx => kition_pdf_export::docx(&pages, &title),
+        Ok(match format {
+            OfficeFormat::Docx => kition_pdf_export::docx(&pages, &title)?,
             OfficeFormat::Html => kition_pdf_export::html(&pages, &title).into_bytes(),
             OfficeFormat::Rtf => kition_pdf_export::rtf(&pages).into_bytes(),
-        }
+        })
     }
 }
 

@@ -27,7 +27,7 @@ fn crc32(data: &[u8]) -> u32 {
 pub struct Zip {
     out: Vec<u8>,
     central: Vec<u8>,
-    count: u16,
+    count: usize,
 }
 
 impl Zip {
@@ -73,14 +73,20 @@ impl Zip {
         self.count += 1;
     }
 
+    /// Whether what was added is more than an archive without 64-bit fields says: 65,534 files, 4 GB.
+    pub(crate) fn is_too_large(&self) -> bool {
+        self.count >= usize::from(u16::MAX) || self.out.len().saturating_add(self.central.len()) >= u32::MAX as usize
+    }
+
     pub fn finish(mut self) -> Vec<u8> {
+        let count = u16::try_from(self.count).unwrap_or(u16::MAX);
         let start = self.out.len() as u32;
         let size = self.central.len() as u32;
         self.out.append(&mut self.central);
         self.out.extend(0x0605_4b50u32.to_le_bytes());
         self.out.extend([0u8; 4]);
-        self.out.extend(self.count.to_le_bytes());
-        self.out.extend(self.count.to_le_bytes());
+        self.out.extend(count.to_le_bytes());
+        self.out.extend(count.to_le_bytes());
         self.out.extend(size.to_le_bytes());
         self.out.extend(start.to_le_bytes());
         self.out.extend(0u16.to_le_bytes());
@@ -95,6 +101,17 @@ mod tests {
     #[test]
     fn crc_matches_the_reference() {
         assert_eq!(crc32(b"123456789"), 0xCBF4_3926);
+    }
+
+    #[test]
+    fn an_archive_of_more_files_than_it_can_say_is_told() {
+        let mut z = Zip::default();
+        for n in 0..65_534 {
+            z.add(&n.to_string(), b"", false);
+        }
+        assert!(!z.is_too_large());
+        z.add("one more", b"", false);
+        assert!(z.is_too_large());
     }
 
     #[test]
