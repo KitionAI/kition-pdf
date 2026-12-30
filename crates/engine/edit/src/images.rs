@@ -3,10 +3,11 @@
 //! `q … cm … Q` with the extra transform), replace (it draws another XObject in the same place),
 //! or delete. Only the stream that draws it is rewritten, as a new object.
 
-use kition_pdf_content::{Matrix, Op, parse, serialize_ops};
+use kition_pdf_content::{Matrix, Op, Pieces, parse, serialize_ops};
 use kition_pdf_cos::{Dict, Document, ObjRef, Object, Stream};
 
 use crate::EditError;
+use crate::text::{Frame, Mark, MarkPlace, Marks, turn_of};
 
 /// An image drawn on a page.
 #[derive(Clone, Debug, PartialEq)]
@@ -142,64 +143,77 @@ pub fn page_images(doc: &Document, page: usize) -> Result<Vec<PageImage>, EditEr
     Ok(out)
 }
 
+/// An image a page shows.
+#[derive(Clone, Debug, PartialEq)]
+pub struct ShownImage {
+    /// Its box on the page as it is shown, in points from the lower left corner.
+    pub rect: [f64; 4],
+    /// Its placement: image unit square → the page as it is shown.
+    pub matrix: [f64; 6],
+    pub object: ObjRef,
+    /// Pixel size.
+    pub width: u32,
+    pub height: u32,
+    /// The place of the page mark it is of.
+    pub mark: Option<MarkPlace>,
+}
+
 /// The images page `page` (0-based) shows, in drawing order, including those drawn inside form
-/// XObjects (Export to Word, HTML and RTF). Read-only: indexes into this list are not
-/// [`page_images`] indexes, so they can't be passed to [`change_image`].
-pub fn reading_images(doc: &Document, page: usize) -> Result<Vec<PageImage>, EditError> {
-    /// The CTM and `q` stack carry from one page stream to the next (§7.8.2); a form starts
-    /// its own.
-    /// The forms being read (cycle guard) and how many were entered (the page's budget).
-    struct Forms {
-        path: Vec<ObjRef>,
-        visits: usize,
-    }
+/// XObjects (Export to Word, HTML and RTF).
+pub fn reading_images(doc: &Document, page: usize) -> Result<Vec<ShownImage>, EditError> {
+    /// A form starts its own `q` stack and marked content.
     struct State {
         ctm: Matrix,
         stack: Vec<Matrix>,
+        marks: Marks,
     }
-    fn walk(doc: &Document, data: &[u8], resources: &Dict, st: &mut State, stream: usize, forms: &mut Forms, out: &mut Vec<PageImage>) {
-        let xo = resources.get(b"XObject").map(|x| doc.resolve(x)).and_then(|x| x.as_dict().cloned()).unwrap_or_default();
-        let (ctm, stack) = (&mut st.ctm, &mut st.stack);
-        for (i, op) in parse(data).ops.iter().enumerate() {
+    struct Walk<'a> {
+        doc: &'a Document,
+        /// The forms being read (cycle guard) and how many were entered (the page's budget).
+        path: Vec<ObjRef>,
+        visits: usize,
+        out: Vec<(ShownImage, Option<Mark>)>,
+    }
+    fn walk(w: &mut Walk, ops: &[Op], resources: &Dict, st: &mut State) {
+        let xo = resources.get(b"XObject").map(|x| w.doc.resolve(x)).and_then(|x| x.as_dict().cloned()).unwrap_or_default();
+        for op in ops {
+            st.marks.read(w.doc, op);
             match op.op.as_slice() {
-                b"q" => stack.push(*ctm),
-                b"Q" => *ctm = stack.pop().unwrap_or(*ctm),
+                b"q" => st.stack.push(st.ctm),
+                b"Q" => st.ctm = st.stack.pop().unwrap_or(st.ctm),
                 b"cm" => {
                     if let Some(m) = op.nums::<6>() {
-                        *ctm = Matrix(m).then(ctm);
+                        st.ctm = Matrix(m).then(&st.ctm);
                     }
                 }
                 b"Do" => {
                     let Some(name) = op.name(0) else { continue };
-                    if let Some(form) = crate::text::form_call(doc, resources, name, *ctm, &forms.path, &mut forms.visits) {
+                    if let Some(form) = crate::text::form_call(w.doc, resources, name, st.ctm, &w.path, &mut w.visits) {
                         if let Some(r) = form.obj {
-                            forms.path.push(r);
+                            w.path.push(r);
                         }
-                        let mut inner = State { ctm: form.ctm, stack: Vec::new() };
-                        walk(doc, &form.data, &form.resources, &mut inner, stream, forms, out);
+                        let marks = Marks::within(w.doc, &form.resources, st.marks.current());
+                        walk(w, &parse(&form.data).ops, &form.resources, &mut State { ctm: form.ctm, stack: Vec::new(), marks });
                         if form.obj.is_some() {
-                            forms.path.pop();
+                            w.path.pop();
                         }
                         continue;
                     }
-                    let Some(r) = xo.get(name).and_then(Object::as_ref) else { continue };
-                    let obj = doc.get(r);
-                    let Object::Stream(s) = &*obj else { continue };
+                    let Some(object) = xo.get(name).and_then(Object::as_ref) else { continue };
+                    let image = w.doc.get(object);
+                    let Object::Stream(s) = &*image else { continue };
                     if s.dict.name(b"Subtype") != Some(b"Image") {
                         continue;
                     }
-                    out.push(PageImage {
-                        rect: ctm.bbox([0.0, 0.0, 1.0, 1.0]),
-                        matrix: ctm.0,
-                        name: String::from_utf8_lossy(name).into_owned(),
-                        object: Some(r),
-                        is_form: false,
+                    let image = ShownImage {
+                        rect: st.ctm.bbox([0.0, 0.0, 1.0, 1.0]),
+                        matrix: st.ctm.0,
+                        object,
                         width: s.dict.int(b"Width").unwrap_or(0).max(0) as u32,
                         height: s.dict.int(b"Height").unwrap_or(0).max(0) as u32,
-                        stream,
-                        op: i,
-                        draw_matrix: ctm.0,
-                    });
+                        mark: None,
+                    };
+                    w.out.push((image, st.marks.current()));
                 }
                 _ => {}
             }
@@ -207,13 +221,20 @@ pub fn reading_images(doc: &Document, page: usize) -> Result<Vec<PageImage>, Edi
     }
     let p = page_of(doc, page)?;
     let res = p.dict.get(b"Resources").map(|r| doc.resolve(r)).and_then(|r| r.as_dict().cloned()).unwrap_or_default();
-    let mut out = Vec::new();
-    let mut st = State { ctm: Matrix::IDENTITY, stack: Vec::new() };
-    let mut forms = Forms { path: Vec::new(), visits: 0 };
-    for (si, (_, data)) in streams(doc, &p.dict).into_iter().enumerate() {
-        walk(doc, &data, &res, &mut st, si, &mut forms, &mut out);
-    }
-    Ok(out)
+    let mut w = Walk { doc, path: Vec::new(), visits: 0, out: Vec::new() };
+    let mut st = State { ctm: crate::text::as_shown(doc, &p), stack: Vec::new(), marks: Marks::within(doc, &res, None) };
+    // The page's streams are one stream in pieces (§7.8.2), split between any two tokens.
+    let pieces = Pieces::join(&streams(doc, &p.dict).into_iter().map(|(_, data)| data).collect::<Vec<_>>());
+    walk(&mut w, &pieces.parse().ops, &res, &mut st);
+    let size = p.display_size(doc);
+    let placed = |(mut image, mark): (ShownImage, Option<Mark>)| {
+        // A picture reads in the direction its upper edge is over its lower one.
+        let [_, _, up_x, up_y, ..] = image.matrix;
+        let frame = Frame::of(turn_of(up_y, -up_x), size);
+        image.mark = mark.map(|mark| mark.place(frame.bbox(image.rect), frame.height));
+        image
+    };
+    Ok(w.out.into_iter().map(placed).collect())
 }
 
 /// What to do with an image.

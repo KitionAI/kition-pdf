@@ -139,6 +139,122 @@ fn replace_and_remove_restore_the_original_content() {
     assert_eq!(streams(&reopen(&doc), 0), original, "back to exactly the original content");
 }
 
+/// A header and a footer say which they are. The ones of files that call both a header are found all the
+/// same, to be replaced and to be removed.
+#[test]
+fn footers_are_marked_as_footers_and_marks_of_older_files_are_replaced() {
+    let page = stream("", "BT /F1 12 Tf 72 400 Td (Text) Tj ET");
+    let old = stream(
+        "/PCMark /HeaderFooter",
+        "q\n/Artifact <</Type /Pagination /Subtype /Header /PCMark /HeaderFooter>> BDC\n1 0 0 1 0 0 cm\nBT\n/F1 8 Tf\n1 0 0 1 72 750 Tm (Old top) Tj\n1 0 0 1 72 36 Tm (Old foot) Tj\nET\nEMC\nQ\n",
+    );
+    let mut doc = build(&[
+        "<< /Type /Catalog /Pages 2 0 R >>",
+        "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+        "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 600 800] /Resources << /Font << /F1 5 0 R >> >> /Contents [4 0 R 6 0 R] >>",
+        &page,
+        "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
+        &old,
+    ]);
+    let read = |doc: &Document| -> Vec<(String, Option<MarkPlace>)> {
+        reading_pieces(doc, 0).unwrap().into_iter().map(|piece| (piece.text, piece.mark)).collect()
+    };
+    let text = || ("Text".to_owned(), None);
+    let of = |text: &str, place: MarkPlace| (text.to_owned(), Some(place));
+    assert_eq!(read(&doc), [text(), of("Old top", MarkPlace::Header), of("Old foot", MarkPlace::Footer)]);
+    let mut hf = HeaderFooter::default();
+    (hf.text[0], hf.text[4]) = ("Top".into(), "Foot".into());
+    add_header_footer(&mut doc, &[0], &hf, true, &cx()).unwrap();
+    let doc_now = reopen(&doc);
+    assert_eq!(read(&doc_now), [text(), of("Top", MarkPlace::Header), of("Foot", MarkPlace::Footer)]);
+    let marks: Vec<String> = streams(&doc_now, 0).into_iter().filter(|content| content.contains("/PCMark")).collect();
+    let [mark] = &marks[..] else { panic!("{marks:?}") };
+    let (header, footer) = mark.split_once("EMC").unwrap();
+    assert!(header.contains("/Subtype /Header /Attached [/Top]") && header.contains("(Top)"), "{mark}");
+    assert!(footer.contains("/Subtype /Footer /Attached [/Bottom]") && footer.contains("(Foot)"), "{mark}");
+    assert_eq!(remove_marks(&mut doc, &[0], MarkKind::HeaderFooter).unwrap(), 1);
+    assert_eq!(read(&reopen(&doc)), [text()]);
+}
+
+/// What marks the content of a page holds inside it too: in the forms and the images drawn there, by
+/// properties in the resources, and from one content stream to the next.
+#[test]
+fn page_marks_hold_for_all_they_go_around() {
+    let first = stream("", "/Artifact /Edge BDC /Fm1 Do q 20 0 0 10 5 770 cm /Im1 Do Q BT /F1 12 Tf 72 20 Td (foot) Tj ET");
+    let second = stream(
+        "",
+        "EMC BT /F1 12 Tf 72 400 Td (text) Tj ET /Artifact <</Type /Pagination /Subtype /Watermark>> BDC q 200 0 0 200 100 100 cm /Im1 Do Q EMC q 9 0 0 9 9 9 cm /Im1 Do Q",
+    );
+    let form =
+        stream("/Type /XObject /Subtype /Form /BBox [0 0 600 800] /Resources << /Font << /F1 6 0 R >> >>", "BT /F1 12 Tf 72 780 Td (head) Tj ET");
+    let image = stream("/Type /XObject /Subtype /Image /Width 1 /Height 1 /ColorSpace /DeviceGray /BitsPerComponent 8", "A");
+    let doc = build(&[
+        "<< /Type /Catalog /Pages 2 0 R >>",
+        "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+        "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 600 800] /Resources << /Font << /F1 6 0 R >> /XObject << /Fm1 7 0 R /Im1 8 0 R >> /Properties << /Edge << /Type /Pagination >> >> >> /Contents [4 0 R 5 0 R] >>",
+        &first,
+        &second,
+        "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
+        &form,
+        &image,
+    ]);
+    let texts: Vec<_> = reading_pieces(&doc, 0).unwrap().into_iter().map(|piece| (piece.text, piece.mark)).collect();
+    let expected = [("text", None), ("head", Some(MarkPlace::Header)), ("foot", Some(MarkPlace::Footer))];
+    assert_eq!(texts, expected.map(|(text, mark)| (text.to_owned(), mark)));
+    let images: Vec<_> = reading_images(&doc, 0).unwrap().into_iter().map(|image| image.mark).collect();
+    assert_eq!(images, [Some(MarkPlace::Header), Some(MarkPlace::Backdrop), None]);
+}
+
+/// The streams of a page are one, split between any two tokens, for its pictures too: a mark whose operator
+/// begins the next stream is around what follows, and a picture named at the end of one is drawn.
+#[test]
+fn page_marks_and_pictures_hold_from_one_stream_to_the_next() {
+    let pieces =
+        ["q 200 0 0 200 100 100 cm /Artifact <</Type /Pagination /Subtype /Watermark>>", "BDC /Im1 Do EMC Q q 20 0 0 10 5 400 cm /Im1", "Do Q"]
+            .map(|piece| stream("", piece));
+    let image = stream("/Type /XObject /Subtype /Image /Width 1 /Height 1 /ColorSpace /DeviceGray /BitsPerComponent 8", "A");
+    let doc = build(&[
+        "<< /Type /Catalog /Pages 2 0 R >>",
+        "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+        "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 600 800] /Resources << /XObject << /Im1 7 0 R >> >> /Contents [4 0 R 5 0 R 6 0 R] >>",
+        &pieces[0],
+        &pieces[1],
+        &pieces[2],
+        &image,
+    ]);
+    let images: Vec<_> = reading_images(&doc, 0).unwrap().into_iter().map(|image| (image.mark, image.rect)).collect();
+    assert_eq!(images, [(Some(MarkPlace::Backdrop), [100.0, 100.0, 300.0, 300.0]), (None, [5.0, 400.0, 25.0, 410.0])]);
+}
+
+/// A page that is the watermark of another one brings its own footer, and its own header: they are of the
+/// watermark, and say nothing of the page.
+#[test]
+fn the_outermost_mark_says_what_its_content_is() {
+    let marked = |what: &str, y: i64, text: &str| {
+        format!("/Artifact <</Type /Pagination /Subtype /{what}>> BDC BT /F1 12 Tf 72 {y} Td ({text}) Tj ET q 9 0 0 9 9 {y} cm /Im1 Do Q EMC ")
+    };
+    let page = stream("", &format!("/Artifact <</Type /Pagination /Subtype /Watermark>> BDC /Fm1 Do EMC {}", marked("Header", 20, "old foot")));
+    let form = stream(
+        "/Type /XObject /Subtype /Form /BBox [0 0 600 800] /Resources << /Font << /F1 5 0 R >> /XObject << /Im1 7 0 R >> >>",
+        &(marked("Footer", 30, "its foot") + &marked("Header", 780, "its head")),
+    );
+    let image = stream("/Type /XObject /Subtype /Image /Width 1 /Height 1 /ColorSpace /DeviceGray /BitsPerComponent 8", "A");
+    let doc = build(&[
+        "<< /Type /Catalog /Pages 2 0 R >>",
+        "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+        "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 600 800] /Resources << /Font << /F1 5 0 R >> /XObject << /Fm1 6 0 R /Im1 7 0 R >> >> /Contents 4 0 R >>",
+        &page,
+        "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
+        &form,
+        &image,
+    ]);
+    let (behind, foot) = (Some(MarkPlace::Backdrop), Some(MarkPlace::Footer));
+    let texts: Vec<_> = reading_pieces(&doc, 0).unwrap().into_iter().map(|piece| (piece.text, piece.mark)).collect();
+    assert_eq!(texts, [("its foot".to_owned(), behind), ("its head".to_owned(), behind), ("old foot".to_owned(), foot)]);
+    let images: Vec<_> = reading_images(&doc, 0).unwrap().into_iter().map(|image| image.mark).collect();
+    assert_eq!(images, [behind, behind, foot]);
+}
+
 #[test]
 fn watermarks_rotate_fade_and_can_go_behind() {
     let mut doc = fixture();
@@ -971,6 +1087,79 @@ fn a_line_is_parted_where_a_piece_of_another_font_stands_in_it() {
     assert_eq!(read(&many).len(), 12_000);
 }
 
+/// The pieces of a page with the content `content`, whose fonts are Helvetica, its bold, and a Chinese one
+/// that names a predefined CMap: the text of each, and whether it goes on with the one before.
+fn pieces_of(content: &str) -> Vec<TextPiece> {
+    let doc = document_of(&[
+        "<< /Type /Catalog /Pages 2 0 R >>".into(),
+        "<< /Type /Pages /Kids [3 0 R] /Count 1 >>".into(),
+        "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 600 800] /Contents 4 0 R /Resources << /Font << /F1 5 0 R /F2 6 0 R /F3 7 0 R >> >> >>".into(),
+        stream("", content),
+        "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>".into(),
+        "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold /Encoding /WinAnsiEncoding >>".into(),
+        "<< /Type /Font /Subtype /Type0 /BaseFont /Any-Light /Encoding /UniGB-UCS2-H /DescendantFonts [8 0 R] >>".into(),
+        "<< /Type /Font /Subtype /CIDFontType0 /BaseFont /Any-Light /DW 500 /CIDSystemInfo << /Registry (Adobe) /Ordering (GB1) /Supplement 4 >> >>"
+            .into(),
+    ]);
+    reading_pieces(&doc, 0).unwrap()
+}
+
+/// What is exported is read as the lines are: across the streams of a page, from left to right in whatever
+/// order it is drawn, parted around the pieces of other lines and at wide spaces, and through forms.
+#[test]
+fn the_pieces_of_a_page_are_read_in_their_order() {
+    let texts = |pieces: &[TextPiece]| -> Vec<String> { pieces.iter().map(|piece| piece.text.clone()).collect() };
+    let read = |content: &str| texts(&pieces_of(content));
+    assert_eq!(texts(&reading_pieces(&split_streams_page(), 0).unwrap()), ["Target", "Afterwards"]);
+    for (content, text) in [
+        ("75.3 700 Td (i) Tj -3.3 0 Td (I) Tj", "Ii"),
+        ("84 700 Td (c) Tj -5.5 0 Td (b) Tj -5 0 Td (a) Tj 17 0 Td (d) Tj", "abcd"),
+        ("78.5 700 Td (i) Tj -6.1 0 Td (I) Tj", "I i"),
+        ("84 700 Td [(c) 958 (b) 973 (a) -861 (d)] TJ", "abcd"),
+        ("72 700 Td [(A) -667 (C) 1389 (B)] TJ", "ABC"),
+        ("72 700 Td [(A) -667 (C)] TJ [1389 (B)] TJ", "ABC"),
+        ("110 Tz 72 700 Td [(B) -190 (g) 746 (i)] TJ", "Big"),
+        ("72 700 Td (i) Tj 3 0 Td (t) Tj -3.7 0 Td (\\264) Tj", "i\u{B4}t"),
+        ("72 700 Td (i) Tj 2.664 0 Td (j) Tj -4.146 0 Td (^) Tj 2.664 0 Td (^) Tj", "i^j^"),
+        ("72 700 Td [(A) 120 (V) -20 (A) -400 (V)] TJ", "AVA V"),
+        ("40 Tz 72 700 Td [(i) -1000 (n)] TJ", "i n"),
+    ] {
+        assert_eq!(read(&format!("BT /F1 12 Tf {content} ET")), [text], "{content}");
+    }
+    assert_eq!(read("BT /F3 12 Tf 84 700 Td <05D0> Tj -5.9 0 Td <05D1> Tj ET"), ["\u{5D0}\u{5D1}"], "as it is drawn, from right to left");
+    // A wide space parts a text, whose parts say that they are of one; a piece that stands in it parts two.
+    let parts = |content: &str| {
+        let of = |piece: TextPiece| (piece.text, piece.rect[0].round() as i64, piece.rect[2].round() as i64, piece.goes_on);
+        pieces_of(content).into_iter().map(of).collect::<Vec<_>>()
+    };
+    let of = |parts: &[(&str, i64, i64, bool)]| parts.iter().map(|(text, from, to, on)| ((*text).to_owned(), *from, *to, *on)).collect::<Vec<_>>();
+    let price = "BT /F1 12 Tf 72 700 Td ($) Tj 34 0 Td (/mo) Tj ET";
+    assert_eq!(parts(price), of(&[("$", 72, 79, false), ("/mo", 106, 126, true)]));
+    let filled = format!("{price} BT /F2 14 Tf 81 700 Td (100) Tj ET");
+    assert_eq!(parts(&filled), of(&[("$", 72, 79, false), ("/mo", 106, 126, false), ("100", 81, 104, false)]));
+    let row = "BT /F1 12 Tf 72 700 Td [(A) -2000 (B) -2000 (C) -500 (D)] TJ ET BT /F2 12 Tf 84 700 Td (x) Tj 32 0 Td (y) Tj ET";
+    assert_eq!(read(row), ["A", "B", "C D", "x", "y"]);
+    // Chinese characters that stand apart one by one are a line; words, and one far from the next, are not.
+    let spaced = |spaces: [i64; 4]| {
+        let [a, b, c, d] = spaces;
+        read(&format!("BT /F3 12 Tf 72 700 Td [<5F20> {a} <4E00> {b} <4E00> {c} <5F204E00> {d} <5F204E00>] TJ ET"))
+    };
+    let (one, two) = ("\u{4E00}", "\u{5F20}\u{4E00}");
+    assert_eq!(spaced([-1500, -1500, 0, 0]), [format!("\u{5F20} {one} {one}{two}{two}")]);
+    assert_eq!(spaced([-1500, -3500, -1500, -1500]), [format!("\u{5F20} {one}"), format!("{one} {two}"), two.to_owned()]);
+    // Every piece stands in the line it reads along, however that is turned.
+    for (matrix, turn) in [("1 0 0 1", 0), ("0 1 -1 0", 9_000), ("-1 0 0 -1", 18_000), ("0 -1 1 0", 27_000), ("0.8 0.6 -0.6 0.8", 3_687)] {
+        let pieces = pieces_of(&format!("BT /F1 12 Tf {matrix} 300 400 Tm (One) Tj /F2 12 Tf 25 0 Td (two) Tj ET"));
+        assert_eq!(texts(&pieces), ["One", "two"]);
+        assert!(pieces.iter().all(|piece| piece.turn == turn), "{pieces:?}");
+        let [one, two] = &pieces[..] else { panic!("{pieces:?}") };
+        assert!((one.baseline - two.baseline).abs() < 0.05 && (two.rect[0] - one.rect[0] - 25.0).abs() < 0.05, "{matrix}: {pieces:?}");
+        assert!(one.rect[1] < one.baseline && one.baseline < one.rect[3], "{matrix}: {pieces:?}");
+    }
+    let doc = page_of_a_font_without_a_unicode_map();
+    assert_eq!(texts(&reading_pieces(&doc, 0).unwrap()), ["Latin", "\u{5F20}\u{4E00}", "\u{4E8C}"]);
+}
+
 /// A page with a line in Helvetica, one in a font that names a predefined CMap and has no
 /// `ToUnicode` map, and one more of that font drawn by a form.
 fn page_of_a_font_without_a_unicode_map() -> Document {
@@ -1774,6 +1963,13 @@ fn reading_follows_form_xobjects() {
     assert!(close(nested.rect[0], 110.0) && close(nested.size, 20.0), "{nested:?}");
     assert_eq!(own.base_font, "Courier");
 
+    // The pieces that are exported say the same.
+    let pieces = reading_pieces(&doc, 0).unwrap();
+    let said: Vec<_> = pieces.iter().map(|piece| (piece.text.as_str(), piece.font.as_str(), piece.rect[0].round(), piece.size)).collect();
+    assert_eq!(said[0], ("Hello from a test invoice", "Helvetica", 82.0, 18.0));
+    assert_eq!(said[1], ("Nested", "Times-Bold", 110.0, 20.0));
+    assert_eq!((said.len(), said[2].0, said[2].1), (3, "Page text", "Courier"));
+
     let images = images::reading_images(&doc, 0).unwrap();
     assert_eq!(images.len(), 1, "{images:?}");
     let r = images[0].rect;
@@ -1816,6 +2012,7 @@ fn form_xobjects_that_fan_out_stop_at_the_visit_budget() {
     let doc = build(&refs);
     let start = std::time::Instant::now();
     let _ = text::reading_blocks(&doc, 0).unwrap();
+    let _ = reading_pieces(&doc, 0).unwrap();
     assert!(images::reading_images(&doc, 0).unwrap().is_empty());
     assert!(start.elapsed() < std::time::Duration::from_secs(30), "took {:?}", start.elapsed());
 }
@@ -1854,6 +2051,8 @@ fn hostile_form_xobjects_are_read_once() {
     ]);
     let texts: Vec<String> = text::reading_blocks(&doc, 0).unwrap().into_iter().map(|b| b.text).collect();
     assert_eq!(texts, ["once", "from b", "from a", "inherited", "bad matrix"]);
+    let pieces: Vec<String> = reading_pieces(&doc, 0).unwrap().into_iter().map(|piece| piece.text).collect();
+    assert_eq!(pieces, texts, "the pieces that are exported");
     assert!(images::reading_images(&doc, 0).unwrap().is_empty());
 }
 
@@ -2155,6 +2354,369 @@ fn moving_added_content_after_page_rotation_preserves_streams_and_resources() {
     }
 }
 
+/// Turns, crops and gives a unit to the page of `doc`.
+fn set_page(doc: &mut Document, rotation: i64, crop: Option<[i64; 4]>, unit: Option<i64>) {
+    let page = kition_pdf_model::pages(doc)[0].obj;
+    doc.update_dict(page, |d| {
+        d.set(b"Rotate".to_vec(), Object::Int(rotation));
+        if let Some(crop) = crop {
+            d.set(b"CropBox".to_vec(), Object::Array(crop.map(Object::Int).to_vec()));
+        }
+        if let Some(unit) = unit {
+            d.set(b"UserUnit".to_vec(), Object::Int(unit));
+        }
+    })
+    .unwrap();
+}
+
+/// A box of user space on the page as it is shown.
+fn as_shown(doc: &Document, rect: [f64; 4]) -> [f64; 4] {
+    kition_pdf_content::Matrix(kition_pdf_model::pages(doc)[0].view_matrix(doc)).invert().unwrap().bbox(rect)
+}
+
+fn within(inner: [f64; 4], outer: [f64; 4]) -> bool {
+    inner[0] >= outer[0] - 0.01 && inner[1] >= outer[1] - 0.01 && inner[2] <= outer[2] + 0.01 && inner[3] <= outer[3] + 0.01
+}
+
+/// Where the lines of the added text are really drawn, on the page as it is shown.
+fn drawn_lines(doc: &Document, texts: &[&str]) -> Vec<[f64; 4]> {
+    let lines = text::text_lines(doc, 0).unwrap();
+    texts.iter().map(|t| as_shown(doc, lines.iter().find(|l| l.text == *t).unwrap_or_else(|| panic!("{t}: {lines:?}")).rect)).collect()
+}
+
+/// The states a page may be brought to after something was added to it: turned once or more, cropped,
+/// and of another unit.
+type PageState = (i64, Option<[i64; 4]>, Option<i64>);
+const PAGE_STATES: [&[PageState]; 8] = [
+    &[(90, None, None)],
+    &[(180, None, None)],
+    &[(270, None, None)],
+    &[(90, None, None), (180, None, None), (270, None, None), (0, None, None), (90, None, None)],
+    &[(0, Some([30, 40, 560, 760]), None)],
+    &[(90, Some([30, 40, 560, 760]), None)],
+    &[(270, None, Some(3))],
+    &[(180, Some([30, 40, 560, 760]), Some(2)), (90, None, None)],
+];
+
+#[test]
+fn added_text_is_read_and_retyped_where_it_is_seen_on_a_page_turned_later() {
+    for states in PAGE_STATES {
+        let mut doc = text_page("BT /F1 12 Tf 40 400 Td (Native) Tj ET");
+        let width = 160.0;
+        let text = AddedText { text: "ABC TEST 123 that wraps in its box".into(), rect: [72.0, 640.0, 72.0 + width, 722.0], ..Default::default() };
+        let texts = lines_of(&text);
+        assert_eq!(texts.len(), 2);
+        add_content(&mut doc, 0, &Content::Text(text)).unwrap();
+        for (rotation, crop, unit) in states {
+            set_page(&mut doc, *rotation, *crop, *unit);
+            doc = reopen(&doc);
+            let texts: Vec<&str> = texts.iter().map(String::as_str).collect();
+            let seen = drawn_lines(&doc, &texts);
+            let item = list_added(&doc).remove(0);
+            for line in &seen {
+                assert!(within(*line, item.rect().unwrap()), "{states:?}: drawn at {line:?}, read at {:?}", item.rect().unwrap());
+            }
+            let page = kition_pdf_model::pages(&doc)[0].clone();
+            let (w, h) = page.display_size(&doc);
+            assert_eq!(item.off_page(w, h), None, "{states:?}");
+            // Written back as it was read, then twice with a change that moves nothing.
+            let Content::Text(read) = item.content.clone() else { panic!() };
+            update_content(&mut doc, 0, 0, &item.content).unwrap();
+            assert!(drawn_lines(&doc, &texts).iter().zip(&seen).all(|(now, was)| close3(*now, *was)), "{states:?}: written back");
+            for color in [[1.0, 0.0, 0.0], [0.0, 0.0, 1.0]] {
+                let Content::Text(read) = list_added(&doc).remove(0).content else { panic!() };
+                update_content(&mut doc, 0, 0, &Content::Text(AddedText { color, ..read })).unwrap();
+                doc = reopen(&doc);
+                assert!(drawn_lines(&doc, &texts).iter().zip(&seen).all(|(now, was)| close3(*now, *was)), "{states:?}: recoloured");
+                assert!(close3(list_added(&doc)[0].rect().unwrap(), item.rect().unwrap()), "{states:?}");
+            }
+            // Another text starts where the first did, runs the same way and wraps in the same width.
+            let retyped = AddedText { text: "EDITED ABC with other words, and one line more than before".into(), ..read.clone() };
+            let lines = lines_of(&retyped);
+            assert_eq!(lines.len(), 3, "{states:?}: {lines:?}");
+            let mut edited = doc.clone();
+            update_content(&mut edited, 0, 0, &Content::Text(retyped)).unwrap();
+            let lines: Vec<&str> = lines.iter().map(String::as_str).collect();
+            let now = drawn_lines(&edited, &lines);
+            let place = list_added(&edited)[0].rect().unwrap();
+            assert!(now.iter().all(|line| within(*line, place) && within(*line, [0.0, 0.0, w, h])), "{states:?}: {now:?} in {place:?}");
+            let first = |line: [f64; 4], turns: i64| match turns {
+                0 => [line[0], line[3]],
+                90 => [line[2], line[3]],
+                180 => [line[2], line[1]],
+                _ => [line[0], line[1]],
+            };
+            let (was, is) = (first(seen[0], *rotation), first(now[0], *rotation));
+            assert!((was[0] - is[0]).abs() < 0.01 && (was[1] - is[1]).abs() < 0.01, "{states:?}: from {was:?} to {is:?}");
+            // A place of its own keeps the direction, and what lies outside the page is told.
+            let [x0, y0, x1, y1] = item.rect().unwrap();
+            update_content(&mut edited, 0, 0, &item.with_rect([x0 - 20.0, y0 + 10.0, x1 - 20.0, y1 + 10.0]).unwrap()).unwrap();
+            let moved = drawn_lines(&edited, &texts);
+            assert!(
+                moved.iter().zip(&seen).all(|(now, was)| close3(*now, [was[0] - 20.0, was[1] + 10.0, was[2] - 20.0, was[3] + 10.0])),
+                "{states:?}"
+            );
+            update_content(&mut edited, 0, 0, &item.with_rect([x0 - w, y0, x1 - w, y1]).unwrap()).unwrap();
+            assert!(list_added(&edited)[0].off_page(w, h).is_some_and(|past| past > 1.0), "{states:?}: outside the page");
+        }
+    }
+}
+
+/// The lines a text item wraps to.
+fn lines_of(text: &AddedText) -> Vec<String> {
+    added::lines(text)
+}
+
+fn close3(a: [f64; 4], b: [f64; 4]) -> bool {
+    a.iter().zip(b).all(|(x, y)| (x - y).abs() < 0.01)
+}
+
+#[test]
+fn an_added_image_is_read_and_changed_where_it_is_seen_on_a_page_turned_later() {
+    for states in PAGE_STATES {
+        let mut doc = image_page();
+        let image = images::page_images(&doc, 0).unwrap()[0].object.unwrap();
+        // The corners of the picture as it is seen: they tell how it is turned and mirrored.
+        let corners = |doc: &Document| {
+            let ops = kition_pdf_content::parse(&page_content_bytes(doc, 0)).ops;
+            let mut ctm = kition_pdf_content::Matrix::IDENTITY;
+            let mut at = ctm;
+            for op in &ops {
+                match op.nums::<6>() {
+                    Some(m) if op.is("cm") => ctm = kition_pdf_content::Matrix(m).then(&ctm),
+                    _ if op.is("q") => ctm = kition_pdf_content::Matrix::IDENTITY,
+                    _ if op.is("Do") => at = ctm,
+                    _ => {}
+                }
+            }
+            let view = kition_pdf_content::Matrix(kition_pdf_model::pages(doc)[0].view_matrix(doc)).invert().unwrap();
+            let at = at.then(&view);
+            [(0.0, 0.0), (1.0, 0.0), (0.0, 1.0)].map(|(x, y)| at.apply(x, y))
+        };
+        let near = |a: [(f64, f64); 3], b: [(f64, f64); 3]| a.iter().zip(b).all(|(a, b)| (a.0 - b.0).abs() < 0.01 && (a.1 - b.1).abs() < 0.01);
+        let content = AddedImage { rotation: 1, flip_h: true, ..AddedImage::new([100.0, 300.0, 220.0, 360.0], image) };
+        add_content(&mut doc, 0, &Content::Image(content)).unwrap();
+        for (rotation, crop, unit) in states {
+            set_page(&mut doc, *rotation, *crop, *unit);
+            doc = reopen(&doc);
+            let seen = corners(&doc);
+            let item = list_added(&doc).remove(0);
+            let Content::Image(read) = item.content.clone() else { panic!() };
+            let bounds =
+                seen.iter().fold([f64::MAX, f64::MAX, f64::MIN, f64::MIN], |b, p| [b[0].min(p.0), b[1].min(p.1), b[2].max(p.0), b[3].max(p.1)]);
+            assert!(close3(item.rect().unwrap(), bounds), "{states:?}: read at {:?}, drawn at {bounds:?}", item.rect().unwrap());
+            assert_eq!(i64::from(read.rotation), (450 - rotation) % 360 / 90, "{states:?}: turned with the page");
+            update_content(&mut doc, 0, 0, &item.content).unwrap();
+            assert!(near(corners(&doc), seen), "{states:?}: {:?} is not {seen:?}", corners(&doc));
+            // Upright, as it is seen, in the same box.
+            let mut upright = doc.clone();
+            update_content(&mut upright, 0, 0, &Content::Image(AddedImage { rotation: 0, flip_h: false, ..read })).unwrap();
+            let [x0, y0, x1, y1] = item.rect().unwrap();
+            assert!(near(corners(&upright), [(x0, y0), (x1, y0), (x0, y1)]), "{states:?}: {:?}", corners(&upright));
+        }
+    }
+}
+
+/// Another program may draw the whole page smaller, what was added with it: the item is read, and
+/// written, where it is seen then too. One that can't be read whole still says where it is.
+#[test]
+fn added_text_is_read_where_it_is_seen_in_a_page_drawn_smaller() {
+    let mut doc = text_page("BT /F1 12 Tf 40 400 Td (Native) Tj ET");
+    add_content(&mut doc, 0, &Content::Text(AddedText { text: "Added".into(), rect: [100.0, 500.0, 300.0, 520.0], ..Default::default() })).unwrap();
+    let p = kition_pdf_model::pages(&doc)[0].clone();
+    let list = p.dict.get(b"Contents").and_then(|c| c.as_array().cloned()).unwrap();
+    let smaller = doc.add(Object::Stream(Stream::from_raw(Dict::new(), b"0.5 0 0 0.5 30 40 cm\n".to_vec())));
+    let list: Vec<Object> = std::iter::once(Object::Ref(smaller)).chain(list).collect();
+    doc.update_dict(p.obj, |d| d.set(b"Contents".to_vec(), Object::Array(list.clone()))).unwrap();
+    let seen = drawn_lines(&doc, &["Added"]);
+    let item = list_added(&doc).remove(0);
+    assert!(close3(item.rect().unwrap(), [80.0, 292.8, 180.0, 300.0]), "{:?}", item.rect().unwrap());
+    assert!(within(seen[0], item.rect().unwrap()));
+    update_content(&mut doc, 0, 0, &item.content).unwrap();
+    assert!(close3(drawn_lines(&doc, &["Added"])[0], seen[0]));
+    // The content before it is missing.
+    let missing: Vec<Object> = std::iter::once(Object::Ref(kition_pdf_cos::ObjRef::new(999, 0))).chain(list.iter().skip(1).cloned()).collect();
+    let whole = doc.clone();
+    doc.update_dict(p.obj, |d| d.set(b"Contents".to_vec(), Object::Array(missing))).unwrap();
+    set_page(&mut doc, 90, None, None);
+    // Where the item is can't be told then: nothing says a place, and nothing is written at one.
+    let item = list_added(&doc).remove(0);
+    assert_eq!((item.rect(), item.off_page(1.0, 1.0)), (None, None));
+    item.with_rect([0.0, 0.0, 10.0, 10.0]).unwrap_err();
+    let before = kition_pdf_cos::write_full(&doc, &SaveOptions::default()).unwrap();
+    let refused = update_content(&mut doc, 0, 0, &item.content).unwrap_err();
+    assert!(matches!(&refused, EditError::Invalid(m) if m.contains("page 1") && m.contains("left as it is")), "{refused:?}");
+    assert_eq!(kition_pdf_cos::write_full(&doc, &SaveOptions::default()).unwrap(), before);
+    delete_content(&mut doc, 0, 0).unwrap();
+    assert!(list_added(&doc).is_empty());
+    // A page of very many marks is read all the same.
+    let mut doc = whole;
+    let dots = doc.add(Object::Stream(Stream::flate(Dict::new(), &b"0 0 m\n".repeat(100_001))));
+    let long: Vec<Object> = list.iter().cloned().chain([Object::Ref(dots)]).collect();
+    doc.update_dict(p.obj, |d| d.set(b"Contents".to_vec(), Object::Array(long))).unwrap();
+    let item = list_added(&doc).remove(0);
+    assert!(item.rect().is_some_and(|rect| close3(rect, [80.0, 292.8, 180.0, 300.0])), "{:?}", item.rect());
+    update_content(&mut doc, 0, 0, &item.with_rect([120.0, 292.8, 220.0, 300.0]).unwrap()).unwrap();
+    assert!((drawn_lines(&doc, &["Added"])[0][0] - seen[0][0] - 40.0).abs() < 0.01);
+}
+
+/// The stream `obj` with `from` written as `to`.
+fn rewrite(doc: &mut Document, obj: kition_pdf_cos::ObjRef, from: &str, to: &str) {
+    let Object::Stream(stream) = (*doc.get(obj)).clone() else { panic!() };
+    let text = String::from_utf8(stream.decoded().unwrap()).unwrap();
+    assert!(text.contains(from), "{from:?} in {text}");
+    let mut dict = stream.dict.clone();
+    dict.remove(b"Filter");
+    dict.remove(b"Length");
+    doc.set(obj, Object::Stream(Stream::flate(dict, text.replace(from, to).as_bytes())));
+}
+
+/// A placement written with three digits is a little larger or smaller than it says. How the picture is
+/// turned is read all the same, and an upright one is upright.
+#[test]
+fn an_added_image_placed_with_three_digits_is_read_as_it_is_turned() {
+    let mut doc = image_page();
+    let image = images::page_images(&doc, 0).unwrap()[0].object.unwrap();
+    set_page(&mut doc, 0, None, Some(3));
+    add_content(&mut doc, 0, &Content::Image(AddedImage::new([300.0, 600.0, 600.0, 750.0], image))).unwrap();
+    let obj = list_added(&doc)[0].obj;
+    let placed = String::from_utf8(stream_bytes(&doc, &Object::Ref(obj)).unwrap()).unwrap();
+    let written = placed.split_whitespace().find(|word| word.starts_with("0.333")).unwrap().to_string();
+    rewrite(&mut doc, obj, &written, "0.333");
+    for (rotation, turned) in [(0, 0), (90, 3), (180, 2), (270, 1)] {
+        set_page(&mut doc, rotation, None, None);
+        let item = list_added(&doc).remove(0);
+        let Content::Image(read) = item.content.clone() else { panic!() };
+        assert_eq!(read.rotation, turned, "the page is turned by {rotation}");
+        let mut upright = doc.clone();
+        update_content(&mut upright, 0, 0, &Content::Image(AddedImage { rotation: 0, ..read })).unwrap();
+        let again = list_added(&upright).remove(0);
+        let Content::Image(read) = &again.content else { panic!() };
+        assert_eq!(read.rotation, 0, "the page is turned by {rotation}");
+        assert!(close3(again.rect().unwrap(), item.rect().unwrap()), "{:?}, {:?}", again.rect(), item.rect());
+    }
+}
+
+/// An item and its copy on the page are drawn in the same fonts of their own, also when one of the two was
+/// moved and is a stream of its own by then: the fonts go with the last one that is drawn in them.
+#[test]
+fn the_fonts_of_an_item_stay_while_its_copy_is_drawn_in_them() {
+    let item = |text: &str| Content::Text(AddedText { text: text.into(), rect: [40.0, 400.0, 240.0, 420.0], ..Default::default() });
+    let mut doc = fixture();
+    add_content(&mut doc, 0, &item("Words")).unwrap();
+    let page = page_list(&doc)[0].clone();
+    let obj = list_added(&doc)[0].obj;
+    // The font as one of the item's own is named.
+    rewrite(&mut doc, obj, "/PCFHelvetica", "/PCArOwn");
+    let mut resources = doc.read_dict(&page.dict, b"Resources").unwrap();
+    let mut fonts = doc.read_dict(&resources, b"Font").unwrap();
+    let font = fonts.get(b"PCFHelvetica").cloned().unwrap();
+    fonts.set(b"PCArOwn".to_vec(), font);
+    resources.set(b"Font".to_vec(), Object::Dict(fonts));
+    doc.update_dict(page.obj, |d| {
+        d.set(b"Contents".to_vec(), Object::Array(vec![Object::Ref(obj), Object::Ref(obj)]));
+        d.set(b"Resources".to_vec(), Object::Dict(resources));
+    })
+    .unwrap();
+    let has_font = |doc: &Document| arabic_font_names(doc, 0) == ["PCArOwn"];
+    assert!(has_font(&doc));
+    for moved in [0, 1] {
+        let mut doc = doc.clone();
+        move_objects(&mut doc, 0, &[ObjectTarget { kind: ObjectKind::Added, index: moved }], [5.0, 5.0]).unwrap();
+        for changed in [0, 1] {
+            let mut deleted = doc.clone();
+            delete_content(&mut deleted, 0, changed).unwrap();
+            assert!(has_font(&reopen(&deleted)), "{moved} moved, {changed} deleted");
+            delete_content(&mut deleted, 0, 0).unwrap();
+            assert!(!has_font(&deleted), "nothing is drawn in it now");
+            let mut retyped = doc.clone();
+            update_content(&mut retyped, 0, changed, &item("Other")).unwrap();
+            assert!(has_font(&reopen(&retyped)), "{moved} moved, {changed} retyped");
+            update_content(&mut retyped, 0, 1 - changed, &item("Other")).unwrap();
+            assert!(!has_font(&retyped), "nothing is drawn in it now");
+            // A name needs no space before it, and its operator may be in the next stream.
+            let kept = list_added(&doc)[1 - changed].obj;
+            for (from, to) in [("BT /PCArOwn", "BT/PCArOwn"), ("BT /PCArOwn 12 Tf", "BT/PCArOwn 12%\nTf")] {
+                let mut other = doc.clone();
+                rewrite(&mut other, kept, from, to);
+                delete_content(&mut other, 0, changed).unwrap();
+                assert!(has_font(&reopen(&other)), "{moved} moved, {changed} deleted, {to:?}");
+                delete_content(&mut other, 0, 0).unwrap();
+                assert!(!has_font(&other), "nothing is drawn in it now");
+            }
+        }
+    }
+}
+
+/// An item recorded with more trimmed off than was drawn is moved as it is seen: what is shown of the
+/// picture stays, until another crop is asked for.
+#[test]
+fn an_added_image_moved_shows_the_part_it_showed() {
+    let mut doc = image_page();
+    let image = images::page_images(&doc, 0).unwrap()[0].object.unwrap();
+    let cropped = |left: f64| AddedImage { crop: [left, 0.0, 0.0, 0.0], ..AddedImage::new([100.0, 300.0, 200.0, 400.0], image) };
+    add_content(&mut doc, 0, &Content::Image(cropped(0.45))).unwrap();
+    // From the picture to its box: the last placement before it is drawn.
+    let shown = |doc: &Document| {
+        let ops = kition_pdf_content::parse(&page_content_bytes(doc, 0)).ops;
+        let at = ops.iter().rposition(|op| op.is("Do")).unwrap();
+        ops[..at].iter().rfind(|op| op.is("cm")).and_then(|op| op.nums::<6>()).unwrap()
+    };
+    let before = shown(&doc);
+    let obj = list_added(&doc)[0].obj;
+    doc.update_dict(obj, |d| {
+        let mut added = d.get(b"PCAdded").and_then(|a| a.as_dict().cloned()).unwrap();
+        added.set(b"Crop".to_vec(), Object::Array([0.49, 0.0, 0.0, 0.0].map(Object::Real).to_vec()));
+        d.set(b"PCAdded".to_vec(), Object::Dict(added));
+    })
+    .unwrap();
+    let doc = reopen(&doc);
+    let item = list_added(&doc).remove(0);
+    let mut moved = doc.clone();
+    update_content(&mut moved, 0, 0, &item.with_rect([110.0, 320.0, 210.0, 420.0]).unwrap()).unwrap();
+    let [a, b, c, d, e, f] = before;
+    let now = shown(&moved);
+    assert!(now.iter().zip([a, b, c, d, e + 10.0, f + 20.0]).all(|(now, was)| (now - was).abs() < 0.001), "{now:?} after {before:?}");
+    let mut whole = doc.clone();
+    update_content(&mut whole, 0, 0, &Content::Image(cropped(0.0))).unwrap();
+    assert_eq!(shown(&whole), [100.0, 0.0, 0.0, 100.0, 100.0, 300.0]);
+}
+
+/// What is drawn after an item says nothing about it: the item is read and changed on a page of very many
+/// streams, and when one after it is missing.
+#[test]
+fn an_added_item_is_told_by_what_is_drawn_before_it() {
+    let mut doc = fixture();
+    let item = |text: &str| Content::Text(AddedText { text: text.into(), rect: [40.0, 400.0, 240.0, 420.0], ..Default::default() });
+    add_content(&mut doc, 0, &item("Added")).unwrap();
+    add_content(&mut doc, 0, &item("Last")).unwrap();
+    let page = page_list(&doc)[0].clone();
+    let list = added::drawn(&doc, &page);
+    let nothing = Object::Ref(doc.add(Object::Stream(Stream::flate(Dict::new(), b"q Q\n"))));
+    let missing = Object::Ref(kition_pdf_cos::ObjRef::new(9_999, 0));
+    let last = list.len() - 1;
+    let with = |doc: &Document, between: Vec<Object>| {
+        let mut doc = doc.clone();
+        let all: Vec<Object> = list[..last].iter().cloned().chain(between).chain([list[last].clone()]).collect();
+        doc.update_dict(page.obj, |d| d.set(b"Contents".to_vec(), Object::Array(all))).unwrap();
+        doc
+    };
+    let place = [40.0, 405.6, 240.0, 420.0];
+    let mut many = with(&doc, vec![nothing; 10_000]);
+    let items = list_added(&many);
+    assert!(items.iter().all(|item| item.rect().is_some_and(|rect| close(rect, place))), "{:?}", items[0].rect());
+    for index in [0, 1] {
+        update_content(&mut many, 0, index, &item("Changed")).unwrap();
+    }
+    assert!(list_added(&many).iter().all(|item| matches!(&item.content, Content::Text(t) if t.text == "Changed")));
+    let mut part = with(&doc, vec![missing]);
+    let items = list_added(&part);
+    assert!(items[0].rect().is_some_and(|rect| close(rect, place)), "{:?}", items[0].rect());
+    assert_eq!(items[1].rect(), None, "a missing stream is drawn before it");
+    update_content(&mut part, 0, 0, &item("Changed")).unwrap();
+    update_content(&mut part, 0, 1, &item("Changed")).unwrap_err();
+}
+
 #[test]
 fn group_moves_of_shared_added_streams_change_only_the_selected_page() {
     let mut doc = fixture();
@@ -2175,6 +2737,88 @@ fn group_moves_of_shared_added_streams_change_only_the_selected_page() {
     move_objects(&mut doc, 0, &[target], [15.0, -20.0]).unwrap();
     assert_eq!(page_content_bytes(&doc, 1), other, "a shared stream is copied on write");
     assert_ne!(added::list_added(&doc).iter().find(|a| a.page == 0).unwrap().obj, added::list_added(&doc).iter().find(|a| a.page == 1).unwrap().obj);
+}
+
+/// Pages copied from each other draw the same streams. What is added, changed or taken away on one of
+/// them, an item, a header or a watermark, is on that page alone; and of two items that are one stream on
+/// one page, only the one that is meant.
+#[test]
+fn changes_to_shared_added_streams_are_on_one_page_alone() {
+    let item = |text: &str| Content::Text(AddedText { text: text.into(), rect: [40.0, 400.0, 240.0, 420.0], ..Default::default() });
+    // Arabic is drawn in fonts of the item's own, which go with it.
+    kition_pdf_fonts::check_test_faces(&[Script("Arab")]).unwrap_or_else(|e| panic!("{e}"));
+    let arabic = kition_pdf_fonts::document_arabic_font().is_some();
+    if !arabic {
+        eprintln!("the item is Latin: built without kition-resources (KITION_RESOURCES_DIR unset)");
+    }
+    let words = if arabic { "مرحبا" } else { "Shared" };
+    let mut doc = fixture();
+    let mut dict = Dict::new();
+    for (k, v) in [("Width", 1), ("Height", 1), ("BitsPerComponent", 8)] {
+        dict.set(k.as_bytes().to_vec(), Object::Int(v));
+    }
+    dict.set(b"ColorSpace".to_vec(), Object::name("DeviceGray"));
+    dict.set(b"Subtype".to_vec(), Object::name("Image"));
+    let image = doc.add(Object::Stream(Stream::flate(dict, &[128])));
+    let picture = |rotation: u8| Content::Image(AddedImage { rotation, ..AddedImage::new([100.0, 100.0, 200.0, 200.0], image) });
+    add_content(&mut doc, 0, &item(words)).unwrap();
+    add_content(&mut doc, 0, &picture(0)).unwrap();
+    add_header_footer(&mut doc, &[0], &HeaderFooter { text: std::array::from_fn(|_| "Top".into()), ..Default::default() }, true, &cx()).unwrap();
+    // The first page twice, and on the last page the text twice.
+    let pages = page_list(&doc);
+    let (first, own) = (pages[0].dict.clone(), pages[0].dict.get(b"Contents").and_then(Object::as_array).unwrap().clone());
+    let text = Object::Ref(list_added(&doc)[0].obj);
+    let resources = first.get(b"Resources").cloned().unwrap();
+    for (page, contents) in [(&pages[1], own), (&pages[2], vec![text.clone(), text])] {
+        doc.update_dict(page.obj, |d| {
+            d.remove(b"Rotate");
+            d.set(b"Contents".to_vec(), Object::Array(contents));
+            d.set(b"Resources".to_vec(), resources.clone());
+        })
+        .unwrap();
+    }
+    let doc = reopen(&doc);
+    let shown = |doc: &Document, page: usize| (streams(doc, page), doc.read_dict(&page_list(doc)[page].dict, b"Resources").unwrap());
+    let before: Vec<_> = (0..3).map(|page| shown(&doc, page)).collect();
+    let hf = HeaderFooter { text: std::array::from_fn(|_| "Other".into()), ..Default::default() };
+    let draft = Watermark { text: "Draft".into(), ..Default::default() };
+    type Change<'a> = (&'a str, Box<dyn Fn(&mut Document, usize) + 'a>);
+    let changes: [Change; 8] = [
+        ("change a text", Box::new(|doc, page| update_content(doc, page, 0, &item("Changed")).unwrap())),
+        ("change a picture", Box::new(|doc, page| update_content(doc, page, 1, &picture(1)).unwrap())),
+        ("delete", Box::new(|doc, page| delete_content(doc, page, 0).unwrap())),
+        ("add", Box::new(|doc, page| add_content(doc, page, &item("New")).map(drop).unwrap())),
+        ("replace the header", Box::new(|doc, page| add_header_footer(doc, &[page], &hf, true, &cx()).unwrap())),
+        ("remove the header", Box::new(|doc, page| assert_eq!(remove_marks(doc, &[page], MarkKind::HeaderFooter).unwrap(), 1))),
+        ("add a watermark", Box::new(|doc, page| add_watermark(doc, &[page], &draft, true).unwrap())),
+        ("move", Box::new(|doc, page| move_objects(doc, page, &[ObjectTarget { kind: ObjectKind::Added, index: 0 }], [5.0, 5.0]).unwrap())),
+    ];
+    for (what, change) in changes {
+        for page in [0, 1] {
+            let mut changed = doc.clone();
+            change(&mut changed, page);
+            let changed = reopen(&changed);
+            for (other, before) in before.iter().enumerate() {
+                assert_eq!(shown(&changed, other) == *before, other != page, "{what} on page {page}: page {other}");
+            }
+        }
+    }
+    let texts = |doc: &Document| -> Vec<String> {
+        let items = list_added(doc).into_iter().filter(|item| item.page == 2);
+        items.filter_map(|item| if let Content::Text(text) = item.content { Some(text.text) } else { None }).collect()
+    };
+    for (index, left) in [(0, ["Changed", words]), (1, [words, "Changed"])] {
+        let mut changed = doc.clone();
+        update_content(&mut changed, 2, index, &item("Changed")).unwrap();
+        assert_eq!(texts(&reopen(&changed)), left);
+        // The other one still has the fonts it is drawn in.
+        let drawn = streams(&changed, 2)[1 - index].clone();
+        let fonts = changed.read_dict(&shown(&changed, 2).1, b"Font").unwrap();
+        let named: Vec<&str> = drawn.split_whitespace().filter_map(|word| word.strip_prefix("/PCAr")).collect();
+        assert!(named.is_empty() != arabic && named.iter().all(|name| fonts.contains(format!("PCAr{name}").as_bytes())), "{named:?}: {fonts:?}");
+        delete_content(&mut changed, 2, index).unwrap();
+        assert_eq!(texts(&reopen(&changed)), [words]);
+    }
 }
 
 #[test]

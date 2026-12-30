@@ -46,7 +46,7 @@ pub use kition_pdf_cos::Algorithm;
 pub use kition_pdf_create::{CONVERTIBLE, ImageResolution, SourceKind, decode_text, source_kind};
 pub use kition_pdf_edit::{
     Added, AddedImage, AddedText, Align as TextAlign, Background, Content as AddedContent, Family as FontFamily, HeaderFooter, MarkKind, Watermark,
-    list_added, off_page,
+    list_added,
 };
 pub use kition_pdf_forms::{
     BorderStyle, CheckStyle, Field as FormField, FieldAction, FieldFont, FieldKind as FormFieldKind, FieldProps, FieldValue, Look as FieldLook,

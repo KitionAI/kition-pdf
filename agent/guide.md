@@ -14,7 +14,7 @@ parameters, `pdf_query {"path": …, "describe": "Field"}` a type's members.
 
 ### The loop
 
-1. `pdf_inspect {"path": …}`: each page's `id` and size, and the first pages' text.
+1. `pdf_inspect {"path": …}`: each page's `id` and size, the first pages' text.
 2. Read first: `form.listFields`, `comment.list`, `link.list`, `bookmark.list`, `object.list {page}`.
 3. `pdf_run` with the last `revision` as `basis`; steps name their pages in their parameters.
    `"as": "x"` names a step's answer, and a later step writes `"$x"` for its `id`.
@@ -48,7 +48,7 @@ A step that makes something answers its `id`: `thread:…`, `page:…`, `bookmar
 | `form.fill` answers `unmatched` or `rejected` | keys of `values` are the fields' `name`s from `form.listFields`; each value is of the field's `valueKind` |
 | … is no id this command takes | page content's ids are places: read the list again |
 | no command `X`; did you mean `Y`? | `Y` |
-| this kit keeps no current page | leave `target` out; steps name pages |
+| this kit keeps no current page | `target` is for `preview`; steps name pages |
 | `color`: expected an object | `{"rgb": "#1F6F54"}`, `{"gray": 0.5}` or `{"cmyk": [0, 0.5, 1, 0]}`, never `"#hex"` |
 | `margins`: expected an object | `{"left": 36, "top": 36, "right": 36, "bottom": 36}` |
 | expected … a null, got a string "none" | `null` removes a fill, format, validation or calculation |
@@ -90,8 +90,10 @@ side.
 
 `pdf_export {"path": …, "to": "report.png"}` writes a new file and changes nothing in the PDF: `png`
 or `jpg` (one page a file, the first unless `options.pages` says `"1-3,5"`; `options.dpi`, 150 by
-default), `txt` (the words in reading order), `docx` (the paragraphs and pictures as a Word document)
-or `html` (the same as a web page).
+default), `txt` (the words in reading order), `docx` (the paragraphs, tables and pictures as a Word
+document, with the pages' headers and footers as its own) or `html` (the same as a web page, headers
+once before the text and footers once after). Watermarks, backgrounds and the numbers of lines are
+left out of both.
 
 In `pdf_inspect`, a page's optional `media` lists embedded MP4, MOV and M4A Screen renditions by
 `name`, `mime`, `durationMs` (null if unknown), `video` (width and height) and `audio` (channels and
@@ -156,8 +158,10 @@ screens and 16 MiB per document. It does not play a clip, run an action or open 
   `initialView`, in the words `file.setInitialView` takes.
 - Diagnostics name the object in `target.objectId` (a comment's `comment:…`, a link's `link:…`, a
   field's `field:…`, else the page's id) and the page it is on by its id (`target.part`).
-- `pdf_run` and `pdf_inspect` take no `target` and a step no `at.part`: the kit has no current page,
-  and every command names its pages in its parameters. A page number there is refused.
+- The kit has no current page: `pdf_run` takes no `target` and a step no `at.part`, and every command
+  names its pages in its parameters. `pdf_inspect` takes a `target` to draw it: a preview of one page is
+  `pdf_inspect {"path": …, "preview": true, "target": {"id": "page:…"}}`, and without `preview: true` a
+  `target` is refused. A page number there is refused too.
 
 Look at `pdf_commands` for a command's parameters; it lists only what an agent uses. The editor's
 own views and pickers (`view.*`, `comment.goto`, `comment.next`, `edit.find`, `text.select`,

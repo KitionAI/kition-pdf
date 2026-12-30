@@ -176,6 +176,19 @@ fn a_range_of_pages_is_a_picture_each() {
     assert!(!String::from_utf8(bytes(&text, "data")).unwrap().contains("Quarterly"), "page 1 is not among them");
 }
 
+/// The number in the footer of each page is that of the page in its file, so a web page of pages that do not
+/// follow each other has the footer once.
+#[test]
+fn a_web_page_of_some_pages_has_their_footer_once() {
+    let mut doc = document();
+    doc.execute("file.setHeaderFooter", json!({ "footerCenter": "Sheet <<1>>" })).unwrap();
+    for pages in ["1,3", "2-3"] {
+        let answer = doc.execute("file.export", json!({ "format": "html", "pages": pages })).unwrap();
+        let html = String::from_utf8(bytes(&answer, "data")).unwrap();
+        assert_eq!(html.matches("Sheet ").count(), 1, "{pages}: {html}");
+    }
+}
+
 #[test]
 fn an_export_it_cannot_make_is_refused() {
     let mut doc = document();

@@ -4,7 +4,8 @@
 //! **How marks are stored.** Each mark is one content stream appended to (or, for content behind
 //! the page, prepended to) the page's `/Contents`, drawn in display space (after `/Rotate`) and
 //! wrapped in a marked-content artifact (§14.8.2.2) so readers and screen readers skip it:
-//! `/Artifact <</Type /Pagination /Subtype /Header /PCMark /HeaderFooter>> BDC … EMC`. The
+//! `/Artifact <</Type /Pagination /Subtype /Header /Attached [/Top] /PCMark /HeaderFooter>> BDC … EMC` (a
+//! header and a footer are one each, in one stream, with the edge of the page they are of). The
 //! `/PCMark` entry (also in the stream dictionary) names the kind of mark, which is how Update and
 //! Remove find them again without decompressing page content. When
 //! anything is drawn on top, the page's original content is wrapped in `q … Q` (two tiny streams)
@@ -331,7 +332,6 @@ fn add_resources(
 const WRAP_OPEN: &[u8] = b"q %Kition PDF\n";
 const WRAP_CLOSE: &[u8] = b"Q %Kition PDF\n";
 
-#[cfg(test)]
 fn stream_bytes(doc: &Document, o: &Object) -> Option<Vec<u8>> {
     match &*doc.resolve(o) {
         Object::Stream(s) => s.decoded().ok(),
@@ -394,8 +394,15 @@ pub fn stamp(doc: &mut Document, page: usize, tag: &str, content: Vec<u8>, outli
 }
 
 fn begin(kind: MarkKind, subtype: &str, matrix: [f64; 6]) -> String {
+    // The edge of the page a header or a footer is of. Files say of a footer that it is a header, too:
+    // one that says so is one (`text::Mark`).
+    let edge = match subtype {
+        "Header" => " /Attached [/Top]",
+        "Footer" => " /Attached [/Bottom]",
+        _ => "",
+    };
     format!(
-        "q\n/Artifact <</Type /Pagination /Subtype /{subtype} /PCMark /{}>> BDC\n{} {} {} {} {} {} cm\n",
+        "q\n/Artifact <</Type /Pagination /Subtype /{subtype}{edge} /PCMark /{}>> BDC\n{} {} {} {} {} {} cm\n",
         kind.tag(),
         n(matrix[0]),
         n(matrix[1]),
@@ -503,37 +510,40 @@ pub fn add_header_footer(doc: &mut Document, pages: &[usize], hf: &HeaderFooter,
         let bates = bates0 + k as u64;
         let size = hf.font_size;
         let [top, bottom, left, right] = hf.margins;
-        let mut body: Vec<u8> = format!("BT\n/PCHelv {} Tf\n{}\n", n(size), rgb(hf.color)).into_bytes();
-        let mut underlines = String::new();
-        for (slot, template) in hf.text.iter().enumerate() {
-            if template.trim().is_empty() {
+        let mut content = Vec::new();
+        for (part, slots) in hf.text.chunks(3).enumerate() {
+            if slots.iter().all(|template| template.trim().is_empty()) {
                 continue;
             }
-            let lines: Vec<String> = expand(template, number, count, bates, cx).lines().map(str::to_owned).collect();
-            let header = slot < 3;
-            let line_h = size * 1.2;
-            for (li, line) in lines.iter().enumerate() {
-                let tw = outlined.width(line, size, helvetica_width);
-                let x = match slot % 3 {
-                    0 => left,
-                    1 => (w - tw) / 2.0,
-                    _ => w - right - tw,
-                };
-                // Headers hang below the top margin; footers sit on the bottom margin.
-                let y = if header { h - top - size * 0.8 - li as f64 * line_h } else { bottom + (lines.len() - 1 - li) as f64 * line_h };
-                body.extend(text_op(&outlined, x, y, line, size));
-                if hf.underline {
-                    underlines.push_str(&format!("{} {} {} {} re f\n", n(x), n(y - size * 0.15), n(tw), n((size * 0.06).max(0.4))));
+            let header = part == 0;
+            let mut body: Vec<u8> = format!("BT\n/PCHelv {} Tf\n{}\n", n(size), rgb(hf.color)).into_bytes();
+            let mut underlines = String::new();
+            for (slot, template) in slots.iter().enumerate().filter(|(_, template)| !template.trim().is_empty()) {
+                let lines: Vec<String> = expand(template, number, count, bates, cx).lines().map(str::to_owned).collect();
+                let line_h = size * 1.2;
+                for (li, line) in lines.iter().enumerate() {
+                    let tw = outlined.width(line, size, helvetica_width);
+                    let x = match slot {
+                        0 => left,
+                        1 => (w - tw) / 2.0,
+                        _ => w - right - tw,
+                    };
+                    // Headers hang below the top margin; footers sit on the bottom margin.
+                    let y = if header { h - top - size * 0.8 - li as f64 * line_h } else { bottom + (lines.len() - 1 - li) as f64 * line_h };
+                    body.extend(text_op(&outlined, x, y, line, size));
+                    if hf.underline {
+                        underlines.push_str(&format!("{} {} {} {} re f\n", n(x), n(y - size * 0.15), n(tw), n((size * 0.06).max(0.4))));
+                    }
                 }
             }
+            body.extend_from_slice(b"ET\n");
+            if !underlines.is_empty() {
+                body.extend(format!("{}\n{underlines}", rgb(hf.color)).bytes());
+            }
+            content.extend(begin(MarkKind::HeaderFooter, if header { "Header" } else { "Footer" }, page.view_matrix(doc)).bytes());
+            content.extend(body);
+            content.extend_from_slice(END.as_bytes());
         }
-        body.extend_from_slice(b"ET\n");
-        if !underlines.is_empty() {
-            body.extend(format!("{}\n{underlines}", rgb(hf.color)).bytes());
-        }
-        let mut content = begin(MarkKind::HeaderFooter, "Header", page.view_matrix(doc)).into_bytes();
-        content.extend(body);
-        content.extend_from_slice(END.as_bytes());
         add_resources(doc, page, None, None, &fonts)?;
         let page = &page_list(doc)[i];
         place(doc, page, MarkKind::HeaderFooter, content, false)?;
@@ -659,7 +669,8 @@ pub fn remove_marks(doc: &mut Document, pages: &[usize], kind: MarkKind) -> Resu
         }
         if before != kept.len() {
             // The glyphs a mark was drawn with go with it.
-            let fonts: Vec<Vec<u8>> = gone.iter().filter_map(Object::as_ref).flat_map(|r| added::own_fonts(doc, r)).collect();
+            let gone: Vec<kition_pdf_cos::ObjRef> = gone.iter().filter_map(Object::as_ref).collect();
+            let fonts = added::fonts_only_of(doc, &gone, &kept);
             let resources = added::without_fonts(doc, &page.dict, &fonts);
             doc.update_dict(page.obj, |d| {
                 d.set(b"Contents".to_vec(), Object::Array(kept));
@@ -702,13 +713,14 @@ mod own_codes;
 mod shown;
 pub use flatten::{appearance_placement, flatten, flatten_fill_sign, unflattened};
 pub mod images;
-pub use images::{ImageChange, PageImage, change_image, page_images, reading_images, rect_to_rect, turn_about_centre};
+pub use images::{ImageChange, PageImage, ShownImage, change_image, page_images, reading_images, rect_to_rect, turn_about_centre};
 pub mod text;
-pub use text::{BlockStyle, LineEdit, TextBlock, TextLine, reading_blocks, replace_block, replace_line, rewrite_block, text_blocks, text_lines};
-pub mod added;
-pub use added::{
-    Added, AddedImage, AddedText, Align, Content, Family, add_content, delete_content, first_undrawable, list_added, off_page, update_content,
+pub use text::{
+    BlockStyle, LineEdit, MarkPlace, TextBlock, TextLine, TextPiece, reading_pieces, replace_block, replace_line, rewrite_block, text_blocks,
+    text_lines,
 };
+pub mod added;
+pub use added::{Added, AddedImage, AddedText, Align, Content, Family, add_content, delete_content, first_undrawable, list_added, update_content};
 
 #[cfg(test)]
 mod tests;

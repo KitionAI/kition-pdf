@@ -3038,6 +3038,342 @@ fn what_is_written_stays_upright_on_rotated_pages() {
     check(&mut a, reopened, [8, 108, 105, 180]);
 }
 
+/// A duplicated page is a page of its own: what is added to one of the two changes there alone, and undo
+/// brings it back.
+#[test]
+fn added_content_changes_on_one_of_two_duplicated_pages() {
+    let dir = workdir("duplicated");
+    std::fs::write(dir.join("logo.png"), two_dots()).unwrap();
+    let picture = |a: &mut Automation, doc: u64, page: u64| {
+        let output = a.call("page.render", &json!({ "doc": doc, "page": page, "dpi": 72 })).unwrap();
+        let Content::Png { data, .. } = &output[0] else { panic!() };
+        data.clone()
+    };
+    for page in [1, 2] {
+        let mut a = auto(&dir);
+        let doc = ok(&mut a, "doc_open", json!({ "path": "a.pdf" }))["doc"].as_u64().unwrap();
+        ok(&mut a, "page.addText", json!({ "doc": doc, "page": 1, "text": "first", "at": [20, 200], "width": 150 }));
+        ok(&mut a, "page_add_image", json!({ "doc": doc, "page": 1, "path": "logo.png", "frame": { "x": 20, "y": 20, "width": 80, "height": 40 } }));
+        ok(&mut a, "page.duplicate", json!({ "doc": doc, "pages": [1] }));
+        // The pages as they are, also after the file was saved and opened.
+        let path = format!("copies-{page}.pdf");
+        ok(&mut a, "doc_save", json!({ "doc": doc, "path": path }));
+        let saved = ok(&mut a, "doc_open", json!({ "path": path }))["doc"].as_u64().unwrap();
+        for doc in [doc, saved] {
+            let before = page_text(&mut a, doc);
+            assert!(before[0].contains("first") && before[0] == before[1] && before.len() == 4, "{before:?}");
+            let looks: Vec<_> = (1..=4).map(|page| picture(&mut a, doc, page)).collect();
+            ok(&mut a, "content.set", json!({ "doc": doc, "page": page, "index": 1, "text": "changed" }));
+            let mut after = before.clone();
+            after[page - 1] = after[page - 1].replace("first", "changed");
+            assert_eq!(page_text(&mut a, doc), after);
+            ok(&mut a, "edit_undo", json!({ "doc": doc }));
+            assert_eq!(page_text(&mut a, doc), before);
+            ok(&mut a, "content.set", json!({ "doc": doc, "page": page, "index": 2, "rotation": 90 }));
+            for (at, look) in (1..=4).zip(&looks) {
+                assert_eq!(picture(&mut a, doc, at) == *look, at as usize != page, "a picture turned on page {page}: page {at}");
+            }
+            ok(&mut a, "edit_undo", json!({ "doc": doc }));
+            assert!((1..=4).zip(&looks).all(|(at, look)| picture(&mut a, doc, at) == *look));
+            ok(&mut a, "content.set", json!({ "doc": doc, "page": page, "index": 1, "text": "changed" }));
+            let path = format!("changed-{page}-{doc}.pdf");
+            ok(&mut a, "doc_save", json!({ "doc": doc, "path": path }));
+            let reopened = ok(&mut a, "doc_open", json!({ "path": path }))["doc"].as_u64().unwrap();
+            assert_eq!(page_text(&mut a, reopened), after);
+        }
+    }
+}
+
+/// Text and a picture added to a page stay where they are seen when the page is turned afterwards
+/// (regression `issue-added-content-on-a-page-turned-later`): `content.list` reads their place on the
+/// page as it is shown, and `content.set` changes the words or the look and leaves the place.
+#[test]
+fn added_content_stays_in_place_on_a_page_turned_later() {
+    let dir = workdir("turned-later");
+    let mut png = Vec::new();
+    {
+        let mut enc = png::Encoder::new(&mut png, 40, 20);
+        enc.set_color(png::ColorType::Rgb);
+        let mut w = enc.write_header().unwrap();
+        w.write_image_data(&[60u8; 2400]).unwrap();
+    }
+    std::fs::write(dir.join("logo.png"), png).unwrap();
+    // The boxes of what is drawn, in points from the top-left of the page as it is shown: `what`
+    // tells the picture's gray from the text's black.
+    let drawn = |a: &mut Automation, doc: u64, picture: bool| {
+        let output = a.call("page.render", &json!({ "doc": doc, "page": 1, "dpi": 72 })).unwrap();
+        let Content::Png { data, .. } = &output[0] else { panic!() };
+        let pixels = image::load_from_memory(data).unwrap().to_rgba8();
+        let mut found = [f64::MAX, f64::MAX, f64::MIN, f64::MIN];
+        for (x, y, pixel) in pixels.enumerate_pixels() {
+            let gray = pixel.0[..3].iter().all(|v| *v == 60);
+            if if picture { gray } else { pixel.0[0] < 40 } {
+                let (x, y) = (f64::from(x), f64::from(y));
+                found = [found[0].min(x), found[1].min(y), found[2].max(x + 1.0), found[3].max(y + 1.0)];
+            }
+        }
+        assert!(found[0] < found[2] && found[1] < found[3], "nothing is drawn (the picture: {picture})");
+        (found, [f64::from(pixels.width()), f64::from(pixels.height())])
+    };
+    let within = |inner: [f64; 4], outer: &[f64]| {
+        inner[0] >= outer[0] - 1.0 && inner[1] >= outer[1] - 1.0 && inner[2] <= outer[2] + 1.0 && inner[3] <= outer[3] + 1.0
+    };
+    for turns in [&[90][..], &[180], &[270], &[90, 90, 270, 180]] {
+        let mut a = auto(&dir);
+        let doc = ok(&mut a, "file.new", json!({ "from": "blank", "width": 612, "height": 792 }))["doc"].as_u64().unwrap();
+        ok(&mut a, "page.addText", json!({ "doc": doc, "page": 1, "text": "ABC TEST 123", "at": [72, 70], "width": 480 }));
+        ok(
+            &mut a,
+            "page_add_image",
+            json!({ "doc": doc, "page": 1, "path": "logo.png", "frame": { "x": 100, "y": 300, "width": 80, "height": 40 } }),
+        );
+        for degrees in turns {
+            ok(&mut a, "page.rotate", json!({ "doc": doc, "pages": [1], "degrees": degrees }));
+        }
+        let items = |a: &mut Automation, doc: u64| ok(a, "content.list", json!({ "doc": doc }))["items"].as_array().unwrap().clone();
+        let listed = items(&mut a, doc);
+        let (text, page) = drawn(&mut a, doc, false);
+        let (picture, _) = drawn(&mut a, doc, true);
+        assert!(within(text, &corners(&listed[0]["frame"])), "{turns:?}: drawn at {text:?}, read as {}", listed[0]);
+        assert!(
+            corners(&listed[1]["frame"]).iter().zip(picture).all(|(read, drawn)| (read - drawn).abs() < 1.0),
+            "{turns:?}: {picture:?}, {}",
+            listed[1]
+        );
+        // Saved and opened again, the words and the look change and the place stays.
+        ok(&mut a, "doc_save", json!({ "doc": doc, "path": "turned.pdf" }));
+        let doc = ok(&mut a, "doc_open", json!({ "path": "turned.pdf" }))["doc"].as_u64().unwrap();
+        for change in [json!({ "text": "EDITED ABC" }), json!({ "fontFamily": "times", "bold": true }), json!({ "color": { "rgb": "#100000" } })] {
+            let mut args = json!({ "doc": doc, "page": 1, "index": 1 });
+            args.as_object_mut().unwrap().extend(change.as_object().unwrap().clone());
+            ok(&mut a, "content.set", args);
+            let (now, _) = drawn(&mut a, doc, false);
+            assert!(within(now, &[0.0, 0.0, page[0], page[1]]) && within(now, &corners(&listed[0]["frame"])), "{turns:?} {change}: {now:?}");
+            assert_eq!(items(&mut a, doc)[0]["frame"], listed[0]["frame"], "{turns:?} {change}");
+        }
+        // What was read goes back unchanged, the picture's too.
+        for item in &listed {
+            let mut args = json!({ "doc": doc, "page": 1, "index": item["index"], "frame": item["frame"] });
+            if item["kind"] == "image" {
+                args["rotation"] = item["rotation"].clone();
+            }
+            ok(&mut a, "content.set", args);
+        }
+        assert_eq!(items(&mut a, doc)[1], listed[1], "{turns:?}");
+        assert_eq!(drawn(&mut a, doc, true).0, picture, "{turns:?}");
+    }
+}
+
+/// The file `from` with a stream of `content` (or one that the file does not have) drawn before the rest of
+/// its first page, as another program may leave it.
+fn draw_first(dir: &std::path::Path, from: &str, content: Option<&str>, to: &str) {
+    use kition_pdf_cos::{Dict, Document, ObjRef, Object, Stream};
+    let mut file = Document::open(std::sync::Arc::new(std::fs::read(dir.join(from)).unwrap())).unwrap();
+    let page = kition_pdf_model::pages(&file)[0].clone();
+    let mut contents = file.resolve(page.dict.get(b"Contents").unwrap()).as_array().unwrap().clone();
+    let first = content.map(|bytes| file.add(Object::Stream(Stream::flate(Dict::new(), bytes.as_bytes()))));
+    contents.insert(0, Object::Ref(first.unwrap_or(ObjRef::new(9_999, 0))));
+    file.update_dict(page.obj, |d| d.set(b"Contents".to_vec(), Object::Array(contents))).unwrap();
+    std::fs::write(dir.join(to), kition_pdf_cos::write_full(&file, &Default::default()).unwrap()).unwrap();
+}
+
+/// The box around an item that is drawn aslant says where the item is: given back it changes nothing, and
+/// a box of that size moves the item. Another size, and any change of an item that is drawn with no area,
+/// is refused and leaves the item as it is.
+#[test]
+fn a_frame_of_an_added_item_moves_it_or_is_refused() {
+    let dir = workdir("frames-aslant");
+    std::fs::write(dir.join("logo.png"), two_dots()).unwrap();
+    let mut a = auto(&dir);
+    let doc = ok(&mut a, "file.new", json!({ "from": "blank", "width": 300, "height": 300 }))["doc"].as_u64().unwrap();
+    ok(&mut a, "page_add_image", json!({ "doc": doc, "page": 1, "path": "logo.png", "frame": { "x": 20, "y": 200, "width": 100, "height": 40 } }));
+    ok(&mut a, "page.addText", json!({ "doc": doc, "page": 1, "text": "Added", "at": [20, 250], "width": 100 }));
+    ok(&mut a, "doc_save", json!({ "doc": doc, "path": "straight.pdf" }));
+    let frame = |v: &Value, by: [f64; 4]| {
+        let [x, y, right, bottom]: [f64; 4] = corners(v).try_into().unwrap();
+        json!({ "x": x + by[0], "y": y + by[1], "width": right - x + by[2], "height": bottom - y + by[3] })
+    };
+    draw_first(&dir, "straight.pdf", Some("1 0 0.5 1 0 0 cm"), "aslant.pdf");
+    let doc = ok(&mut a, "doc_open", json!({ "path": "aslant.pdf" }))["doc"].as_u64().unwrap();
+    let items = |a: &mut Automation, doc: u64| ok(a, "content.list", json!({ "doc": doc }))["items"].clone();
+    let seen = |a: &mut Automation, doc: u64| match &a.call("page.render", &json!({ "doc": doc, "page": 1, "dpi": 72 })).unwrap()[0] {
+        Content::Png { data, .. } => data.clone(),
+        _ => panic!(),
+    };
+    let (listed, drawn) = (items(&mut a, doc), seen(&mut a, doc));
+    assert_eq!(listed[0]["frame"]["width"], 120.0);
+    for index in [0, 1] {
+        ok(&mut a, "content.set", json!({ "doc": doc, "page": 1, "index": index + 1, "frame": listed[index]["frame"] }));
+    }
+    assert_eq!(items(&mut a, doc), listed);
+    assert!(seen(&mut a, doc) == drawn, "what was read is given back: nothing changes");
+    for index in [0, 1] {
+        let to = frame(&listed[index]["frame"], [10.5, -20.0, 0.0, 0.0]);
+        ok(&mut a, "content.set", json!({ "doc": doc, "page": 1, "index": index + 1, "frame": to }));
+        let now = corners(&items(&mut a, doc)[index]["frame"]);
+        assert!(now.iter().zip(corners(&to)).all(|(now, to)| (now - to).abs() < 0.02), "{now:?} is not {to}");
+        let larger = json!({ "doc": doc, "page": 1, "index": index + 1, "frame": frame(&to, [0.0, 0.0, 40.0, 0.0]) });
+        let refused = a.call("content.set", &larger).unwrap_err().to_string();
+        assert!(refused.contains("aslant") && refused.contains("page 1") && refused.contains("width"), "{refused}");
+        assert_eq!(corners(&items(&mut a, doc)[index]["frame"]), now, "a refused change changes nothing");
+    }
+
+    draw_first(&dir, "straight.pdf", Some("0 0 0 0 30 40 cm"), "nowhere.pdf");
+    let doc = ok(&mut a, "doc_open", json!({ "path": "nowhere.pdf" }))["doc"].as_u64().unwrap();
+    let listed = items(&mut a, doc);
+    for change in [
+        json!({ "index": 1, "frame": { "x": 20, "y": 20, "width": 100, "height": 40 } }),
+        json!({ "index": 1, "rotation": 90 }),
+        json!({ "index": 2, "text": "Changed" }),
+    ] {
+        let mut args = json!({ "doc": doc, "page": 1 });
+        args.as_object_mut().unwrap().extend(change.as_object().unwrap().clone());
+        let refused = a.call("content.set", &args).unwrap_err().to_string();
+        assert!(refused.contains("no area on page 1") && refused.contains("left as it is"), "{change}: {refused}");
+    }
+    assert_eq!(items(&mut a, doc), listed);
+    ok(&mut a, "content.delete", json!({ "doc": doc, "page": 1, "index": 1 }));
+}
+
+/// On a page of a very large unit an item may be written with three digits, and so with no size at all.
+/// Nobody sees it, and there is no telling where it was meant to be: every change but its removal is refused.
+#[test]
+fn an_added_item_written_with_no_size_is_refused() {
+    use kition_pdf_cos::{Document, Object, Stream};
+    let dir = workdir("no-size");
+    std::fs::write(dir.join("logo.png"), two_dots()).unwrap();
+    let change = |from: &str, to: &str, change: &dyn Fn(&mut Document, kition_pdf_model::Page)| {
+        let mut file = Document::open(std::sync::Arc::new(std::fs::read(dir.join(from)).unwrap())).unwrap();
+        let page = kition_pdf_model::pages(&file)[0].clone();
+        change(&mut file, page);
+        std::fs::write(dir.join(to), kition_pdf_cos::write_full(&file, &Default::default()).unwrap()).unwrap();
+    };
+    let mut a = auto(&dir);
+    let doc = ok(&mut a, "file.new", json!({ "from": "blank", "width": 300, "height": 300 }))["doc"].as_u64().unwrap();
+    ok(&mut a, "doc_save", json!({ "doc": doc, "path": "blank.pdf" }));
+    change("blank.pdf", "large.pdf", &|file, page| file.update_dict(page.obj, |d| d.set(b"UserUnit".to_vec(), Object::Int(3000))).unwrap());
+    let doc = ok(&mut a, "doc_open", json!({ "path": "large.pdf" }))["doc"].as_u64().unwrap();
+    ok(&mut a, "page_add_image", json!({ "doc": doc, "page": 1, "path": "logo.png", "frame": { "x": 20, "y": 200, "width": 100, "height": 40 } }));
+    ok(&mut a, "page.addText", json!({ "doc": doc, "page": 1, "text": "Added", "at": [20, 250] }));
+    ok(&mut a, "doc_save", json!({ "doc": doc, "path": "exact.pdf" }));
+    change("exact.pdf", "no-size.pdf", &|file, page| {
+        let mut items = 0;
+        for item in file.resolve(page.dict.get(b"Contents").unwrap()).as_array().unwrap().clone() {
+            let Object::Stream(stream) = (*file.resolve(&item)).clone() else { panic!() };
+            if stream.dict.get(b"PCAdded").is_none() {
+                continue;
+            }
+            let content = String::from_utf8(stream.decoded().unwrap()).unwrap();
+            let (placed, rest) = content.split_once(" cm").unwrap();
+            let digits = |word: &str| word.parse().map_or(word.to_string(), |v: f64| format!("{v:.3}"));
+            let placed: Vec<String> = placed.split(' ').map(digits).collect();
+            assert_eq!(placed[1..5], ["0.000"; 4]);
+            let rounded = Stream::flate(stream.dict.clone(), format!("{} cm{rest}", placed.join(" ")).as_bytes());
+            file.set(item.as_ref().unwrap(), Object::Stream(rounded));
+            items += 1;
+        }
+        assert_eq!(items, 2);
+    });
+    let doc = ok(&mut a, "doc_open", json!({ "path": "no-size.pdf" }))["doc"].as_u64().unwrap();
+    let listed = ok(&mut a, "content.list", json!({ "doc": doc }))["items"].clone();
+    for change in [
+        json!({ "index": 1, "frame": { "x": 20, "y": 20, "width": 100, "height": 40 } }),
+        json!({ "index": 1, "rotation": 90 }),
+        json!({ "index": 2, "frame": { "x": 20, "y": 20, "width": 100, "height": 40 } }),
+        json!({ "index": 2, "text": "Changed" }),
+    ] {
+        let mut args = json!({ "doc": doc, "page": 1 });
+        args.as_object_mut().unwrap().extend(change.as_object().unwrap().clone());
+        let answer = a.call("content.set", &args);
+        let refused = answer.expect_err(&change.to_string()).to_string();
+        assert!(refused.contains("no area on page 1") && refused.contains("left as it is"), "{change}: {refused}");
+    }
+    assert_eq!(ok(&mut a, "content.list", json!({ "doc": doc }))["items"], listed);
+    ok(&mut a, "content.delete", json!({ "doc": doc, "page": 1, "index": 1 }));
+}
+
+/// Where an item is on a page whose content can't all be read is not told, and the item is left as it is
+/// by every change but its removal.
+#[test]
+fn added_content_on_a_page_that_cannot_all_be_read_is_listed_without_its_place() {
+    let dir = workdir("place-unknown");
+    std::fs::write(dir.join("logo.png"), two_dots()).unwrap();
+    let mut a = auto(&dir);
+    let doc = ok(&mut a, "file.new", json!({ "from": "blank", "width": 300, "height": 300 }))["doc"].as_u64().unwrap();
+    ok(&mut a, "page.addText", json!({ "doc": doc, "page": 1, "text": "Added", "at": [20, 200] }));
+    ok(&mut a, "page_add_image", json!({ "doc": doc, "page": 1, "path": "logo.png", "frame": { "x": 20, "y": 20, "width": 80, "height": 40 } }));
+    ok(&mut a, "doc_save", json!({ "doc": doc, "path": "whole.pdf" }));
+    // Before the items the page now draws a stream that the file does not have.
+    draw_first(&dir, "whole.pdf", None, "part.pdf");
+    let doc = ok(&mut a, "doc_open", json!({ "path": "part.pdf" }))["doc"].as_u64().unwrap();
+    let items = ok(&mut a, "content.list", json!({ "doc": doc }))["items"].clone();
+    assert_eq!((items[0]["text"].as_str(), items[1]["kind"].as_str()), (Some("Added"), Some("image")));
+    for item in items.as_array().unwrap() {
+        assert!(["frame", "rotation", "flipH", "flipV"].iter().all(|name| item.get(name).is_none()), "{item}");
+    }
+    for change in [
+        json!({ "index": 1, "text": "Changed" }),
+        json!({ "index": 1, "frame": { "x": 0, "y": 0, "width": 100, "height": 20 } }),
+        json!({ "index": 2, "rotation": 90 }),
+        json!({ "index": 2, "image": "logo.png" }),
+    ] {
+        let mut args = json!({ "doc": doc, "page": 1 });
+        args.as_object_mut().unwrap().extend(change.as_object().unwrap().clone());
+        let refused = a.call("content.set", &args).unwrap_err().to_string();
+        assert!(refused.contains("page 1") && refused.contains("left as it is"), "{change}: {refused}");
+    }
+    assert_eq!(ok(&mut a, "content.list", json!({ "doc": doc }))["items"], items);
+    ok(&mut a, "content.delete", json!({ "doc": doc, "page": 1, "index": 1 }));
+    assert_eq!(ok(&mut a, "content.list", json!({ "doc": doc }))["count"], 1);
+}
+
+/// A picture of two dots, dark and light.
+fn two_dots() -> Vec<u8> {
+    let mut png = Vec::new();
+    let mut enc = png::Encoder::new(&mut png, 2, 1);
+    enc.set_color(png::ColorType::Rgb);
+    enc.write_header().unwrap().write_image_data(&[60, 60, 60, 200, 200, 200]).unwrap();
+    png
+}
+
+/// A picture takes what a picture has: a text's look is refused by name, and a crop is what was asked for
+/// or refused with its range.
+#[test]
+fn an_added_picture_refuses_what_it_does_not_have() {
+    let dir = workdir("picture-members");
+    std::fs::write(dir.join("logo.png"), two_dots()).unwrap();
+    let mut a = auto(&dir);
+    let doc = ok(&mut a, "file.new", json!({ "from": "blank", "width": 300, "height": 300 }))["doc"].as_u64().unwrap();
+    ok(&mut a, "page_add_image", json!({ "doc": doc, "page": 1, "path": "logo.png", "frame": { "x": 100, "y": 100, "width": 100, "height": 100 } }));
+    for (name, value) in [
+        ("text", json!("Words")),
+        ("fontFamily", json!("times")),
+        ("fontSize", json!(20)),
+        ("bold", json!(true)),
+        ("italic", json!(false)),
+        ("color", json!({ "rgb": "#E32222" })),
+        ("align", json!("center")),
+    ] {
+        let mut args = json!({ "doc": doc, "page": 1, "index": 1, "rotation": 90 });
+        args[name] = value;
+        let refused = a.call("content.set", &args).unwrap_err().to_string();
+        assert!(refused.contains(name) && refused.contains("image"), "{name}: {refused}");
+    }
+    assert_eq!(ok(&mut a, "content.list", json!({ "doc": doc }))["items"][0]["rotation"], 0, "nothing of a refused change is done");
+    let crop = |left: f64| json!({ "doc": doc, "page": 1, "index": 1, "crop": { "left": left, "top": 0, "right": 0, "bottom": 0 } });
+    for left in [0.5, 0.46, -0.1] {
+        let refused = a.call("content.set", &crop(left)).unwrap_err().to_string();
+        assert!(refused.contains("crop") && refused.contains("0.45"), "{left}: {refused}");
+    }
+    // The dark half ends at 0.5 of the picture: 0.05 of it are left, of 0.55.
+    ok(&mut a, "content.set", crop(0.45));
+    let output = a.call("page.render", &json!({ "doc": doc, "page": 1, "dpi": 576 })).unwrap();
+    let Content::Png { data, .. } = &output[0] else { panic!() };
+    let pixels = image::load_from_memory(data).unwrap().to_rgba8();
+    let dark = (800..1600).filter(|x| pixels.get_pixel(*x, 1200).0[0] < 130).count();
+    assert!((65..=81).contains(&dark), "{dark} dark pixels of 800");
+}
+
 #[test]
 fn comment_checkmarks_locks_hiding_and_summaries_through_tools() {
     let dir = workdir("comment-polish");

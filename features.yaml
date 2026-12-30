@@ -534,7 +534,7 @@ features:
     status: has
     commands: [file.export]
     paths: [bindings/wasm/src/export.rs, crates/engine/engine/src/compare.rs, crates/engine/engine/src/export.rs, bindings/wasm/tests/preview_export.rs, web/src/exportFiles.ts, web/src/exportPages.ts, web/tests/export.mjs]
-    cases: [pdf.export/formats, pdf.export/editor, regressions/issue-export-pages, regressions/issue-export-loses-scans, regressions/issue-export-text-across-streams, regressions/issue-export-line-in-reading-order]
+    cases: [pdf.export/formats, pdf.export/editor, regressions/issue-export-pages, regressions/issue-export-loses-scans, regressions/issue-export-text-across-streams, regressions/issue-export-line-in-reading-order, regressions/issue-export-tables-and-lines, regressions/issue-export-page-marks]
     since: "2026-12-22"
   - id: pdf.check.overflow
     title: "The check reports text cut off by its form field or text box, and added content outside its page"
@@ -593,7 +593,7 @@ features:
     commands: [content.list, content.set, content.delete]
     target: "Adobe Acrobat"
     gap: "The engine has these commands; no case yet shows the area working end to end in the editor and surviving save and reopen."
-    cases: [regressions/issue-1, regressions/issue-text-before-its-fonts, regressions/issue-pdf-fonts-build-input, regressions/issue-japanese-faces-for-japanese-text, regressions/issue-control-characters-from-faces, regressions/issue-host-fonts, regressions/issue-package-fonts, regressions/issue-headless-package-fonts, regressions/issue-chinese-in-marks, pdf.content/save-reopen]
+    cases: [regressions/issue-1, regressions/issue-text-before-its-fonts, regressions/issue-pdf-fonts-build-input, regressions/issue-japanese-faces-for-japanese-text, regressions/issue-control-characters-from-faces, regressions/issue-host-fonts, regressions/issue-package-fonts, regressions/issue-headless-package-fonts, regressions/issue-chinese-in-marks, pdf.content/save-reopen, regressions/issue-added-content-on-a-page-turned-later, regressions/issue-added-content-on-a-duplicated-page, regressions/issue-text-style-on-an-added-picture]
     since: "2026-11-17"
   - id: pdf.forms
     title: "Forms: fields, fill, reset, add, properties, tab order, detection and actions"

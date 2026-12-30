@@ -410,7 +410,7 @@ fn added(doc: &Document, found: &mut Found) {
         *place += 1;
         let Some(view) = found.objects.pages.get(item.page) else { continue };
         let (width, height) = (f64::from(view.geometry.width), f64::from(view.geometry.height));
-        let Some(past) = kition_pdf_engine::off_page(&item.content, width, height) else { continue };
+        let Some(past) = item.off_page(width, height) else { continue };
         let target = found.on(Some(item.page), Some(format!("content:{}/{place}", view.id)));
         let page = item.page + 1;
         let message = match item.content {

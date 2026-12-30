@@ -2,7 +2,7 @@
 //! move/resize/retype/restyle it, delete it. Geometry is in points from the top-left of the
 //! displayed page (y down), like every other tool.
 
-use kition_pdf_engine::{AddedContent, AddedText, Edit, FontFamily, TextAlign};
+use kition_pdf_engine::{Added, AddedContent, AddedImage, AddedText, Edit, FontFamily, TextAlign};
 use serde_json::{Value, json};
 
 use crate::{Args, Automation, Result, ToolError, failed};
@@ -98,7 +98,10 @@ impl Automation {
             .map(|it| {
                 let index = per_page.entry(it.page).or_default();
                 let ph = doc.info.pages[it.page].height as f64;
-                let mut v = json!({ "page": it.page + 1, "index": *index + 1, "frame": crate::xywh_rounded(to_view(it.content.rect(), ph)) });
+                let mut v = json!({ "page": it.page + 1, "index": *index + 1 });
+                if let Some(rect) = it.rect() {
+                    v["frame"] = json!(crate::xywh_rounded(to_view(rect, ph)));
+                }
                 *index += 1;
                 match &it.content {
                     AddedContent::Text(t) => {
@@ -111,9 +114,12 @@ impl Automation {
                     }
                     AddedContent::Image(i) => {
                         v["kind"] = json!("image");
-                        v["rotation"] = json!((360 - u32::from(i.rotation) * 90) % 360);
-                        v["flipH"] = json!(i.flip_h);
-                        v["flipV"] = json!(i.flip_v);
+                        // How it is turned is told on the page as shown, like its frame.
+                        if it.turn.is_some() {
+                            v["rotation"] = json!((360 - u32::from(i.rotation) * 90) % 360);
+                            v["flipH"] = json!(i.flip_h);
+                            v["flipV"] = json!(i.flip_v);
+                        }
                     }
                 }
                 v
@@ -153,11 +159,11 @@ impl Automation {
         let doc = self.doc(a)?;
         let mine: Vec<_> = doc.added.iter().filter(|x| x.page == page).collect();
         out["index"] = json!(mine.len());
-        out["frame"] = json!(mine.last().map(|x| crate::xywh_rounded(to_view(x.content.rect(), ph))));
+        out["frame"] = json!(mine.last().and_then(|x| x.rect()).map(|rect| crate::xywh_rounded(to_view(rect, ph))));
         Ok(out)
     }
 
-    fn item(&self, a: &Args) -> Result<(usize, usize, AddedContent, f64)> {
+    fn item(&self, a: &Args) -> Result<(usize, usize, Added, f64)> {
         let page = self.page(a)?;
         let doc = self.doc(a)?;
         let index = a.int("index")?;
@@ -169,14 +175,16 @@ impl Automation {
             .nth((index - 1).max(0) as usize)
             .filter(|_| index >= 1)
             .ok_or_else(|| failed(format!("page {} has no added item {index} (see content.list)", page + 1)))?;
-        Ok((page, index as usize - 1, it.content.clone(), ph))
+        Ok((page, index as usize - 1, it.clone(), ph))
     }
 
     pub(crate) fn content_update(&mut self, a: &Args) -> Result<Value> {
-        let (page, index, content, ph) = self.item(a)?;
+        let (page, index, item, ph) = self.item(a)?;
+        let listed = item.rect().map(|rect| crate::xywh_rounded(to_view(rect, ph)));
         let mut content = match a.frame("frame")? {
-            Some(r) => content.with_rect(to_display(r, ph)),
-            None => content,
+            // A frame as content.list tells it is where the item is.
+            Some(frame) if listed != Some(crate::xywh_rounded(frame)) => item.with_rect(to_display(frame, ph)).map_err(failed)?,
+            _ => item.content,
         };
         match &mut content {
             AddedContent::Text(t) => {
@@ -189,8 +197,8 @@ impl Automation {
                 }
             }
             AddedContent::Image(i) => {
-                if a.get("text").is_some() {
-                    return Err(bad("images have no text"));
+                if ["text", "fontFamily", "fontSize", "bold", "italic", "color", "align"].iter().any(|k| a.get(k).is_some()) {
+                    return Err(bad("text, fontFamily, fontSize, bold, italic, color and align apply to text; this item is an image"));
                 }
                 // `rotation` is how far the image is turned, clockwise (as content.list reads it); the
                 // item keeps quarter turns counter-clockwise.
@@ -209,8 +217,11 @@ impl Automation {
                 }
                 if let Some([left, top, right, bottom]) = a.sides("crop")? {
                     let c = [left, bottom, right, top];
-                    if !c.iter().all(|v| (0.0..0.5).contains(v)) {
-                        return Err(bad("crop takes fractions from 0 to under 0.5 for each of left, top, right and bottom"));
+                    if !c.iter().all(|v| (0.0..=AddedImage::MOST_CROPPED).contains(v)) {
+                        return Err(bad(format!(
+                            "crop: got left {left}, top {top}, right {right}, bottom {bottom}; each is a share of the picture from 0 to {}",
+                            AddedImage::MOST_CROPPED
+                        )));
                     }
                     i.crop = c;
                 }

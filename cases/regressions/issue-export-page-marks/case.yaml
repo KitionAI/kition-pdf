@@ -1,0 +1,35 @@
+format: 1
+id: regressions/issue-export-page-marks
+feature: pdf.export
+intent: >-
+  The headers, footers, watermarks and backgrounds of a PDF are no part of its text when it is
+  exported, and take no part in what is a heading or a table. A Word and an RTF file have the headers
+  and footers as their own, with the number of each page, and a web page has them once before and once
+  after the text: two pages say the same when they differ by their number in the file, or their label,
+  alone. A header and a footer are written with the edge of the page they are of, and are read as that; a
+  header that does not say it is told by its place in the direction it reads in, also on a page turned
+  later or with newer marks, and still replaced and removed. The outermost mark that is named says what
+  its content is, whichever stream or form that is in. The numbers of the lines are left out, and text without a mark of
+  the page is text of the page. In a Word file every picture that is shown has a number of its own, and a
+  file with more headers and footers than it has room for is refused.
+layer: gate
+dimension: function
+source: { kind: issue, from: a user's regression report of 2026-12-30, license: owned }
+input: []
+steps:
+  - cargo-test: { package: kition-pdf-automation, test: exported_text, filter: headers_and_footers_are_exported_as_such }
+  - cargo-test: { package: kition-pdf-automation, test: exported_text, filter: marks_in_other_files_are_told_apart_by_their_place }
+  - cargo-test: { package: kition-pdf-edit, filter: footers_are_marked_as_footers_and_marks_of_older_files_are_replaced }
+  - cargo-test: { package: kition-pdf-edit, filter: page_marks_hold_for_all_they_go_around }
+  - cargo-test: { package: kition-pdf-edit, filter: page_marks_and_pictures_hold_from_one_stream_to_the_next }
+  - cargo-test: { package: kition-pdf-edit, filter: the_outermost_mark_says_what_its_content_is }
+  - cargo-test: { package: kition-pdf-automation, test: exported_text, filter: headers_and_footers_hold_on_a_page_turned_later }
+  - cargo-test: { package: kition-pdf-automation, test: exported_text, filter: the_numbers_of_the_lines_are_left_out }
+  - cargo-test: { package: kition-pdf-automation, test: exported_text, filter: a_web_page_has_each_header_once }
+  - cargo-test: { package: kition-pdf-kit, test: preview_export, filter: a_web_page_of_some_pages_has_their_footer_once }
+  - cargo-test: { package: kition-pdf-export, filter: pictures_in_word_have_a_number_each }
+  - cargo-test: { package: kition-pdf-export, filter: a_word_file_of_too_many_parts_is_refused }
+expected:
+  - { actual: out:cargo-test, compare: exit, value: 0 }
+since: "2026-12-29"
+timeout_s: 300
