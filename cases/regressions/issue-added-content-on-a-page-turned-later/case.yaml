@@ -23,6 +23,7 @@ steps:
   - cargo-test: { package: kition-pdf-edit, filter: an_added_image_placed_with_three_digits_is_read_as_it_is_turned }
   - cargo-test: { package: kition-pdf-automation, test: automation, filter: added_content_on_a_page_that_cannot_all_be_read_is_listed_without_its_place }
   - cargo-test: { package: kition-pdf-automation, test: automation, filter: a_frame_of_an_added_item_moves_it_or_is_refused }
+  - cargo-test: { package: kition-pdf-automation, test: automation, filter: an_added_item_written_with_no_size_is_refused }
   - cargo-test: { package: kition-pdf-edit, filter: an_added_item_is_told_by_what_is_drawn_before_it }
   - cargo-test: { package: kition-pdf-kit, test: checks, filter: added_content_on_a_page_turned_later_is_judged_where_it_is_seen }
 expected:

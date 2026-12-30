@@ -3235,6 +3235,63 @@ fn a_frame_of_an_added_item_moves_it_or_is_refused() {
     ok(&mut a, "content.delete", json!({ "doc": doc, "page": 1, "index": 1 }));
 }
 
+/// On a page of a very large unit an item may be written with three digits, and so with no size at all.
+/// Nobody sees it, and there is no telling where it was meant to be: every change but its removal is refused.
+#[test]
+fn an_added_item_written_with_no_size_is_refused() {
+    use kition_pdf_cos::{Document, Object, Stream};
+    let dir = workdir("no-size");
+    std::fs::write(dir.join("logo.png"), two_dots()).unwrap();
+    let change = |from: &str, to: &str, change: &dyn Fn(&mut Document, kition_pdf_model::Page)| {
+        let mut file = Document::open(std::sync::Arc::new(std::fs::read(dir.join(from)).unwrap())).unwrap();
+        let page = kition_pdf_model::pages(&file)[0].clone();
+        change(&mut file, page);
+        std::fs::write(dir.join(to), kition_pdf_cos::write_full(&file, &Default::default()).unwrap()).unwrap();
+    };
+    let mut a = auto(&dir);
+    let doc = ok(&mut a, "file.new", json!({ "from": "blank", "width": 300, "height": 300 }))["doc"].as_u64().unwrap();
+    ok(&mut a, "doc_save", json!({ "doc": doc, "path": "blank.pdf" }));
+    change("blank.pdf", "large.pdf", &|file, page| file.update_dict(page.obj, |d| d.set(b"UserUnit".to_vec(), Object::Int(3000))).unwrap());
+    let doc = ok(&mut a, "doc_open", json!({ "path": "large.pdf" }))["doc"].as_u64().unwrap();
+    ok(&mut a, "page_add_image", json!({ "doc": doc, "page": 1, "path": "logo.png", "frame": { "x": 20, "y": 200, "width": 100, "height": 40 } }));
+    ok(&mut a, "page.addText", json!({ "doc": doc, "page": 1, "text": "Added", "at": [20, 250] }));
+    ok(&mut a, "doc_save", json!({ "doc": doc, "path": "exact.pdf" }));
+    change("exact.pdf", "no-size.pdf", &|file, page| {
+        let mut items = 0;
+        for item in file.resolve(page.dict.get(b"Contents").unwrap()).as_array().unwrap().clone() {
+            let Object::Stream(stream) = (*file.resolve(&item)).clone() else { panic!() };
+            if stream.dict.get(b"PCAdded").is_none() {
+                continue;
+            }
+            let content = String::from_utf8(stream.decoded().unwrap()).unwrap();
+            let (placed, rest) = content.split_once(" cm").unwrap();
+            let digits = |word: &str| word.parse().map_or(word.to_string(), |v: f64| format!("{v:.3}"));
+            let placed: Vec<String> = placed.split(' ').map(digits).collect();
+            assert_eq!(placed[1..5], ["0.000"; 4]);
+            let rounded = Stream::flate(stream.dict.clone(), format!("{} cm{rest}", placed.join(" ")).as_bytes());
+            file.set(item.as_ref().unwrap(), Object::Stream(rounded));
+            items += 1;
+        }
+        assert_eq!(items, 2);
+    });
+    let doc = ok(&mut a, "doc_open", json!({ "path": "no-size.pdf" }))["doc"].as_u64().unwrap();
+    let listed = ok(&mut a, "content.list", json!({ "doc": doc }))["items"].clone();
+    for change in [
+        json!({ "index": 1, "frame": { "x": 20, "y": 20, "width": 100, "height": 40 } }),
+        json!({ "index": 1, "rotation": 90 }),
+        json!({ "index": 2, "frame": { "x": 20, "y": 20, "width": 100, "height": 40 } }),
+        json!({ "index": 2, "text": "Changed" }),
+    ] {
+        let mut args = json!({ "doc": doc, "page": 1 });
+        args.as_object_mut().unwrap().extend(change.as_object().unwrap().clone());
+        let answer = a.call("content.set", &args);
+        let refused = answer.expect_err(&change.to_string()).to_string();
+        assert!(refused.contains("no area on page 1") && refused.contains("left as it is"), "{change}: {refused}");
+    }
+    assert_eq!(ok(&mut a, "content.list", json!({ "doc": doc }))["items"], listed);
+    ok(&mut a, "content.delete", json!({ "doc": doc, "page": 1, "index": 1 }));
+}
+
 /// Where an item is on a page whose content can't all be read is not told, and the item is left as it is
 /// by every change but its removal.
 #[test]
