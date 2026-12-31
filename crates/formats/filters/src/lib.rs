@@ -2,8 +2,9 @@
 //!
 //! Layer L0, standalone: this crate depends on no other Kition PDF crate.
 //!
-//! Decoding covers the general-purpose filters (`FlateDecode`, `LZWDecode` with
-//! TIFF/PNG predictors, `ASCIIHexDecode`, `ASCII85Decode`, `RunLengthDecode`).
+//! Decoding covers the general-purpose filters (`FlateDecode`, `LZWDecode` and
+//! `BrotliDecode` with TIFF/PNG predictors, `ASCIIHexDecode`, `ASCII85Decode`,
+//! `RunLengthDecode`).
 //! Image codecs (`DCTDecode`, `JPXDecode`, `JBIG2Decode`, `CCITTFaxDecode`),
 //! `Crypt` and unknown filters are reported as [`FilterError::Unsupported`] so
 //! callers keep such data encoded.
@@ -15,6 +16,7 @@
 
 mod ascii85;
 mod asciihex;
+mod brotli;
 mod flate;
 mod lzw;
 mod predictor;
@@ -30,6 +32,7 @@ pub enum Filter {
     AsciiHex,
     Ascii85,
     RunLength,
+    Brotli,
     Dct,
     Jpx,
     Jbig2,
@@ -51,6 +54,7 @@ impl Filter {
             b"ASCIIHexDecode" | b"AHx" => Filter::AsciiHex,
             b"ASCII85Decode" | b"A85" => Filter::Ascii85,
             b"RunLengthDecode" | b"RL" => Filter::RunLength,
+            b"BrotliDecode" => Filter::Brotli,
             b"DCTDecode" | b"DCT" => Filter::Dct,
             b"JPXDecode" => Filter::Jpx,
             b"JBIG2Decode" => Filter::Jbig2,
@@ -68,6 +72,7 @@ impl Filter {
             Filter::AsciiHex => "ASCIIHexDecode",
             Filter::Ascii85 => "ASCII85Decode",
             Filter::RunLength => "RunLengthDecode",
+            Filter::Brotli => "BrotliDecode",
             Filter::Dct => "DCTDecode",
             Filter::Jpx => "JPXDecode",
             Filter::Jbig2 => "JBIG2Decode",
@@ -83,7 +88,7 @@ impl Filter {
     }
 
     fn is_decodable(&self) -> bool {
-        matches!(self, Filter::Flate | Filter::Lzw | Filter::AsciiHex | Filter::Ascii85 | Filter::RunLength)
+        matches!(self, Filter::Flate | Filter::Lzw | Filter::AsciiHex | Filter::Ascii85 | Filter::RunLength | Filter::Brotli)
     }
 }
 
@@ -176,6 +181,7 @@ fn decode_one(filter: &Filter, params: &Params, data: &[u8], max: usize) -> Step
         Filter::AsciiHex => asciihex::decode(data, max),
         Filter::Ascii85 => ascii85::decode(data, max),
         Filter::RunLength => runlength::decode(data, max),
+        Filter::Brotli => with_predictor(brotli::decode(data, max), params, "BrotliDecode"),
         other => Err(Failure { error: FilterError::Unsupported(other.name().to_owned()), partial: Vec::new() }),
     }
 }
@@ -196,7 +202,7 @@ fn with_predictor(step: Step, params: &Params, name: &'static str) -> Step {
 
 /// Encodes `data` with `filter`. Supported: Flate (zlib, level 6), LZW, ASCIIHex,
 /// ASCII85, RunLength. For Flate and LZW, `params.predictor >= 2` applies the
-/// predictor first (TIFF 2, PNG 10–15; 15 chooses the per-row optimum).
+/// predictor first (TIFF 2, PNG 10–15; 15 chooses the per-row optimum). Brotli is only decoded.
 pub fn encode(filter: &Filter, params: &Params, data: &[u8]) -> Result<Vec<u8>, FilterError> {
     match filter {
         Filter::Flate => Ok(flate::encode(&predictor::encode(params, data)?)),
@@ -239,6 +245,8 @@ mod tests {
         }
         assert_eq!(Filter::from_name(b"/JPXDecode"), Filter::Jpx);
         assert_eq!(Filter::from_name(b"JBIG2Decode"), Filter::Jbig2);
+        assert_eq!(Filter::from_name(b"BrotliDecode"), Filter::Brotli);
+        assert_eq!(Filter::Brotli.name(), "BrotliDecode");
         assert_eq!(Filter::from_name(b"Crypt"), Filter::Crypt);
         assert_eq!(Filter::from_name(b"Foo"), Filter::Unknown("Foo".into()));
         assert_eq!(Filter::Unknown("Foo".into()).name(), "Foo");

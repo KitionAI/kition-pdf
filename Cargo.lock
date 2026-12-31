@@ -1172,6 +1172,7 @@ checksum = "885c5ef0654933139a9b9546fc2c69e18d37f38aa2520f079092b1be18f1fcaa"
 name = "hayro-syntax"
 version = "0.7.2"
 dependencies = [
+ "brotli-decompressor",
  "flate2",
  "hayro-ccitt",
  "hayro-jbig2",
@@ -1845,6 +1846,7 @@ dependencies = [
 name = "kition-pdf-filters"
 version = "0.2.2026123007"
 dependencies = [
+ "brotli-decompressor",
  "flate2",
  "proptest",
  "thiserror",

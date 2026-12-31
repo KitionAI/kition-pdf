@@ -746,7 +746,8 @@ pub(crate) mod lzw {
     }
 }
 
-struct PredictorParams {
+/// Kition PDF patch: visible to `filter::brotli`, as are `from_params` and `apply_predictor`.
+pub(super) struct PredictorParams {
     predictor: u8,
     colors: u8,
     bits_per_component: u8,
@@ -777,7 +778,7 @@ impl Default for PredictorParams {
 }
 
 impl PredictorParams {
-    fn from_params(dict: &Dict<'_>) -> Self {
+    pub(super) fn from_params(dict: &Dict<'_>) -> Self {
         Self {
             predictor: dict.get(PREDICTOR).unwrap_or(1),
             colors: dict.get(COLORS).unwrap_or(1),
@@ -788,7 +789,7 @@ impl PredictorParams {
     }
 }
 
-fn apply_predictor(data: Vec<u8>, params: &PredictorParams) -> Option<Vec<u8>> {
+pub(super) fn apply_predictor(data: Vec<u8>, params: &PredictorParams) -> Option<Vec<u8>> {
     match params.predictor {
         1 => Some(data),
         i => {

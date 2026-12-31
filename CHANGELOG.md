@@ -26,6 +26,8 @@
 - The text of an old Chinese PDF that names its fonts and does not say that a character is two bytes is no longer read as
   Latin letters: nothing is read of it.
 - The border of a comment without looks of its own has the width and the dashes the file gives it, wherever they are stored.
+- Files with Brotli streams can be opened, also when their list of objects is in one, and pictures in them are drawn with
+  their own colors.
 
 ## 0.2.2026123007
 

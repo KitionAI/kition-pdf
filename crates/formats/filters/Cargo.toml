@@ -1,6 +1,6 @@
 [package]
 name = "kition-pdf-filters"
-description = "PDF stream filters (ISO 32000-2 §7.4): Flate, LZW, predictors, ASCII85, ASCIIHex, RunLength"
+description = "PDF stream filters (ISO 32000-2 §7.4): Flate, LZW, Brotli, predictors, ASCII85, ASCIIHex, RunLength"
 version.workspace = true
 publish.workspace = true
 edition.workspace = true
@@ -11,6 +11,7 @@ rust-version.workspace = true
 workspace = true
 
 [dependencies]
+brotli-decompressor.workspace = true
 flate2.workspace = true
 thiserror.workspace = true
 

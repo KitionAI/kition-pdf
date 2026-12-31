@@ -141,9 +141,8 @@ fn is_dct(s: &Stream) -> Option<bool> {
         None => Some(false),
         Some(Object::Name(n)) => match n.as_slice() {
             b"DCTDecode" | b"DCT" => Some(true),
-            b"FlateDecode" | b"Fl" | b"LZWDecode" | b"LZW" | b"RunLengthDecode" | b"RL" | b"ASCII85Decode" | b"A85" | b"ASCIIHexDecode" | b"AHx" => {
-                Some(false)
-            }
+            b"FlateDecode" | b"Fl" | b"LZWDecode" | b"LZW" | b"RunLengthDecode" | b"RL" | b"BrotliDecode" | b"ASCII85Decode" | b"A85"
+            | b"ASCIIHexDecode" | b"AHx" => Some(false),
             _ => None,
         },
         Some(Object::Array(a)) => {
@@ -162,6 +161,7 @@ fn is_dct(s: &Stream) -> Option<bool> {
                             | b"LZW"
                             | b"RunLengthDecode"
                             | b"RL"
+                            | b"BrotliDecode"
                             | b"ASCII85Decode"
                             | b"A85"
                             | b"ASCIIHexDecode"

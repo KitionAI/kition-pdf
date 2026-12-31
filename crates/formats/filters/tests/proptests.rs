@@ -13,6 +13,7 @@ fn encodable() -> impl Strategy<Value = Filter> {
 fn any_filter() -> impl Strategy<Value = Filter> {
     prop_oneof![
         encodable(),
+        Just(Filter::Brotli),
         Just(Filter::Dct),
         Just(Filter::Jpx),
         Just(Filter::Jbig2),
@@ -112,7 +113,7 @@ proptest! {
     }
 
     #[test]
-    fn single_decoders_never_panic(filter in encodable(), params in wild_params(), data in prop::collection::vec(any::<u8>(), 0..3000)) {
+    fn single_decoders_never_panic(filter in prop_oneof![encodable(), Just(Filter::Brotli)], params in wild_params(), data in prop::collection::vec(any::<u8>(), 0..3000)) {
         let chain = [(filter, params)];
         let _ = decode(&chain, &data, 1 << 20);
         let _ = decode_tolerant(&chain, &data, 1 << 20);

@@ -4,7 +4,7 @@
 use libfuzzer_sys::fuzz_target;
 use kition_pdf_filters::{Filter, Params, decode, decode_tolerant};
 
-const FILTERS: [Filter; 5] = [Filter::Flate, Filter::Lzw, Filter::AsciiHex, Filter::Ascii85, Filter::RunLength];
+const FILTERS: [Filter; 6] = [Filter::Flate, Filter::Lzw, Filter::AsciiHex, Filter::Ascii85, Filter::RunLength, Filter::Brotli];
 const PREDICTORS: [i64; 8] = [1, 2, 10, 11, 12, 13, 14, 15];
 const BPC: [i64; 5] = [1, 2, 4, 8, 16];
 

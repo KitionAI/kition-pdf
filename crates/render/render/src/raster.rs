@@ -3458,6 +3458,39 @@ trailer << /Root 1 0 R >>
         assert_eq!(render("/XStep 10 /YStep 10"), [&blue, &blue, &white, &blue, &white].map(Clone::clone));
     }
 
+    /// Images in Brotli: as they are, and with the differences the PNG and the TIFF predictor
+    /// take. Nothing was drawn of them.
+    #[test]
+    fn images_in_brotli_are_drawn() {
+        // Red and green over blue and white.
+        let pixels = [255, 0, 0, 0, 255, 0, 0, 0, 255, 255, 255, 255];
+        let plain = [&[0xb0, 0x00, 0x10][..], &pixels, &[3]].concat();
+        let up = [0xa2, 0x01, 0x00, 0xff, 0x34, 0xc0, 0xbf, 0x40, 0xc0, 0xd2, 0x04, 0x97, 0x28, 0xe0, 0x87, 0x7c, 0x12];
+        let tiff = [0x62, 0x01, 0x00, 0xff, 0x24, 0x40, 0xc0, 0x7f, 0x49, 0x62, 0x4b, 0xa8, 0xd4, 0xb4, 0xba, 0x1a];
+        for (predictor, data) in [(1, &plain[..]), (12, &up), (2, &tiff)] {
+            let mut pdf = format!(
+                "%PDF-2.0
+1 0 obj << /Type /Catalog /Pages 2 0 R >> endobj
+2 0 obj << /Type /Pages /Kids [3 0 R] /Count 1 >> endobj
+3 0 obj << /Type /Page /Parent 2 0 R /MediaBox [0 0 40 40] /Contents 4 0 R /Resources << /XObject << /I 5 0 R >> >> >> endobj
+4 0 obj << /Length 23 >> stream
+40 0 0 40 0 0 cm /I Do 
+endstream endobj
+5 0 obj << /Type /XObject /Subtype /Image /Width 2 /Height 2 /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /BrotliDecode /DecodeParms << /Predictor {predictor} /Colors 3 /Columns 2 >> /Length {} >> stream
+",
+                data.len()
+            )
+            .into_bytes();
+            pdf.extend_from_slice(data);
+            pdf.extend_from_slice(b"\nendstream endobj\ntrailer << /Root 1 0 R >>\n%%EOF");
+            let mut r = PageRenderer::new(Arc::new(pdf), RenderConfig::default());
+            let p = r.render(RenderRequest { page: 0, kind: RequestKind::Pixels, tile: None, scale: 1.0, tag: 0 });
+            assert!(p.error.is_none(), "{predictor}: {:?}", p.error);
+            let at = [(5, 5), (35, 5), (5, 35), (35, 35)].map(|(x, y)| p.rgba[(y * 40 + x) * 4..][..3].to_vec());
+            assert_eq!(at.concat(), pixels, "predictor {predictor}");
+        }
+    }
+
     /// Contributor-original JPEG 2000: one unsigned 8-bit pixel per component, one tile,
     /// no decomposition, reversible wavelet, and one empty packet per component. Empty
     /// coefficients decode to the midpoint (128) after the unsigned DC level shift.

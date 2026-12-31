@@ -1,0 +1,20 @@
+format: 1
+id: regressions/issue-brotli-streams
+feature: pdf.preview
+intent: >-
+  A file whose objects and their index are Brotli streams opens and can be written anew, and its
+  pictures are drawn, also those stored as differences between pixels or rows.
+layer: gate
+dimension: [function, fidelity]
+source:
+  kind: synthetic
+  from: >-
+    files of the web tools' test, 2026-12-30
+  license: owned
+input: []
+steps:
+  - cargo-test: { package: kition-pdf-cos, filter: a_file_whose_index_and_objects_are_brotli_opens }
+  - cargo-test: { package: kition-pdf-render, filter: images_in_brotli_are_drawn }
+expected:
+  - { actual: "out:steps", compare: exit, value: 0 }
+since: "2026-12-30"

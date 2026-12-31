@@ -209,6 +209,50 @@ fn file_with_object_stream_and(dict: &str, data: &str, last: Option<(u32, Option
     out
 }
 
+/// Brotli data that holds `data` as it is (RFC 7932 §9.2, ISUNCOMPRESSED).
+fn brotli(data: &[u8]) -> Vec<u8> {
+    let head = (u32::try_from(data.len()).unwrap() - 1) << 4 | 1 << 20;
+    [&head.to_le_bytes()[..3], data, &[3]].concat()
+}
+
+#[test]
+fn a_file_whose_index_and_objects_are_brotli_opens() {
+    let mut out = b"%PDF-2.0\n".to_vec();
+    let objects = brotli(b"1 0 2 34 << /Type /Catalog /Pages 2 0 R >> << /Type /Pages /Kids [] /Count 0 >>");
+    let at = u8::try_from(out.len()).unwrap();
+    out.extend(format!("3 0 obj\n<< /Type /ObjStm /N 2 /First 9 /Filter /BrotliDecode /Length {} >>\nstream\n", objects.len()).bytes());
+    out.extend(objects);
+    out.extend(b"\nendstream\nendobj\n");
+    let [high, low] = u16::try_from(out.len()).unwrap().to_be_bytes();
+    let rows = [[0, 0, 0, 0], [2, 0, 3, 0], [2, 0, 3, 1], [1, 0, at, 0], [1, high, low, 0]];
+    // The rows again as differences to the row above, each with its PNG tag.
+    let mut above = [0u8; 4];
+    let tagged: Vec<u8> = rows
+        .iter()
+        .flat_map(|row| {
+            let up: Vec<u8> = row.iter().zip(above).map(|(b, a)| b.wrapping_sub(a)).collect();
+            above = *row;
+            [vec![2], up].concat()
+        })
+        .collect();
+    for (parms, data) in [("", rows.concat()), ("/DecodeParms << /Predictor 12 /Columns 4 >>", tagged)] {
+        let data = brotli(&data);
+        let mut bytes = out.clone();
+        bytes.extend(
+            format!("4 0 obj\n<< /Type /XRef /Root 1 0 R /Size 5 /W [1 2 1] /Filter /BrotliDecode {parms} /Length {} >>\nstream\n", data.len())
+                .bytes(),
+        );
+        bytes.extend(data);
+        bytes.extend(format!("\nendstream\nendobj\nstartxref\n{}\n%%EOF\n", out.len()).bytes());
+        let doc = open(bytes);
+        assert!(doc.repair_log().is_empty(), "{parms}: {:?}", doc.repair_log());
+        assert_eq!(doc.get(ObjRef::new(2, 0)).as_dict().unwrap().int(b"Count"), Some(0), "{parms}");
+        // What is written anew opens as well, and holds the same.
+        let saved = open(write_full(&edited(&doc), &SaveOptions::default()).unwrap());
+        assert!(saved.repair_log().is_empty() && saved.get(saved.root().unwrap()).as_dict().unwrap().get(b"Lang").is_some(), "{parms}");
+    }
+}
+
 #[test]
 fn an_object_in_a_stream_that_cannot_be_read_is_not_lost_either() {
     let healthy = open(file_with_object_stream("/N 1 /First 4", "4 0 << /Token (kept) >>"));

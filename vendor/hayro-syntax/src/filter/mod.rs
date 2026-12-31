@@ -2,6 +2,8 @@
 
 mod ascii_85;
 pub(crate) mod ascii_hex;
+#[cfg(feature = "std")]
+mod brotli;
 #[cfg(feature = "images")]
 mod ccitt;
 #[cfg(feature = "images")]
@@ -32,6 +34,8 @@ pub enum Filter {
     FlateDecode,
     /// Run-length encoding compression.
     RunLengthDecode,
+    /// Kition PDF patch: Brotli compression.
+    BrotliDecode,
     /// CCITT Group 3 or Group 4 fax compression.
     CcittFaxDecode,
     /// JBIG2 compression for bi-level images.
@@ -52,6 +56,7 @@ impl Filter {
             Self::LzwDecode => "lzw",
             Self::FlateDecode => "flate",
             Self::RunLengthDecode => "run-length",
+            Self::BrotliDecode => "brotli",
             Self::CcittFaxDecode => "ccit_fax",
             Self::Jbig2Decode => "jbig2",
             Self::DctDecode => "dct",
@@ -67,6 +72,7 @@ impl Filter {
             LZW_DECODE | LZW_DECODE_ABBREVIATION => Some(Self::LzwDecode),
             FLATE_DECODE | FLATE_DECODE_ABBREVIATION => Some(Self::FlateDecode),
             RUN_LENGTH_DECODE | RUN_LENGTH_DECODE_ABBREVIATION => Some(Self::RunLengthDecode),
+            BROTLI_DECODE => Some(Self::BrotliDecode),
             CCITTFAX_DECODE | CCITTFAX_DECODE_ABBREVIATION => Some(Self::CcittFaxDecode),
             JBIG2_DECODE => Some(Self::Jbig2Decode),
             DCT_DECODE | DCT_DECODE_ABBREVIATION => Some(Self::DctDecode),
@@ -104,6 +110,10 @@ impl Filter {
             Self::FlateDecode => lzw_flate::flate::decode(data, params, limit)
                 .map(FilterResult::from_data)
                 .ok_or(DecodeFailure::StreamDecode),
+            #[cfg(feature = "std")]
+            Self::BrotliDecode => brotli::decode(data, params, limit)
+                .map(FilterResult::from_data)
+                .ok_or(DecodeFailure::StreamDecode),
             #[cfg(feature = "images")]
             Self::DctDecode => {
                 dct::decode(data, params, image_params).ok_or(DecodeFailure::ImageDecode)
@@ -134,7 +144,7 @@ impl Filter {
     }
 }
 
-/// Kition PDF patch: the most bytes Flate, LZW or RunLength may produce for a stream that isn't an
+/// Kition PDF patch: the most bytes Flate, LZW, Brotli or RunLength may produce for a stream that isn't an
 /// image of known size: content streams, fonts, forms, ICC profiles. These filters expand without
 /// limit (Flate about 1000:1), so a 2 MB page that inflated to 2 GB took the renderer past 3 GB in
 /// under a second. They never write past the limit (the buffer can still grow to under twice

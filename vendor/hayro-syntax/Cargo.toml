@@ -43,6 +43,7 @@ logging = [
     "hayro-jpeg2000?/logging",
 ]
 std = [
+    "dep:brotli-decompressor",
     "hayro-jbig2?/std",
     "hayro-jpeg2000?/std",
     "dep:rustc-hash",
@@ -65,6 +66,11 @@ path = "src/lib.rs"
 [[example]]
 name = "iterate"
 path = "examples/iterate.rs"
+
+# Kition PDF patch: `/BrotliDecode`.
+[dependencies.brotli-decompressor]
+version = "5.0"
+optional = true
 
 [dependencies.flate2]
 version = "1"
