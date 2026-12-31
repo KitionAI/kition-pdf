@@ -29,6 +29,14 @@ pub fn during<T>(work: impl FnOnce() -> T) -> (T, BTreeSet<char>) {
     (answer, noted)
 }
 
+/// Runs `work`, which draws only for the screen what no edit wrote: nothing is told of it.
+pub fn untold<T>(work: impl FnOnce() -> T) -> T {
+    let outer = NOTED.take();
+    let answer = work();
+    NOTED.set(outer);
+    answer
+}
+
 /// `characters` as a message names them: the first eight, and how many more there are.
 pub fn name<'a>(characters: impl IntoIterator<Item = &'a char>) -> String {
     let mut characters = characters.into_iter();
@@ -58,6 +66,11 @@ mod tests {
         assert_eq!(inner, ());
         assert_eq!(outer.into_iter().collect::<String>(), "bc", "nothing noted before it");
         assert!(during(|| ()).1.is_empty(), "nothing is left for the next one");
+        let ((), told) = during(|| {
+            note(['d']);
+            untold(|| note(['e']));
+        });
+        assert_eq!(told.into_iter().collect::<String>(), "d");
     }
 
     #[test]

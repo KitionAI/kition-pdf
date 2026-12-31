@@ -686,13 +686,54 @@ pub fn redraw_field(doc: &mut Document, name: &str) -> Result<(), FormError> {
 /// `/NeedAppearances` every text and choice field, whose stored appearance may show an old value.
 /// After it every visible field shows its value in any viewer, and can be made page content.
 pub fn draw_missing(doc: &mut Document) -> Result<(), FormError> {
-    let stale =
-        crate::acroform(doc).is_some_and(|af| matches!(af.get(b"NeedAppearances").map(|v| doc.resolve(v)).as_deref(), Some(Object::Bool(true))));
+    let stale = leaves_appearances(doc);
     for f in fields(doc) {
         let text = matches!(f.kind, FieldKind::Text | FieldKind::Combo | FieldKind::List);
         redraw_widgets(doc, &f, |w| !w.hidden && (!w.appearance || (stale && text)))?;
     }
     Ok(())
+}
+
+/// A copy of `doc` for showing it, in which the fields whose looks the file leaves to its viewer have
+/// the ones [`draw_missing`] gives them (`None` when there is no such field). `doc` is not changed:
+/// saving writes the file as it was. A field that shows nothing (no value, no caption, no border, no
+/// background) needs no look, so a blank form is not copied for it. A signature field is left as it is.
+pub fn with_missing_appearances(doc: &Document) -> Option<Document> {
+    let stale = leaves_appearances(doc);
+    let mut copy: Option<Document> = None;
+    for f in fields(doc) {
+        let text = match f.kind {
+            FieldKind::Text | FieldKind::Combo | FieldKind::List => true,
+            FieldKind::CheckBox | FieldKind::Radio | FieldKind::PushButton => false,
+            FieldKind::Signature => continue,
+        };
+        let wanted = |w: &Widget| w.page.is_some() && !w.hidden && if w.appearance { stale && text } else { shows_something(doc, &f, w) };
+        if f.widgets.iter().any(wanted) {
+            // Fails only when a widget isn't a dictionary, and `fields` lists none that isn't.
+            redraw_widgets(copy.get_or_insert_with(|| doc.clone()), &f, wanted).ok();
+        }
+    }
+    copy
+}
+
+/// Whether the form asks its viewer to draw the fields (`/NeedAppearances`).
+fn leaves_appearances(doc: &Document) -> bool {
+    crate::acroform(doc).is_some_and(|af| matches!(af.get(b"NeedAppearances").map(|v| doc.resolve(v)).as_deref(), Some(Object::Bool(true))))
+}
+
+/// Whether there is anything to draw for the widget `w` of the field `f`: its value, a list's options,
+/// the mark of a button that is on, a push button's caption or icon, or a border or background.
+fn shows_something(doc: &Document, f: &Field, w: &Widget) -> bool {
+    let widget = doc.get(w.obj);
+    let look = widget.as_dict().and_then(|d| d.get(b"MK")).map(|mk| doc.resolve(mk));
+    let has = |keys: &[&[u8]]| look.as_deref().and_then(Object::as_dict).is_some_and(|mk| keys.iter().any(|key| mk.contains(key)));
+    let valued = match f.kind {
+        FieldKind::List => !f.options.is_empty(),
+        FieldKind::CheckBox | FieldKind::Radio => w.state.as_deref().map_or(!f.value.is_empty(), |state| state != "Off"),
+        FieldKind::PushButton => has(&[b"CA", b"I"]),
+        _ => f.value.iter().any(|value| !value.is_empty()),
+    };
+    valued || has(&[b"BC", b"BG"])
 }
 
 /// Draws the widget `w` of the field `f` again, from the field's value and settings and with the fonts

@@ -382,7 +382,8 @@ pub struct Document {
     /// The working file: what Save writes.
     pub bytes: Arc<Vec<u8>>,
     /// What is displayed (the page view, `page.render`, page images): `bytes`, plus appearances
-    /// drawn for display only for comments that have none ([`display_bytes`]). Never saved.
+    /// drawn for display only for comments and form fields that have none ([`display_bytes`]).
+    /// Never saved.
     pub display: Arc<Vec<u8>>,
     pub info: DocInfo,
     pub renderer: RenderPool,
@@ -909,10 +910,17 @@ fn is_placeholder_title(title: &str) -> bool {
 }
 
 /// What is displayed: the working file, plus (in memory only, never saved) the appearances
-/// Kition PDF draws for comments that have none ([`kition_pdf_annot::with_missing_appearances`]).
+/// Kition PDF draws for comments that have none ([`kition_pdf_annot::with_missing_appearances`]) and
+/// for the form fields the file leaves to its viewer ([`kition_pdf_forms::with_missing_appearances`]).
 /// The working file is unchanged, and so is everything that reads it (saving, signatures, …).
 fn display_bytes(editor: Option<&Editor>, bytes: &Arc<Vec<u8>>) -> Arc<Vec<u8>> {
-    let Some(display) = editor.and_then(|e| kition_pdf_annot::with_missing_appearances(&e.cos)) else { return bytes.clone() };
+    let drawn = |e: &Editor| {
+        let comments = kition_pdf_annot::with_missing_appearances(&e.cos);
+        // What a field shows is told by the edit that writes it, not by each one after it.
+        let fields = kition_pdf_fonts::undrawn::untold(|| kition_pdf_forms::with_missing_appearances(comments.as_ref().unwrap_or(&e.cos)));
+        fields.or(comments)
+    };
+    let Some(display) = editor.and_then(drawn) else { return bytes.clone() };
     // Writing fails only as saving the document would; the page then shows as it always did.
     write_incremental(&display, &SaveOptions::default()).map(Arc::new).unwrap_or_else(|_| bytes.clone())
 }
@@ -3637,7 +3645,10 @@ impl Session {
         if !doc.allows_printing() {
             return Err(EditError::NotPermitted("printing"));
         }
-        kition_pdf_print::impose(self.cos(id)?, settings).map_err(|e| EditError::Print(e.to_string()))
+        let cos = self.cos(id)?;
+        // The sheets show the fields the page view does.
+        let filled = kition_pdf_fonts::undrawn::untold(|| kition_pdf_forms::with_missing_appearances(cos));
+        kition_pdf_print::impose(filled.as_ref().unwrap_or(cos), settings).map_err(|e| EditError::Print(e.to_string()))
     }
 
     /// Combine whole files, in order, into new PDF bytes (one bookmark per file).

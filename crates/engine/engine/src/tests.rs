@@ -2743,6 +2743,78 @@ fn comments_without_appearances_are_drawn_but_not_saved() {
     }
 }
 
+/// A form another program filled in stores values and no looks, with or without asking the viewer to
+/// draw them (`/NeedAppearances`). The page view, images and prints draw the text, the choice, the mark
+/// and the borders from the values, as flattening does; the file is saved as it was.
+#[test]
+fn fields_without_appearances_are_drawn_but_not_saved() {
+    for asks in [false, true] {
+        let form = format!(
+            "<< /Type /Catalog /Pages 2 0 R /AcroForm << /Fields [4 0 R 5 0 R 6 0 R 7 0 R 9 0 R] /DA (/Helv 12 Tf 0 g) {} >> >>",
+            if asks { "/NeedAppearances true" } else { "" }
+        );
+        let red = "1 0 0 rg 0 0 160 20 re f";
+        let objs = [
+            form,
+            "<< /Type /Pages /Kids [3 0 R] /Count 1 /MediaBox [0 0 200 300] >>".into(),
+            "<< /Type /Page /Parent 2 0 R /Annots [4 0 R 5 0 R 6 0 R 7 0 R 9 0 R] >>".into(),
+            "<< /Type /Annot /Subtype /Widget /F 4 /FT /Tx /T (name) /V (Alice Example) /MK << /BC [0] >> /Rect [20 260 180 280] >>".into(),
+            "<< /Type /Annot /Subtype /Widget /F 4 /FT /Btn /T (agree) /V /Yes /AS /Yes /MK << /BC [0] >> /Rect [20 220 40 240] >>".into(),
+            "<< /Type /Annot /Subtype /Widget /F 4 /FT /Ch /Ff 131072 /T (city) /Opt [(Oslo) (Rome)] /V (Rome) /Rect [20 180 180 200] >>".into(),
+            "<< /Type /Annot /Subtype /Widget /F 4 /FT /Tx /T (kept) /V (New) /Rect [20 140 180 160] /AP << /N 8 0 R >> >>".into(),
+            format!("<< /Type /XObject /Subtype /Form /BBox [0 0 160 20] /Length {} >>\nstream\n{red}\nendstream", red.len()),
+            "<< /Type /Annot /Subtype /Widget /F 4 /FT /Btn /Ff 65536 /T (send) /MK << /CA (Send) >> /Rect [20 100 90 120] >>".into(),
+        ];
+        let mut bytes = b"%PDF-1.7\n".to_vec();
+        let mut offsets = Vec::new();
+        for (i, o) in objs.iter().enumerate() {
+            offsets.push(bytes.len());
+            bytes.extend_from_slice(format!("{} 0 obj\n{o}\nendobj\n", i + 1).as_bytes());
+        }
+        let xref = bytes.len();
+        bytes.extend_from_slice(format!("xref\n0 {}\n0000000000 65535 f \n", objs.len() + 1).as_bytes());
+        for o in offsets {
+            bytes.extend_from_slice(format!("{o:010} 00000 n \n").as_bytes());
+        }
+        bytes.extend_from_slice(format!("trailer\n<< /Size {} /Root 1 0 R >>\nstartxref\n{xref}\n%%EOF\n", objs.len() + 1).as_bytes());
+        let original = Arc::new(bytes);
+        let mut s = Session::new().with_clock(|| 1_700_000_000);
+        let id = s.open("form.pdf", None, original.clone(), None).unwrap();
+        // How many pixels of the box (columns, rows from the top) are dark, and how many red.
+        let ink = |p: &kition_pdf_render::RenderedPage, x: std::ops::Range<u32>, y: std::ops::Range<u32>| {
+            let of = |x: u32, y: u32| &p.rgba[((y * p.width + x) * 4) as usize..][..4];
+            let all: Vec<_> = y.flat_map(|y| x.clone().map(move |x| (x, y))).collect();
+            let count = |is: fn(&[u8]) -> bool| all.iter().filter(|(x, y)| is(of(*x, *y))).count();
+            (count(|c| c[0] < 100 && c[1] < 100 && c[2] < 100), count(|c| c[0] > 200 && c[1] < 60 && c[2] < 60))
+        };
+        let check = |s: &Session| {
+            let p = shown(s, id, 0);
+            assert!(ink(&p, 22..120, 22..38).0 > 60, "the text, asks: {asks}");
+            assert!(ink(&p, 20..180, 20..21).0 > 150, "its border, asks: {asks}");
+            assert!(ink(&p, 23..37, 63..77).0 > 10, "the mark, asks: {asks}");
+            assert!(ink(&p, 22..80, 100..120).0 > 20, "the choice, asks: {asks}");
+            assert!(ink(&p, 20..90, 180..200).0 > 20, "the caption of the button, asks: {asks}");
+            // The last field has a look: it is an old one where the form asks for new ones.
+            let (dark, red) = ink(&p, 20..180, 140..160);
+            assert_eq!((dark > 10, red > 3000), (asks, !asks), "{dark} dark, {red} red, asks: {asks}");
+        };
+        check(&s);
+        let doc = s.get(id).unwrap();
+        assert!(Arc::ptr_eq(&doc.bytes, &original) && Arc::ptr_eq(&doc.export_source().bytes, &doc.display));
+        s.apply(id, rect_comment(0, [150.0, 20.0, 190.0, 40.0])).unwrap();
+        check(&s);
+        let reopened = kition_pdf_cos::Document::open(s.save_bytes(id).unwrap()).unwrap();
+        for num in [4, 5, 6, 9] {
+            assert!(reopened.get(kition_pdf_cos::ObjRef::new(num, 0)).as_dict().is_some_and(|d| !d.contains(b"AP")), "{num} is saved without /AP");
+        }
+        let sheets = s.print_pdf(id, &print::Settings { pages: vec![0], ..Default::default() }).unwrap();
+        let mut printed = Session::new();
+        let sheet = printed.open("print.pdf", None, Arc::new(sheets), None).unwrap();
+        let p = shown(&printed, sheet, 0);
+        assert!(ink(&p, 0..p.width, 0..p.height).0 > 300, "the sheet has the borders and the texts");
+    }
+}
+
 /// Titles a browser writes for a blank page or a pop-up name no document; real titles stay.
 #[test]
 fn placeholder_titles_are_recognised() {

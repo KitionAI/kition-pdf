@@ -1,0 +1,21 @@
+format: 1
+id: regressions/issue-fields-without-looks
+feature: pdf.forms
+intent: >-
+  A form another program filled in, which stores the values and no looks, shows its text, choices,
+  check marks, captions of buttons and borders on the page, in page images and in prints, whether or
+  not it asks the viewer to draw them. A form that asks for it shows its values, not older looks it stores. Saving
+  leaves the file as it was.
+layer: gate
+dimension: [function]
+source:
+  kind: synthetic
+  from: >-
+    files of the web tools' test, 2026-12-30
+  license: owned
+input: []
+steps:
+  - cargo-test: { package: kition-pdf-engine, filter: fields_without_appearances_are_drawn_but_not_saved }
+expected:
+  - { actual: "out:steps", compare: exit, value: 0 }
+since: "2026-12-30"
