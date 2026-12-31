@@ -789,20 +789,21 @@ mod tests {
     }
 
     #[test]
-    fn checksum_full_rewrite_fails_without_changing_the_document() {
+    fn hybrid_full_rewrite_fails_without_changing_the_document() {
         let mut doc = Document::new_empty();
         doc.trailer_mut().set(b"DocChecksum".to_vec(), Object::Name(b"synthetic-checksum".to_vec()));
+        doc.trailer_mut().set(b"AdditionalStreams".to_vec(), Object::Array(vec![Object::Name(b"synthetic/document".to_vec())]));
         let trailer_before = doc.trailer().clone();
         let bytes_before = doc.bytes().clone();
         for object_streams in [false, true] {
             let options = SaveOptions { object_streams, ..SaveOptions::default() };
-            assert_eq!(write_full(&doc, &options), Err(CosError::UnsupportedChecksumRewrite));
+            assert_eq!(write_full(&doc, &options), Err(CosError::UnsupportedHybridRewrite));
             // A new/reconstructed file has no incremental chain: it must use the same guard.
-            assert_eq!(write_incremental(&doc, &options), Err(CosError::UnsupportedChecksumRewrite));
+            assert_eq!(write_incremental(&doc, &options), Err(CosError::UnsupportedHybridRewrite));
             assert_eq!(doc.trailer(), &trailer_before);
             assert_eq!(doc.bytes().as_slice(), bytes_before.as_slice());
         }
-        assert!(CosError::UnsupportedChecksumRewrite.to_string().contains("incremental save"));
+        assert!(CosError::UnsupportedHybridRewrite.to_string().contains("incremental save"));
     }
 
     #[test]
@@ -827,7 +828,9 @@ mod tests {
         assert_eq!(reopened.trailer().get(b"DocChecksum"), doc.trailer().get(b"DocChecksum"));
         // Operations such as redaction force a rewrite, even through the incremental entry point.
         doc.require_full_save();
-        assert_eq!(write_incremental(&doc, &options), Err(CosError::UnsupportedChecksumRewrite));
+        let rewritten = Document::open(std::sync::Arc::new(write_incremental(&doc, &options).unwrap())).unwrap();
+        assert!(rewritten.get(rewritten.root().unwrap()).as_dict().unwrap().contains(b"SyntheticEdit"));
+        assert!(!rewritten.trailer().contains(b"DocChecksum"), "the bytes it was made from are gone");
     }
 
     #[test]

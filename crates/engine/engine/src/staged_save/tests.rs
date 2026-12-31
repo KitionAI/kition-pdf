@@ -104,7 +104,7 @@ fn preparation_failures_never_call_writer_or_change_history_and_kdm_state() {
 
 #[test]
 fn unsupported_save_and_writer_errors_preserve_the_real_redo_branch() {
-    for extension in ["/DocChecksum /synthetic", "/SyntheticTrailer 17", ""] {
+    for extension in ["/AdditionalStreams [/synthetic]", "/SyntheticTrailer 17", ""] {
         let (mut session, id) = prepared(extension);
         let before = state(&mut session, id);
         let mut called = false;

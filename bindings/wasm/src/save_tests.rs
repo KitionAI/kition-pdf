@@ -224,21 +224,21 @@ fn incremental_sdk_and_kdm_roundtrip_preserve_unknown_objects_and_checksum_token
 }
 
 #[test]
-fn checksum_rewrite_refusal_keeps_working_state_preparation_and_kdm() {
+fn unknown_trailer_rewrite_refusal_keeps_working_state_preparation_and_kdm() {
     let original = unknown_fixture(true);
     let parsed = kition_pdf_cos::Document::open(Arc::new(original.clone())).unwrap();
     assert!(parsed.trailer().contains(b"DocChecksum"), "synthetic source must contain checksum");
-    assert!(write_full(&parsed, &SaveOptions::default()).is_err(), "direct COS rewrite must refuse checksum");
+    assert!(write_full(&parsed, &SaveOptions::default()).is_err(), "direct COS rewrite must refuse the unknown entry");
     let mut doc = PdfDocument::open("Checksum.pdf", &original).unwrap();
-    assert!(doc.auto.session().save_full_bytes(doc.id).is_err(), "fresh SDK document must refuse checksum rewrite");
+    assert!(doc.auto.session().save_full_bytes(doc.id).is_err(), "fresh SDK document must refuse the rewrite");
     note(&mut doc, "Pending annotation");
-    assert!(doc.auto.session().save_full_bytes(doc.id).is_err(), "annotated SDK document must refuse checksum rewrite");
+    assert!(doc.auto.session().save_full_bytes(doc.id).is_err(), "annotated SDK document must refuse the rewrite");
     let prepared = doc.save(None).unwrap();
     let revision = doc.revision();
     let version = doc.version().unwrap();
     let working = doc.doc().unwrap().bytes.clone();
     let error = doc.auto.session().save_full_bytes(doc.id).unwrap_err().to_string();
-    assert!(error.contains("DocChecksum") && error.contains("incremental save"));
+    assert!(error.contains("unsupported trailer extension") && error.contains("incremental save"));
     assert!(doc.dirty());
     assert_eq!(doc.revision(), revision);
     assert_eq!(doc.version().unwrap(), version);
@@ -339,8 +339,8 @@ fn pinned_corpus_sdk_saves_and_kdm_reopen_are_strict() {
             let saved_cos = kition_pdf_cos::Document::open(Arc::new(saved.clone())).unwrap();
             assert_eq!(saved_cos.trailer().get(b"DocChecksum"), checksum.as_ref());
             if checksum.is_some() {
-                let Err(error) = doc.auto.session().save_full_bytes(doc.id) else { panic!("checksum rewrite must be refused") };
-                assert!(error.to_string().contains("DocChecksum"));
+                let rewritten = doc.auto.session().save_full_bytes(doc.id).expect("a checksum does not stop a rewrite");
+                assert!(!kition_pdf_cos::Document::open(rewritten).unwrap().trailer().contains(b"DocChecksum"));
             }
             let relative = format!("{sha}/{mode}.pdf");
             write_once(&directory.join(&relative), &saved);

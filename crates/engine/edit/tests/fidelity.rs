@@ -977,17 +977,18 @@ fn scorer_passes_a_lossless_round_trip_and_flags_a_regression() {
 }
 
 #[test]
-fn checksum_rewrite_is_reported_as_failed_export_not_skipped_or_lossless() {
+fn hybrid_rewrite_is_reported_as_failed_export_not_skipped_or_lossless() {
     let mut source = import(&synthetic()).unwrap();
     source.trailer_mut().set(b"DocChecksum".to_vec(), Object::Name(b"synthetic-checksum".to_vec()));
+    source.trailer_mut().set(b"AdditionalStreams".to_vec(), Object::Array(Vec::new()));
     let bytes = write_incremental(&source, &SaveOptions::default()).unwrap();
     let mut rewrite = Scorecard { leg: Leg::Rewrite, ..Scorecard::default() };
-    rewrite.file("checksum", &bytes);
+    rewrite.file("hybrid", &bytes);
     assert_eq!((rewrite.files, rewrite.skipped, rewrite.unwritable), (1, 0, 1));
-    assert!(rewrite.report().contains("DocChecksum"));
+    assert!(rewrite.report().contains("editable document"));
     assert!(rewrite.classes.is_empty(), "no successful output was available to score");
     let mut save = Scorecard { leg: Leg::Save, ..Scorecard::default() };
-    save.file("checksum", &bytes);
+    save.file("hybrid", &bytes);
     assert_eq!((save.files, save.skipped, save.unwritable, save.original_kept), (1, 0, 0, 1));
 }
 

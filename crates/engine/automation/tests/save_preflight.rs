@@ -129,9 +129,9 @@ fn prepared(dir: &Workdir, extension: &str) -> (Automation, DocId) {
 #[test]
 fn unsupported_full_and_default_save_as_keep_working_history_and_kdm_state_state() {
     for (extension, expected) in [
-        ("/DocChecksum /synthetic-checksum", "DocChecksum"),
+        ("/DocChecksum /synthetic-checksum /AdditionalStreams [/synthetic]", "editable document"),
         ("/SyntheticTrailer 17", "unsupported trailer extension"),
-        ("/SyntheticTrailer 17 /DocChecksum /synthetic-checksum", "DocChecksum"),
+        ("/SyntheticTrailer 17 /AdditionalStreams [/synthetic]", "editable document"),
     ] {
         for explicit_full in [false, true] {
             for already_saved in [false, true] {

@@ -85,14 +85,24 @@ try {
     assert.equal(doc.revision, revision)
     assert.deepEqual(titles(open(doc.save())), ['Local A', 'Remote B'])
   })
-  check('checksum-bearing rewrite is refused by the actual WASM artifact', () => {
+  const trailerWith = entry => {
     const marker = Buffer.from('trailer\n<<')
     const at = source.indexOf(marker) + marker.length
     assert.ok(at >= marker.length, 'Original fixture has a classic trailer')
-    const checksum = Buffer.concat([source.subarray(0, at), Buffer.from('/DocChecksum /synthetic-save-checksum '), source.subarray(at)])
+    return Buffer.concat([source.subarray(0, at), Buffer.from(entry), source.subarray(at)])
+  }
+  check('a file with a checksum of its bytes is protected, and has none afterwards', () => {
+    const doc = open(trailerWith('/DocChecksum /synthetic-save-checksum ')); add(doc, 'Retained checksum edit')
+    execute(doc, 'file.protect', { openPassword: 'synthetic-save-password' })
+    const saved = Buffer.from(doc.save())
+    assert.equal(saved.indexOf('/DocChecksum'), -1)
+    assert.deepEqual(titles(keep(sdk.PdfDocument.openWithPassword('Protected.pdf', saved, 'synthetic-save-password'))), ['Retained checksum edit'])
+  })
+  check('hybrid rewrite is refused by the actual WASM artifact', () => {
+    const checksum = trailerWith('/DocChecksum /synthetic-save-checksum /AdditionalStreams [/synthetic] ')
     const doc = open(checksum); add(doc, 'Retained checksum edit')
     const prepared = doc.save(), revision = doc.revision, version = doc.version()
-    assert.throws(() => execute(doc, 'file.protect', { openPassword: 'synthetic-save-password' }), /DocChecksum/)
+    assert.throws(() => execute(doc, 'file.protect', { openPassword: 'synthetic-save-password' }), /editable document/)
     assert.equal(doc.dirty, true); assert.equal(doc.revision, revision)
     assert.deepEqual(doc.version(), version)
     assert.deepEqual(titles(doc), ['Retained checksum edit'])

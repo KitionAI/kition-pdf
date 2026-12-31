@@ -179,12 +179,15 @@ fn a_rewritten_file_has_no_checksum_of_the_bytes_it_replaced() {
         }
     }
 }
-fn checksum_and_read_only_errors_keep_precedence_and_constant_private_safe_text() {
-    let bytes = Arc::new(source("/SyntheticTrailer 999999 0 R /DocChecksum /synthetic-checksum", false, false));
+
+#[test]
+fn hybrid_and_read_only_errors_keep_precedence_and_constant_private_safe_text() {
+    let extension = "/SyntheticTrailer 999999 0 R /DocChecksum /synthetic-checksum /AdditionalStreams [/synthetic#2Fdocument 3 0 R]";
+    let bytes = Arc::new(source(extension, false, false));
     let mut doc = Document::open(bytes.clone()).unwrap();
-    assert_refused(&doc, CosError::UnsupportedChecksumRewrite);
+    assert_refused(&doc, CosError::UnsupportedHybridRewrite);
     doc.require_full_save();
-    assert_eq!(write_incremental(&doc, &SaveOptions::default()), Err(CosError::UnsupportedChecksumRewrite));
+    assert_eq!(write_incremental(&doc, &SaveOptions::default()), Err(CosError::UnsupportedHybridRewrite));
     let limited = Document::open_with_stream_limit(bytes, None, 1 << 20).unwrap();
     assert_refused(&limited, CosError::ReadOnlyLimit);
     assert_eq!(write_incremental(&limited, &SaveOptions::default()), Err(CosError::ReadOnlyLimit));

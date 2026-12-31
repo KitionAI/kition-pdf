@@ -74,7 +74,8 @@ fn forced_incremental_routes_refuse_before_flatten_and_keep_state() {
         Encryption,
         Repair,
     }
-    for (extension, message) in [("/DocChecksum /synthetic", "DocChecksum"), ("/SyntheticTrailer 17", "unsupported trailer extension")] {
+    for (extension, message) in [("/AdditionalStreams [/synthetic]", "editable document"), ("/SyntheticTrailer 17", "unsupported trailer extension")]
+    {
         for route in [Route::Required, Route::Encryption, Route::Repair] {
             let (mut session, id) = prepared(extension);
             let cos = &mut session.doc_mut(id).unwrap().editor.as_mut().unwrap().cos;
@@ -137,10 +138,10 @@ fn no_marks_preserve_unchanged_incremental_fast_path() {
 }
 
 #[test]
-fn stream_limit_and_checksum_keep_their_error_precedence() {
-    let (mut session, id) = prepared("/SyntheticTrailer 17 /DocChecksum /synthetic");
+fn stream_limit_and_hybrid_keep_their_error_precedence() {
+    let (mut session, id) = prepared("/SyntheticTrailer 17 /DocChecksum /synthetic /AdditionalStreams [/synthetic]");
     let before = state(&mut session, id);
-    assert!(session.check_save_with_flatten(id, true).unwrap_err().to_string().contains("DocChecksum"));
+    assert!(session.check_save_with_flatten(id, true).unwrap_err().to_string().contains("editable document"));
     assert_unchanged(&mut session, id, before);
     let bytes = session.save_bytes(id).unwrap();
     session.doc_mut(id).unwrap().editor.as_mut().unwrap().cos = kition_pdf_cos::Document::open_with_stream_limit(bytes, None, 1 << 20).unwrap();
