@@ -1,0 +1,21 @@
+format: 1
+id: regressions/issue-channels-of-jpeg-2000
+feature: pdf.preview
+intent: >-
+  The channels of a JPEG 2000 picture are those of the color space the PDF gives it, whatever the picture
+  says of itself, and the opacity a picture carries is used, also where its colors are mixed with a
+  background already.
+layer: gate
+dimension: [fidelity]
+source:
+  kind: synthetic
+  from: >-
+    files of the web tools' test, 2026-12-30
+  license: owned
+input: []
+steps:
+  - cargo-test: { package: kition-pdf-render, filter: jpx_channels_are_those_of_the_color_space_the_pdf_gives }
+  - cargo-test: { package: kition-pdf-render, filter: jpx_opacity_with_mixed_colors_is_used }
+expected:
+  - { actual: "out:steps", compare: exit, value: 0 }
+since: "2026-12-30"

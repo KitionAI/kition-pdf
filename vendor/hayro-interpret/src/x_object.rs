@@ -780,7 +780,7 @@ fn decode_raster(
     } else {
         // Use flatten here, so in case the alpha channel is invalid we can still
         // return the main image (see PDFJS-19611).
-        resolve_alpha(
+        let alpha = resolve_alpha(
             obj,
             &mut ctx.decoded,
             Some(&image),
@@ -791,7 +791,21 @@ fn decode_raster(
             ctx.scale_factors,
             target_dimension,
         )
-        .flatten()
+        .flatten();
+        // Kition PDF patch: 2 is an opacity whose colors are mixed with `/Matte` already, black
+        // unless the image names another.
+        if let Some(alpha) = &alpha
+            && obj.stream.dict().get::<u8>(SMASK_IN_DATA) == Some(2)
+        {
+            let mut matte_rgb = [0_u8; 3];
+            if let Some(matte) = obj.stream.dict().get::<ColorComponents>(MATTE)
+                && matte.len() == ctx.color_space.num_components() as usize
+            {
+                ctx.color_space.convert_f32(&matte, &mut matte_rgb, false);
+            }
+            unpremultiply(&mut image, &alpha.data, &matte_rgb);
+        }
+        alpha
     };
 
     Some(DecodedRaster { image, alpha })
@@ -863,7 +877,7 @@ fn resolve_alpha(
 ) -> Option<Option<LumaData>> {
     let dict = obj.stream.dict();
 
-    let alpha = if let Some(1) = dict.get::<u8>(SMASK_IN_DATA) {
+    let alpha = if let Some(1 | 2) = dict.get::<u8>(SMASK_IN_DATA) {
         let smask_data = decoded.image_data.as_mut().and_then(|i| i.alpha.take());
 
         if let Some(mut data) = smask_data {

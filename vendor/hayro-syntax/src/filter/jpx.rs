@@ -26,7 +26,9 @@ pub(crate) fn decode(data: &[u8], params: &ImageDecodeParams) -> Option<FilterRe
         target_resolution: params.target_dimension,
     };
 
-    let image = hayro_jpeg2000::Image::new(data, &settings).ok()?;
+    let described = with_channels_of_no_color_space(data);
+    let image =
+        hayro_jpeg2000::Image::new(described.as_deref().unwrap_or(data), &settings).ok()?;
 
     let width = image.width();
     let height = image.height();
@@ -49,30 +51,34 @@ pub(crate) fn decode(data: &[u8], params: &ImageDecodeParams) -> Option<FilterRe
     let has_alpha = image.has_alpha();
     let bitmap = image.decode().ok()?;
 
-    let (mut data, mut alpha) = if !has_alpha {
-        (bitmap, None)
+    // Kition PDF patch: how many of the channels are colors, the PDF's color space says where it
+    // gives one, whatever the image says of itself; the one after them is the opacity. A gray image
+    // in a color space of three is gray, and a channel that isn't there is 0.
+    let channels = usize::from(cs.num_components()) + usize::from(has_alpha);
+    let colors = params
+        .num_components
+        .filter(|colors| *colors != 0)
+        .unwrap_or(cs.num_components());
+    let wanted = usize::from(colors);
+    let alpha = (channels == wanted + 1)
+        .then(|| bitmap.iter().skip(wanted).step_by(channels).copied().collect::<Vec<u8>>());
+    let mut data = if channels == wanted {
+        bitmap
     } else {
-        // Extract the alpha channel.
-        let total_channels = cs.num_components() + 1;
-        let mut color_channels = Vec::with_capacity(
-            (bitmap.len() / total_channels as usize) * cs.num_components() as usize,
-        );
-        let mut alpha_channel = Vec::with_capacity(bitmap.len() / total_channels as usize);
-
-        for sample in bitmap.chunks_exact(total_channels as usize) {
-            let (alpha, color) = sample.split_last()?;
-            alpha_channel.push(*alpha);
-            color_channels.extend_from_slice(color);
+        let mut data = Vec::with_capacity(bitmap.len() / channels.max(1) * wanted);
+        for sample in bitmap.chunks_exact(channels.max(1)) {
+            match (sample, wanted) {
+                ([gray] | [gray, _], 3) => data.extend([*gray; 3]),
+                _ => data.extend((0..wanted).map(|at| sample.get(at).copied().unwrap_or(0))),
+            }
         }
-
-        (color_channels, Some(alpha_channel))
+        data
     };
 
     // The decoded image is always 8-bit, so if necessary we have to rescale
-    // ourselves.
+    // ourselves. Kition PDF patch: the opacity stays so, as it is read.
     if bpc != 8 {
-        data = scale(&data, bpc, cs.num_components(), width, height)?;
-        alpha = alpha.and_then(|alpha| scale(&alpha, bpc, cs.num_components(), width, height));
+        data = scale(&data, bpc, colors, width, height)?;
     }
 
     Some(FilterResult {
@@ -85,6 +91,24 @@ pub(crate) fn decode(data: &[u8], params: &ImageDecodeParams) -> Option<FilterRe
             height,
         }),
     })
+}
+
+/// Kition PDF patch: a bare JPEG 2000 codestream of more channels than any color space it could be
+/// taken for has (a `DeviceN` of five colorants), as a file that says nothing of its colors: the
+/// reader refuses the one and gives all channels of the other.
+fn with_channels_of_no_color_space(data: &[u8]) -> Option<Vec<u8>> {
+    // The number of components in the `SIZ` segment, which is always the first.
+    let count = data.strip_prefix(&[0xFF, 0x4F, 0xFF, 0x51])?.get(36..38)?;
+    let count = u16::from_be_bytes([count[0], count[1]]);
+    if count <= 4 {
+        return None;
+    }
+    let mut file = b"\0\0\0\x0CjP  \r\n\x87\n\0\0\0\x14ftypjp2 \0\0\0\0jp2 ".to_vec();
+    file.extend_from_slice(b"\0\0\0\x08jp2h");
+    file.extend_from_slice(&u32::try_from(data.len() + 8).ok()?.to_be_bytes());
+    file.extend_from_slice(b"jp2c");
+    file.extend_from_slice(data);
+    Some(file)
 }
 
 fn scale(

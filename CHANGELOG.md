@@ -35,6 +35,7 @@
   with thousands of objects packed together, or with thousands of labels on a page.
 - Letters are no longer missing where a font in the file has an index of glyphs that is out of order or cut, and a font's
   map to characters is read when its beginning is damaged.
+- The colors of JPEG 2000 pictures follow the color space the PDF gives them, and their own opacity is used.
 
 ## 0.2.2026122913
 

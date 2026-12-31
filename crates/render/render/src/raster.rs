@@ -3467,6 +3467,57 @@ trailer << /Root 1 0 R >>
         }
     }
 
+    /// The PDF's color space says how many channels of a JPEG 2000 image are colors
+    /// (`regressions/issue-channels-of-jpeg-2000`): the image's own idea of it cut a channel off, and the
+    /// rest was drawn in the wrong rows; five channels were not drawn at all.
+    #[test]
+    fn jpx_channels_are_those_of_the_color_space_the_pdf_gives() {
+        use hayro::hayro_syntax::object::stream::ImageDecodeParams;
+
+        for (components, colors, expected, alpha) in [
+            (2, 2, vec![128; 2], None),
+            (2, 1, vec![128], Some(vec![128])),
+            (5, 5, vec![128; 5], None),
+            (2, 4, vec![128, 128, 0, 0], None),
+            (1, 3, vec![128; 3], None),
+            (4, 4, vec![128; 4], None),
+            (4, 3, vec![128; 3], Some(vec![128])),
+        ] {
+            let pdf = Pdf::new(Arc::new(jpx_midpoint_pdf(8, components))).unwrap();
+            let stream = pdf.objects().into_iter().filter_map(|object| object.into_stream()).find(|stream| !stream.filters().is_empty()).unwrap();
+            let decoded = stream.decoded_image(&ImageDecodeParams { num_components: Some(colors), ..Default::default() }).unwrap();
+            assert_eq!(decoded.data.as_ref(), expected, "{components} channels in a color space of {colors}");
+            assert_eq!(decoded.image_data.unwrap().alpha, alpha, "{components} channels in a color space of {colors}");
+        }
+        // The opacity of an image of more than 8 bits stays one byte a pixel, as it is read.
+        let pdf = Pdf::new(Arc::new(jpx_midpoint_pdf(16, 4))).unwrap();
+        let stream = pdf.objects().into_iter().filter_map(|object| object.into_stream()).find(|stream| !stream.filters().is_empty()).unwrap();
+        let decoded = stream.decoded_image(&ImageDecodeParams { bpc: Some(16), num_components: Some(3), ..Default::default() }).unwrap();
+        assert_eq!((decoded.data.len(), decoded.image_data.unwrap().alpha), (6, Some(vec![128])));
+    }
+
+    /// `/SMaskInData 2`: the image's own opacity, its colors already mixed with `/Matte` (black when it
+    /// names none). It was not used.
+    #[test]
+    fn jpx_opacity_with_mixed_colors_is_used() {
+        for (entries, expected) in [
+            ("/SMaskInData 0", [128, 128, 128, 255]),
+            ("/SMaskInData 1", [191, 191, 191, 255]),
+            // 128 is half of white on black.
+            ("/SMaskInData 2", [255, 255, 255, 255]),
+            ("/SMaskInData 2 /Matte [1 1 1]", [127, 127, 127, 255]),
+        ] {
+            let pdf = jpx_midpoint_pdf(8, 4);
+            let at = pdf.windows(8).position(|part| part == b"/Width 1").unwrap();
+            let pdf = [&pdf[..at], entries.as_bytes(), b" /ColorSpace /DeviceRGB ", &pdf[at..]].concat();
+            let mut renderer = PageRenderer::new(Arc::new(pdf), RenderConfig::default());
+            let page = renderer.render(RenderRequest { page: 0, kind: RequestKind::Pixels, tile: None, scale: 1.0, tag: 0 });
+            assert!(page.error.is_none(), "{entries}: {:?}", page.error);
+            let pixel = &page.rgba[((25 * 40 + 15) * 4)..][..4];
+            assert!(pixel.iter().zip(expected).all(|(got, want)| got.abs_diff(want) <= 2), "{entries}: {pixel:?}");
+        }
+    }
+
     #[test]
     fn jpx_32_bit_image_does_not_prevent_other_page_content_from_rendering() {
         for bpc in [8, 32] {
