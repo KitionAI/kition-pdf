@@ -1,0 +1,19 @@
+format: 1
+id: regressions/issue-tiles-of-tiny-steps
+feature: pdf.preview
+intent: >-
+  A tiled fill whose tiles follow each other at less than half a pixel is drawn. It was left out, or
+  the page could not be drawn at all.
+layer: gate
+dimension: [fidelity]
+source:
+  kind: synthetic
+  from: >-
+    files of the web tools' test, 2026-12-30
+  license: owned
+input: []
+steps:
+  - cargo-test: { package: kition-pdf-render, filter: tiling_patterns_of_tiny_steps_are_drawn }
+expected:
+  - { actual: "out:steps", compare: exit, value: 0 }
+since: "2026-12-30"

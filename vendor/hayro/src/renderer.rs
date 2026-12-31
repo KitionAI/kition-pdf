@@ -1354,8 +1354,16 @@ impl Renderer {
 
                         let scaled_width = bbox.width() as f32 * xs;
                         let scaled_height = bbox.height() as f32 * ys;
-                        let pix_width = x_step.abs().round() as u16;
-                        let pix_height = y_step.abs().round() as u16;
+                        // Kition PDF patch: steps of less than half a pixel lay the cell over itself
+                        // so densely that no pixel along them differs from the next (it had no
+                        // pixels and was not drawn). The whole cell is drawn, and then its columns
+                        // or rows over one another.
+                        let pixels = |step: f32, whole: f32| match step.abs().round() as u16 {
+                            0 => (whole.round().max(1.0) as u16, true),
+                            pixels => (pixels, false),
+                        };
+                        let (pix_width, dense_x) = pixels(x_step, scaled_width);
+                        let (pix_height, dense_y) = pixels(y_step, scaled_height);
 
                         let mut renderer = Self {
                             ctx: RenderContext::new_with(
@@ -1379,6 +1387,9 @@ impl Renderer {
                         renderer.ctx.flush();
                         let mut resources = vello_cpu::Resources::default();
                         renderer.ctx.render_to_pixmap(&mut resources, &mut pix);
+                        if dense_x || dense_y {
+                            pix = laid_over_itself(&pix, dense_x, dense_y);
+                        }
 
                         // TODO: Fix these
                         if x_step < 0.0 {
@@ -2100,6 +2111,32 @@ fn convert_blend_mode(blend_mode: BlendMode) -> peniko::BlendMode {
     };
 
     peniko::BlendMode::new(mix, Compose::SrcOver)
+}
+
+/// Kition PDF patch: `cell` with its columns (`x`), its rows (`y`) or both drawn over one another in one
+/// pixel.
+fn laid_over_itself(cell: &Pixmap, x: bool, y: bool) -> Pixmap {
+    let (width, height) = (cell.width(), cell.height());
+    let (to_width, to_height) = (if x { 1 } else { width }, if y { 1 } else { height });
+    let mut out = Pixmap::new(to_width, to_height);
+    for from_y in 0..height {
+        for from_x in 0..width {
+            let (at_x, at_y) = (if x { 0 } else { from_x }, if y { 0 } else { from_y });
+            let (over, under) = (cell.sample(from_x, from_y), out.sample(at_x, at_y));
+            let mix = |over_part: u8, under_part: u8| {
+                let shown = u32::from(under_part) * (255 - u32::from(over.a));
+                (u32::from(over_part) + (shown + 127) / 255).min(255) as u8
+            };
+            let mixed = PremulRgba8 {
+                r: mix(over.r, under.r),
+                g: mix(over.g, under.g),
+                b: mix(over.b, under.b),
+                a: mix(over.a, under.a),
+            };
+            out.set_pixel(at_x, at_y, mixed);
+        }
+    }
+    out
 }
 
 /// Kition PDF patch: the scale for a tiling cell, lowered so that the cell pixmap (`|step| ×

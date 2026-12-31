@@ -3423,6 +3423,41 @@ trailer << /Root 1 0 R >>
         assert_eq!(&page.rgba[((38 * 40 + 1) * 4)..][..4], &[255, 0, 0, 255]);
     }
 
+    /// `regressions/issue-tiles-of-tiny-steps`: a pattern whose cells follow each other at less than half a
+    /// pixel is drawn, each cell over the one before; nothing was.
+    #[test]
+    fn tiling_patterns_of_tiny_steps_are_drawn() {
+        let render = |steps: &str| {
+            let pdf = format!(
+                "%PDF-1.7
+1 0 obj << /Type /Catalog /Pages 2 0 R >> endobj
+2 0 obj << /Type /Pages /Kids [3 0 R] /Count 1 >> endobj
+3 0 obj << /Type /Page /Parent 2 0 R /MediaBox [0 0 40 40] /Contents 4 0 R /Resources << /Pattern << /P1 5 0 R >> >> >> endobj
+4 0 obj << /Length 36 >> stream
+/Pattern cs /P1 scn 10 10 20 20 re f
+endstream endobj
+5 0 obj << /Type /Pattern /PatternType 1 /PaintType 1 /TilingType 1 /BBox [0 0 10 10] {steps} /Resources << >> /Length 23 >> stream
+0 0 1 rg 0 0 10 5 re f 
+endstream endobj
+trailer << /Root 1 0 R >>
+%%EOF"
+            );
+            let mut r = PageRenderer::new(Arc::new(pdf.into_bytes()), RenderConfig::default());
+            let p = r.render(RenderRequest { page: 0, kind: RequestKind::Pixels, tile: None, scale: 1.0, tag: 0 });
+            assert!(p.error.is_none(), "{steps}: {:?}", p.error);
+            // At points of the page, their y up.
+            [(20, 12), (13, 12), (20, 18), (20, 22), (5, 5)].map(|(x, y)| p.rgba[((39 - y) * 40 + x) * 4..][..3].to_vec())
+        };
+        let (blue, white) = (vec![0, 0, 255], vec![255; 3]);
+        // The lower half of a cell, side by side: a band. The cells over one another both ways: all of it.
+        assert_eq!(render("/XStep 0.1 /YStep 10"), [&blue, &blue, &white, &blue, &white].map(Clone::clone));
+        assert_eq!(render("/XStep -0.1 /YStep 10"), [&blue, &blue, &white, &blue, &white].map(Clone::clone));
+        for tiny in ["/XStep 0.1 /YStep 0.1", "/XStep 0.001 /YStep 0.001", "/XStep 0.0000001 /YStep -0.0000001"] {
+            assert_eq!(render(tiny), [&blue, &blue, &blue, &blue, &white].map(Clone::clone), "{tiny}");
+        }
+        assert_eq!(render("/XStep 10 /YStep 10"), [&blue, &blue, &white, &blue, &white].map(Clone::clone));
+    }
+
     /// Contributor-original JPEG 2000: one unsigned 8-bit pixel per component, one tile,
     /// no decomposition, reversible wavelet, and one empty packet per component. Empty
     /// coefficients decode to the midpoint (128) after the unsigned DC level shift.

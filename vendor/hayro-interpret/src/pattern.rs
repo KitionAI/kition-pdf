@@ -8,7 +8,7 @@ use crate::font::Glyph;
 use crate::interpret::state::{ActiveTransferFunction, State};
 use crate::shading::Shading;
 use crate::soft_mask::SoftMask;
-use crate::util::{Float32Ext, RectExt, hash128};
+use crate::util::{RectExt, hash128};
 use crate::{BlendMode, CacheKey, ClipPath, GlyphDrawMode, Image, PathDrawMode};
 use crate::{FillRule, InterpreterSettings, Paint, interpret};
 use hayro_syntax::content::TypedIter;
@@ -166,7 +166,9 @@ impl<'a> TilingPattern<'a> {
         let x_step = dict.get::<f32>(X_STEP)?;
         let y_step = dict.get::<f32>(Y_STEP)?;
 
-        if x_step.is_nearly_zero() || y_step.is_nearly_zero() || bbox.is_zero_area() {
+        // Kition PDF patch: a step may be as small as it likes, but not zero (one of 0.001 was taken for
+        // zero, and the pattern was not drawn).
+        if x_step == 0.0 || y_step == 0.0 || bbox.is_zero_area() {
             return None;
         }
 
