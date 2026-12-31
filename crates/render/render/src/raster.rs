@@ -2992,6 +2992,62 @@ trailer << /Root 1 0 R >>
         }
     }
 
+    /// A transparency group that is not isolated blends with the page under it, as most highlights of
+    /// other programs are written: the text stays readable. Vendored hayro-interpret patch: such a
+    /// group is only given a layer of its own when it is composited with something other than
+    /// Normal at full opacity. An isolated or a knockout group is drawn as before.
+    #[test]
+    fn groups_that_are_not_isolated_blend_with_the_page() {
+        let render = |group: &str, outer: &str, nested: bool, on_page: bool| {
+            let page = format!("0 g 100 40 10 20 re f{}", if on_page { " q /F0 Do Q" } else { "" });
+            let paint = "/G0 gs 1 1 0 rg 15 35 105 30 re f";
+            let first = if nested { format!("{outer} /F1 Do") } else { paint.into() };
+            let groups = if nested { ("/Group << /S /Transparency >>", group) } else { (group, "") };
+            let resources = "/Resources << /ExtGState << /G0 << /BM /Multiply >> >> /XObject << /F1 7 0 R >> >>";
+            let form = "/Type /XObject /Subtype /Form /BBox [15 35 120 65]";
+            let annots = if on_page { "" } else { "/Annots [5 0 R]" };
+            let pdf = format!(
+                "%PDF-1.7
+1 0 obj << /Type /Catalog /Pages 2 0 R >> endobj
+2 0 obj << /Type /Pages /Kids [3 0 R] /Count 1 >> endobj
+3 0 obj << /Type /Page /Parent 2 0 R /MediaBox [0 0 200 100] /Contents 4 0 R {annots} /Resources << /XObject << /F0 6 0 R >> >> >> endobj
+4 0 obj << /Length {} >> stream
+{page}
+endstream endobj
+5 0 obj << /Type /Annot /Subtype /Highlight /Rect [15 35 120 65] /AP << /N 6 0 R >> >> endobj
+6 0 obj << {form} {} {resources} /Length {} >> stream
+{first}
+endstream endobj
+7 0 obj << {form} {} {resources} /Length {} >> stream
+{paint}
+endstream endobj
+trailer << /Root 1 0 R >>
+%%EOF",
+                page.len(),
+                groups.0,
+                first.len(),
+                groups.1,
+                paint.len()
+            );
+            let mut r = PageRenderer::new(Arc::new(pdf.into_bytes()), RenderConfig::default());
+            let p = r.render(RenderRequest { page: 0, kind: RequestKind::Pixels, tile: None, scale: 1.0, tag: 0 });
+            assert!(p.error.is_none(), "{:?}", p.error);
+            let px = |x: u32, y: u32| p.rgba[((y * p.width + x) * 4) as usize..][..4].to_vec();
+            assert_eq!(px(30, 50), vec![255, 255, 0, 255], "the highlight: {group} {outer} {nested} {on_page}");
+            px(105, 50)
+        };
+        let (black, yellow) = (vec![0, 0, 0, 255], vec![255, 255, 0, 255]);
+        for on_page in [false, true] {
+            for group in ["", "/Group << /S /Transparency >>", "/Group << /S /Transparency /I false /K false >>"] {
+                assert_eq!(render(group, "", false, on_page), black, "{group}");
+                assert_eq!(render(group, "", true, on_page), black, "{group}, in another group");
+                assert_eq!(render(group, "/G0 gs", true, on_page), black, "{group}, itself painted with Multiply");
+            }
+            assert_eq!(render("/Group << /S /Transparency /I true >>", "", false, on_page), yellow);
+            assert_eq!(render("/Group << /S /Transparency /I true >>", "/G0 gs", true, on_page), black);
+        }
+    }
+
     #[test]
     fn hiding_comments_keeps_fields() {
         let pdf = b"%PDF-1.7

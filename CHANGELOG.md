@@ -25,6 +25,7 @@
 - A scan whose table of objects is one number off keeps its pictures when it is saved, compressed, split or combined.
   When a page's content or picture is in the file and its index leaves it out, writing the file anew or copying the page
   stops and names it.
+- A highlight that another program wrote as a group blending with the page no longer covers the text under it.
 
 ## 0.2.2026122913
 

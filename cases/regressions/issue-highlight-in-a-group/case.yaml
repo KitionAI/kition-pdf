@@ -1,0 +1,20 @@
+format: 1
+id: regressions/issue-highlight-in-a-group
+feature: pdf.preview
+intent: >-
+  A highlight another program wrote, whose looks are a transparency group that blends with the page,
+  leaves the text under it readable on the page, in page images and in prints. A group that says it is
+  isolated is drawn by itself, as before.
+layer: gate
+dimension: [fidelity]
+source:
+  kind: synthetic
+  from: >-
+    files of the web tools' test, 2026-12-30
+  license: owned
+input: []
+steps:
+  - cargo-test: { package: kition-pdf-render, filter: groups_that_are_not_isolated_blend_with_the_page }
+expected:
+  - { actual: "out:steps", compare: exit, value: 0 }
+since: "2026-12-30"

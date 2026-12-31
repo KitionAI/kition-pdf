@@ -58,6 +58,8 @@ pub(crate) struct FormXObject<'a> {
     pub(crate) matrix: Affine,
     pub(crate) bbox: [f32; 4],
     is_transparency_group: bool,
+    /// Kition PDF patch: the group is neither isolated (`/I`) nor a knockout group (`/K`).
+    blends_with_backdrop: bool,
     pub(crate) dict: Dict<'a>,
     resources: Dict<'a>,
 }
@@ -75,12 +77,17 @@ impl<'a> FormXObject<'a> {
                 .unwrap_or([1.0, 0.0, 0.0, 1.0, 0.0, 0.0]),
         );
         let bbox = dict.get::<[f32; 4]>(BBOX)?;
-        let is_transparency_group = dict.get::<Dict<'_>>(GROUP).is_some();
+        let group = dict.get::<Dict<'_>>(GROUP);
+        let is_transparency_group = group.is_some();
+        let blends_with_backdrop = group.is_some_and(|group| {
+            ![I, K].into_iter().any(|key| group.get::<bool>(key).unwrap_or(false))
+        });
 
         Some(Self {
             decoded,
             matrix,
             is_transparency_group,
+            blends_with_backdrop,
             bbox,
             dict: dict.clone(),
             resources,
@@ -132,13 +139,26 @@ pub(crate) fn draw_form_xobject<'a, 'b>(
     context.pre_concat_affine(x_object.matrix);
     context.push_root_transform();
 
-    if x_object.is_transparency_group {
+    // Kition PDF patch: what a group that is not isolated paints blends with the page under it
+    // (ISO 32000-2 §11.4.5 and §11.4.6). Composited as it is (opaque, Normal, no mask), such a group
+    // is the same as its content painted on the page: in a layer of its own a Multiply inside it, as
+    // in many highlights, had nothing to blend with and covered the text.
+    let state = &context.get().graphics_state;
+    let has_layer = x_object.is_transparency_group
+        && !(x_object.blends_with_backdrop
+            && state.non_stroke_alpha == 1.0
+            && state.soft_mask.is_none()
+            && state.blend_mode == BlendMode::Normal);
+
+    if has_layer {
         device.push_transparency_group(
             context.get().graphics_state.non_stroke_alpha,
             std::mem::take(&mut context.get_mut().graphics_state.soft_mask),
             std::mem::take(&mut context.get_mut().graphics_state.blend_mode),
         );
+    }
 
+    if x_object.is_transparency_group {
         context.get_mut().graphics_state.non_stroke_alpha = 1.0;
         context.get_mut().graphics_state.stroke_alpha = 1.0;
     }
@@ -167,7 +187,7 @@ pub(crate) fn draw_form_xobject<'a, 'b>(
 
     device.pop_clip_path();
 
-    if x_object.is_transparency_group {
+    if has_layer {
         device.pop_transparency_group();
     }
 
