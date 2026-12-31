@@ -5,7 +5,7 @@
   "common": "1.0",
   "id": "kit.pdf",
   "name": "PDF",
-  "version": "0.2.2026123007",
+  "version": "0.2.2026123021",
   "license": "Apache-2.0",
   "distribution": "plugin",
   "engine": {

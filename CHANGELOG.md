@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.2.2026123021
+
 - A PDF exported by an office program that puts a checksum of the file into it can be compressed and protected with a
   password. A PDF that also holds the editable document it was made from says so when it can't be.
 - Filled-in form fields whose looks the file does not store are drawn from their values on the page, in images and in
