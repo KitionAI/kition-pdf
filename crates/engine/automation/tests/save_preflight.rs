@@ -184,10 +184,39 @@ fn ordinary_incremental_flatten_still_saves_extensions_and_keeps_original_prefix
     }
 }
 
+/// The checksum office programs put into the files they export is of the bytes that go away.
+#[test]
+fn a_file_with_a_checksum_of_its_bytes_is_compressed_and_protected() {
+    let dir = Workdir::new("checksum");
+    std::fs::write(dir.0.join("input.pdf"), fixture("/DocChecksum /13AAF85A381D80960D71AAD9555C1595")).unwrap();
+    let mut a = Automation::new().with_root(&dir.0).unwrap().with_clock(|| 1_700_000_000);
+    let id = ok(&mut a, "doc_open", json!({ "path": "input.pdf" }))["doc"].clone();
+    ok(&mut a, "bookmark.add", json!({ "doc": id, "page": 1, "title": "Kept" }));
+    ok(&mut a, "doc_optimize", json!({ "doc": id, "path": "smaller.pdf" }));
+    ok(&mut a, "file.protect", json!({ "doc": id, "openPassword": "obviously-fake-user" }));
+    ok(&mut a, "doc_save", json!({ "doc": id, "path": "protected.pdf" }));
+    for (name, password) in [("smaller.pdf", None), ("protected.pdf", Some("obviously-fake-user"))] {
+        let bytes = Arc::new(std::fs::read(dir.0.join(name)).unwrap());
+        let cos = kition_pdf_cos::Document::open_with_password(bytes.clone(), password).unwrap();
+        assert!(!cos.trailer().contains(b"DocChecksum"), "{name}");
+        assert_eq!(cos.trailer().contains(b"Encrypt"), password.is_some(), "{name}");
+        let mut session = kition_pdf_engine::Session::new();
+        let reopened = session.open(name, None, bytes, password).unwrap();
+        let info = &session.get(reopened).unwrap().info;
+        assert_eq!((info.pages.len(), info.outline.len()), (1, 1), "{name}");
+    }
+}
+
 #[test]
 fn supported_full_flatten_still_saves_and_reopens() {
+    for extension in ["", "/DocChecksum /synthetic-checksum"] {
+        full_flatten_saves_and_reopens(extension);
+    }
+}
+
+fn full_flatten_saves_and_reopens(extension: &str) {
     let dir = Workdir::new("full");
-    let (mut a, id) = prepared(&dir, "");
+    let (mut a, id) = prepared(&dir, extension);
     ok(&mut a, "doc_save", json!({ "doc": id.0, "path": "output.pdf", "full": true, "flattenFillSign": true }));
     assert!(!a.session().get(id).unwrap().dirty);
     let reopened = ok(&mut a, "doc_open", json!({ "path": "output.pdf" }));

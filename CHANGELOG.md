@@ -17,6 +17,8 @@
 - Headers and footers are exported as the headers and footers of the Word or RTF file, with the number of each page, and
   once before and after the text of a web page. Watermarks, backgrounds and the numbers of lines are left out.
   A Word file of more pages than it has room for, each with its own header or footer, asks for fewer pages at a time.
+- A PDF exported by an office program that puts a checksum of the file into it can be compressed and protected with a
+  password. A PDF that also holds the editable document it was made from says so when it can't be.
 
 ## 0.2.2026122913
 

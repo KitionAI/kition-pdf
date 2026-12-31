@@ -59,10 +59,12 @@ pub enum CosError {
     Poisoned,
     #[error("this document was opened read-only with a decode limit and cannot be saved")]
     ReadOnlyLimit,
+    /// The trailer names the editable document the pages were made from (`/AdditionalStreams`, a
+    /// "hybrid" PDF): written anew, the file would carry a source its pages no longer match.
     #[error(
-        "full rewrite cannot safely update trailer /DocChecksum; keep the original file and use incremental save when available, or an editor that supports this checksum"
+        "this PDF also holds the editable document it was made from, which cannot be kept when the whole file is written again; keep the original file and use incremental save only when the operation permits, or export the PDF again without that document"
     )]
-    UnsupportedChecksumRewrite,
+    UnsupportedHybridRewrite,
     #[error(
         "full rewrite cannot safely preserve an unsupported trailer extension; keep the original file and use incremental save only when the operation permits, or an editor that supports the extension"
     )]

@@ -228,7 +228,8 @@ optimization, and saving a damaged file whose cross-reference chain had to be re
 rewrite writes only the objects reachable from the trailer's `/Root`, `/Info` and `/Encrypt`,
 renumbered, so it drops unreachable objects and every earlier revision (which is what redaction and
 sanitizing are for). It refuses, rather than guesses, when the trailer holds keys other than
-`/Size`, `/Root`, `/Info`, `/Encrypt` and `/ID` (a `/DocChecksum`, for example), and when an object
+`/Size`, `/Root`, `/Info`, `/Encrypt` and `/ID` (a `/DocChecksum` is dropped, since the bytes it is of
+are gone; the `/AdditionalStreams` of a hybrid PDF refuse), and when an object
 the document names is in the file and could not be read: the error names it, and nothing is written
 (`CosError::UnreadableObject`). A damaged file with such an object, which only a full rewrite could
 save, opens read-only and says so (`check_rewrite_keeps_objects`); its pages can still be extracted. A

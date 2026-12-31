@@ -72,16 +72,15 @@ garbage-collecting path. By default (`SaveOptions::object_streams`) it packs non
 into compressed object streams with a cross-reference stream (PDF 1.5+); turning that off writes a
 classic table any reader accepts.
 
-Full rewrites refuse a trailer `/DocChecksum` with `UnsupportedChecksumRewrite` before
-serializing anything. This producer checksum covers serialized bytes; retaining its old value
-would be stale, while silently removing or recomputing it could change producer-specific
-semantics. Ordinary incremental saves retain the original revision. A forced full save (for
-example after redaction) returns the same explicit error. Checksum-aware rewriting remains
-unsupported; this refusal is not a claim of lossless full-rewrite support.
+A full rewrite leaves out a trailer `/DocChecksum`. This producer checksum covers serialized
+bytes, and only tells whether another program wrote them since; after a rewrite one did. Ordinary
+incremental saves retain the original revision with it. The `/AdditionalStreams` of a hybrid PDF
+(the editable document its pages were made from) refuse a full rewrite, also a forced one (for
+example after redaction), with `UnsupportedHybridRewrite`, before serializing anything.
 
 Full rewriting also refuses unrecognized logical trailer keys with
 `UnsupportedTrailerRewrite`. Only `Size`, `Root`, `Info`, `Encrypt`, and `ID`
-are currently recognized; `DocChecksum` retains its specific error. Unknown
+are written; `DocChecksum` is dropped and `AdditionalStreams` has its specific error. Unknown
 values may encode byte offsets or producer checksums, so retaining their COS
 values alone is not evidence of safe rewriting. Ordinary incremental output
 keeps its original-prefix behavior; forced-full operations still refuse. Error

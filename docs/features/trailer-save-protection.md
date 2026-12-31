@@ -10,9 +10,11 @@ logical trailer field makes the rewrite refuse before it traverses objects, stam
 allocates output: an unknown value can describe byte offsets or a producer checksum, and copying
 it does not prove that it is still valid after the file is rewritten.
 
-- `DocChecksum` has its own unsupported-rewrite error. Checksum-aware full rewriting is not
-  supported.
-- Decode-limit errors come before checksum errors, which come before other unsupported
+- `DocChecksum` is a checksum of the file's bytes: with the `AdditionalStreams` below, it tells
+  whether another program wrote the pages since. A rewritten file has none.
+- `AdditionalStreams` names the editable document a hybrid PDF was made from. A full rewrite of
+  such a file has its own error, which says so.
+- Decode-limit errors come before the hybrid error, which comes before other unsupported
   extensions. Error messages do not disclose private extension names.
 - An actual xref stream's physical fields (`Type`, `W`, `Index`, `Filter`, `DecodeParms`,
   `Length`, `DL`) are removed by the parser before it builds the logical trailer. A classic
@@ -74,6 +76,6 @@ parameter, and creates fresh parser caches.
   recorded before a full Save As does not change the new base.
 - Undo, redo or importing peer changes can rebuild the view from the KDM state's older base; a later
   incremental save then keeps the original prefix but not the complete last acknowledged file.
-- Checksum-aware full rewriting is not supported.
+- A hybrid PDF, which holds the editable document it was made from, is not rewritten in full.
 - The browser tests use in-memory host storage; real host storage and disk durability are not
   covered by them.

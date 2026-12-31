@@ -166,6 +166,19 @@ fn repaired_classic_trailer_keeps_custom_key_and_cannot_bypass_refusal() {
 }
 
 #[test]
+fn a_rewritten_file_has_no_checksum_of_the_bytes_it_replaced() {
+    for input_stream in [false, true] {
+        let doc = Document::open(Arc::new(source("/DocChecksum /2BCC3C7DE26E6BF3573E4A6E8362221F", input_stream, false))).unwrap();
+        assert!(doc.trailer().contains(b"DocChecksum"));
+        for object_streams in [false, true] {
+            let bytes = write_full(&doc, &SaveOptions { object_streams, ..Default::default() }).unwrap();
+            assert!(!bytes.windows(11).any(|part| part == b"DocChecksum"));
+            let reopened = Document::open(Arc::new(bytes)).unwrap();
+            assert!(reopened.repair_log().is_empty());
+            assert_eq!(reopened.get(reopened.root().unwrap()).as_dict().unwrap().name(b"Type"), Some(&b"Catalog"[..]));
+        }
+    }
+}
 fn checksum_and_read_only_errors_keep_precedence_and_constant_private_safe_text() {
     let bytes = Arc::new(source("/SyntheticTrailer 999999 0 R /DocChecksum /synthetic-checksum", false, false));
     let mut doc = Document::open(bytes.clone()).unwrap();

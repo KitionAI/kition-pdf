@@ -266,16 +266,16 @@ pub fn check_write_capability(doc: &Document, full: bool) -> Result<(), CosError
     if !full && !requires_full_rewrite(doc) {
         return Ok(());
     }
-    // This producer extension checks serialized bytes, not just the COS graph.
-    // Keeping its old value after rewriting is stale, and dropping or recomputing it
-    // without understanding associated producer data would silently change semantics.
-    if doc.trailer().contains(b"DocChecksum") {
-        return Err(CosError::UnsupportedChecksumRewrite);
+    // The editable source of a hybrid PDF, which its /DocChecksum ties to the bytes of the pages.
+    if doc.trailer().contains(b"AdditionalStreams") {
+        return Err(CosError::UnsupportedHybridRewrite);
     }
     // Unknown trailer values can encode offsets or producer-specific checksums even
     // when they look like ordinary COS data. Refuse before resolving their graphs,
     // stamping metadata or allocating output. Do not expose private key names.
-    if doc.trailer().iter().any(|(key, _)| !matches!(key.as_slice(), b"Size" | b"Root" | b"Info" | b"Encrypt" | b"ID")) {
+    // /DocChecksum is known: a checksum of the file's bytes, which only says whether another
+    // program wrote them since. This one does, so the rewritten file has none.
+    if doc.trailer().iter().any(|(key, _)| !matches!(key.as_slice(), b"Size" | b"Root" | b"Info" | b"Encrypt" | b"ID" | b"DocChecksum")) {
         return Err(CosError::UnsupportedTrailerRewrite);
     }
     Ok(())
