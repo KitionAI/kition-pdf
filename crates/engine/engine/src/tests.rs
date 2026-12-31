@@ -2535,6 +2535,39 @@ fn static_xfa_forms_take_their_values_from_the_datasets_and_write_them_back() {
     assert!(!d2.info.warnings.iter().any(|w| w.contains("taken from this form's XFA data")), "nothing was rewritten");
 }
 
+/// The picks of a multi-select list, which XFA data can store as one element each
+/// (`regressions/issue-xfa-list-choices`): they were read as an empty value, and the field lost its own.
+#[test]
+fn a_list_of_an_xfa_form_keeps_its_picks() {
+    const NAME: &str = "form1[0].page1[0].name[0]";
+    let open = |name: &str| {
+        let original = Arc::new(kition_pdf_xfa::fixtures::static_list_shell(&format!("<form1><page1><name>{name}</name></page1></form1>")));
+        let mut s = Session::new().with_clock(|| 1_700_000_000);
+        let id = s.open("list.pdf", None, original.clone(), None).expect("opens");
+        (s, id, original)
+    };
+    let value = |s: &Session, id| s.get(id).unwrap().form.iter().find(|f| f.name == NAME).unwrap().value.clone();
+    // The same picks in another order, and formatted text, whose value is not known: the field stays as it is.
+    for data in ["<value>Amet</value><value>Ipsum</value>", "<body><p>Ipsum</p></body>"] {
+        let (s, id, original) = open(data);
+        assert_eq!(value(&s, id), ["Ipsum", "Amet"], "{data}");
+        assert!(s.get(id).unwrap().bytes == original, "{data}: nothing is written");
+    }
+    // Other picks, made in another viewer.
+    let (mut s, id, _) = open("<value>Lorem</value><value>Dolor</value>");
+    assert_eq!(value(&s, id), ["Lorem", "Dolor"]);
+    // Picks made here go into the data, or the next one to open the file would have the old ones.
+    let picked = FieldValue::Choice(vec!["Ipsum".into(), "Dolor".into(), "Amet".into()]);
+    s.apply(id, Edit::SetFieldValue { name: NAME.into(), value: picked }).unwrap();
+    let saved = s.save_bytes(id).unwrap();
+    let cos = kition_pdf_cos::Document::open(saved.clone()).unwrap();
+    let xdp = kition_pdf_xfa::read_packets(&cos).unwrap().unwrap().xdp;
+    assert!(xdp.contains("<name><value>Ipsum</value><value>Dolor</value><value>Amet</value></name>"), "{xdp}");
+    let again = s.open("again.pdf", None, saved.clone(), None).unwrap();
+    assert_eq!(value(&s, again), ["Ipsum", "Dolor", "Amet"]);
+    assert!(s.get(again).unwrap().bytes == saved);
+}
+
 #[test]
 fn xfa_data_no_field_binds_to_survives_an_edit_and_save() {
     // Regression: editing a field replaced the whole data element with the fields' values.

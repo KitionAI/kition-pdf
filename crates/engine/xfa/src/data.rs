@@ -51,11 +51,15 @@ impl DataNode {
     }
 
     /// The value at `path`: its text, or, for a container whose children are all `value`
-    /// elements (one way a multi-select list's picks are stored), those on separate lines.
+    /// elements (one way a multi-select list's picks are stored), those on separate lines. `None`
+    /// for a container of other elements, such as formatted text: what it says is not known.
     pub fn value_at(&self, path: &[(String, usize)]) -> Option<String> {
         let n = self.get(path)?;
-        if n.children.is_empty() || !n.children.iter().all(|c| c.name == "value") {
+        if n.children.is_empty() {
             return Some(n.text.clone());
+        }
+        if !n.children.iter().all(|c| c.name == "value") {
+            return None;
         }
         Some(n.children.iter().map(|c| c.text.trim()).filter(|t| !t.is_empty()).take(1000).collect::<Vec<_>>().join("\n"))
     }
@@ -690,6 +694,20 @@ fn merge(text: &str, within: Within, op: Op, warnings: &mut Vec<String>) -> Merg
     Merged::Changed(out)
 }
 
+/// The picks of a multi-select list, when `node` stores each as a `value` element, with that element's
+/// name as `src` writes it.
+fn picks<'a>(src: &'a str, node: roxmltree::Node<'a, '_>) -> Option<(&'a str, Vec<&'a str>)> {
+    let mut values = Vec::new();
+    for child in node.children().filter(|c| c.is_element()) {
+        if child.tag_name().name() != "value" {
+            return None;
+        }
+        values.push(child);
+    }
+    let name = qname(src, &values.first()?.range())?;
+    Some((name, values.iter().filter_map(|value| value.text()).map(str::trim).filter(|text| !text.is_empty()).collect()))
+}
+
 /// The edits that put `wants` into the `data` element.
 fn merge_values(src: &str, data: roxmltree::Node, wants: &[Want], edits: &mut Vec<Edit>, warnings: &mut Vec<String>) {
     // Element children by local name, per element visited (built once each).
@@ -727,6 +745,19 @@ fn merge_values(src: &str, data: roxmltree::Node, wants: &[Want], edits: &mut Ve
             // The data node exists: give it the value, unless it already holds it. A node
             // only wanted to exist (a row instance) is left as it is.
             if w.ensure && w.text.is_empty() {
+                continue;
+            }
+            if let Some((name, mut picked)) = picks(src, node) {
+                let mut wanted: Vec<&str> = w.text.lines().map(str::trim).filter(|line| !line.is_empty()).collect();
+                let inner: String = wanted.iter().map(|line| format!("<{name}>{}</{name}>", escape(line).0)).collect();
+                picked.sort_unstable();
+                wanted.sort_unstable();
+                if picked != wanted {
+                    match replace_edit(src, node, &inner) {
+                        Some(e) => edits.push(e),
+                        None => skipped(warnings, STRUCTURED, &w.som),
+                    }
+                }
                 continue;
             }
             let current: String = node.children().filter(|c| c.is_text()).filter_map(|c| c.text()).collect();
@@ -1084,7 +1115,8 @@ fn values_at(doc: &Document, tpl: Option<&Template>, fields: &[FieldDatum]) -> V
     let mut out = Vec::new();
     for f in fields {
         let path = path_of(tpl, &som_of(doc, f));
-        let Some(text) = data.text_at(&path) else { continue };
+        let Some(text) = data.value_at(&path) else { continue };
+        let text = text.as_str();
         let value = match &f.data {
             FieldData::Text(_) => FieldData::Text(match date_pattern_of(doc, f) {
                 Some(pat) => iso_to_pattern(text, &pat),

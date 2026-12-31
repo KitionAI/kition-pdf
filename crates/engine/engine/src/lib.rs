@@ -2587,7 +2587,13 @@ fn xfa_values_from_datasets(doc: &mut kition_pdf_cos::Document) -> Result<Vec<St
                 } else {
                     vec![saved(t.trim())]
                 };
-                (f.value != picked).then_some(FieldValue::Choice(picked))
+                // The order picks are stored in says nothing, and an empty value is no pick.
+                let sorted = |values: &[String]| {
+                    let mut values: Vec<String> = values.iter().map(|v| v.trim().to_owned()).filter(|v| !v.is_empty()).collect();
+                    values.sort_unstable();
+                    values
+                };
+                (sorted(&f.value) != sorted(&picked)).then_some(FieldValue::Choice(picked))
             }
             kition_pdf_xfa::FieldData::Text(t) => (f.value.join("\n") != t).then_some(FieldValue::Text(t)),
             kition_pdf_xfa::FieldData::Check(on) => (f.value.is_empty() == on).then_some(FieldValue::Check(on)),

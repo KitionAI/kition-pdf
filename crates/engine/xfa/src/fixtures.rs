@@ -78,6 +78,16 @@ pub fn template_with_data(rows: usize, data: &str) -> String {
 /// a text field, and `…agree[0]`, a check box with on state `1`), plus XFA packets whose
 /// datasets hold `data` (the children of `xfa:data`). No `/NeedsRendering`.
 pub fn static_shell(data: &str) -> Vec<u8> {
+    static_form(data, "/FT /Tx")
+}
+
+/// [`static_shell`] whose first field is a multi-select list of four words, two of them picked, with
+/// a look of its own.
+pub fn static_list_shell(data: &str) -> Vec<u8> {
+    static_form(data, "/FT /Ch /Ff 2097152 /Opt [(Lorem) (Ipsum) (Dolor) (Amet)] /V [(Ipsum) (Amet)] /I [1 3] /AP << /N 10 0 R >>")
+}
+
+fn static_form(data: &str, first: &str) -> Vec<u8> {
     let xdp = format!(
         "<xdp:xdp xmlns:xdp=\"http://ns.adobe.com/xdp/\"><template xmlns=\"http://www.xfa.org/schema/xfa-template/3.3/\"><subform name=\"form1\"/></template><xfa:datasets xmlns:xfa=\"http://www.xfa.org/schema/xfa-data/1.0/\"><xfa:data>{data}</xfa:data></xfa:datasets></xdp:xdp>"
     );
@@ -89,7 +99,7 @@ pub fn static_shell(data: &str) -> Vec<u8> {
         format!("<< /Length {} >>\nstream\n{xdp}\nendstream", xdp.len()).into_bytes(),
         b"<< /T (form1[0]) /Kids [7 0 R] >>".to_vec(),
         b"<< /T (page1[0]) /Parent 6 0 R /Kids [8 0 R 9 0 R] >>".to_vec(),
-        b"<< /Type /Annot /Subtype /Widget /FT /Tx /T (name[0]) /Parent 7 0 R /Rect [72 700 300 720] /P 3 0 R /DA (/Helv 10 Tf 0 g) /MK << /BC [0 0 0] >> >>".to_vec(),
+        format!("<< /Type /Annot /Subtype /Widget {first} /T (name[0]) /Parent 7 0 R /Rect [72 700 300 720] /P 3 0 R /DA (/Helv 10 Tf 0 g) /MK << /BC [0 0 0] >> >>").into_bytes(),
         b"<< /Type /Annot /Subtype /Widget /FT /Btn /T (agree[0]) /Parent 7 0 R /Rect [72 660 84 672] /P 3 0 R /V /Off /AS /Off /MK << /BC [0 0 0] >> /AP << /N << /1 10 0 R /Off 10 0 R >> >> >>".to_vec(),
         b"<< /Type /XObject /Subtype /Form /BBox [0 0 12 12] /Length 0 >>\nstream\n\nendstream".to_vec(),
     ];

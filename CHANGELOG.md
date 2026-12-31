@@ -29,6 +29,7 @@
 - Text in a font the PDF names and does not hold is drawn in its own letters, also Chinese, Japanese, Korean, Russian,
   Greek and Central European ones, and in the common fonts also when the file does not say which characters they are.
   A letter nobody can tell is an empty box instead of another letter.
+- A list with several entries picked in an XFA form keeps them when the file is saved, compressed or split.
 
 ## 0.2.2026122913
 

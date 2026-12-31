@@ -1,0 +1,20 @@
+format: 1
+id: regressions/issue-xfa-list-choices
+feature: pdf.forms
+intent: >-
+  A list with several entries picked, in a form that also holds XFA data, keeps them when the file is
+  opened, saved, compressed or split. Picks made in another viewer are read from the data, picks made
+  here are written into it, and a value the data holds in a way that is not known changes no field.
+layer: gate
+dimension: [function]
+source:
+  kind: synthetic
+  from: >-
+    files of the web tools' test, 2026-12-30
+  license: owned
+input: []
+steps:
+  - cargo-test: { package: kition-pdf-engine, filter: a_list_of_an_xfa_form_keeps_its_picks }
+expected:
+  - { actual: "out:steps", compare: exit, value: 0 }
+since: "2026-12-30"
