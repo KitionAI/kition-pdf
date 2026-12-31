@@ -331,6 +331,37 @@ fn flattening_keeps_a_note_whose_appearance_is_missing() {
     assert!(flat.contains("q 1 0 0 1 10 10 cm /PCFl0 Do Q"), "{flat}");
 }
 
+/// `regressions/issue-looks-that-stay-upright`: a comment that is not to turn with its page (`NoRotate`)
+/// is upright on a page shown turned, about the upper-left corner of its rectangle, and stays where it
+/// was shown when it is merged into the page.
+#[test]
+fn flattening_keeps_a_comment_upright_that_does_not_turn_with_its_page() {
+    let flat = |rotate: i64, flags: i64, subtype: &str| {
+        let mut doc = build(&[
+            "<< /Type /Catalog /Pages 2 0 R >>",
+            &format!("<< /Type /Pages /Kids [3 0 R] /Count 1 /Rotate {rotate} >>"),
+            "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 200] /Resources << >> /Contents 4 0 R /Annots [5 0 R] >>",
+            &stream("", " "),
+            &format!("<< /Type /Annot /Subtype /{subtype} /Rect [120 30 130 50] /F {flags} /AP << /N 6 0 R >> >>"),
+            &stream("/Type /XObject /Subtype /Form /BBox [0 0 10 20]", "0 0 10 20 re f"),
+        ]);
+        assert_eq!(flatten(&mut doc, &[0], true, false).unwrap(), 1);
+        streams(&reopen(&doc), 0).pop().unwrap()
+    };
+    for (rotate, flags, subtype, placement) in [
+        (0, 20, "Stamp", "q 1 0 0 1 120 30 cm"),
+        (90, 4, "Stamp", "q 1 0 0 1 120 30 cm"),
+        (90, 20, "Text", "q 1 0 0 1 120 30 cm"),
+        // The box was 10 wide and 20 high, below and right of (120, 50).
+        (90, 20, "Stamp", "q 0 1 -1 0 140 50 cm"),
+        (180, 20, "Stamp", "q -1 0 0 -1 120 70 cm"),
+        (270, 20, "Stamp", "q 0 -1 1 0 100 50 cm"),
+    ] {
+        let content = flat(rotate, flags, subtype);
+        assert!(content.contains(&format!("{placement} /PCFl0 Do Q")), "{rotate} {flags} {subtype}: {content}");
+    }
+}
+
 /// Display space is in points, so on a `/UserUnit 2` page an item's box maps to half as many
 /// user-space units. Items record the `/UserUnit` they were written for; one without it was
 /// written when display space was in user-space units, and reads back scaled to points.

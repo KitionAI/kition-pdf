@@ -23,6 +23,7 @@ use crate::{EditError, check, n, page_list, place_tagged, shown};
 
 const HIDDEN: i64 = 2;
 const NO_VIEW: i64 = 32;
+const NO_ROTATE: i64 = 16;
 
 fn nums(doc: &Document, o: Option<&Object>) -> Option<Vec<f64>> {
     let o = doc.resolve(o?);
@@ -116,10 +117,26 @@ fn thread_roots(annotations: &[(Option<ObjRef>, Dict)], of: impl Fn(&Dict) -> bo
     roots.into_iter().enumerate().map(|(k, root)| root.unwrap_or(k)).collect()
 }
 
-/// The exact placement command emitted when flattening a normal appearance.
-pub fn appearance_placement(doc: &Document, form: &Dict, rect: [f64; 4]) -> Option<String> {
-    let m = placement(doc, form, rect)?;
+/// The exact placement command emitted when flattening a normal appearance. `turn` is that of
+/// [`upright_turn`].
+pub fn appearance_placement(doc: &Document, form: &Dict, rect: [f64; 4], turn: i64) -> Option<String> {
+    let [sx, _, _, sy, x, y] = placement(doc, form, rect)?;
+    // Counterclockwise about the upper-left corner of the rectangle.
+    let (left, top) = (rect[0], rect[3]);
+    let m = match turn {
+        90 => [0.0, sx, -sy, 0.0, left + top - y, top - left + x],
+        180 => [-sx, 0.0, 0.0, -sy, 2.0 * left - x, 2.0 * top - y],
+        270 => [0.0, -sx, sy, 0.0, left - top + y, top + left - x],
+        _ => [sx, 0.0, 0.0, sy, x, y],
+    };
     Some(format!("q {} {} {} {} {} {} cm", n(m[0]), n(m[1]), n(m[2]), n(m[3]), n(m[4]), n(m[5])))
+}
+
+/// How far the annotation `d` is turned to stay upright on a page shown turned by `rotation`: it has the
+/// `NoRotate` flag. The icon of a note or an attached file stays within its rectangle, as it is shown.
+pub fn upright_turn(doc: &Document, d: &Dict, rotation: i64) -> i64 {
+    let upright = d.get(b"F").and_then(|f| doc.resolve(f).as_int()).unwrap_or(0) & NO_ROTATE != 0;
+    if upright && !matches!(d.name(b"Subtype"), Some(b"Text" | b"FileAttachment")) { rotation } else { 0 }
 }
 
 #[derive(Clone, Copy)]
@@ -303,7 +320,8 @@ fn flatten_which(doc: &mut Document, pages: &[usize], which: Which) -> Result<us
             let widget = widget(d);
             if let Some((ap, rect)) = appearance(doc, d).zip(rect_of(doc, d)).filter(|_| widget || draws(doc, d, &mut ink)) {
                 let form = doc.get(ap).as_dict().cloned().unwrap_or_default();
-                if let Some(placement) = appearance_placement(doc, &form, rect) {
+                let turn = upright_turn(doc, d, page.rotation(doc));
+                if let Some(placement) = appearance_placement(doc, &form, rect, turn) {
                     let name = xobject_name(&existing_xo, &xobjects, &mut name_n);
                     content.push_str(&format!("{placement} /{name} Do Q\n"));
                     xobjects.set(name.into_bytes(), Object::Ref(ap));

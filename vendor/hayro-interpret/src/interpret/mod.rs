@@ -21,7 +21,7 @@ use hayro_syntax::object::dict::keys::{
     ANNOTS, AP, AS, C, CA, F, MCID, N, OC, QUADPOINTS, RECT, SUBTYPE,
 };
 use hayro_syntax::object::{Array, Dict, Object, Rect, Stream, dict_or_stream};
-use hayro_syntax::page::{Page, Resources};
+use hayro_syntax::page::{Page, Resources, Rotation};
 use kurbo::{Affine, BezPath, Point, Shape};
 use smallvec::smallvec;
 use std::sync::Arc;
@@ -256,7 +256,7 @@ pub fn interpret_page<'a>(
                 // AA that maps from the appearance’s coordinate system to
                 // the annotation’s rectangle in default user space.
                 context.save_state();
-                context.pre_concat_affine(affine);
+                context.pre_concat_affine(upright(&annot, flags, page.rotation(), annot_rect) * affine);
                 context.push_root_transform();
 
                 draw_form_xobject(resources, &apx, context, device);
@@ -268,6 +268,23 @@ pub fn interpret_page<'a>(
             }
         }
     }
+}
+
+/// Kition PDF patch: the turn that keeps an annotation with the `NoRotate` flag upright on a rotated
+/// page, about the upper-left corner of its rectangle (ISO 32000-2 §12.5.3). A note's or an attached
+/// file's icon stays within its rectangle, where it is clicked.
+fn upright(annot: &Dict<'_>, flags: u32, rotation: Rotation, rect: kurbo::Rect) -> Affine {
+    let turn: f64 = match rotation {
+        Rotation::None => return Affine::IDENTITY,
+        Rotation::Horizontal => 90.0,
+        Rotation::Flipped => 180.0,
+        Rotation::FlippedHorizontal => 270.0,
+    };
+    let subtype = annot.get::<hayro_syntax::object::Name<'_>>(SUBTYPE);
+    if flags & 16 == 0 || matches!(subtype.as_deref(), Some(b"Text" | b"FileAttachment")) {
+        return Affine::IDENTITY;
+    }
+    Affine::rotate_about(turn.to_radians(), Point::new(rect.x0, rect.y1))
 }
 
 /// Kition PDF patch: the normal appearance of a Highlight annotation that has none (ISO 32000-2

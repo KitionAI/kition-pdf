@@ -26,7 +26,7 @@ pub(crate) fn has_ink(doc: &Document, form: ObjRef) -> bool {
     if stream.decoded_strict().is_err() {
         return false;
     }
-    let Some(place) = crate::appearance_placement(doc, &stream.dict, [0.0, 0.0, 128.0, 128.0]) else { return false };
+    let Some(place) = crate::appearance_placement(doc, &stream.dict, [0.0, 0.0, 128.0, 128.0], 0) else { return false };
     // Only the form and its resources are reachable from this in-memory page. The original
     // document and its protection are untouched.
     let mut sample = doc.clone();

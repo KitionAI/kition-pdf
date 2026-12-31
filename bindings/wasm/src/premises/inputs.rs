@@ -159,6 +159,7 @@ impl Reader {
             let number = index as u64 + 1;
             let Some(page) = self.page_dict(number) else { continue };
             let annots = page.get(b"Annots").map(|o| self.cos.resolve(o));
+            let rotation = self.doc.doc().and_then(|d| d.info.pages.get(index)).map_or(0, |page| page.rotation.into());
             let chosen: Vec<_> = annots
                 .as_deref()
                 .and_then(Object::as_array)
@@ -196,10 +197,12 @@ impl Reader {
                         .get(b"Rect")
                         .map(|o| self.cos.resolve(o))
                         .and_then(|o| o.as_array().and_then(|a| a.iter().map(|o| self.cos.resolve(o).as_f64()).collect::<Option<Vec<_>>>()));
+                    let turn = kition_pdf_engine::upright_turn(&self.cos, &d, rotation);
                     let placement = stream.as_ref().zip(rect).and_then(|(stream, rect)| {
                         let [a, b, c, d] = rect.as_slice() else { return None };
                         let form = self.cos.resolve(stream).as_dict().cloned()?;
-                        kition_pdf_engine::appearance_placement(&self.cos, &form, [a.min(*c), b.min(*d), a.max(*c), b.max(*d)])
+                        let rect = [a.min(*c), b.min(*d), a.max(*c), b.max(*d)];
+                        kition_pdf_engine::appearance_placement(&self.cos, &form, rect, turn)
                     });
                     let appearance = stream.map(|o| painted(&self.cos, &o, 0, &mut BTreeSet::new())).transpose()?;
                     Ok(json!({"type":d.name(b"Subtype"),"placement":placement, "appearance":appearance}))

@@ -525,7 +525,7 @@ features:
     status: has
     commands: [file.render]
     paths: [bindings/wasm/src/preview.rs, bindings/wasm/src/rendering.rs, bindings/wasm/tests/preview_export.rs]
-    cases: [pdf.preview/targets, regressions/issue-highlight-in-a-group, regressions/issue-letters-of-fonts-not-in-the-file, regressions/issue-pages-that-take-minutes, regressions/issue-glyphs-of-cut-fonts, regressions/issue-channels-of-jpeg-2000]
+    cases: [pdf.preview/targets, regressions/issue-highlight-in-a-group, regressions/issue-letters-of-fonts-not-in-the-file, regressions/issue-pages-that-take-minutes, regressions/issue-glyphs-of-cut-fonts, regressions/issue-channels-of-jpeg-2000, regressions/issue-looks-that-stay-upright]
     since: "2026-12-22"
   - id: pdf.export
     title: "Export the pages as PNG or JPEG pictures, their text, a Word document or a web page"

@@ -112,7 +112,7 @@ pub use kition_pdf_annot::{
     Props as CommentProps, ReviewState, Rgb, Shape, StampGroup, StampKind, Style, callout_knee, callout_knee_inside, mention_problem, moved_mentions,
     rect_quad, text_box_overflow,
 };
-pub use kition_pdf_edit::appearance_placement;
+pub use kition_pdf_edit::{appearance_placement, upright_turn};
 pub use kition_pdf_forms::detect;
 pub use kition_pdf_optimize as optimize;
 pub use kition_pdf_preflight as pdfa;

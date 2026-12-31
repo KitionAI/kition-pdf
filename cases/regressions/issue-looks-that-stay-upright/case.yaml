@@ -1,0 +1,20 @@
+format: 1
+id: regressions/issue-looks-that-stay-upright
+feature: pdf.preview
+intent: >-
+  A comment that is not to turn with its page is upright on a page shown turned, its upper-left corner
+  where it is, on the page, in page images and once it is merged into the page.
+layer: gate
+dimension: [fidelity]
+source:
+  kind: synthetic
+  from: >-
+    files of the web tools' test, 2026-12-30
+  license: owned
+input: []
+steps:
+  - cargo-test: { package: kition-pdf-render, filter: annotations_that_do_not_turn_with_the_page_are_upright }
+  - cargo-test: { package: kition-pdf-edit, filter: flattening_keeps_a_comment_upright_that_does_not_turn_with_its_page }
+expected:
+  - { actual: "out:steps", compare: exit, value: 0 }
+since: "2026-12-30"

@@ -2962,6 +2962,45 @@ trailer << /Root 1 0 R >>
         }
     }
 
+    /// `regressions/issue-looks-that-stay-upright`: an annotation with the `NoRotate` flag is upright on a
+    /// page shown turned, its upper-left corner where it is; it was turned with the page. A note's icon
+    /// stays in its rectangle.
+    #[test]
+    fn annotations_that_do_not_turn_with_the_page_are_upright() {
+        let ink = |rotate: u32, flags: u32, subtype: &str| {
+            let pdf = format!(
+                "%PDF-1.7
+1 0 obj << /Type /Catalog /Pages 2 0 R >> endobj
+2 0 obj << /Type /Pages /Kids [3 0 R] /Count 1 >> endobj
+3 0 obj << /Type /Page /Parent 2 0 R /MediaBox [0 0 200 200] /Rotate {rotate} /Annots [4 0 R] >> endobj
+4 0 obj << /Type /Annot /Subtype /{subtype} /Rect [120 30 130 50] /F {flags} /AP << /N 5 0 R >> >> endobj
+5 0 obj << /Type /XObject /Subtype /Form /BBox [0 0 10 20] /Length 24 >> stream
+1 0 0 rg 0 0 10 20 re f 
+endstream endobj
+trailer << /Root 1 0 R >>
+%%EOF"
+            );
+            let mut r = PageRenderer::new(Arc::new(pdf.into_bytes()), RenderConfig::default());
+            let p = r.render(RenderRequest { page: 0, kind: RequestKind::Pixels, tile: None, scale: 1.0, tag: 0 });
+            assert!(p.error.is_none(), "{rotate}: {:?}", p.error);
+            let red = |x: u32, y: u32| p.rgba[((y * p.width + x) * 4) as usize..][..4] == [255, 0, 0, 255];
+            let drawn: Vec<_> = (0..p.height).flat_map(|y| (0..p.width).map(move |x| (x, y))).filter(|&(x, y)| red(x, y)).collect();
+            let side = |of: fn(&(u32, u32)) -> u32| (drawn.iter().map(of).min().unwrap(), drawn.iter().map(of).max().unwrap());
+            (side(|at| at.0), side(|at| at.1))
+        };
+        // The columns and the rows of the page as it is shown.
+        for (rotate, flags, subtype, shown) in [
+            (0, 20, "Stamp", ((120, 129), (150, 169))),
+            (90, 20, "Stamp", ((50, 59), (120, 139))),
+            (180, 20, "Stamp", ((80, 89), (50, 69))),
+            (270, 20, "Stamp", ((150, 159), (80, 99))),
+            (90, 4, "Stamp", ((30, 49), (120, 129))),
+            (90, 20, "Text", ((30, 49), (120, 129))),
+        ] {
+            assert_eq!(ink(rotate, flags, subtype), shown, "{rotate} {flags} {subtype}");
+        }
+    }
+
     /// A Highlight annotation without an appearance stream (common in older and generated files)
     /// was not drawn at all. Vendored hayro-interpret patch: its /QuadPoints are filled with /C at
     /// /CA, blended with Multiply, as Kition PDF draws its own highlights (kition-pdf-annot). An /AP still wins, malformed
