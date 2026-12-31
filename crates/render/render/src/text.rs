@@ -770,29 +770,27 @@ fn arrange(glyphs: &[TextGlyph]) -> (Vec<usize>, Vec<u32>, Vec<bool>) {
             segs.push(Seg { idx: vec![i], bbox: g, h: height(i) });
         }
     }
-    // Merge same-baseline segments that nearly touch.
-    let mut merged = true;
-    while merged {
-        merged = false;
-        'outer: for a in 0..segs.len() {
-            for b in 0..segs.len() {
-                if a == b {
-                    continue;
-                }
-                let (sa, sb) = (&segs[a], &segs[b]);
-                let h = sa.h.min(sb.h);
-                let gap = (sb.bbox[0] - sa.bbox[2]).max(sa.bbox[0] - sb.bbox[2]);
-                if (sa.cy() - sb.cy()).abs() < h * 0.3 && (sa.h / sb.h - 1.0).abs() < 0.35 && gap < h * 1.2 {
-                    let sb = segs.remove(b);
-                    let a = if b < a { a - 1 } else { a };
-                    let sa = &mut segs[a];
-                    sa.idx.extend(sb.idx);
-                    union(&mut sa.bbox, &sb.bbox);
-                    sa.h = sa.h.max(sb.h);
-                    merged = true;
-                    break 'outer;
-                }
-            }
+    // Merge same-baseline segments that nearly touch, always the first two that do.
+    let touch = |sa: &Seg, sb: &Seg| {
+        let h = sa.h.min(sb.h);
+        let gap = (sb.bbox[0] - sa.bbox[2]).max(sa.bbox[0] - sb.bbox[2]);
+        (sa.cy() - sb.cy()).abs() < h * 0.3 && (sa.h / sb.h - 1.0).abs() < 0.35 && gap < h * 1.2
+    };
+    let mut a = 0;
+    while a < segs.len() {
+        let mut found = (0..segs.len()).find(|&b| b != a && touch(&segs[a], &segs[b])).map(|b| (a, b));
+        if found.is_none() {
+            a += 1;
+        }
+        while let Some((into, from)) = found {
+            let sb = segs.remove(from);
+            a = if from < into { into - 1 } else { into };
+            let sa = &mut segs[a];
+            sa.idx.extend(sb.idx);
+            union(&mut sa.bbox, &sb.bbox);
+            sa.h = sa.h.max(sb.h);
+            // Those before it touch none of the others: only the merged one is new to them.
+            found = (0..a).find(|&before| touch(&segs[before], &segs[a])).map(|before| (before, a));
         }
     }
     for s in &mut segs {
@@ -1269,6 +1267,22 @@ mod tests {
     fn g(t: &str, x0: f32, y0: f32, x1: f32) -> TextGlyph {
         let rect = [x0, y0, x1, y0 + 10.0];
         TextGlyph { text: t.into(), rect, quad: [[x0, y0], [x1, y0], [x1, rect[3]], [x0, rect[3]]], direction: [1.0, 0.0] }
+    }
+
+    /// `regressions/issue-pages-that-take-minutes`: a page of thousands of labels whose parts come out of
+    /// order was compared pair by pair again after each two that were put together.
+    #[test]
+    fn thousands_of_labels_in_pieces_are_read_quickly() {
+        let rows = 3000;
+        let mut v = Vec::new();
+        for (text, x) in [("b", 10.0), ("c", 20.0), ("a", 0.0)] {
+            v.extend((0..rows).map(|row| g(text, x, row as f32 * 12.0, x + 10.0)));
+        }
+        let started = std::time::Instant::now();
+        let text = layout(v).plain_text();
+        assert!(started.elapsed() < std::time::Duration::from_secs(20), "{:?}", started.elapsed());
+        assert_eq!(text.lines().count(), rows);
+        assert!(text.lines().all(|line| line == "abc"), "{}", &text[..40]);
     }
 
     #[test]

@@ -5,6 +5,7 @@ use crate::device::Device;
 use crate::function::{Function, interpolate};
 use crate::interpret::path::get_paint;
 use crate::interpret::state::ActiveTransferFunction;
+use crate::util::hash128;
 use crate::{BlendMode, CacheKey, ClipPath, Image, RasterImage, StencilImage};
 use crate::{FillRule, InterpreterWarning, WarningSinkFn, interpret};
 use crate::{ImageData, LumaData, RgbData};
@@ -23,6 +24,7 @@ use smallvec::{SmallVec, smallvec};
 use std::borrow::Cow;
 use std::iter;
 use std::ops::Deref;
+use std::sync::Arc;
 
 pub(crate) enum XObject<'a> {
     FormXObject(FormXObject<'a>),
@@ -539,6 +541,114 @@ fn decode_mask(
     })
 }
 
+/// Kition PDF patch: a mask of more pixels than this is reduced while it is decoded, when it is
+/// drawn much smaller.
+const LARGE_MASK_PIXELS: u64 = 1 << 24;
+/// How many times larger than drawn a reduced mask stays at least, for the renderer to scale.
+const REDUCED_MASK_DETAIL: u32 = 2;
+/// The last reduced mask is kept for the next time it is drawn, when it has at most so many pixels.
+const KEPT_MASK_PIXELS: u64 = 1 << 25;
+
+/// Kition PDF patch: the mask `obj`, when it is large and drawn at `target` pixels, at
+/// [`REDUCED_MASK_DETAIL`] times that size: each pixel is the mean of those it stands for. A form
+/// drawing one mask of 151 million pixels forty times took minutes. `None`: decode it as usual.
+fn reduced_mask(obj: &ImageXObject<'_>, target: (u32, u32)) -> Option<LumaData> {
+    // To the next power of two, so that a mask drawn at about one size is reduced once.
+    let side = |own: u32, drawn: u32| {
+        let drawn = drawn.checked_next_power_of_two().unwrap_or(own);
+        own.min(drawn.saturating_mul(REDUCED_MASK_DETAIL))
+    };
+    let (width, height) = (side(obj.width, target.0), side(obj.height, target.1));
+    let pixels = |width: u32, height: u32| u64::from(width) * u64::from(height);
+    let own = pixels(obj.width, obj.height);
+    if own <= LARGE_MASK_PIXELS || pixels(width, height) > own / 4 {
+        return None;
+    }
+    let decode = || {
+        let ctx = decode_context(obj, None)?;
+        if (ctx.width, ctx.height) != (obj.width, obj.height) {
+            return None;
+        }
+        let data = reduced_mask_bytes(&ctx, obj.is_stencil_mask, (width, height))?;
+        Some(Arc::new(LumaData {
+            data,
+            width,
+            height,
+            interpolate: obj.interpolate,
+            scale_factors: (
+                obj.width as f32 / width as f32,
+                obj.height as f32 / height as f32,
+            ),
+        }))
+    };
+    let mask = if pixels(width, height) <= KEPT_MASK_PIXELS {
+        // A stream's own key is that of its dictionary, which another mask may share.
+        let id = hash128(&(
+            obj.stream.dict().data(),
+            obj.stream.raw_data().as_ref(),
+            (width, height),
+        ));
+        obj.cache
+            .get_or_replace_with(hash128("reduced mask"), id, decode)
+    } else {
+        decode()
+    }?;
+    Some(Arc::unwrap_or_clone(mask))
+}
+
+/// The samples of the mask `ctx`, of up to 8 bits each, reduced to `width` × `height`.
+fn reduced_mask_bytes(
+    ctx: &DecodeContext<'_>,
+    invert: bool,
+    (width, height): (u32, u32),
+) -> Option<Vec<u8>> {
+    let bits = usize::from(ctx.bits_per_component);
+    if !matches!(bits, 1 | 2 | 4 | 8) || ctx.color_space.num_components() != 1 {
+        return None;
+    }
+    let (own_width, own_height) = (ctx.width as usize, ctx.height as usize);
+    let row_len = (own_width * bits).div_ceil(8);
+    let data = ctx.decoded.data.get(..row_len.checked_mul(own_height)?)?;
+    let codes: Vec<u16> = (0..1 << bits).collect();
+    let values: Vec<u64> = apply_decode_array(
+        &codes,
+        &ctx.color_space,
+        ctx.bits_per_component,
+        &ctx.decode_arr,
+    )?
+    .into_iter()
+    .map(|value| ((if invert { 1.0 - value } else { value }) * 255.0 + 0.5) as u8 as u64)
+    .collect();
+    if values.len() != codes.len() {
+        return None;
+    }
+
+    let (width, height) = (width as usize, height as usize);
+    // The first of the mask's columns, or rows, that each one of the reduced mask stands for.
+    let starts = |own: usize, reduced: usize| -> Vec<usize> {
+        (0..=reduced).map(|i| i * own / reduced).collect()
+    };
+    let (columns, rows) = (starts(own_width, width), starts(own_height, height));
+    let mut out = Vec::with_capacity(width * height);
+    let mut sums = vec![0_u64; width];
+    for of_row in rows.windows(2) {
+        sums.fill(0);
+        for row in data[of_row[0] * row_len..of_row[1] * row_len].chunks_exact(row_len) {
+            for (sum, of_column) in sums.iter_mut().zip(columns.windows(2)) {
+                for x in of_column[0]..of_column[1] {
+                    let shift = 8 - bits - x * bits % 8;
+                    *sum += values[usize::from(row[x * bits / 8] >> shift) & (codes.len() - 1)];
+                }
+            }
+        }
+        out.extend(sums.iter().zip(columns.windows(2)).map(|(sum, of_column)| {
+            let count = ((of_column[1] - of_column[0]) * (of_row[1] - of_row[0])) as u64;
+            ((sum + count / 2) / count) as u8
+        }));
+    }
+    Some(out)
+}
+
 fn decode_raster(
     obj: &ImageXObject<'_>,
     target_dimension: Option<(u32, u32)>,
@@ -776,7 +886,11 @@ fn resolve_alpha(
     {
         let obj = ImageXObject::new(&s_mask, |_| None, &obj.warning_sink, &obj.cache, true, None)?;
 
-        decode_mask(&obj, target_dimension).map(|decoded| decoded.luma)
+        // A mask of the image's own size is applied to it pixel by pixel; any other is scaled.
+        let reduced = target_dimension
+            .filter(|_| (obj.width, obj.height) != (width, *height))
+            .and_then(|target| reduced_mask(&obj, target));
+        reduced.or_else(|| decode_mask(&obj, target_dimension).map(|decoded| decoded.luma))
     } else if let Some(color_key_mask) = dict.get::<SmallVec<[u16; 4]>>(MASK) {
         let mut mask_data = vec![];
 

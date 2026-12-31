@@ -4,6 +4,7 @@ use crate::reader::ReaderContext;
 use crate::sync::HashMap;
 use crate::sync::{Arc, Mutex, MutexExt};
 use crate::util::SegmentList;
+use crate::xref::object_offsets;
 use alloc::borrow::Cow;
 use alloc::vec::Vec;
 use core::fmt::{Debug, Formatter};
@@ -65,9 +66,16 @@ impl From<Vec<u8>> for PdfData {
 pub(crate) struct Data {
     data: PdfData,
     // 32 segments are more than enough as we can't have more objects than this.
-    decoded: SegmentList<Option<Vec<u8>>, 32>,
+    decoded: SegmentList<Option<DecodedObjects>, 32>,
     map: Mutex<HashMap<ObjectIdentifier, usize>>,
     loading: LoadGate,
+}
+
+/// Kition PDF patch: a decoded object stream, and the number and the start of each object in it. These
+/// were read again, all of them, for every object taken from the stream.
+pub(crate) struct DecodedObjects {
+    pub(crate) data: Vec<u8>,
+    pub(crate) offsets: Vec<(u32, usize)>,
 }
 
 impl Debug for Data {
@@ -93,7 +101,11 @@ impl Data {
     }
 
     /// Get access to the data of a decoded object stream.
-    pub(crate) fn get_with(&self, id: ObjectIdentifier, ctx: &ReaderContext<'_>) -> Option<&[u8]> {
+    pub(crate) fn get_with(
+        &self,
+        id: ObjectIdentifier,
+        ctx: &ReaderContext<'_>,
+    ) -> Option<&DecodedObjects> {
         // Kition PDF patch: (#307, see vendor/README.md hayro-syntax (10)) register exactly once:
         // racing misses must not allocate different slots
         // for the same id (or reuse the resulting hole for another stream).
@@ -103,7 +115,7 @@ impl Data {
             *map.entry(id).or_insert(next)
         };
         if let Some(decoded) = self.decoded.get(idx) {
-            return decoded.as_deref();
+            return decoded.as_ref();
         }
         // Only cold initialization is serialized. Nested streams may depend on
         // one another; the gate rejects cycles without blocking on our own cell.
@@ -111,9 +123,11 @@ impl Data {
         self.decoded
             .get_or_init(idx, || {
                 let stream = ctx.xref().get_with::<Stream<'_>>(id, ctx)?;
-                stream.decoded().ok().map(Cow::into_owned)
+                let data = stream.decoded().ok().map(Cow::into_owned)?;
+                let offsets = object_offsets(&stream, &data)?;
+                Some(DecodedObjects { data, offsets })
             })?
-            .as_deref()
+            .as_ref()
     }
 }
 

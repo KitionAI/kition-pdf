@@ -4291,6 +4291,105 @@ trailer << /Root 1 0 R >>
         assert_eq!(&page.rgba[((8 * 40 + 32) * 4)..][..4], &[255, 0, 0, 255], "the 300th paint is drawn");
     }
 
+    /// `regressions/issue-pages-that-take-minutes`: the numbers and places of all objects of an object
+    /// stream were read again for each object a page takes from it.
+    #[test]
+    fn a_page_that_takes_many_objects_from_one_stream_is_quick() {
+        // Objects 10, 11, …: the last is the state the page sets again and again.
+        let count = 100_000;
+        let table: String = (0..count).map(|k| format!("{} {} ", 10 + k, 2 * k)).collect();
+        let objects = format!("{table}{}<< /ca 0.5 >>", "0 ".repeat(count - 1));
+        let content = format!("{}1 0 0 rg 0 0 40 40 re f", "/G0 gs ".repeat(40_000));
+        let pdf = format!(
+            "%PDF-1.7
+1 0 obj << /Type /Catalog /Pages 2 0 R >> endobj
+2 0 obj << /Type /Pages /Kids [3 0 R] /Count 1 >> endobj
+3 0 obj << /Type /Page /Parent 2 0 R /MediaBox [0 0 40 40] /Contents 4 0 R /Resources << /ExtGState << /G0 {} 0 R >> >> >> endobj
+4 0 obj << /Length {} >> stream
+{content}
+endstream endobj
+5 0 obj << /Type /ObjStm /N {count} /First {} /Length {} >> stream
+{objects}
+endstream endobj
+trailer << /Root 1 0 R >>
+%%EOF",
+            9 + count,
+            content.len(),
+            table.len(),
+            objects.len()
+        );
+        let started = std::time::Instant::now();
+        let mut r = PageRenderer::new(Arc::new(pdf.into_bytes()), RenderConfig::default());
+        let page = r.render(RenderRequest { page: 0, kind: RequestKind::Pixels, tile: None, scale: 1.0, tag: 0 });
+        assert!(page.error.is_none(), "{:?}", page.error);
+        assert!(started.elapsed() < std::time::Duration::from_secs(20), "{:?}", started.elapsed());
+        let pixel = &page.rgba[((20 * 40 + 20) * 4)..][..4];
+        assert!(pixel[0] == 255 && pixel[1].abs_diff(128) <= 1, "half red: the state is read: {pixel:?}");
+    }
+
+    /// `regressions/issue-pages-that-take-minutes`: the size an image is drawn at, which its decoding goes
+    /// by, was how far its corners are from the corner of the page. It was 0 here, and the page not drawn.
+    #[test]
+    fn a_jpx_image_turned_over_into_the_corner_of_the_page_is_drawn() {
+        let mut pdf = jpx_midpoint_pdf(8, 1);
+        let (upright, turned) = (b"q 20 0 0 20 5 5 cm", b"q -9 0 0 9 9 31 cm");
+        let at = pdf.windows(upright.len()).position(|part| part == upright).unwrap();
+        pdf[at..at + upright.len()].copy_from_slice(turned);
+        let page = PageRenderer::new(Arc::new(pdf), RenderConfig::default()).render(RenderRequest {
+            page: 0,
+            kind: RequestKind::Pixels,
+            tile: None,
+            scale: 1.0,
+            tag: 0,
+        });
+        assert!(page.error.is_none(), "{:?}", page.error);
+        let pixel = |x: usize, y: usize| page.rgba[(y * 40 + x) * 4..][..4].to_vec();
+        assert_eq!([pixel(4, 4), pixel(1, 38), pixel(20, 20)], [[128, 128, 128, 255], [255, 0, 0, 255], [255; 4]].map(Vec::from));
+    }
+
+    /// `regressions/issue-pages-that-take-minutes`: a mask of 17 million pixels on an image drawn four
+    /// hundred times small, here and there, was decoded in full each time.
+    #[test]
+    fn a_large_mask_drawn_small_again_and_again_is_quick() {
+        // Opaque on the left, every other pixel on the right.
+        let row = [vec![0xff; 256], vec![0x55; 256]].concat();
+        let mut z = flate2::write::ZlibEncoder::new(Vec::new(), flate2::Compression::fast());
+        (0..4104).for_each(|_| std::io::Write::write_all(&mut z, &row).unwrap());
+        let mask = z.finish().unwrap();
+        let mut content: String = (0..400).map(|k| format!("q 10 0 0 10 {} {}.5 cm /Im0 Do Q ", k % 31, k % 29)).collect();
+        // On white again: as before, and turned over with its far corner in the corner of the page.
+        content.push_str("1 g 0 0 40 40 re f q 10 0 0 10 30 0 cm /Im0 Do Q q -30 0 0 30 30 10 cm /Im0 Do Q");
+        let mut pdf = format!(
+            "%PDF-1.7
+1 0 obj << /Type /Catalog /Pages 2 0 R >> endobj
+2 0 obj << /Type /Pages /Kids [3 0 R] /Count 1 >> endobj
+3 0 obj << /Type /Page /Parent 2 0 R /MediaBox [0 0 40 40] /Contents 4 0 R /Resources << /XObject << /Im0 5 0 R >> >> >> endobj
+4 0 obj << /Length {} >> stream
+{content}
+endstream endobj
+5 0 obj << /Type /XObject /Subtype /Image /Width 2 /Height 2 /BitsPerComponent 8 /ColorSpace /DeviceGray /SMask 6 0 R /Length 4 >> stream
+\0\0\0\0
+endstream endobj
+6 0 obj << /Type /XObject /Subtype /Image /Width 4096 /Height 4104 /BitsPerComponent 1 /ColorSpace /DeviceGray /Filter /FlateDecode /Length {} >> stream
+",
+            content.len(),
+            mask.len()
+        )
+        .into_bytes();
+        pdf.extend_from_slice(&mask);
+        pdf.extend_from_slice(b"\nendstream endobj\ntrailer << /Root 1 0 R >>\n%%EOF\n");
+        let started = std::time::Instant::now();
+        let mut r = PageRenderer::new(Arc::new(pdf), RenderConfig::default());
+        let page = r.render(RenderRequest { page: 0, kind: RequestKind::Pixels, tile: None, scale: 1.0, tag: 0 });
+        assert!(page.error.is_none(), "{:?}", page.error);
+        assert!(started.elapsed() < std::time::Duration::from_secs(20), "{:?}", started.elapsed());
+        let pixel = |x: usize, y: usize| page.rgba[((39 - y) * 40 + x) * 4];
+        assert_eq!((pixel(32, 5), pixel(17, 25), pixel(35, 35)), (0, 0, 255), "the opaque part, and the page beside the image");
+        for (x, y) in [(37, 5), (12, 25), (2, 38)] {
+            assert!(pixel(x, y).abs_diff(127) <= 2, "half of the page under it at {x}, {y}: {}", pixel(x, y));
+        }
+    }
+
     /// Review of the decompression-bomb fix: a Type 0 sampled function read every sample of its
     /// stream into a 4-byte value, then a table entry each, so 256 MiB of 1-bit samples asked for
     /// over 8 GB. Vendored hayro-interpret patch: at most `MAX_SAMPLE_VALUES` samples, read no

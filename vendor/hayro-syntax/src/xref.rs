@@ -618,10 +618,8 @@ impl XRef {
                     return None;
                 }
 
-                let stream = self.get_with::<Stream<'_>>(obj_stream_id, &ctx)?;
-                let data = repr.data.get_with(obj_stream_id, &ctx)?;
-                let object_stream = ObjectStream::new(stream, data, &ctx)?;
-                object_stream.get(index)
+                let stream = repr.data.get_with(obj_stream_id, &ctx)?;
+                read_from_object_stream(&stream.data, &stream.offsets, index, &ctx)
             }
         }
     }
@@ -1071,39 +1069,63 @@ struct ObjectStream<'a> {
 
 impl<'a> ObjectStream<'a> {
     fn new(inner: Stream<'_>, data: &'a [u8], ctx: &ReaderContext<'a>) -> Option<Self> {
-        let num_objects = inner.dict().get::<usize>(N)?;
-        let first_offset = inner.dict().get::<usize>(FIRST)?;
+        let offsets = object_offsets(&inner, data)?;
 
-        let mut r = Reader::new(data);
-
-        let mut offsets = vec![];
-
-        for _ in 0..num_objects {
-            r.skip_white_spaces_and_comments();
-            // Skip object number
-            let obj_num = r.read_without_context::<u32>()?;
-            r.skip_white_spaces_and_comments();
-            let relative_offset = r.read_without_context::<usize>()?;
-            offsets.push((obj_num, first_offset + relative_offset));
-        }
-
-        let mut ctx = ctx.clone();
-        ctx.set_in_object_stream(true);
-
-        Some(Self { data, ctx, offsets })
+        Some(Self {
+            data,
+            ctx: ctx.clone(),
+            offsets,
+        })
     }
 
     fn get<T>(&self, index: u32) -> Option<T>
     where
         T: ObjectLike<'a>,
     {
-        let offset = self.offsets.get(index as usize)?.1;
-        let mut r = Reader::new(self.data);
-        r.jump(offset);
-        r.skip_white_spaces_and_comments();
-
-        r.read_with_context::<T>(&self.ctx)
+        read_from_object_stream(self.data, &self.offsets, index, &self.ctx)
     }
+}
+
+/// The number and the start of each object of the object stream `inner`, whose content is `data`.
+pub(crate) fn object_offsets(inner: &Stream<'_>, data: &[u8]) -> Option<Vec<(u32, usize)>> {
+    let num_objects = inner.dict().get::<usize>(N)?;
+    let first_offset = inner.dict().get::<usize>(FIRST)?;
+
+    let mut r = Reader::new(data);
+
+    let mut offsets = vec![];
+
+    for _ in 0..num_objects {
+        r.skip_white_spaces_and_comments();
+        // Skip object number
+        let obj_num = r.read_without_context::<u32>()?;
+        r.skip_white_spaces_and_comments();
+        let relative_offset = r.read_without_context::<usize>()?;
+        offsets.push((obj_num, first_offset + relative_offset));
+    }
+
+    Some(offsets)
+}
+
+/// The object at `index` of the object stream with the content `data`.
+fn read_from_object_stream<'a, T>(
+    data: &'a [u8],
+    offsets: &[(u32, usize)],
+    index: u32,
+    ctx: &ReaderContext<'a>,
+) -> Option<T>
+where
+    T: ObjectLike<'a>,
+{
+    let mut ctx = ctx.clone();
+    ctx.set_in_object_stream(true);
+
+    let offset = offsets.get(index as usize)?.1;
+    let mut r = Reader::new(data);
+    r.jump(offset);
+    r.skip_white_spaces_and_comments();
+
+    r.read_with_context::<T>(&ctx)
 }
 
 fn parse_metadata(info_dict: &Dict<'_>) -> Metadata {

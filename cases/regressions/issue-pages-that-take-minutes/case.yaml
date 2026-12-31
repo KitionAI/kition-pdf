@@ -1,0 +1,24 @@
+format: 1
+id: regressions/issue-pages-that-take-minutes
+feature: pdf.preview
+intent: >-
+  Pages that took minutes to draw or to read take seconds: one with a very large mask drawn small many
+  times, one that takes thousands of objects from one compressed object, and one with thousands of labels
+  whose parts are not in order. What they show and read as is the same. The size a picture is drawn at,
+  which decoding goes by, is right wherever on the page it is.
+layer: gate
+dimension: [fidelity]
+source:
+  kind: synthetic
+  from: >-
+    files of the web tools' test, 2026-12-30
+  license: owned
+input: []
+steps:
+  - cargo-test: { package: kition-pdf-render, filter: a_large_mask_drawn_small_again_and_again_is_quick }
+  - cargo-test: { package: kition-pdf-render, filter: a_page_that_takes_many_objects_from_one_stream_is_quick }
+  - cargo-test: { package: kition-pdf-render, filter: a_jpx_image_turned_over_into_the_corner_of_the_page_is_drawn }
+  - cargo-test: { package: kition-pdf-render, filter: thousands_of_labels_in_pieces_are_read_quickly }
+expected:
+  - { actual: "out:steps", compare: exit, value: 0 }
+since: "2026-12-30"

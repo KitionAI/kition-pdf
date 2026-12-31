@@ -48,6 +48,32 @@ impl Cache {
             }
         }
     }
+
+    /// Kition PDF patch: the value of `id`, kept in the place of the one of another `id` that `slot` had:
+    /// for values too large to keep more than one of.
+    pub(crate) fn get_or_replace_with<T: Clone + Send + Sync + 'static>(
+        &self,
+        slot: u128,
+        id: u128,
+        f: impl FnOnce() -> Option<T>,
+    ) -> Option<T> {
+        let kept = self
+            .0
+            .lock()
+            .unwrap()
+            .get(&slot)
+            .and_then(|kept| kept.as_ref()?.downcast_ref::<(u128, T)>())
+            .filter(|(of, _)| *of == id)
+            .map(|(_, val)| val.clone());
+        if kept.is_some() {
+            return kept;
+        }
+        // Not locked meanwhile: `f` may access the cache.
+        let val = f()?;
+        let kept = Box::new((id, val.clone())) as Box<dyn Any + Send + Sync>;
+        self.0.lock().unwrap().insert(slot, Some(kept));
+        Some(val)
+    }
 }
 
 /// A trait for objects that can generate a unique cache key.

@@ -30,6 +30,9 @@
   Greek and Central European ones, and in the common fonts also when the file does not say which characters they are.
   A letter nobody can tell is an empty box instead of another letter.
 - A list with several entries picked in an XFA form keeps them when the file is saved, compressed or split.
+- A page with a JPEG 2000 picture turned over into the corner of the page can be drawn.
+- Some files that took minutes to draw, or to read the text of, take seconds: those with very large masks drawn small,
+  with thousands of objects packed together, or with thousands of labels on a page.
 
 ## 0.2.2026122913
 

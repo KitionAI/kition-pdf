@@ -1635,14 +1635,12 @@ impl<'a> Device<'a> for Renderer {
         self.ctx.set_paint_transform(Affine::IDENTITY);
         self.ctx.set_aliasing_threshold(Some(1));
 
-        let target_width = (transform * Point::new(image.width() as f64, 0.0))
-            .to_vec2()
-            .length()
-            .ceil() as u32;
-        let target_height = (transform * Point::new(0.0, image.height() as f64))
-            .to_vec2()
-            .length()
-            .ceil() as u32;
+        // Kition PDF patch: how large the image is drawn, wherever that is. It was how far its corners
+        // are from the corner of the canvas. That is 0 for one turned over into it, and decoding a
+        // JPEG 2000 image to no size stopped the page.
+        let [a, b, c, d, ..] = transform.as_coeffs();
+        let target_width = (a.hypot(b) * image.width() as f64).ceil().max(1.0) as u32;
+        let target_height = (c.hypot(d) * image.height() as f64).ceil().max(1.0) as u32;
 
         match image {
             hayro_interpret::Image::Stencil(s) => {
