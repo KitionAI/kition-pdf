@@ -292,6 +292,9 @@ pub fn write_full(doc: &Document, opts: &SaveOptions) -> Result<Vec<u8>, CosErro
     let mut reader = doc.object_reader();
     stamp_info(&mut reader.document, opts);
     let trailer_in = reader.document.trailer().clone();
+    if !opts.leave_out_unreadable {
+        crate::drawn::check_all(&mut reader)?;
+    }
     let Reachable { map, order } = reachable(&mut reader, opts.leave_out_unreadable)?;
     let version = reader.document.version().chars().take(3).collect::<String>();
     let version = if opts.object_streams && version.as_str() < "1.5" { "1.5".to_string() } else { version };

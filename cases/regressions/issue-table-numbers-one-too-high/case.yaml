@@ -1,0 +1,25 @@
+format: 1
+id: regressions/issue-table-numbers-one-too-high
+feature: pdf.document
+intent: >-
+  In a scan whose table of objects lists each one under the number after its own, the first object, the
+  picture of a page, counted as deleted: the page showed it, and every file written from it had a blank
+  page. The file is read by the numbers its objects state. More generally, a page is not written or
+  copied without a content or a picture that the file has and its index leaves out: the error names the
+  object. A table that begins with a deleted object 1 is read as it is.
+layer: gate
+dimension: [function]
+source:
+  kind: synthetic
+  from: >-
+    files of the web tools' test, 2026-12-30
+  license: owned
+input: []
+steps:
+  - cargo-test: { package: kition-pdf-cos, test: damaged, filter: a_table_that_numbers_every_object_one_too_high_loses_none }
+  - cargo-test: { package: kition-pdf-cos, test: damaged, filter: a_table_that_begins_with_a_free_object_1_is_read_as_it_is }
+  - cargo-test: { package: kition-pdf-cos, test: damaged, filter: a_page_is_not_written_without_what_it_draws }
+  - cargo-test: { package: kition-pdf-organize, filter: a_page_is_not_copied_without_what_it_draws }
+expected:
+  - { actual: "out:steps", compare: exit, value: 0 }
+since: "2026-12-30"

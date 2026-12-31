@@ -77,6 +77,102 @@ fn a_rebuilt_file_is_not_saved_without_the_object_that_could_not_be_read() {
     assert!(matches!(root.as_dict().unwrap().get(b"Missing"), None | Some(Object::Null)));
 }
 
+/// A page (3) that draws the content 4 and names the pictures 5 and 6; nothing in the file is object 6.
+const DRAWING: [(u32, &str); 5] = [
+    (1, "<< /Type /Catalog /Pages 2 0 R >>"),
+    (2, "<< /Type /Pages /Kids [3 0 R] /Count 1 /MediaBox [0 0 9 9] /Resources << /XObject 7 0 R >> >>"),
+    (3, "<< /Type /Page /Parent 2 0 R /Contents 4 0 R >>"),
+    (4, "<< /Length 7 >>\nstream\n/Im1 Do\nendstream"),
+    (7, "<< /Im1 5 0 R /Im2 6 0 R >>"),
+];
+const PICTURE: (u32, &str) = (5, "<< /Subtype /Image /Length 7 >>\nstream\npicture\nendstream");
+
+/// `bytes` with a free entry for object `num`, which stays in the file.
+fn unlisted(bytes: &[u8], num: u32) -> Vec<u8> {
+    let row = format!("\n{num} 1\n");
+    let at = bytes.windows(row.len()).rposition(|w| w == row.as_bytes()).unwrap() + row.len();
+    [&bytes[..at], b"0000000000 00000 f \n", &bytes[at + 20..]].concat()
+}
+
+#[test]
+fn a_page_is_not_written_without_what_it_draws() {
+    let whole = file(&[&DRAWING[..], &[PICTURE]].concat(), "/Size 8");
+    assert!(write_full(&open(whole.clone()), &SaveOptions::default()).is_ok(), "a reference to what is nowhere in the file is no loss");
+    for num in [4, 5] {
+        let doc = open(unlisted(&whole, num));
+        assert!(doc.repair_log().is_empty(), "{:?}", doc.repair_log());
+        let refused = write_full(&doc, &SaveOptions::default()).unwrap_err();
+        assert!(matches!(&refused, CosError::UnreadableObject { num: named, .. } if *named == num), "{refused:?}");
+        assert_eq!(kition_pdf_cos::check_drawn_objects(&doc, &[ObjRef::new(3, 0)]), Err(refused));
+        assert!(write_full(&doc, &SaveOptions { leave_out_unreadable: true, ..SaveOptions::default() }).is_ok(), "a print shows the rest");
+        assert!(write_incremental(&edited(&doc), &SaveOptions::default()).is_ok(), "the object stays in the file");
+        // An edit that takes it out of the page and deletes it is not one that loses it.
+        let mut doc = doc;
+        doc.free(ObjRef::new(num, 0));
+        assert!(write_full(&doc, &SaveOptions::default()).is_ok());
+    }
+}
+
+/// A file as some scanners write it: the table begins with the entry of object 0 and says that it is
+/// object 1's, so every object has the number before the one it is listed under.
+fn numbered_too_high(objects: &[(u32, &str)], newer: bool) -> Vec<u8> {
+    let mut out = b"%PDF-1.7\n".to_vec();
+    let mut rows = String::from("0000000000 65535 f \n");
+    for (at, (num, body)) in objects.iter().enumerate() {
+        assert_eq!(at as u32 + 1, *num);
+        rows.push_str(&format!("{:010} 00000 n \n", out.len()));
+        out.extend(format!("{num} 0 obj\n{body}\nendobj\n").bytes());
+    }
+    let (xref, count) = (out.len(), objects.len() + 1);
+    out.extend(format!("xref\n1 {count}\n{rows}trailer\n<< /Root 1 0 R /Size {count} >>\nstartxref\n{xref}\n%%EOF\n").bytes());
+    if newer {
+        let (num, body) = objects[1];
+        let at = out.len();
+        out.extend(format!("{num} 0 obj\n{body}\nendobj\n").bytes());
+        let next = out.len();
+        out.extend(format!("xref\n0 1\n0000000000 65535 f \n{num} 1\n{at:010} 00000 n \n").bytes());
+        out.extend(format!("trailer\n<< /Root 1 0 R /Size {count} /Prev {xref} >>\nstartxref\n{next}\n%%EOF\n").bytes());
+    }
+    out
+}
+
+#[test]
+fn a_table_that_numbers_every_object_one_too_high_loses_none() {
+    let objects = [
+        (1, "<< /Type /Catalog /Pages 2 0 R /Picture 3 0 R >>"),
+        (2, "<< /Type /Pages /Kids [] /Count 0 >>"),
+        (3, "<< /Length 7 >>\nstream\npicture\nendstream"),
+    ];
+    for newer in [false, true] {
+        let doc = open(numbered_too_high(&objects, newer));
+        assert!(!doc.repair_log().is_empty(), "newer: {newer}");
+        for saved in [write_full(&doc, &SaveOptions::default()), write_incremental(&edited(&doc), &SaveOptions::default())] {
+            let saved = open(saved.unwrap());
+            assert!(saved.repair_log().is_empty(), "the saved file has a table that is right");
+            let root = saved.get(saved.root().unwrap());
+            assert!(root.as_dict().unwrap().contains(b"Pages"), "newer: {newer}");
+            let Object::Stream(picture) = &*saved.resolve(root.as_dict().unwrap().get(b"Picture").unwrap()) else { panic!("no picture") };
+            assert_eq!(picture.decoded().unwrap().as_slice(), b"picture");
+        }
+    }
+}
+
+#[test]
+fn a_table_that_begins_with_a_free_object_1_is_read_as_it_is() {
+    let objects = [(2, "<< /Type /Catalog /Pages 3 0 R /Deleted 1 0 R >>"), (3, "<< /Type /Pages /Kids [] /Count 0 >>")];
+    let mut out = b"%PDF-1.7\n1 0 obj\n(deleted)\nendobj\n".to_vec();
+    let mut rows = String::from("0000000000 65535 f \n");
+    for (num, body) in objects {
+        rows.push_str(&format!("{:010} 00000 n \n", out.len()));
+        out.extend(format!("{num} 0 obj\n{body}\nendobj\n").bytes());
+    }
+    let xref = out.len();
+    out.extend(format!("xref\n1 3\n{rows}trailer\n<< /Root 2 0 R /Size 4 >>\nstartxref\n{xref}\n%%EOF\n").bytes());
+    let doc = open(out);
+    assert!(doc.repair_log().is_empty() && doc.revisions().len() == 1, "{:?}", doc.repair_log());
+    assert_eq!(*doc.get(ObjRef::new(1, 0)), Object::Null);
+}
+
 /// A file whose object 4 is in object stream 3, written with `dict` and `data`.
 fn file_with_object_stream(dict: &str, data: &str) -> Vec<u8> {
     file_with_object_stream_and(dict, data, None)

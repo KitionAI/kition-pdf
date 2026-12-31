@@ -241,6 +241,8 @@ fn import_pages_mapped(dst: &mut Document, src: &Document, src_pages: &[usize], 
     if let Some(bad) = src_pages.iter().find(|i| **i >= source.len()) {
         return Err(OrganizeError::NoSuchPage(*bad));
     }
+    let drawn: Vec<ObjRef> = src_pages.iter().map(|&i| source[i].0).collect();
+    kition_pdf_cos::check_drawn_objects(src, &drawn)?;
     let mut existing = whole_tree(dst)?;
     let root = pages_root(dst)?;
     let mut copier = Copier { src, map: HashMap::new(), pages: HashMap::new(), annots: Vec::new(), fields: Vec::new(), ocgs: Vec::new() };

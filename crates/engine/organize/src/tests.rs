@@ -1852,6 +1852,28 @@ fn stopped_by<T>(result: Result<T, OrganizeError>) -> Option<u32> {
     }
 }
 
+/// A page whose content the file has and its index calls free is not copied as a blank page.
+#[test]
+fn a_page_is_not_copied_without_what_it_draws() {
+    let bytes = build(
+        &[
+            "<< /Type /Catalog /Pages 2 0 R >>".into(),
+            "<< /Type /Pages /Kids [3 0 R 5 0 R] /Count 2 /MediaBox [0 0 9 9] >>".into(),
+            "<< /Type /Page /Parent 2 0 R /Contents [4 0 R] >>".into(),
+            "<< /Length 10 >>\nstream\n0 0 5 5 re\nendstream".into(),
+            "<< /Type /Page /Parent 2 0 R >>".into(),
+        ],
+        "/Root 1 0 R",
+    );
+    let xref = bytes.windows(6).position(|w| w == b"\nxref\n").unwrap() + 1;
+    // The rows of 20 bytes follow "xref\n0 6\n"; the fifth is object 4's.
+    let row = xref + 9 + 4 * 20;
+    let doc = open([&bytes[..row], b"0000000000 00000 f \n", &bytes[row + 20..]].concat());
+    assert_eq!(stopped_by(extract_pages(&doc, &[0])), Some(4));
+    assert_eq!(stopped_by(extract_pages(&doc, &[1])), None);
+    assert_eq!(stopped_by(split(&doc, &SplitBy::PageCount(1))), Some(4));
+}
+
 #[test]
 fn copying_pages_stops_at_an_object_that_cannot_be_read() {
     let c = |num| unreadable(&doc_c(), num);

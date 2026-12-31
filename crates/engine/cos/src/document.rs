@@ -182,6 +182,8 @@ struct Section {
     entries: BTreeMap<u32, XrefEntry>,
     /// The numbers it says it has rows for, and has none.
     missing: Numbers,
+    /// It gives each object the number after its own.
+    misnumbered: bool,
 }
 
 /// What reading the whole index came to ([`Document::read_xref_chain`]).
@@ -829,6 +831,14 @@ impl Document {
         self.generation(r.num) == r.generation || self.headers(r.num).any(|(_, generation)| generation == r.generation)
     }
 
+    /// The file has the object `r`, and its index says that it has none (a free entry, or no entry).
+    /// One an edit deleted is not in the file any more.
+    pub(crate) fn has_unlisted(&self, r: ObjRef) -> bool {
+        !matches!(self.entries.get(&r.num), Some(XrefEntry::InFile { .. } | XrefEntry::InStream { .. }))
+            && !self.is_edited(r.num)
+            && self.headers(r.num).any(|(_, generation)| generation == r.generation)
+    }
+
     /// Where the file has a header of object `num` (`num G obj`), and its generation, in the order of
     /// the file.
     fn headers(&self, num: u32) -> impl Iterator<Item = (usize, u16)> + '_ {
@@ -1332,6 +1342,11 @@ impl Document {
                     break;
                 }
             };
+            // Read as it stands, the first object would be a free one, and a program that goes by the
+            // table finds nothing under its number: the file is read, and written anew, without it.
+            if sect.misnumbered {
+                return Err(CosError::Syntax { offset: off as usize, detail: "the table gives each object the number after its own".into() });
+            }
             revisions.push(Revision { xref_offset: off, is_stream: sect.is_stream });
             // Hybrid files (§7.5.8.4): the /XRefStm entries supplement the table and replace the
             // free entries it gives objects only a cross-reference stream can locate.
@@ -1388,12 +1403,13 @@ impl Document {
         let mut entries: BTreeMap<u32, XrefEntry> = BTreeMap::new();
         let mut lx = Lexer::new(data, off);
         if lx.eat_keyword(b"xref") {
+            let mut misnumbered = false;
             loop {
                 lx.skip_ws();
                 if lx.eat_keyword(b"trailer") {
                     let t = lx.object()?;
                     let d = t.as_dict().cloned().ok_or(CosError::Syntax { offset: lx.pos, detail: "trailer is not a dictionary".into() })?;
-                    return Ok(Section { trailer: d, is_stream: false, entries, missing: Numbers::default() });
+                    return Ok(Section { trailer: d, is_stream: false, entries, missing: Numbers::default(), misnumbered });
                 }
                 let (Ok(Object::Int(start)), Ok(Object::Int(count))) = (lx.object(), lx.object()) else {
                     return Err(CosError::Syntax { offset: lx.pos, detail: "bad xref subsection header".into() });
@@ -1401,6 +1417,9 @@ impl Document {
                 if !valid_xref_range(start, count) || count > 10_000_000 {
                     return Err(CosError::Syntax { offset: lx.pos, detail: "invalid xref object range".into() });
                 }
+                // The entry of object 0, which heads the free ones, stands at number 1, as some scanners
+                // write it. Object 1 may be a free one too: the first object after it tells.
+                let mut heads_free = false;
                 for i in 0..count {
                     lx.skip_ws();
                     let o = lx.token();
@@ -1419,6 +1438,14 @@ impl Document {
                     // Offset 0 "in use" entries are a known producer bug: ignore them.
                     if matches!(entry, XrefEntry::InFile { offset: 0, .. }) {
                         continue;
+                    }
+                    if i == 0 {
+                        heads_free = num == 1 && offset == Some(0) && entry == (XrefEntry::Free { next_generation: u16::MAX });
+                    } else if let (true, XrefEntry::InFile { offset, .. }) = (heads_free, entry) {
+                        let at = usize::try_from(offset).unwrap_or(usize::MAX);
+                        let is = |num| [at, at.saturating_add(self.header_offset)].into_iter().any(|at| header(data, at, num).is_some());
+                        misnumbered |= !is(num) && is(num - 1);
+                        heads_free = false;
                     }
                     entries.entry(num).or_insert(entry);
                 }
@@ -1487,7 +1514,7 @@ impl Document {
                 entries.entry(num).or_insert(entry);
             }
         }
-        Ok(Section { trailer: s.dict.clone(), is_stream: true, entries, missing })
+        Ok(Section { trailer: s.dict.clone(), is_stream: true, entries, missing, misnumbered: false })
     }
 
     /// Rebuild the cross-reference index by scanning for `N G obj` headers (§7.5.4 recovery). The

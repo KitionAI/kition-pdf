@@ -22,6 +22,9 @@
 - Filled-in form fields whose looks the file does not store are drawn from their values on the page, in images and in
   prints: text, choices, check marks, captions of buttons, borders and backgrounds. So are the text fields and choices
   of a form that asks its viewer to draw them. The file is not changed by it.
+- A scan whose table of objects is one number off keeps its pictures when it is saved, compressed, split or combined.
+  When a page's content or picture is in the file and its index leaves it out, writing the file anew or copying the page
+  stops and names it.
 
 ## 0.2.2026122913
 

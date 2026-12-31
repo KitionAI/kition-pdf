@@ -15,6 +15,7 @@
 
 mod bytes;
 mod document;
+mod drawn;
 mod object;
 pub mod page_labels;
 mod parser;
@@ -23,6 +24,7 @@ mod writer;
 
 pub use bytes::Bytes;
 pub use document::{Document, Revision, SourceIdentity, XrefEntry};
+pub use drawn::check_drawn_objects;
 pub use kition_pdf_crypt::{Algorithm, Auth, Method as CryptMethod, NewEncryption, Permissions, SecurityHandler, pdfdoc_byte, pdfdoc_char};
 pub use object::{Dict, MAX_DECODED, Name, ObjRef, Object, PdfString, Stream};
 pub use parser::{Lexer, parse_indirect};
