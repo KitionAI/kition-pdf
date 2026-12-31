@@ -749,11 +749,13 @@ impl<'a> Inspector<'a> {
                 break;
             }
             *slot = d.get(b"Next").ok();
-            let dest = d
-                .get(b"Dest")
-                .ok()
-                .and_then(|dest| self.dest(dest, 0))
-                .or_else(|| d.get(b"A").ok().and_then(|a| self.dict(a)).and_then(|a| a.get(b"D").ok()).and_then(|dest| self.dest(dest, 0)));
+            let dest = d.get(b"Dest").ok().and_then(|dest| self.dest(dest, 0)).or_else(|| {
+                let action = self.dict(d.get(b"A").ok()?)?;
+                if self.name(action, b"S").as_deref() != Some("GoTo") {
+                    return None;
+                }
+                self.dest(action.get(b"D").ok()?, 0)
+            });
             let (page, view) = dest.map_or((None, DestView::Top), |(p, v)| (Some(p), v));
             match d.get(b"First").ok() {
                 Some(child) if depth < OUTLINE_DEPTH => levels.push(Some(child)),

@@ -264,8 +264,12 @@ fn item_page(doc: &Document, targets: &mut Targets, d: &Dict) -> Option<usize> {
         return Some(page);
     }
     let action = doc.resolve(d.get(b"A")?);
-    let dest = action.as_dict()?.get(b"D")?;
-    page_of_dest(doc, targets, dest, 0)
+    let action = action.as_dict()?;
+    // A remote action's /D belongs to another document, even if its page number or name exists here.
+    if doc.resolve(action.get(b"S")?).as_name() != Some(b"GoTo") {
+        return None;
+    }
+    page_of_dest(doc, targets, action.get(b"D")?, 0)
 }
 
 /// A bookmark's title as viewers show it: the decoded text, without NULs or surrounding space.

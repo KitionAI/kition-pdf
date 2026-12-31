@@ -2705,6 +2705,42 @@ fn bookmark_split_with_equal_titles_keeps_every_part() {
 }
 
 #[test]
+fn only_local_bookmarks_split_the_document() {
+    let dir = workdir("local-bookmarks");
+    let bytes = pdf(&[
+        b"<< /Type /Catalog /Pages 2 0 R /Outlines 6 0 R /Names << /Dests << /Names [(end) [5 0 R /Fit]] >> >> >>".to_vec(),
+        b"<< /Type /Pages /Kids [3 0 R 4 0 R 5 0 R] /Count 3 /MediaBox [0 0 200 300] /Resources << >> >>".to_vec(),
+        b"<< /Type /Page /Parent 2 0 R >>".to_vec(),
+        b"<< /Type /Page /Parent 2 0 R >>".to_vec(),
+        b"<< /Type /Page /Parent 2 0 R >>".to_vec(),
+        b"<< /Type /Outlines /First 7 0 R /Last 10 0 R /Count 4 >>".to_vec(),
+        b"<< /Parent 6 0 R /Title (Start) /A << /S 11 0 R /D [3 0 R /Fit] >> /Next 8 0 R >>".to_vec(),
+        b"<< /Parent 6 0 R /Title (Appendix) /A << /S /GoToR /F (other.pdf) /D [1 /Fit] >> /Prev 7 0 R /Next 9 0 R >>".to_vec(),
+        b"<< /Parent 6 0 R /Title (Other end) /A << /S /GoToR /F (other.pdf) /D (end) >> /Prev 8 0 R /Next 10 0 R >>".to_vec(),
+        b"<< /Parent 6 0 R /Title (End) /Dest (end) /Prev 9 0 R >>".to_vec(),
+        b"/GoTo".to_vec(),
+    ]);
+    std::fs::write(dir.join("book.pdf"), bytes).unwrap();
+    let mut a = auto(&dir);
+    let doc = ok(&mut a, "doc_open", json!({ "path": "book.pdf" }))["doc"].as_u64().unwrap();
+    let listing = ok(&mut a, "bookmark.list", json!({ "doc": doc }));
+    let info = ok(&mut a, "file.properties", json!({ "doc": doc }));
+    let parts = ok(&mut a, "doc_split", json!({ "doc": doc, "bookmarks": true, "folder": "parts" }));
+    for rows in [&listing["bookmarks"], &info["outline"]] {
+        let targets: Vec<_> = rows.as_array().unwrap().iter().map(|r| (r["title"].as_str().unwrap(), r["page"].as_u64())).collect();
+        assert_eq!(targets, [("Start", Some(1)), ("Appendix", None), ("Other end", None), ("End", Some(3))]);
+    }
+    let files = parts["files"].as_array().unwrap();
+    assert_eq!(files.len(), 2);
+    assert!(files[0]["path"].as_str().unwrap().ends_with("book-Start.pdf"));
+    assert_eq!(files[0]["first_page"], 1);
+    assert_eq!(files[0]["last_page"], 2);
+    assert!(files[1]["path"].as_str().unwrap().ends_with("book-End.pdf"));
+    assert_eq!(files[1]["first_page"], 3);
+    assert_eq!(files[1]["last_page"], 3);
+}
+
+#[test]
 fn organizing_with_filters_bookmark_splits_and_extract_options() {
     let dir = workdir("organize2");
     let mut a = auto(&dir);
