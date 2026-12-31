@@ -447,7 +447,59 @@ pub struct Undrawn {
     pub characters: std::collections::BTreeSet<char>,
 }
 
-/// A composite font a document names and does not embed ([`Document::cjk_fonts_not_embedded`]).
+/// Whether the CID font `cid` has serifs, when the file does not hold its glyphs.
+fn serif_of_font_not_embedded(cos: &kition_pdf_cos::Document, cid: &kition_pdf_cos::Dict) -> Option<bool> {
+    let descriptor = cid.get(b"FontDescriptor").map(|descriptor| cos.resolve(descriptor));
+    let Some(descriptor) = descriptor.as_ref().and_then(|descriptor| descriptor.as_dict()) else { return Some(false) };
+    if [&b"FontFile"[..], b"FontFile2", b"FontFile3"].iter().any(|file| descriptor.contains(file)) {
+        return None;
+    }
+    // Bit 2 of the descriptor's flags (ISO 32000-2, table 121).
+    Some(descriptor.get(b"Flags").map(|flags| cos.resolve(flags)).and_then(|flags| flags.as_int()).is_some_and(|flags| flags & 2 != 0))
+}
+
+/// The composite font `font`, when the file does not hold its glyphs and it is of no character
+/// collection: the characters its `ToUnicode` map names, or without one those its glyph numbers are.
+fn other_font_not_embedded(cos: &kition_pdf_cos::Document, font: &kition_pdf_cos::Dict) -> Option<OtherFontNotEmbedded> {
+    let fonts = cos.resolve(font.get(b"DescendantFonts")?);
+    let cid = cos.resolve(fonts.as_array()?.first()?);
+    let cid = cid.as_dict()?;
+    let system = cid.get(b"CIDSystemInfo").map(|system| cos.resolve(system));
+    let ordering = system.as_ref().and_then(|system| system.as_dict()?.get(b"Ordering")).map(|name| cos.resolve(name));
+    let ordering = ordering.as_ref().and_then(|name| name.as_string()).map(|name| name.bytes.as_slice());
+    if matches!(ordering, Some(b"GB1" | b"CNS1" | b"Japan1")) {
+        return None;
+    }
+    let serif = serif_of_font_not_embedded(cos, cid)?;
+    let read = kition_pdf_fonts::pdf::Metrics::from_dict(cos, font);
+    let name = read.base_font.split_once('+').filter(|_| read.subset).map_or(read.base_font.as_str(), |(_, name)| name).to_owned();
+    let mut characters = read.mapped_characters();
+    if characters.is_empty() {
+        characters = read.cids_with_widths().filter_map(|glyph| kition_pdf_render::numbered_character(&name, glyph)).collect();
+    }
+    // The renderer takes a font with such a name for one with serifs, whatever its flags say.
+    let serif = serif || name.to_ascii_lowercase().contains("times");
+    Some(OtherFontNotEmbedded { name, serif, characters })
+}
+
+/// The composite fonts a document names and does not embed ([`Document::fonts_not_embedded`]).
+#[derive(Clone, Debug, Default)]
+pub struct FontsNotEmbedded {
+    /// Those of a Chinese or Japanese character collection (Adobe-GB1, Adobe-CNS1, Adobe-Japan1).
+    pub cjk: Vec<CjkFontNotEmbedded>,
+    pub others: Vec<OtherFontNotEmbedded>,
+}
+
+/// One of no character collection, which says itself which characters it shows.
+#[derive(Clone, Debug)]
+pub struct OtherFontNotEmbedded {
+    /// Its `/BaseFont`.
+    pub name: String,
+    pub serif: bool,
+    pub characters: std::collections::BTreeSet<char>,
+}
+
+/// One of a Chinese or Japanese character collection.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct CjkFontNotEmbedded {
     /// Its `/BaseFont`.
@@ -597,14 +649,19 @@ impl Document {
         self.editor.as_ref().and_then(|e| stamps::page_stamps(&e.cos))
     }
 
-    /// The composite fonts of a Chinese or Japanese character collection (Adobe-GB1, Adobe-CNS1,
-    /// Adobe-Japan1) that the document names and does not embed, for a page, a form or an annotation:
-    /// another face draws their text. Reads every object of the file.
-    pub fn cjk_fonts_not_embedded(&self) -> Vec<CjkFontNotEmbedded> {
-        let Some(cos) = self.editor.as_ref().map(|e| &e.cos) else { return Vec::new() };
+    /// The composite fonts that the document names and does not embed, for a page, a form or an
+    /// annotation: other faces draw their text. Reads every object of the file.
+    pub fn fonts_not_embedded(&self) -> FontsNotEmbedded {
+        let Some(cos) = self.editor.as_ref().map(|e| &e.cos) else { return FontsNotEmbedded::default() };
         let mut found = Vec::new();
+        let mut others = Vec::new();
         for (_, object) in cos.scan_objects() {
-            let Some(cid) = object.as_dict().filter(|font| matches!(font.name(b"Subtype"), Some(b"CIDFontType0" | b"CIDFontType2"))) else {
+            let Some(font) = object.as_dict() else { continue };
+            if font.name(b"Subtype") == Some(b"Type0") {
+                others.extend(other_font_not_embedded(cos, font));
+                continue;
+            }
+            let Some(cid) = Some(font).filter(|font| matches!(font.name(b"Subtype"), Some(b"CIDFontType0" | b"CIDFontType2"))) else {
                 continue;
             };
             let value = |dict: &kition_pdf_cos::Dict, key: &[u8]| dict.get(key).map(|value| cos.resolve(value));
@@ -614,21 +671,13 @@ impl Document {
                 Some(b"Japan1") => true,
                 _ => continue,
             };
-            let descriptor = value(cid, b"FontDescriptor");
-            let descriptor = descriptor.as_ref().and_then(|descriptor| descriptor.as_dict());
-            let embeds = |of: &kition_pdf_cos::Dict| of.contains(b"FontFile") || of.contains(b"FontFile2") || of.contains(b"FontFile3");
-            if descriptor.is_some_and(embeds) {
-                continue;
-            }
-            // Bit 2 of the descriptor's flags (ISO 32000-2, table 121).
-            let serif =
-                descriptor.and_then(|descriptor| value(descriptor, b"Flags")).and_then(|flags| flags.as_int()).is_some_and(|flags| flags & 2 != 0);
+            let Some(serif) = serif_of_font_not_embedded(cos, cid) else { continue };
             let font = CjkFontNotEmbedded { name: String::from_utf8_lossy(cid.name(b"BaseFont").unwrap_or_default()).into_owned(), japanese, serif };
             if !found.contains(&font) {
                 found.push(font);
             }
         }
-        found
+        FontsNotEmbedded { cjk: found, others }
     }
 
     /// Rewrites text of a page on a copy of the document, as [`Edit::EditTextLine`] and

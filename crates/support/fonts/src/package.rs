@@ -1,5 +1,6 @@
 //! The fonts that are files of the kit (Kition platform E9c), which its host brings: Droid Sans
-//! Fallback for the Chinese text no other face has, the Japanese faces, and Noto Sans Arabic. The
+//! Fallback for the Chinese text no other face has, the Japanese faces, Noto Sans Arabic, and the faces
+//! that only stand in for a font a page names and does not hold (Arimo, Tinos, Nanum Gothic). The
 //! engine knows which characters each has before a file is there, and asks for one once a text or a
 //! page's own font needs it ([`wanted`]). Text is written into the file while a command runs, so what a
 //! command writes is looked through before it does ([`want_for`]).
@@ -15,18 +16,29 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use kition_fontbook::interim::InterimText;
 use kition_fontbook::kition_fonts::{
-    BIZUD_MINCHO_REGULAR, BIZUDP_GOTHIC_REGULAR, DROID_SANS_FALLBACK_FULL, NOTO_SANS_ARABIC_VARIABLE, SHIPPORI_MINCHO_REGULAR,
+    ARIMO_VARIABLE, BIZUD_MINCHO_REGULAR, BIZUDP_GOTHIC_REGULAR, DROID_SANS_FALLBACK_FULL, NANUM_GOTHIC_REGULAR, NOTO_SANS_ARABIC_VARIABLE,
+    SHIPPORI_MINCHO_REGULAR, TINOS_REGULAR,
 };
 use kition_fontbook::{Package, PackagedFont};
 use skrifa::FontRef;
 
 use crate::{KitionFont, face_for, is_japanese, win_ansi_encodable};
 
-const FACES: usize = 5;
+const FACES: usize = 8;
 /// The place of Droid Sans Fallback, the Chinese face, among them.
 const CHINESE: usize = 4;
-static PACKAGE: [&PackagedFont; FACES] =
-    [&BIZUDP_GOTHIC_REGULAR, &BIZUD_MINCHO_REGULAR, &NOTO_SANS_ARABIC_VARIABLE, &SHIPPORI_MINCHO_REGULAR, &DROID_SANS_FALLBACK_FULL];
+/// From here on, the faces no text is written with: they draw a page's own text ([`crate::stand_in_for`]).
+const DRAWS_ONLY: usize = 5;
+static PACKAGE: [&PackagedFont; FACES] = [
+    &BIZUDP_GOTHIC_REGULAR,
+    &BIZUD_MINCHO_REGULAR,
+    &NOTO_SANS_ARABIC_VARIABLE,
+    &SHIPPORI_MINCHO_REGULAR,
+    &DROID_SANS_FALLBACK_FULL,
+    &ARIMO_VARIABLE,
+    &TINOS_REGULAR,
+    &NANUM_GOTHIC_REGULAR,
+];
 /// The faces before their files came: what each is for, and no bytes to draw with.
 static TO_COME: [KitionFont; FACES] = [
     to_come(&BIZUDP_GOTHIC_REGULAR, &["Jpan"]),
@@ -34,6 +46,9 @@ static TO_COME: [KitionFont; FACES] = [
     to_come(&NOTO_SANS_ARABIC_VARIABLE, &["Arab"]),
     to_come(&SHIPPORI_MINCHO_REGULAR, &["Jpan"]),
     to_come(&DROID_SANS_FALLBACK_FULL, &["Latn", "Cyrl", "Grek", "Hans", "Hant", "Jpan"]),
+    to_come(&ARIMO_VARIABLE, &["Latn", "Cyrl", "Grek"]),
+    to_come(&TINOS_REGULAR, &["Latn", "Cyrl", "Grek"]),
+    to_come(&NANUM_GOTHIC_REGULAR, &["Kore"]),
 ];
 static STATE: Mutex<State> = Mutex::new(State::NEW);
 /// Whether the engine's fonts are files its host brings: in a page and in the headless program.
@@ -54,7 +69,16 @@ struct State {
 impl State {
     const NEW: Self = Self {
         files: Package::new(&PACKAGE),
-        faces: [Some(&TO_COME[0]), Some(&TO_COME[1]), Some(&TO_COME[2]), Some(&TO_COME[3]), Some(&TO_COME[4])],
+        faces: [
+            Some(&TO_COME[0]),
+            Some(&TO_COME[1]),
+            Some(&TO_COME[2]),
+            Some(&TO_COME[3]),
+            Some(&TO_COME[4]),
+            Some(&TO_COME[5]),
+            Some(&TO_COME[6]),
+            Some(&TO_COME[7]),
+        ],
         drawn: 0,
     };
 }
@@ -70,7 +94,12 @@ pub fn in_use() -> bool {
 
 /// The faces for Japanese and Arabic, each perhaps still to come ([`is_to_come`]).
 pub(crate) fn faces() -> Vec<&'static KitionFont> {
-    state().faces.iter().enumerate().filter(|(at, _)| *at != CHINESE).filter_map(|(_, face)| *face).collect()
+    state().faces.iter().take(DRAWS_ONLY).enumerate().filter(|(at, _)| *at != CHINESE).filter_map(|(_, face)| *face).collect()
+}
+
+/// Every face, each perhaps still to come; none in a process that has the fonts it is given.
+pub(crate) fn every() -> Vec<&'static KitionFont> {
+    if in_use() { state().faces.iter().copied().flatten().collect() } else { Vec::new() }
 }
 
 /// The Chinese face, perhaps still to come; `None` in a process that has the fonts it is given.
@@ -182,7 +211,7 @@ pub fn want_for(texts: &[&str]) {
     if !awaits() {
         return;
     }
-    for (face, font) in TO_COME.iter().zip(PACKAGE) {
+    for (face, font) in TO_COME.iter().zip(PACKAGE).take(DRAWS_ONLY) {
         if texts.iter().any(|text| font.is_named(text)) {
             ready(face);
         }

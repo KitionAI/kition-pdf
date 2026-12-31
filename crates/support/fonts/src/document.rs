@@ -69,6 +69,11 @@ impl DocumentFace {
         Self { family: face.family, style: face.style, bytes: face.bytes, index: 0, weight, embolden: false, slant: false }
     }
 
+    /// Whether `face`, whose file is here, has a glyph for `c`.
+    fn shipped_covers(face: &'static KitionFont, c: char) -> bool {
+        Self::shipped(face, None).covers(c)
+    }
+
     /// The lent face for the family `name` (in any of its names) in that style.
     fn lent(name: &str, bold: bool, italic: bool) -> Option<Self> {
         let found = LENT.find(name, if bold { 700 } else { 400 }, italic)?;
@@ -294,8 +299,39 @@ pub fn face_for(c: char, japanese: bool) -> Option<DocumentFace> {
 fn candidates<'a>(own: impl IntoIterator<Item = &'a KitionFont>, added: &[&'a KitionFont], wide: bool, japanese: bool) -> Vec<&'a KitionFont> {
     let own: Vec<&KitionFont> = own.into_iter().collect();
     let faces = own.iter().copied().filter(|f| japanese || !f.covers("Jpan")).chain(added.iter().copied());
-    let cjk = |f: &&KitionFont| ["Hans", "Hant", "Jpan", "Kore"].iter().any(|s| f.covers(s));
+    let cjk = |f: &&KitionFont| CJK.iter().any(|s| f.covers(s));
     if wide { faces.clone().filter(cjk).chain(faces.filter(|f| !cjk(f))).collect() } else { faces.collect() }
+}
+
+const CJK: [&str; 4] = ["Hans", "Hant", "Jpan", "Kore"];
+
+/// The face a page draws `c` with when its own font is not in the file and the standard fonts lack the
+/// character, perhaps still to come: one for its script, `serif` or not like the page's font, and in the
+/// Japanese forms for a `japanese` font. For drawing pages alone: no text is written with it.
+pub fn stand_in_for(c: char, serif: bool, japanese: bool) -> Option<&'static KitionFont> {
+    let own = if package::in_use() { package::every() } else { kition_faces() };
+    let added = ADDED.read().unwrap_or_else(std::sync::PoisonError::into_inner).clone();
+    let has = |face: &'static KitionFont| {
+        if package::is_to_come(face) { package::will_cover(face, c) } else { DocumentFace::shipped_covers(face, c) }
+    };
+    stand_ins(own.into_iter().chain(added), c, serif, japanese).into_iter().find(|face| has(face))
+}
+
+/// `faces` in the order they are tried for `c`: those for its script, then those like the page's font.
+fn stand_ins<'a>(faces: impl IntoIterator<Item = &'a KitionFont>, c: char, serif: bool, japanese: bool) -> Vec<&'a KitionFont> {
+    let scripts: &[&str] = match u32::from(c) {
+        0x1100..=0x11FF | 0x3130..=0x318F | 0xA960..=0xA97F | 0xAC00..=0xD7FF => &["Kore"],
+        _ if is_kana(c) || (japanese && wide(c)) => &["Jpan"],
+        _ if wide(c) => &["Hans", "Hant"],
+        _ => &[],
+    };
+    let mut faces: Vec<&KitionFont> = faces.into_iter().collect();
+    faces.sort_by_key(|face| {
+        let for_script = if scripts.is_empty() { !CJK.iter().any(|s| face.covers(s)) } else { scripts.iter().any(|s| face.covers(s)) };
+        let has_serifs = ["Tinos", "Mincho", "Serif"].iter().any(|word| face.family.contains(word));
+        (!for_script, has_serifs != serif)
+    });
+    faces
 }
 
 /// Whether text may break before or after `c` without a space (each wide character is a word).
@@ -312,6 +348,30 @@ mod tests {
     #[test]
     fn bytes_that_are_not_a_font_add_nothing() {
         assert_eq!(add_document_font(b"not a font".to_vec()), 0);
+    }
+
+    /// The first face tried for a character of a font that is not in the file
+    /// (`regressions/issue-letters-of-fonts-not-in-the-file`).
+    #[test]
+    fn a_character_is_drawn_with_a_face_for_its_script() {
+        static BYTES: &[u8] = b"fake";
+        let face = |family, scripts| KitionFont { family, style: "Regular", scripts, bytes: BYTES };
+        let faces = [
+            face("BIZ UDPGothic", &["Jpan"][..]),
+            face("BIZ UDMincho", &["Jpan"][..]),
+            face("Droid Sans Fallback", &["Latn", "Hans", "Hant", "Jpan"][..]),
+            face("Arimo", &["Latn", "Cyrl", "Grek"][..]),
+            face("Tinos", &["Latn", "Cyrl", "Grek"][..]),
+            face("Nanum Gothic", &["Kore"][..]),
+        ];
+        let first = |c, serif, japanese| stand_ins(&faces, c, serif, japanese)[0].family;
+        assert_eq!([first('Ж', false, false), first('ź', true, false), first('Ω', false, true)], ["Arimo", "Tinos", "Arimo"]);
+        assert_eq!([first('合', false, false), first('合', true, false)], ["Droid Sans Fallback"; 2]);
+        assert_eq!(
+            [first('合', false, true), first('合', true, true), first('あ', false, false)],
+            ["BIZ UDPGothic", "BIZ UDMincho", "BIZ UDPGothic"]
+        );
+        assert_eq!([first('한', false, false), first('ㄱ', true, true)], ["Nanum Gothic"; 2]);
     }
 
     /// A built-in Japanese face draws only Japanese text (text with kana): Han characters of other

@@ -31,6 +31,7 @@ use std::sync::Arc;
 mod blob;
 mod cid;
 mod generated;
+pub mod glyph_order;
 mod glyph_simulator;
 pub(crate) mod outline;
 mod standard_font;
@@ -533,6 +534,9 @@ pub enum FontQuery {
     /// Note that this type of query is currently not supported,
     /// but will be implemented in the future.
     Fallback(FallbackFontQuery),
+    /// Kition PDF patch: a query for a face that has this character, for a composite font that is not
+    /// embedded in the PDF file and whose substitute lacks it.
+    Character(char, FallbackFontQuery),
 }
 
 /// A query for a font with specific properties.

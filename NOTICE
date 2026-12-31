@@ -22,8 +22,8 @@ Third-party material
 - Inter (assets/fonts/Inter-Regular.ttf) and JetBrains Mono (assets/fonts/JetBrainsMono-Regular.ttf):
   SIL Open Font License 1.1 (below).
 
-The fonts the editor and the kition-pdf executable draw Chinese, Japanese and Arabic text with are not
-in their packages: resources.lock.json lists them, each with its license file, and the host brings both
+The fonts the editor and the kition-pdf executable draw Chinese, Japanese and Arabic text with, and the
+text of fonts a PDF names and does not hold, are not in their packages: resources.lock.json lists them, each with its license file, and the host brings both
 from the packages it names.
 
 - Droid Sans Fallback (DroidSansFallbackFull.ttf): Copyright (c) 2005-2008,
@@ -35,6 +35,11 @@ from the packages it names.
   (https://github.com/fontdasu/ShipporiMincho), SIL Open Font License 1.1 (below).
 - Noto Sans Arabic (NotoSansArabic-Variable.ttf): Copyright 2022 The Noto Project Authors
   (https://github.com/notofonts/arabic), SIL Open Font License 1.1 (below).
+- Arimo and Tinos (Arimo-Variable.ttf, Tinos-Regular.ttf and their other styles): Copyright 2026 The
+  Arimo Project Authors (https://github.com/googlefonts/arimo) and The Tinos Project Authors
+  (https://github.com/googlefonts/tinos), SIL Open Font License 1.1 (below).
+- Nanum Gothic (NanumGothic-Regular.ttf): Copyright (c) 2010, NHN Corporation, with Reserved Font Name
+  Nanum and NanumGothic (https://hangeul.naver.com/font), SIL Open Font License 1.1 (below).
 
 MIT License (PdfCraft, hayro, lopdf)
 

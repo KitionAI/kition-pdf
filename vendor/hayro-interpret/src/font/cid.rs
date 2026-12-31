@@ -2,8 +2,8 @@ use crate::font::blob::{CffFontBlob, OpenTypeFontBlob, Type1FontBlob};
 use crate::font::generated::glyph_names;
 use crate::font::standard_font::{StandardFont, select_standard_font};
 use crate::font::{
-    FallbackFontQuery, FontFlags, FontQuery, private_sign, read_to_unicode, stretch_glyph,
-    strip_subset_prefix,
+    FallbackFontQuery, FontData, FontFlags, FontQuery, glyph_order, private_sign,
+    read_to_unicode, stretch_glyph, strip_subset_prefix,
 };
 use crate::{CMapResolverFn, CacheKey, FontResolverFn};
 use hayro_cmap::{BfString, CMap, CharacterCollection, CidFamily, WritingMode};
@@ -13,11 +13,12 @@ use hayro_syntax::object::Name;
 use hayro_syntax::object::Stream;
 use hayro_syntax::object::dict::keys::*;
 use hayro_syntax::object::{Array, Object};
-use kurbo::{BezPath, Vec2};
+use kurbo::{BezPath, Rect, Shape, Vec2};
 use skrifa::attribute::Style;
 use skrifa::charmap::MapVariant;
 use skrifa::raw::collections::int_set::Domain;
 use skrifa::{FontRef, GlyphId, MetadataProvider};
+use std::cell::RefCell;
 use std::collections::HashMap;
 use std::ops::Deref;
 use std::sync::{Arc, OnceLock};
@@ -51,6 +52,54 @@ impl std::fmt::Debug for CollectionCharacters {
     }
 }
 
+/// Kition PDF patch: where the ids of a glyph of [`Substitute::others`] begin: the face's place and one,
+/// above the 16 bits of the glyph's number in it.
+const OTHER_FACE: u32 = 1 << 16;
+/// Kition PDF patch: the id of the box drawn for a glyph no face here has, with its width in the lower
+/// 16 bits; one of no width draws nothing.
+const MISSING: u32 = 1 << 31;
+
+/// Kition PDF patch: how a font that is not in the file is drawn beyond the one face that stands in for
+/// it.
+struct Substitute {
+    resolver: FontResolverFn,
+    query: FallbackFontQuery,
+    /// The faces that draw what the first one lacks.
+    others: RefCell<Vec<FontType>>,
+    /// The glyph of each code drawn so far.
+    glyphs: RefCell<HashMap<u32, GlyphId>>,
+}
+
+impl Substitute {
+    /// The glyph of `character` in another face.
+    fn glyph(&self, character: char, selector: Option<char>) -> Option<GlyphId> {
+        let query = FontQuery::Character(character, self.query.clone());
+        let (data, index) = (self.resolver)(&query)?;
+        let same = |face: &FontType| {
+            face.data()
+                .is_some_and(|known| std::ptr::eq((*known).as_ref(), (*data).as_ref()))
+        };
+        let mut others = self.others.borrow_mut();
+        let place = match others.iter().position(same) {
+            Some(place) => place,
+            None => {
+                others.push(FontType::from_font_file(data.clone(), index)?);
+                others.len() - 1
+            }
+        };
+        let glyph = others.get(place)?.glyph_of(character, selector)?;
+        let first = OTHER_FACE.checked_mul(u32::try_from(place).ok()? + 1)?;
+        (glyph.to_u32() < OTHER_FACE && first < MISSING)
+            .then(|| GlyphId::new(first + glyph.to_u32()))
+    }
+}
+
+impl std::fmt::Debug for Substitute {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        self.query.fmt(f)
+    }
+}
+
 #[derive(Debug)]
 pub(crate) struct Type0Font {
     font_type: FontType,
@@ -72,7 +121,8 @@ pub(crate) struct Type0Font {
     /// Font flags from the font descriptor.
     font_flags: Option<FontFlags>,
     /// Whether this font is using a fallback (non-embedded) font.
-    fallback: bool,
+    /// Kition PDF patch: and how the rest of it is drawn.
+    fallback: Option<Substitute>,
     /// Whether the `to_unicode` map is a UCS2 `CMap` (CID-indexed) rather than
     /// a `ToUnicode` `CMap` (code-indexed).
     to_unicode_is_cid_indexed: bool,
@@ -113,30 +163,38 @@ impl Type0Font {
             *selected_file3_opentype
                 && descendant_font.get::<Name<'_>>(SUBTYPE).as_deref() == Some(CID_FONT_TYPE0)
         });
-        let (font_type, fallback, _is_standard_fallback) = match embedded {
-            Some((ft, _)) => (ft, false, false),
+        let (font_type, fallback) = match embedded {
+            Some((ft, _)) => (ft, None),
             None => {
-                let (query, is_standard) =
-                    if let Some((standard, _)) = select_standard_font(dict, &font_descriptor) {
-                        (FontQuery::Standard(standard), true)
-                    } else {
-                        let mut query = FallbackFontQuery::new(dict);
-                        query.character_collection = character_collection.clone();
+                let mut described = FallbackFontQuery::new(dict);
+                described.character_collection = character_collection.clone();
+                let standard = select_standard_font(dict, &font_descriptor).map(|(font, _)| font);
+                let query = if let Some(standard) = standard {
+                    FontQuery::Standard(standard)
+                } else {
+                    warn!(
+                        "unable to load CID font {} ({:?}), attempting fallback",
+                        described.post_script_name.as_deref().unwrap_or("(no name)"),
+                        dict.obj_id()
+                    );
 
-                        warn!(
-                            "unable to load CID font {} ({:?}), attempting fallback",
-                            query.post_script_name.as_deref().unwrap_or("(no name)"),
-                            dict.obj_id()
-                        );
-
-                        (FontQuery::Fallback(query), false)
-                    };
+                    FontQuery::Fallback(described.clone())
+                };
 
                 let (data, index) = font_resolver(&query)?;
-                let blob = OpenTypeFontBlob::new(data.clone(), index)
-                    .map(FontType::OpenType)
-                    .or_else(|| CffFontBlob::new(data).map(FontType::Cff))?;
-                (blob, true, is_standard)
+                let blob = FontType::from_font_file(data, index)?;
+                // The descriptor is the descendant's, where `FallbackFontQuery::new` does not look.
+                described.is_serif = standard.as_ref().is_some_and(StandardFont::is_serif)
+                    || font_descriptor
+                        .get::<u32>(FLAGS)
+                        .is_some_and(|flags| flags & FontFlags::SERIF.bits() != 0);
+                let substitute = Substitute {
+                    resolver: font_resolver.clone(),
+                    query: described,
+                    others: RefCell::default(),
+                    glyphs: RefCell::default(),
+                };
+                (blob, Some(substitute))
             }
         };
 
@@ -230,6 +288,23 @@ impl Type0Font {
             return GlyphId::NOTDEF;
         };
 
+        if let Some(substitute) = &self.fallback {
+            if let Some(glyph) = substitute.glyphs.borrow().get(&code) {
+                return *glyph;
+            }
+            let glyph = self.substitute_glyph(substitute, code, cid);
+            substitute.glyphs.borrow_mut().insert(code, glyph);
+            return glyph;
+        }
+
+        self.glyph_by_cid(cid)
+    }
+
+    /// Kition PDF patch: the glyph of a font that is not in the file, by the character it is.
+    ///
+    /// A substitute numbers its glyphs its own way, so the number of a glyph of the font it stands in for
+    /// draws an unrelated letter there.
+    fn substitute_glyph(&self, substitute: &Substitute, code: u32, cid: u32) -> GlyphId {
         // UCS2 maps are indexed by CIDs, while embededd `ToUnicode` maps are
         // indexed by character code.
         let to_unicode_key = if self.to_unicode_is_cid_indexed {
@@ -237,27 +312,51 @@ impl Type0Font {
         } else {
             code
         };
+        let sign = || {
+            let FontType::Cff(font) = &self.font_type else {
+                return None;
+            };
+            font.glyph_index_by_name(self.sign(code)?.1)
+        };
+        let character = match self.postscript_name.as_deref() {
+            Some(name) if !self.adobe_collection && glyph_order::knows(name) => {
+                self.named_character(to_unicode_key).or_else(|| {
+                    let glyph = self.cid_to_gid_map.map(cid as u16);
+                    Some((glyph_order::character(name, glyph.to_u32())?, None))
+                })
+            }
+            _ => self
+                .named_character(to_unicode_key)
+                .or_else(|| self.code_character(to_unicode_key)),
+        };
 
-        if self.fallback
-            && let Some(glyph) = self.map_via_unicode(to_unicode_key)
+        if let Some((character, selector)) = character
+            && let Some(glyph) = self
+                .font_type
+                .glyph_of(character, selector)
+                .or_else(sign)
+                .or_else(|| substitute.glyph(character, selector))
         {
-            // Yay, Unicode worked!
             return glyph;
         }
-
-        // Kition PDF patch: a substitute that isn't CID-keyed numbers its glyphs its own way, so
-        // the CID of an Adobe character collection taken as its glyph index draws an unrelated
-        // glyph. Draw .notdef, as for a CID the font has no glyph for.
-        if self.fallback
-            && self.adobe_collection
-            && !matches!(&self.font_type, FontType::Cff(c) if c.is_cid())
-        {
-            return GlyphId::NOTDEF;
+        if self.adobe_collection {
+            // The CIDs of an Adobe character collection are those of a CID-keyed font of it.
+            return match &self.font_type {
+                FontType::Cff(font) if font.is_cid() => self.glyph_by_cid(cid),
+                _ => GlyphId::NOTDEF,
+            };
         }
+        let draws_nothing = cid == 0
+            || character.is_some_and(|(c, _)| c.is_whitespace() || c.is_control() || is_unseen(c));
+        let width = if draws_nothing {
+            0.0
+        } else {
+            self.horizontal_width(cid)
+        };
+        GlyphId::new(MISSING | width.clamp(0.0, 65_535.0) as u32)
+    }
 
-        // At this point, not much we can do anymore. Just hope that the
-        // selected font has the right glyph order, and map via that.
-
+    fn glyph_by_cid(&self, cid: u32) -> GlyphId {
         match &self.font_type {
             FontType::OpenType(t) => {
                 if self.use_opentype_cid_charset
@@ -287,73 +386,37 @@ impl Type0Font {
         }
     }
 
-    /// Map a character code (or CID) to a glyph ID
-    /// by first getting its Unicode and then looking up the codepoint in the
-    /// font's cmap.
-    fn map_via_unicode(&self, key: u32) -> Option<GlyphId> {
+    /// The character of a code whose font has a map of CIDs (`Identity-H`) for its `ToUnicode` map,
+    /// which names none: the code itself.
+    fn code_character(&self, key: u32) -> Option<(char, Option<char>)> {
         let to_unicode = self.to_unicode.as_ref()?;
+        let cid = (0..4).find_map(|len| to_unicode.lookup_cid_code(key, len))?;
+        Some((char::from_u32(cid.to_u32())?, None))
+    }
 
-        let (character, selector) = to_unicode
+    /// The Unicode character of a character code (or CID), with its variation selector.
+    fn named_character(&self, key: u32) -> Option<(char, Option<char>)> {
+        self.to_unicode
+            .as_ref()?
             .lookup_bf_string(key)
             // Kition PDF patch: a character the map leaves out is still one of the collection.
             .or_else(|| self.unnamed_character(key))
-            .or_else(|| {
-                for len in 0..4 {
-                    if let Some(code) = to_unicode.lookup_cid_code(key, len)
-                        && let Some(code) = char::from_u32(code.to_u32())
-                    {
-                        return Some(BfString::Char(code));
-                    }
-                }
-
-                None
-            })
             .and_then(|bf| match bf {
                 BfString::Char(c) => Some((c, None)),
                 // Kition PDF patch: a character and a variation selector is that character in a
                 // given form, as Adobe-Japan1 maps the JIS X 0208 forms of the kanji that
-                // JIS X 0213:2004 redrew (噂 is U+5642 U+E0100). Other strings (ligatures) still
-                // have no glyph.
+                // JIS X 0213:2004 redrew (噂 is U+5642 U+E0100). Of the other strings only the
+                // Latin ligatures have a glyph.
                 BfString::String(s) => {
+                    if let Some((_, ligature)) = LIGATURES.iter().find(|(text, _)| **text == *s) {
+                        return Some((*ligature, None));
+                    }
                     let mut chars = s.chars();
                     let character = chars.next()?;
                     let selector = chars.next().filter(|c| is_variation_selector(*c))?;
                     chars.next().is_none().then_some((character, Some(selector)))
                 }
-            })?;
-
-        match &self.font_type {
-            FontType::OpenType(t) => {
-                let charmap = t.font_ref().charmap();
-                // Kition PDF patch: the face's glyph for that form when its `cmap` has one, else its
-                // glyph for the character, as when a form isn't supported (Unicode FAQ on
-                // variation sequences).
-                if let Some(selector) = selector
-                    && let Some(MapVariant::Variant(glyph)) = charmap.map_variant(character, selector)
-                {
-                    return Some(glyph);
-                }
-                charmap.map(character)
-            }
-            FontType::Cff(c) => {
-                // Map codepoint to glyph name via AFL, and then look it up.
-                if let Some(name) = glyph_names::get_reverse(character)
-                    && let Some(gid) = c.glyph_index_by_name(name)
-                {
-                    Some(gid)
-                } else {
-                    None
-                }
-            }
-            FontType::Type1(_) => {
-                // We could in theory map to a glyph via AFL and then look up
-                // the glyph index in the encoding, but since skrifa doesn't have
-                // an API for that and this is only really necessary for fallback
-                // fonts (which currently only supports OpenType and CFF as fallback),
-                // so we don't support this for now.
-                None
-            }
-        }
+            })
     }
 
     fn code_to_cid(&self, code: u32) -> Option<u32> {
@@ -367,14 +430,24 @@ impl Type0Font {
     }
 
     pub(crate) fn outline_glyph(&self, glyph: GlyphId, code: u32) -> BezPath {
-        let path = match &self.font_type {
-            FontType::OpenType(t) => t.outline_glyph(glyph),
-            FontType::Cff(c) => c.outline_glyph(glyph),
-            FontType::Type1(t) => t.outline_glyph(glyph),
+        let Some(substitute) = &self.fallback else {
+            return self.font_type.outline_glyph(glyph);
         };
+        let id = glyph.to_u32();
+        if id >= MISSING {
+            return missing_glyph(id - MISSING);
+        }
+        let others = substitute.others.borrow();
+        let (face, glyph) = match (id / OTHER_FACE).checked_sub(1) {
+            Some(place) => (others.get(place as usize), GlyphId::new(id % OTHER_FACE)),
+            None => (Some(&self.font_type), glyph),
+        };
+        let Some(face) = face else {
+            return BezPath::new();
+        };
+        let path = face.outline_glyph(glyph);
 
-        if self.fallback
-            && let FontType::OpenType(t) = &self.font_type
+        if let FontType::OpenType(t) = face
             && let Some(cid) = self.code_to_cid(code)
             && let Some(actual_width) = t.glyph_metrics().advance_width(glyph)
             // Only use an expected width if there is an explicit /W array,
@@ -387,12 +460,8 @@ impl Type0Font {
         path
     }
 
-    pub(crate) fn font_data(&self) -> Option<crate::font::FontData> {
-        match &self.font_type {
-            FontType::OpenType(t) => Some(t.font_data()),
-            FontType::Cff(c) => Some(c.font_data()),
-            FontType::Type1(_) => None,
-        }
+    pub(crate) fn font_data(&self) -> Option<FontData> {
+        self.font_type.data()
     }
 
     /// Get the PostScript name.
@@ -551,6 +620,55 @@ enum FontType {
 }
 
 impl FontType {
+    /// A font file that stands in for one the PDF does not hold.
+    fn from_font_file(data: FontData, index: u32) -> Option<Self> {
+        OpenTypeFontBlob::new(data.clone(), index)
+            .map(Self::OpenType)
+            .or_else(|| CffFontBlob::new(data).map(Self::Cff))
+    }
+
+    fn data(&self) -> Option<FontData> {
+        match self {
+            Self::OpenType(t) => Some(t.font_data()),
+            Self::Cff(c) => Some(c.font_data()),
+            Self::Type1(_) => None,
+        }
+    }
+
+    fn outline_glyph(&self, glyph: GlyphId) -> BezPath {
+        match self {
+            Self::OpenType(t) => t.outline_glyph(glyph),
+            Self::Cff(c) => c.outline_glyph(glyph),
+            Self::Type1(t) => t.outline_glyph(glyph),
+        }
+    }
+
+    /// The glyph the font has for a character.
+    fn glyph_of(&self, character: char, selector: Option<char>) -> Option<GlyphId> {
+        match self {
+            Self::OpenType(t) => {
+                let charmap = t.font_ref().charmap();
+                // Kition PDF patch: the face's glyph for that form when its `cmap` has one, else its
+                // glyph for the character, as when a form isn't supported (Unicode FAQ on
+                // variation sequences).
+                if let Some(selector) = selector
+                    && let Some(MapVariant::Variant(glyph)) = charmap.map_variant(character, selector)
+                {
+                    return Some(glyph);
+                }
+                charmap.map(character)
+            }
+            // Map codepoint to glyph name via AFL, and then look it up.
+            Self::Cff(c) => c.glyph_index_by_name(glyph_names::get_reverse(character)?),
+            // We could in theory map to a glyph via AFL and then look up
+            // the glyph index in the encoding, but since skrifa doesn't have
+            // an API for that and this is only really necessary for fallback
+            // fonts (which currently only supports OpenType and CFF as fallback),
+            // so we don't support this for now.
+            Self::Type1(_) => None,
+        }
+    }
+
     fn new(descriptor: &Dict<'_>) -> Option<(Self, bool)> {
         // PDF has a distinction between CIDFontType0 and CIDFontType 2, with
         // specific requirements what font type can appear where. However, some
@@ -637,6 +755,38 @@ impl CidToGIdMap {
             }
         }
     }
+}
+
+/// Kition PDF patch: the Latin ligatures a `ToUnicode` map writes as their letters.
+const LIGATURES: &[(&str, char)] = &[
+    ("ff", '\u{FB00}'),
+    ("fi", '\u{FB01}'),
+    ("fl", '\u{FB02}'),
+    ("ffi", '\u{FB03}'),
+    ("ffl", '\u{FB04}'),
+];
+
+/// Kition PDF patch: whether a character shows nothing by itself: a mark of direction or of joining, a
+/// soft hyphen, a byte order mark.
+fn is_unseen(c: char) -> bool {
+    matches!(c, '\u{AD}' | '\u{200B}'..='\u{200F}' | '\u{202A}'..='\u{202E}' | '\u{2060}'..='\u{206F}' | '\u{FEFF}')
+        || is_variation_selector(c)
+}
+
+/// Kition PDF patch: the box for a glyph no face here has, as wide as the glyph is.
+fn missing_glyph(width: u32) -> BezPath {
+    if width == 0 {
+        return BezPath::new();
+    }
+    let width = f64::from(width);
+    let line = (width / 8.0).min(50.0);
+    let outer = Rect::new(line, 0.0, width - line, 700.0);
+    let mut path = outer.to_path(0.1);
+    if outer.width() > 2.0 * line {
+        // The other way round, so that the inside is left out.
+        path.extend(outer.inset(-line).to_path(0.1).reverse_subpaths());
+    }
+    path
 }
 
 /// Kition PDF patch: Variation Selectors (U+FE00–U+FE0F) and their supplement (U+E0100–U+E01EF).

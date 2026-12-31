@@ -20,6 +20,7 @@ const FAMILY: &str = "Droid Sans Fallback";
 const GOTHIC: &str = "biz-udpgothic/BIZUDPGothic-Regular.ttf";
 const MINCHO: &str = "biz-udmincho/BIZUDMincho-Regular.ttf";
 const DOCUMENT_MINCHO: &str = "shippori-mincho/ShipporiMincho-Regular.ttf";
+const ARIMO: &str = "arimo/Arimo-Variable.ttf";
 const ARABIC: &str = "noto-sans-arabic/NotoSansArabic-Variable.ttf";
 
 /// The font files a document needs of the kit's package, by name.
@@ -239,6 +240,34 @@ fn a_page_that_names_a_chinese_font_is_drawn_again_once_it_came() {
     later.resources_came();
     assert_eq!(later.revision(), revision, "nothing to draw again");
     assert_eq!(later.save(Some("song.pdf")).unwrap(), bytes, "the file is as it was");
+}
+
+/// Russian text in Arial, which most programs leave out of a PDF, needs a face of the kit too
+/// (`regressions/issue-letters-of-fonts-not-in-the-file`).
+#[test]
+fn letters_the_standard_fonts_lack_are_asked_for_when_the_file_opens() {
+    let font = |map: &str| {
+        [
+            stream(4, "", "BT /F1 40 Tf 10 30 Td <024B02710001> Tj ET"),
+            format!("5 0 obj << /Type /Font /Subtype /Type0 /BaseFont /ArialMT /Encoding /Identity-H /DescendantFonts [6 0 R] {map} >> endobj"),
+            "6 0 obj << /Type /Font /Subtype /CIDFontType2 /BaseFont /ArialMT /CIDSystemInfo << /Registry (Adobe) /Ordering (Identity) /Supplement 0 >> /W [587 [722] 625 [521]] >> endobj".into(),
+            stream(8, "", "begincmap 1 begincodespacerange <0000> <FFFF> endcodespacerange 2 beginbfchar <024B> <0421> <0271> <0447> endbfchar endcmap"),
+        ]
+        .join("\n")
+    };
+    for map in ["/ToUnicode 8 0 R", ""] {
+        let _one = in_a_page();
+        let bytes = pdf("/Contents 4 0 R /Resources << /Font << /F1 5 0 R >> >>", &font(map));
+        let mut doc = PdfDocument::open("bill.pdf", &bytes).unwrap();
+        let export = doc.command_fonts("file.export", &json!({ "format": "png" }));
+        assert_eq!(export.iter().map(|font| font.font_family.as_str()).collect::<Vec<_>>(), ["Arimo"], "{map}");
+        let (without, _) = picture(&doc);
+        assert_eq!(give(&mut doc), [ARIMO], "{map}");
+        let (with, drawn) = picture(&doc);
+        assert!(with != without && drawn > 100, "{map}: {drawn} dark pixels");
+        assert!(doc.fonts_wanted().is_empty() && !doc.dirty());
+        assert_eq!(doc.command_fonts("page.addText", &text("Счёт")).len(), 0, "no text is written with it");
+    }
 }
 
 /// A form's font is not among the page's own: drawing the page finds it, and a command that draws

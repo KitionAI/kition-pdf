@@ -97,6 +97,104 @@
       "size": 4382,
       "install": "use",
       "from": "@kition/resource-fonts-noto-sans-arabic@1.0.0"
+    },
+    {
+      "path": "fonts/arimo/Arimo-Italic-Variable.ttf",
+      "sha256": "a80fc54fd0233c1dfe298577c4d00f5ae81d5bb83510975e473c47e699b7f4ed",
+      "size": 543196,
+      "install": "use",
+      "from": "@kition/resource-fonts-arimo@1.0.0",
+      "license": {
+        "id": "OFL-1.1",
+        "text": "fonts/arimo/OFL.txt"
+      }
+    },
+    {
+      "path": "fonts/arimo/Arimo-Variable.ttf",
+      "sha256": "e43898b143ec826ac8cb4034816458a7047fbe0836558de2a1f8c6223ae3e0ca",
+      "size": 496268,
+      "install": "use",
+      "from": "@kition/resource-fonts-arimo@1.0.0",
+      "license": {
+        "id": "OFL-1.1",
+        "text": "fonts/arimo/OFL.txt"
+      }
+    },
+    {
+      "path": "fonts/arimo/OFL.txt",
+      "sha256": "11cce536cd2f3864d767003af5dcd739e2e15818cf2279b6175edeadd3960992",
+      "size": 4384,
+      "install": "use",
+      "from": "@kition/resource-fonts-arimo@1.0.0"
+    },
+    {
+      "path": "fonts/tinos/Tinos-Bold.ttf",
+      "sha256": "393269dbab8899f938db19783eca5eac92eb431f7ae0ab45b8349ca895f1a06b",
+      "size": 597880,
+      "install": "use",
+      "from": "@kition/resource-fonts-tinos@1.0.0",
+      "license": {
+        "id": "OFL-1.1",
+        "text": "fonts/tinos/OFL.txt"
+      }
+    },
+    {
+      "path": "fonts/tinos/Tinos-BoldItalic.ttf",
+      "sha256": "a5de79f0fe863ea0954757acb3d47b3ccd0a930ce3dd5b97230cd3866790a06e",
+      "size": 578976,
+      "install": "use",
+      "from": "@kition/resource-fonts-tinos@1.0.0",
+      "license": {
+        "id": "OFL-1.1",
+        "text": "fonts/tinos/OFL.txt"
+      }
+    },
+    {
+      "path": "fonts/tinos/Tinos-Italic.ttf",
+      "sha256": "5942266ed398b155d7dc23e36833e7ec6be988f2439bdbeb8ef1bede808eaa91",
+      "size": 565016,
+      "install": "use",
+      "from": "@kition/resource-fonts-tinos@1.0.0",
+      "license": {
+        "id": "OFL-1.1",
+        "text": "fonts/tinos/OFL.txt"
+      }
+    },
+    {
+      "path": "fonts/tinos/Tinos-Regular.ttf",
+      "sha256": "60a0e8ef0c04dd5dd69ffe91025fa2ae5836cbd35600a82ba031977557e2cb61",
+      "size": 521588,
+      "install": "use",
+      "from": "@kition/resource-fonts-tinos@1.0.0",
+      "license": {
+        "id": "OFL-1.1",
+        "text": "fonts/tinos/OFL.txt"
+      }
+    },
+    {
+      "path": "fonts/tinos/OFL.txt",
+      "sha256": "cb3382d4643e8b02c12e322c220a3c76a5020d667e4fd4e7c75e744cca6caa6b",
+      "size": 4383,
+      "install": "use",
+      "from": "@kition/resource-fonts-tinos@1.0.0"
+    },
+    {
+      "path": "fonts/nanum-gothic/NanumGothic-Regular.ttf",
+      "sha256": "76f45ef4a6bcff344c837c95a7dcc26e017e38b5846d5ae0cdcb5b86be2e2d31",
+      "size": 2054744,
+      "install": "use",
+      "from": "@kition/resource-fonts-nanum-gothic@1.0.0",
+      "license": {
+        "id": "OFL-1.1",
+        "text": "fonts/nanum-gothic/OFL.txt"
+      }
+    },
+    {
+      "path": "fonts/nanum-gothic/OFL.txt",
+      "sha256": "eeacf16032901d0ed0456876ec77b8f0fda6b3fecec7d972f8543eb602e6c30f",
+      "size": 4534,
+      "install": "use",
+      "from": "@kition/resource-fonts-nanum-gothic@1.0.0"
     }
   ]
 }

@@ -24,7 +24,10 @@
       "fonts/biz-udpgothic",
       "fonts/biz-udmincho",
       "fonts/shippori-mincho",
-      "fonts/noto-sans-arabic"
+      "fonts/noto-sans-arabic",
+      "fonts/arimo",
+      "fonts/tinos",
+      "fonts/nanum-gothic"
     ]
   },
   "formats": [

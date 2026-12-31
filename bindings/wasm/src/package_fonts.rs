@@ -1,6 +1,6 @@
 //! The files of the kit's own a PDF needs (engine contract E9c), in a page and in the headless
-//! program: for a Chinese or Japanese font the file names and does not embed, and for Chinese,
-//! Japanese or Arabic text a command writes. A document names the first kind when the file opens. Text
+//! program: for a font the file names and does not embed, when it is a Chinese or Japanese one or shows
+//! characters the standard fonts lack, and for Chinese, Japanese or Arabic text a command writes. A document names the first kind when the file opens. Text
 //! is written into the file as outlines while its command runs, so a command says beforehand which
 //! fonts it needs. `kition_pdf_fonts::package` holds the faces; none of this asks for anything in a
 //! process that has the fonts it is given.
@@ -11,7 +11,7 @@ use std::sync::Arc;
 
 use kition_kit::fonts::FontUse;
 use kition_pdf_engine::projection::engine_kind;
-use kition_pdf_engine::{AddedContent, BlockStyle, CjkFontNotEmbedded, Document, Edit, FontFamily};
+use kition_pdf_engine::{AddedContent, BlockStyle, Document, Edit, FontFamily, FontsNotEmbedded};
 use kition_pdf_fonts::package;
 use kition_pdf_render::{RenderRequest, RequestKind};
 use serde_json::Value;
@@ -21,7 +21,7 @@ use crate::{PdfDocument, tool_name};
 /// What a document knows of the kit's fonts.
 pub(crate) struct State {
     /// The fonts the file names and does not embed, and the edit generation that was looked through.
-    looked: RefCell<Option<(u64, Vec<CjkFontNotEmbedded>)>>,
+    looked: RefCell<Option<(u64, FontsNotEmbedded)>>,
     /// How many of the kit's fonts were there when the pages were drawn.
     drawn_with: usize,
     /// How often the pages were drawn again because one came ([`PdfDocument::draw_with_them`]).
@@ -102,9 +102,12 @@ fn draws_pages(command: &str) -> bool {
 }
 
 /// Asks for the faces that draw `fonts`.
-fn want_stand_ins(fonts: &[CjkFontNotEmbedded]) {
-    for font in fonts {
+fn want_stand_ins(fonts: &FontsNotEmbedded) {
+    for font in &fonts.cjk {
         kition_pdf_render::want_stand_ins(&font.name, font.japanese, font.serif);
+    }
+    for font in &fonts.others {
+        kition_pdf_render::want_characters(&font.name, font.serif, font.characters.iter().copied());
     }
 }
 
@@ -151,7 +154,7 @@ fn look_through(document: &PdfDocument, command: &str, params: &Value) {
     }
     let Some(doc) = document.doc() else { return };
     if draws_pages(command) {
-        want_stand_ins(&doc.cjk_fonts_not_embedded());
+        want_stand_ins(&doc.fonts_not_embedded());
         return;
     }
     if command == "text.edit" {
@@ -214,9 +217,11 @@ impl PdfDocument {
             let generation = doc.edit_generation();
             let mut looked = self.package_fonts.looked.borrow_mut();
             if looked.as_ref().is_none_or(|(at, _)| *at != generation) {
-                *looked = Some((generation, if composite() { doc.cjk_fonts_not_embedded() } else { Vec::new() }));
+                *looked = Some((generation, if composite() { doc.fonts_not_embedded() } else { FontsNotEmbedded::default() }));
             }
-            want_stand_ins(looked.as_ref().map(|(_, fonts)| fonts.as_slice()).unwrap_or_default());
+            if let Some((_, fonts)) = looked.as_ref() {
+                want_stand_ins(fonts);
+            }
         }
         package::wanted()
     }

@@ -28,7 +28,9 @@ The faces that draw Chinese, Japanese and Arabic come from
 the headless program (`fonts_from_package`) they are files of the kit, which its host brings once a text
 or a page's own font needs one (`src/package.rs`, kition-base engine contract E9c; `kit.json`
 `resources`): Droid Sans Fallback for Chinese, BIZ UDPGothic, BIZ UDMincho and Shippori Mincho for
-Japanese, Noto Sans Arabic for Arabic. The engine knows which characters each has before its file is
+Japanese, Noto Sans Arabic for Arabic. Arimo, Tinos and Nanum Gothic only stand in for a font a page
+names and does not hold (`stand_in_for`), where the standard fonts lack its letters: Russian, Greek,
+Central European, Korean. No text is written with them. The engine knows which characters each has before its file is
 there (`kition_fontbook::kition_fonts`).
 
 This crate's tests, and those of the crates that turn on its feature `testing`, draw with the faces of
@@ -82,7 +84,7 @@ no `BaseFont`, so text inspection and edit-tool results identify the fallback af
 The descriptor does not change glyph programs or replace the Type 3 `FontBBox` metrics when
 `Ascent`/`Descent` are omitted (PDF Reference 1.7, tables 5.9 and 5.19).
 
-The kit's faces also draw the Chinese and Japanese CID fonts a PDF names and does not embed. Font files
+The kit's faces also draw the composite fonts a PDF names and does not embed. Font files
 are never committed here ([Fonts live in kition-resources](../../../docs/development.md#fonts-live-in-kition-resources)).
 
 The full font subsystem (parsing, shaping, subsetting and embedding) is not here yet.

@@ -1,0 +1,24 @@
+format: 1
+id: regressions/issue-letters-of-fonts-not-in-the-file
+feature: pdf.preview
+intent: >-
+  Text in a composite font that a PDF names and does not hold is drawn in its own letters: Chinese,
+  Japanese, Korean, Russian, Greek and Central European ones too, each from a font of the kit that has
+  it, which is asked for when the file opens. Without a map to characters, the glyph numbers of the
+  common TrueType fonts say which letters they are. A glyph that nothing says anything of is an empty box,
+  and never another letter.
+layer: gate
+dimension: [fidelity]
+source:
+  kind: synthetic
+  from: >-
+    files of the web tools' test, 2026-12-30
+  license: owned
+input: []
+steps:
+  - cargo-test: { package: kition-pdf-render, test: fonts_not_in_the_file }
+  - cargo-test: { package: kition-pdf-fonts, filter: a_character_is_drawn_with_a_face_for_its_script }
+  - cargo-test: { package: kition-pdf-kit, test: package_fonts }
+expected:
+  - { actual: "out:steps", compare: exit, value: 0 }
+since: "2026-12-30"

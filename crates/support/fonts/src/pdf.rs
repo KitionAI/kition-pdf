@@ -927,6 +927,21 @@ impl Metrics {
         self.unicode.mapped(code)
     }
 
+    /// Every character the font's `ToUnicode` map names, in at most as many codes as two bytes have.
+    pub fn mapped_characters(&self) -> std::collections::BTreeSet<char> {
+        let ranges = self.unicode.ranges.iter().flat_map(|range| (range.lo..=range.hi).map(|code| range.text_at(code)));
+        let mut characters: std::collections::BTreeSet<char> = self.unicode.explicit.values().flat_map(|(_, text)| text.chars()).collect();
+        characters.extend(ranges.take(1 << 16).flat_map(|text| text.chars().collect::<Vec<_>>()));
+        characters
+    }
+
+    /// The glyphs of a composite font that have a width of their own: those its text shows, as programs
+    /// that write a PDF have it.
+    pub fn cids_with_widths(&self) -> impl Iterator<Item = u32> {
+        let ranges = self.cid_ranges.iter().flat_map(|(first, last, _)| *first..=*last);
+        self.cid_widths.keys().copied().chain(ranges).take(1 << 16)
+    }
+
     /// Whether the font has a glyph for `code` (subset fonts lack the glyphs they don't use).
     fn has_glyph(&self, code: u32) -> bool {
         if self.composite {

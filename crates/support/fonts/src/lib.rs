@@ -21,7 +21,9 @@ mod signs;
 mod type3;
 pub mod undrawn;
 pub use arabic::{ShapedCluster, arabic_glyph, arabic_has, shape_arabic};
-pub use document::{DocumentFace, add_document_font, breaks_around, document_font, document_fonts, face_for, is_japanese, lent_fonts, metric_face};
+pub use document::{
+    DocumentFace, add_document_font, breaks_around, document_font, document_fonts, face_for, is_japanese, lent_fonts, metric_face, stand_in_for,
+};
 pub(crate) use kition_fonts::kition_faces;
 pub use kition_fonts::{
     KITION_FONTS, KITION_RESOURCES_DIR_SET, KitionFont, SHIPPORI_MINCHO, TestFace, check_test_faces, document_arabic_font, document_cjk_fonts,

@@ -82,7 +82,11 @@ impl RenderConfig {
             ocg_overrides: self.layers.clone(),
             hide_comments: self.hide_comments,
             font_resolver: Arc::new(move |query| {
-                japanese_fallback(query).or_else(|| chinese_fallback(query)).or_else(|| added_cjk_fallback(query)).or_else(|| standard(query))
+                japanese_fallback(query)
+                    .or_else(|| chinese_fallback(query))
+                    .or_else(|| added_cjk_fallback(query))
+                    .or_else(|| character_fallback(query))
+                    .or_else(|| standard(query))
             }),
             ..InterpreterSettings::default()
         }
@@ -138,6 +142,50 @@ fn chinese_fallback(query: &FontQuery) -> Option<(FontData, u32)> {
         return None;
     }
     Some((kition_pdf_fonts::package::chinese_drawn_with()?, 0))
+}
+
+/// The face for one character of a composite font that the PDF doesn't embed and whose substitute lacks
+/// it: a Russian letter of Arial, say, which the standard fonts have not. Until its file came, which this
+/// asks for, the characters drawn for it.
+fn character_fallback(query: &FontQuery) -> Option<(FontData, u32)> {
+    let FontQuery::Character(c, f) = query else { return None };
+    let japanese = f.character_collection.as_ref().is_some_and(|collection| collection.family == CidFamily::AdobeJapan1)
+        || names_japanese_font(f.post_script_name.as_deref().unwrap_or_default());
+    match kition_pdf_fonts::stand_in_for(*c, f.is_serif, japanese) {
+        Some(face) => Some((kition_pdf_fonts::package::drawn_with(face)?, 0)),
+        None => added_face_with(*c),
+    }
+}
+
+/// The first face added at run time that has `c`.
+fn added_face_with(c: char) -> Option<(FontData, u32)> {
+    use skrifa::MetadataProvider;
+    let added = ADDED_CJK.read().unwrap_or_else(std::sync::PoisonError::into_inner);
+    let has = |data: &FontData| skrifa::FontRef::new((**data).as_ref()).is_ok_and(|font| font.charmap().map(c).is_some());
+    added.iter().find(|(data, _)| has(data)).map(|(data, _)| (data.clone(), 0))
+}
+
+/// Whether a font named `name` is a Japanese one, whose Han characters have the Japanese forms.
+fn names_japanese_font(name: &str) -> bool {
+    let name: String = name.chars().filter(char::is_ascii_alphanumeric).map(|c| c.to_ascii_lowercase()).collect();
+    ["mincho", "msgothic", "mspgothic", "msuigothic", "yugothic", "meiryo", "heisei", "kozmin", "kozgo", "hiragino", "hiramin", "hirakaku", "ryumin"]
+        .iter()
+        .any(|word| name.contains(word))
+}
+
+/// Asks for the faces a page draws `characters` with, which a composite font named `name` shows and the
+/// PDF does not embed, unless they came. The standard fonts draw what `WinAnsiEncoding` has.
+pub fn want_characters(name: &str, serif: bool, characters: impl IntoIterator<Item = char>) {
+    let japanese = names_japanese_font(name);
+    for c in characters.into_iter().filter(|c| !kition_pdf_fonts::win_ansi_encodable(*c) && !c.is_control()) {
+        kition_pdf_fonts::stand_in_for(c, serif, japanese).and_then(kition_pdf_fonts::package::ready);
+    }
+}
+
+/// The character that glyph number `glyph` is in the common TrueType font `name`, if it is one: what a
+/// PDF means that holds neither the font nor a `ToUnicode` map.
+pub fn numbered_character(name: &str, glyph: u32) -> Option<char> {
+    hayro::hayro_interpret::font::glyph_order::character(name, glyph)
 }
 
 /// Faces added at run time, with the CID collections each covers. They stand in for non-embedded CID
