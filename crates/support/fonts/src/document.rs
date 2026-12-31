@@ -304,6 +304,8 @@ fn candidates<'a>(own: impl IntoIterator<Item = &'a KitionFont>, added: &[&'a Ki
 }
 
 const CJK: [&str; 4] = ["Hans", "Hant", "Jpan", "Kore"];
+/// The scripts whose faces have the letters of other scripts only beside their own.
+const OWN_FACES: [&str; 6] = ["Hans", "Hant", "Jpan", "Kore", "Arab", "Telu"];
 
 /// The face a page draws `c` with when its own font is not in the file and the standard fonts lack the
 /// character, perhaps still to come: one for its script, `serif` or not like the page's font, and in the
@@ -323,11 +325,13 @@ fn stand_ins<'a>(faces: impl IntoIterator<Item = &'a KitionFont>, c: char, serif
         0x1100..=0x11FF | 0x3130..=0x318F | 0xA960..=0xA97F | 0xAC00..=0xD7FF => &["Kore"],
         _ if is_kana(c) || (japanese && wide(c)) => &["Jpan"],
         _ if wide(c) => &["Hans", "Hant"],
+        0x0600..=0x06FF | 0x0750..=0x077F | 0x0870..=0x08FF | 0xFB50..=0xFDFF | 0xFE70..=0xFEFF => &["Arab"],
+        0x0C00..=0x0C7F => &["Telu"],
         _ => &[],
     };
     let mut faces: Vec<&KitionFont> = faces.into_iter().collect();
     faces.sort_by_key(|face| {
-        let for_script = if scripts.is_empty() { !CJK.iter().any(|s| face.covers(s)) } else { scripts.iter().any(|s| face.covers(s)) };
+        let for_script = if scripts.is_empty() { !OWN_FACES.iter().any(|s| face.covers(s)) } else { scripts.iter().any(|s| face.covers(s)) };
         let has_serifs = ["Tinos", "Mincho", "Serif"].iter().any(|word| face.family.contains(word));
         (!for_script, has_serifs != serif)
     });
@@ -359,6 +363,7 @@ mod tests {
         let faces = [
             face("BIZ UDPGothic", &["Jpan"][..]),
             face("BIZ UDMincho", &["Jpan"][..]),
+            face("Noto Sans Arabic", &["Arab"][..]),
             face("Droid Sans Fallback", &["Latn", "Hans", "Hant", "Jpan"][..]),
             face("Arimo", &["Latn", "Cyrl", "Grek"][..]),
             face("Tinos", &["Latn", "Cyrl", "Grek"][..]),
@@ -372,6 +377,8 @@ mod tests {
             ["BIZ UDPGothic", "BIZ UDMincho", "BIZ UDPGothic"]
         );
         assert_eq!([first('한', false, false), first('ㄱ', true, true)], ["Nanum Gothic"; 2]);
+        // The Arabic face has Polish letters too.
+        assert_eq!([first('ż', false, false), first('\u{0628}', false, false)], ["Arimo", "Noto Sans Arabic"]);
     }
 
     /// A built-in Japanese face draws only Japanese text (text with kana): Han characters of other
