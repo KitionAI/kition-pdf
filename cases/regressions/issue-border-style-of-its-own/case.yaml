@@ -1,0 +1,19 @@
+format: 1
+id: regressions/issue-border-style-of-its-own
+feature: pdf.comments
+intent: >-
+  A comment without looks of its own is drawn from its entries also where one, as the style of its
+  border, is stored as an object of its own. Its width and its dashes were not read.
+layer: gate
+dimension: [fidelity]
+source:
+  kind: synthetic
+  from: >-
+    files of the web tools' test, 2026-12-30
+  license: owned
+input: []
+steps:
+  - cargo-test: { package: kition-pdf-annot, filter: values_a_comment_refers_to_are_drawn_from }
+expected:
+  - { actual: "out:steps", compare: exit, value: 0 }
+since: "2026-12-30"

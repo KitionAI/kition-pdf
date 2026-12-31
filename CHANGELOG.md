@@ -38,6 +38,7 @@
 - The colors of JPEG 2000 pictures follow the color space the PDF gives them, and their own opacity is used.
 - A comment that is not to turn with its page is upright on a turned page, and stays so when it is merged into the page.
 - A tiled fill whose tiles lie less than half a pixel apart is drawn. It was left out, or the page could not be drawn at all.
+- The border of a comment without looks of its own has the width and the dashes the file gives it, wherever they are stored.
 
 ## 0.2.2026122913
 

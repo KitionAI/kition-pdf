@@ -1335,7 +1335,7 @@ pub fn orient_custom_stamp(doc: &mut Document, page: usize, index: usize, rotati
 /// (Re)generate `/AP /N` for the annotation `r` from its dictionary.
 /// Regenerate an annotation's normal appearance from its dictionary.
 pub fn set_appearance(doc: &mut Document, r: ObjRef) -> Result<(), AnnotError> {
-    let d = annot_dict(doc, r);
+    let d = with_values(doc, annot_dict(doc, r));
     let subtype = String::from_utf8_lossy(d.name(b"Subtype").unwrap_or_default()).into_owned();
     let Some(mut stream) = appearance::build_in(doc, &d) else { return Err(AnnotError::Unsupported(subtype)) };
     // Custom stamp restyling must retain the placement's page-axis correction.
@@ -1364,6 +1364,52 @@ pub fn set_appearance(doc: &mut Document, r: ObjRef) -> Result<(), AnnotError> {
     Ok(())
 }
 
+/// The annotation `d` with the values its look is drawn from in the place of references to them: a file
+/// may store any of them, as a border's style, as an object of its own.
+fn with_values(doc: &Document, mut d: Dict) -> Dict {
+    const DRAWN_FROM: [&[u8]; 19] = [
+        b"BE",
+        b"BS",
+        b"Border",
+        b"C",
+        b"CA",
+        b"CL",
+        b"Contents",
+        b"DA",
+        b"IC",
+        b"InkList",
+        b"L",
+        b"LE",
+        b"Name",
+        b"Q",
+        b"QuadPoints",
+        b"RD",
+        b"Rect",
+        b"Vertices",
+        b"Subtype",
+    ];
+    let reference = |value: &Object| value.as_ref().is_some();
+    for key in DRAWN_FROM {
+        let Some(value) = d.get(key) else { continue };
+        let value = doc.resolve(value);
+        let value = match value.as_ref() {
+            Object::Array(items) if items.iter().any(reference) => {
+                Object::Array(items.iter().map(|item| doc.resolve(item).as_ref().clone()).collect())
+            }
+            Object::Dict(entries) if entries.iter().any(|(_, entry)| reference(entry)) => {
+                let mut values = Dict::new();
+                for (name, entry) in entries.iter() {
+                    values.set(name.clone(), doc.resolve(entry).as_ref().clone());
+                }
+                Object::Dict(values)
+            }
+            other => other.clone(),
+        };
+        d.set(key.to_vec(), value);
+    }
+    d
+}
+
 /// A copy of `doc` in which every annotation without a normal appearance (`/AP /N`) has the one
 /// [`appearance::build`] draws from its dictionary, for displaying the document (`None` when no
 /// annotation needs one). Many files carry comments without appearances (FreeText, Ink, notes,
@@ -1378,7 +1424,7 @@ pub fn with_missing_appearances(doc: &Document) -> Option<Document> {
                 continue;
             }
             let has_normal = d.get(b"AP").is_some_and(|ap| doc.resolve(ap).as_dict().is_some_and(|ap| ap.contains(b"N")));
-            if has_normal || appearance::build(&d).is_none() {
+            if has_normal || appearance::build(&with_values(doc, d)).is_none() {
                 continue;
             }
             // Fails only when `r` isn't a dictionary, which `build` above has just ruled out.

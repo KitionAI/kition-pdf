@@ -882,6 +882,33 @@ fn comments_without_appearances_get_one_for_display_only() {
     assert!(with_missing_appearances(&complete).is_none());
 }
 
+/// `regressions/issue-border-style-of-its-own`: a border's style, a color and a rectangle that are objects of
+/// their own are read as if they stood in the comment. A border of no width was drawn 1 wide.
+#[test]
+fn values_a_comment_refers_to_are_drawn_from() {
+    let border = |style: &str| {
+        let doc = document_of(&[
+            b"<< /Type /Catalog /Pages 2 0 R >>",
+            b"<< /Type /Pages /Kids [3 0 R] /Count 1 /MediaBox [0 0 100 100] >>",
+            b"<< /Type /Page /Parent 2 0 R /Annots [4 0 R] >>",
+            format!("<< /Type /Annot /Subtype /Square /Rect 7 0 R /C 6 0 R /IC [8 0 R 0 0] {style} >>").as_bytes(),
+            b"<< /W 0 >>",
+            b"[0 0 1]",
+            b"[10 10 50 50]",
+            b"1",
+            b"<< /W 10 0 R /S /D /D [4 2] >>",
+            b"3",
+        ]);
+        let display = with_missing_appearances(&doc).expect("drawn from its entries");
+        ap_content(&display, &list(&display, 0)[0])
+    };
+    assert_eq!(border("/BS 5 0 R"), border("/BS << /W 0 >>"));
+    let dashed = border("/BS 9 0 R");
+    assert!(dashed.contains("3 w") && dashed.contains("[4 2] 0 d"), "the width and the dashes: {dashed}");
+    let filled = border("");
+    assert!(filled.contains("1 0 0 rg") && filled.contains("0 0 1 RG"), "both colors: {filled}");
+}
+
 fn line_dict(coords: [f64; 4], ending: &str) -> kition_pdf_cos::Dict {
     let mut d = kition_pdf_cos::Dict::new();
     d.set(b"Subtype".to_vec(), Object::name("Line"));
