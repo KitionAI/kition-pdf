@@ -127,7 +127,7 @@ features:
     paths: [bindings/wasm/tests/round_trip.rs, bindings/wasm/tests/duplicate_regression.rs, bindings/headless/tests/page_labels.rs, crates/engine/organize/src/import.rs, crates/engine/organize/src/labels.rs, web/tests/hand/pages.mjs]
     gap: "In the editor pages are inserted, duplicated, turned, moved and deleted in the thumbnails (web/tests/hand/pages.mjs); crop boxes and page labels go only through the parameters dialog."
     target: "Adobe Acrobat"
-    cases: [pdf.pages.organize/save-reopen, regressions/issue-duplicate-page-annotation-names, regressions/issue-page-labels-follow-pages, regressions/issue-copied-pages-unreadable-object]
+    cases: [pdf.pages.organize/save-reopen, regressions/issue-duplicate-page-annotation-names, regressions/issue-page-labels-follow-pages, regressions/issue-12, regressions/issue-copied-pages-unreadable-object]
     since: "2026-11-17"
   - id: pdf.bookmarks.edit
     title: "Nested bookmarks with CJK titles survive saving and reopening"

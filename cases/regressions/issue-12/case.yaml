@@ -1,0 +1,16 @@
+format: 1
+id: regressions/issue-12
+feature: pdf.pages.organize
+intent: >-
+  A moved or extracted page keeps its label after saving and reopening, even when the first
+  number, numbering style or range start is a separate PDF object.
+layer: gate
+dimension: function
+source: { kind: issue, from: "KitionAI/kition-pdf#12", license: owned }
+input: []
+steps:
+  - cargo-test: { package: kition-pdf-organize, lib: true, filter: indirect_page_label_numbers_follow_their_pages }
+expected:
+  - { actual: out:cargo-test, compare: exit, value: 0 }
+since: "2027-01-01"
+timeout_s: 60

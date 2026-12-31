@@ -171,7 +171,8 @@ fn read_label_node(
                 let Some(nums) = nums.as_array() else { return Ok(()) };
                 label_work(left, nums.len().div_ceil(2))?;
                 for pair in nums.as_chunks::<2>().0 {
-                    let Some(start) = pair[0].as_int().and_then(|n| usize::try_from(n).ok()) else { continue };
+                    let start = with_label_object(doc, &pair[0], |key| Ok(key.as_int()))?;
+                    let Some(start) = start.and_then(|n| usize::try_from(n).ok()) else { continue };
                     with_label_object(doc, &pair[1], |spec| {
                         let Some(spec) = spec.as_dict() else { return Ok(()) };
                         let prefix = match spec.get(b"P") {
@@ -185,13 +186,16 @@ fn read_label_node(
                         if prefix.len() > MAX_LABEL_BYTES {
                             return Err(invalid_label("a decoded prefix exceeds 1024 UTF-8 bytes"));
                         }
-                        let style = spec.name(b"S").map_or(LabelStyle::None, LabelStyle::from_name);
-                        let first = spec.int(b"St").unwrap_or(1).max(1);
+                        let style = with_label_object(doc, spec.get(b"S").unwrap_or(&Object::Null), |s| {
+                            Ok(s.as_name().map_or(LabelStyle::None, LabelStyle::from_name))
+                        })?;
                         let first = if style == LabelStyle::None {
                             // /St has no effect without /S; keep the existing compatibility clamp.
-                            first.min(i64::from(u32::MAX)) as u32
+                            spec.int(b"St").unwrap_or(1).clamp(1, i64::from(u32::MAX)) as u32
                         } else {
-                            u32::try_from(first).map_err(|_| invalid_label("a first number exceeds the supported integer range"))?
+                            let first = with_label_object(doc, spec.get(b"St").unwrap_or(&Object::Null), |n| Ok(n.as_int()))?;
+                            u32::try_from(first.unwrap_or(1).max(1))
+                                .map_err(|_| invalid_label("a first number exceeds the supported integer range"))?
                         };
                         entries.push(LabelRange { start, style, prefix, first });
                         Ok(())
