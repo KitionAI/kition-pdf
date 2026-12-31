@@ -377,6 +377,9 @@ fn text_of(glyph: &Glyph) -> Option<String> {
 struct TextDevice {
     /// Every glyph in content order.
     glyphs: Vec<Drawn>,
+    /// How many of the last ones may be halves of characters. From two on, none of them is read: what
+    /// they are would have to be guessed.
+    halves: usize,
 }
 
 impl<'a> Device<'a> for TextDevice {
@@ -441,13 +444,19 @@ impl<'a> Device<'a> for TextDevice {
         let direction = if length.is_finite() && length > 0.0 { [dx / length, dy / length] } else { [1.0, 0.0] };
         // A glyph whose Unicode is several characters (a ligature such as "ffi") stays one glyph
         // with its own box: the PDF gives no position for the characters inside it.
+        let half = glyph.may_be_half_a_character();
         let glyph = TextGlyph {
             text,
             rect: [b.x0 as f32, b.y0 as f32, b.x1 as f32, b.y1 as f32],
             quad: corners.map(|p| [p.x as f32, p.y as f32]),
             direction: direction.map(|d| d as f32),
         };
-        self.glyphs.push((dir, direction, glyph));
+        self.halves = if half { self.halves + 1 } else { 0 };
+        match self.halves {
+            0 | 1 => self.glyphs.push((dir, direction, glyph)),
+            2 => drop(self.glyphs.pop()),
+            _ => {}
+        }
     }
     fn draw_image(&mut self, _: Image<'a, '_>, _: Affine) {}
     fn pop_clip_path(&mut self) {}
@@ -465,7 +474,7 @@ pub(crate) fn extract_page(pdf: &Pdf, page: usize, settings: &InterpreterSetting
     let settings = settings.clone();
     let initial = p.initial_transform(true).to_kurbo();
     let mut ctx = Context::new(initial, Rect::new(0.0, 0.0, w as f64, h as f64), &cache, p.xref(), settings);
-    let mut dev = TextDevice { glyphs: Vec::new() };
+    let mut dev = TextDevice { glyphs: Vec::new(), halves: 0 };
     interpret_page(p, &mut ctx, &mut dev);
     let glyphs = dev.glyphs;
     // Text on a curved path: glyphs that each continue the previous one's line while the
@@ -968,6 +977,40 @@ mod tests {
             assert_eq!(rects.len(), 1);
             assert!(rects[0][3] - rects[0][1] > rects[0][2] - rects[0][0], "a vertical search highlight: {rects:?}");
             assert!(text.glyphs[3].rect[0] > text.glyphs[6].rect[0], "columns read right to left in page view coordinates");
+        }
+    }
+
+    /// `regressions/issue-bytes-read-as-letters`: an old Chinese PDF, whose fonts are not in it and whose
+    /// text is two bytes a character with an encoding that says one, was read as Latin letters.
+    #[test]
+    fn bytes_of_two_byte_characters_are_not_read_as_letters() {
+        use lopdf::{Document, Object, Stream, dictionary};
+        let read = |name: &[u8], map: bool| {
+            let mut doc = Document::with_version("1.7");
+            let mut font =
+                dictionary! { "Type" => "Font", "Subtype" => "TrueType", "BaseFont" => Object::Name(name.to_vec()), "Encoding" => "WinAnsiEncoding" };
+            if map {
+                let cmap = b"/CIDInit /ProcSet findresource begin begincmap 1 begincodespacerange <00> <FF> endcodespacerange 1 beginbfrange <00> <FF> <0000> endbfrange endcmap";
+                font.set("ToUnicode", doc.add_object(Stream::new(dictionary! {}, cmap.to_vec())));
+            }
+            let font = doc.add_object(font);
+            let content = doc.add_object(Stream::new(dictionary! {}, b"BT /F1 20 Tf 20 100 Td <41B9D8D3DA31E932> Tj ET".to_vec()));
+            let pages = doc.new_object_id();
+            let page = doc.add_object(dictionary! { "Type" => "Page", "Parent" => pages, "MediaBox" => vec![0.into(), 0.into(), 300.into(), 300.into()], "Resources" => dictionary! {"Font" => dictionary! {"F1" => font}}, "Contents" => content });
+            doc.objects.insert(pages, dictionary! {"Type" => "Pages", "Kids" => vec![Object::Reference(page)], "Count" => 1}.into());
+            let catalog = doc.add_object(dictionary! {"Type" => "Catalog", "Pages" => pages});
+            doc.trailer.set("Root", catalog);
+            let mut bytes = Vec::new();
+            doc.save_to(&mut bytes).unwrap();
+            let text = extract_page(&Pdf::new(std::sync::Arc::new(bytes)).unwrap(), 0, &InterpreterSettings::default()).unwrap();
+            text.plain_text().replace(' ', "")
+        };
+        // 宋体 and 仿宋_GB2312, as the fonts were named.
+        assert_eq!(read(b"\xCB\xCE\xCC\xE5", false), "A1é2", "one alone is a letter");
+        assert_eq!(read(b"\xB7\xC2\xCB\xCE_GB2312", false), "A1é2");
+        assert_eq!(read(b"\xCB\xCE\xCC\xE5", true), "A¹ØÓÚ1é2", "the file says what the codes are");
+        for name in [&b"Arial"[..], b"SimSun", b"Citro\xEBn", b"\xC9\xE9t"] {
+            assert_eq!(read(name, false), "A¹ØÓÚ1é2", "{}", String::from_utf8_lossy(name));
         }
     }
 

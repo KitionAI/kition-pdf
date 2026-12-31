@@ -1,0 +1,20 @@
+format: 1
+id: regressions/issue-bytes-read-as-letters
+feature: pdf.document-text
+intent: >-
+  The text of an old Chinese PDF whose fonts are not in the file and whose encoding does not say that a
+  character is two bytes is not read as Latin letters that make no sense: nothing is read of it. Text
+  around it, and a single such letter, are read as before, and so is a font that says what its codes are.
+layer: gate
+dimension: [fidelity]
+source:
+  kind: synthetic
+  from: >-
+    files of the web tools' test, 2026-12-30
+  license: owned
+input: []
+steps:
+  - cargo-test: { package: kition-pdf-render, filter: bytes_of_two_byte_characters_are_not_read_as_letters }
+expected:
+  - { actual: "out:steps", compare: exit, value: 0 }
+since: "2026-12-30"

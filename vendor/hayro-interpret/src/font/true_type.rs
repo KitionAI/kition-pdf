@@ -29,6 +29,9 @@ pub(crate) struct TrueTypeFont {
     cache_key: u128,
     kind: Kind,
     to_unicode: Option<CMap>,
+    /// Kition PDF patch: the font is not in the file, and its name is Chinese in the two bytes a
+    /// character of the system it was made on. So is what it shows, whatever the encoding says.
+    two_byte_name: bool,
 }
 
 #[derive(Debug)]
@@ -51,8 +54,11 @@ impl TrueTypeFont {
                 cache_key,
                 kind: Kind::Embedded(embedded),
                 to_unicode,
+                two_byte_name: false,
             });
         }
+
+        let two_byte_name = to_unicode.is_none() && has_two_byte_name(dict);
 
         let fallback = || {
             let fallback_query = FallbackFontQuery::new(dict);
@@ -75,6 +81,7 @@ impl TrueTypeFont {
                     font_resolver,
                 )?),
                 to_unicode: to_unicode.clone(),
+                two_byte_name,
             })
         };
 
@@ -83,6 +90,7 @@ impl TrueTypeFont {
                 cache_key,
                 kind: Kind::Standard(standard),
                 to_unicode,
+                two_byte_name,
             })
         } else {
             fallback()
@@ -208,6 +216,11 @@ impl TrueTypeFont {
         Some((font, name?))
     }
 
+    /// Kition PDF patch: see [`crate::font::Glyph::may_be_half_a_character`].
+    pub(crate) fn may_be_half_a_character(&self, code: u32) -> bool {
+        self.two_byte_name && (0xA1..=0xFE).contains(&code)
+    }
+
     pub(crate) fn char_code_to_unicode(&self, code: u32) -> Option<BfString> {
         if let Some(to_unicode) = &self.to_unicode
             && let Some(c) = to_unicode.lookup_bf_string(code)
@@ -228,6 +241,27 @@ impl TrueTypeFont {
         // hayro-tests/pdfs/custom/font_truetype_7.pdf
         // hayro-tests/pdfs/custom/font_truetype_6.pdf
     }
+}
+
+/// Whether the name of the font is two or more Chinese characters of GB 2312, next to ASCII ones, and it
+/// names none of its glyphs.
+fn has_two_byte_name(dict: &Dict<'_>) -> bool {
+    let Some(name) = dict.get::<Name<'_>>(BASE_FONT) else {
+        return false;
+    };
+    let mut bytes = name.iter();
+    let mut characters = 0;
+    while let Some(byte) = bytes.next() {
+        if byte.is_ascii() {
+            continue;
+        }
+        let second = bytes.next();
+        if !(0xB0..=0xF7).contains(byte) || !second.is_some_and(|b| (0xA1..=0xFE).contains(b)) {
+            return false;
+        }
+        characters += 1;
+    }
+    characters >= 2 && read_encoding(dict).1.is_empty()
 }
 
 #[derive(Debug)]

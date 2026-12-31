@@ -28,7 +28,7 @@ features:
     priority: P1
     status: has
     paths: [bindings/wasm/src/lib.rs, bindings/headless/tests/document_text.rs, kit.json]
-    cases: [pdf.document-text/pages-in-reading-order]
+    cases: [pdf.document-text/pages-in-reading-order, regressions/issue-bytes-read-as-letters]
     since: "2026-11-17"
   - id: pdf.document-identity
     title: "A .pdf carries no Kition identity: file.identity answers none and file.fork writes the same bytes (Kit Process Protocol 5.6); no save writes /Info /KitionDocId"

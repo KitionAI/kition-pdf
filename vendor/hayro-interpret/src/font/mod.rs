@@ -120,6 +120,18 @@ impl Glyph<'_> {
             Glyph::Type3(_) => None,
         }
     }
+
+    /// Kition PDF patch: whether the glyph's code may be one of the two bytes of a Chinese character,
+    /// which the font has no way to say. Two such glyphs one after the other are, and
+    /// [`Self::as_unicode`] is then not what they mean.
+    pub fn may_be_half_a_character(&self) -> bool {
+        match self {
+            Glyph::Outline(OutlineGlyph { font: OutlineFont::TrueType(font), char_code, .. }) => {
+                font.may_be_half_a_character(*char_code)
+            }
+            _ => false,
+        }
+    }
 }
 
 /// Kition PDF patch: the name of the sign in `font` that the text `mapped` by a `ToUnicode` map stands
