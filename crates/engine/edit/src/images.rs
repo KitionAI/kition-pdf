@@ -158,9 +158,15 @@ pub struct ShownImage {
     pub mark: Option<MarkPlace>,
 }
 
-/// The images page `page` (0-based) shows, in drawing order, including those drawn inside form
-/// XObjects (Export to Word, HTML and RTF).
-pub fn reading_images(doc: &Document, page: usize) -> Result<Vec<ShownImage>, EditError> {
+/// [`images_of`] the page `page` (0-based).
+#[cfg(test)]
+pub(crate) fn reading_images(doc: &Document, page: usize) -> Result<Vec<ShownImage>, EditError> {
+    images_of(doc, &page_of(doc, page)?)
+}
+
+/// The images a page shows, in drawing order, including those drawn inside form XObjects (Export to
+/// DOCX and HTML).
+pub fn images_of(doc: &Document, p: &kition_pdf_model::Page) -> Result<Vec<ShownImage>, EditError> {
     /// A form starts its own `q` stack and marked content.
     struct State {
         ctm: Matrix,
@@ -219,10 +225,9 @@ pub fn reading_images(doc: &Document, page: usize) -> Result<Vec<ShownImage>, Ed
             }
         }
     }
-    let p = page_of(doc, page)?;
     let res = p.dict.get(b"Resources").map(|r| doc.resolve(r)).and_then(|r| r.as_dict().cloned()).unwrap_or_default();
     let mut w = Walk { doc, path: Vec::new(), visits: 0, out: Vec::new() };
-    let mut st = State { ctm: crate::text::as_shown(doc, &p), stack: Vec::new(), marks: Marks::within(doc, &res, None) };
+    let mut st = State { ctm: crate::text::as_shown(doc, p), stack: Vec::new(), marks: Marks::within(doc, &res, None) };
     // The page's streams are one stream in pieces (§7.8.2), split between any two tokens.
     let pieces = Pieces::join(&streams(doc, &p.dict).into_iter().map(|(_, data)| data).collect::<Vec<_>>());
     walk(&mut w, &pieces.parse().ops, &res, &mut st);

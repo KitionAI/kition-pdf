@@ -1148,7 +1148,7 @@ const WIDE_GAP: f64 = 0.7;
 /// spaces. Lines from a form carry a stream number past the page's streams, one per form drawn.
 /// Their places are those of the page as it is shown, in the frame of the direction each reads in
 /// ([`Frame`]). The marks of the page come last.
-fn reading_lines(doc: &Document, page: usize) -> Result<Vec<TextLine>, EditError> {
+fn reading_lines(doc: &Document, p: &kition_pdf_model::Page) -> Result<Vec<TextLine>, EditError> {
     struct Walk<'a> {
         doc: &'a Document,
         lines: Vec<TextLine>,
@@ -1200,7 +1200,6 @@ fn reading_lines(doc: &Document, page: usize) -> Result<Vec<TextLine>, EditError
             w.path.pop();
         }
     }
-    let p = page_dict(doc, page)?;
     let res = p.dict.get(b"Resources").map(|r| doc.resolve(r)).and_then(|r| r.as_dict().cloned()).unwrap_or_default();
     let streams = content_streams(doc, &p.dict);
     let frames = Some(p.display_size(doc));
@@ -1209,7 +1208,7 @@ fn reading_lines(doc: &Document, page: usize) -> Result<Vec<TextLine>, EditError
     // with may be shown by the operator the next one starts with.
     let pieces = Pieces::join(&streams.into_iter().map(|(_, data)| data).collect::<Vec<_>>());
     let mut carry = Carry { marks: Marks::within(doc, &res, None), frames, ..Carry::new() };
-    carry.ts.ctm = as_shown(doc, &p);
+    carry.ts.ctm = as_shown(doc, p);
     walk(&mut w, &pieces.parse().ops, &res, &mut carry, &|op| pieces.pieces_of(op).0);
     // A font may be set in a size below zero, and mirrored back: it reads as one above.
     for line in &mut w.lines {
@@ -1272,10 +1271,10 @@ pub struct TextPiece {
     pub mark: Option<MarkPlace>,
 }
 
-/// The pieces of the lines a page (0-based) shows, in the order they are drawn, including text drawn by
-/// form XObjects and pieces of only spaces (Export to Word, HTML and RTF).
-pub fn reading_pieces(doc: &Document, page: usize) -> Result<Vec<TextPiece>, EditError> {
-    let size = page_dict(doc, page)?.display_size(doc);
+/// The pieces of the lines a page shows, in the order they are drawn, including text drawn by form
+/// XObjects and pieces of only spaces (Export to DOCX, HTML and RTF).
+pub fn pieces_of(doc: &Document, page: &kition_pdf_model::Page) -> Result<Vec<TextPiece>, EditError> {
+    let size = page.display_size(doc);
     let lines = reading_lines(doc, page)?;
     let piece = |line: TextLine, goes_on: bool| {
         let mut rect = line.rect;
@@ -1910,10 +1909,16 @@ pub fn text_blocks(doc: &Document, page: usize) -> Result<Vec<TextBlock>, EditEr
     Ok(group_blocks(&lines))
 }
 
-/// The paragraphs of the lines [`reading_pieces`] are of.
+/// [`pieces_of`] the page `page` (0-based).
+#[cfg(test)]
+pub(crate) fn reading_pieces(doc: &Document, page: usize) -> Result<Vec<TextPiece>, EditError> {
+    pieces_of(doc, &page_dict(doc, page)?)
+}
+
+/// The paragraphs of the lines [`pieces_of`] a page are of.
 #[cfg(test)]
 pub(crate) fn reading_blocks(doc: &Document, page: usize) -> Result<Vec<TextBlock>, EditError> {
-    let mut lines = reading_lines(doc, page)?;
+    let mut lines = reading_lines(doc, &page_dict(doc, page)?)?;
     lines.retain(|line| !line.text.trim().is_empty());
     Ok(group_blocks(&lines))
 }

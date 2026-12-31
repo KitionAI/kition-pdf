@@ -62,3 +62,4 @@ getrandom = { version = "0.4", features = ["wasm_js"] }
 [dev-dependencies]
 # The crate's own tests count ids when they ask for it (tests/random_ids.rs).
 kition-pdf-engine = { path = ".", features = ["reproducible-ids"] }
+kition-pdf-model = { workspace = true, features = ["testing"] }

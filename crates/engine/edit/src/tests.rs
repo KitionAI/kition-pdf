@@ -4,6 +4,8 @@ use kition_pdf_cos::{Document, SaveOptions, write_incremental};
 use kition_pdf_fonts::TestFace::{Face, Script};
 
 use super::*;
+use crate::images::reading_images;
+use crate::text::reading_pieces;
 
 /// Three pages: an upright page with content that leaves the graphics state changed (an
 /// unbalanced `cm`), a page rotated 90° and one with inherited, shared resources.

@@ -1,0 +1,24 @@
+format: 1
+id: regressions/issue-export-one-list-of-pages
+feature: pdf.export
+intent: >-
+  An export to DOCX, HTML or RTF finds the text and the pictures of its pages by one list of the pages, built once for
+  all of them, and each page has its own text and its own picture, also when only some pages are exported, in the order
+  asked for.
+layer: gate
+dimension: performance
+tags: [guard]
+source:
+  kind: issue
+  from: a file of thousands of pages of 2026-12-29
+  license: owned
+input: []
+steps:
+  - cargo-test: { package: kition-pdf-engine, filter: exporting_office_files_reads_the_page_tree_once }
+  - cargo-test: { package: kition-pdf-model, filter: a_page_by_its_place_is_the_page_of_the_list }
+expected:
+  - actual: out:exit
+    compare: exit
+    value: 0
+since: "2026-12-30"
+timeout_s: 60

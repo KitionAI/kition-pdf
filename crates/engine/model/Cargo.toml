@@ -9,5 +9,9 @@ license.workspace = true
 [lints]
 workspace = true
 
+[features]
+# Counts how often the page tree is read (`testing::trees_read`), for the tests of the crates that read it.
+testing = []
+
 [dependencies]
 kition-pdf-cos = { workspace = true }

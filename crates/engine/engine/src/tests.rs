@@ -2351,6 +2351,63 @@ trailer <</Root 1 0 R>>
     assert!(d.text_blocks(0).is_empty());
 }
 
+/// Regression `issue-export-one-list-of-pages`: an export reads the page tree once, however many pages it has, and by
+/// that list each page has its own text and its own picture. The pages stand in two branches, whose pages take the
+/// size, the font and a picture of the same name from the branch.
+#[test]
+fn exporting_office_files_reads_the_page_tree_once() {
+    let branch = |kids: &str, side: u32, picture: u32| {
+        let resources = format!("<< /Font << /F1 5 0 R >> /XObject << /Im {picture} 0 R >> >>");
+        format!("<< /Type /Pages /Parent 2 0 R /Kids [{kids}] /Count 3 /MediaBox [0 0 {side} {side}] /Resources {resources} >>")
+    };
+    let stream = |dict: &str, data: &str| format!("<< {dict} /Length {} >>\nstream\n{data}\nendstream", data.len());
+    let picture = |data: &str| {
+        let dict = format!("/Type /XObject /Subtype /Image /Width {} /Height 1 /ColorSpace /DeviceGray /BitsPerComponent 8", data.len());
+        stream(&dict, data)
+    };
+    let mut objects = vec![
+        "<< /Type /Catalog /Pages 2 0 R >>".to_owned(),
+        "<< /Type /Pages /Kids [3 0 R 4 0 R] /Count 6 >>".to_owned(),
+        branch("8 0 R 10 0 R 12 0 R", 100, 6),
+        branch("14 0 R 16 0 R 18 0 R", 200, 7),
+        "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>".to_owned(),
+        picture("a"),
+        picture("ab"),
+    ];
+    for page in 0..6 {
+        objects.push(format!("<< /Type /Page /Parent {} 0 R /Contents {} 0 R >>", 3 + page / 3, 9 + 2 * page));
+        objects.push(stream("", &format!("BT /F1 12 Tf 10 40 Td (Page {}) Tj ET q 20 0 0 20 {} 0 cm /Im Do Q", page + 1, 10 * page)));
+    }
+    let objects: String = objects.iter().enumerate().map(|(i, object)| format!("{} 0 obj\n{object}\nendobj\n", i + 1)).collect();
+    let pdf = format!("%PDF-1.7\n{objects}trailer\n<< /Root 1 0 R /Size 20 >>\n%%EOF\n");
+    let mut s = Session::new();
+    let id = s.open("branches.pdf", None, Arc::new(pdf.into_bytes()), None).unwrap();
+    let d = s.get(id).unwrap();
+
+    let read = kition_pdf_model::testing::trees_read;
+    for asked in [None, Some(&[4, 0, 3][..])] {
+        let before = read();
+        let pages = d.export_pages(asked).unwrap();
+        assert_eq!(read() - before, 1, "{asked:?}");
+        let has = pages.iter().map(|page| {
+            let [text] = &page.blocks[..] else { panic!("{page:?}") };
+            let [picture] = &page.images[..] else { panic!("{page:?}") };
+            let columns = image::load_from_memory(&picture.bytes).unwrap().width();
+            (page.number, text.text.clone(), page.width, columns, picture.rect[0].round())
+        });
+        let own = |page: usize| {
+            let second = page >= 3;
+            (page, format!("Page {}", page + 1), if second { 200.0 } else { 100.0 }, if second { 2 } else { 1 }, 10.0 * page as f64)
+        };
+        assert_eq!(has.collect::<Vec<_>>(), asked.unwrap_or(&[0, 1, 2, 3, 4, 5]).iter().map(|page| own(*page)).collect::<Vec<_>>());
+    }
+    for format in [compare::OfficeFormat::Docx, compare::OfficeFormat::Html, compare::OfficeFormat::Rtf] {
+        let before = read();
+        d.export_office(format).unwrap();
+        assert_eq!(read() - before, 1, "{}", format.extension());
+    }
+}
+
 #[test]
 fn exporting_office_files_keeps_text_colour() {
     // A dark green heading came out black in Word.

@@ -178,12 +178,20 @@ impl crate::Document {
         let editor = self.editor.as_ref().ok_or_else(|| self.read_only_reason.clone().unwrap_or_else(|| "the document can't be read".into()))?;
         let cos = &editor.cos;
         let all: Vec<usize> = (0..self.info.pages.len()).collect();
+        let pages = pages.unwrap_or(&all);
+        // The page tree is read once for all of them, and a page itself when its turn comes.
+        let leaves = kition_pdf_model::leaves(cos, pages);
         let mut unread = Vec::new();
         let mut read = Vec::new();
-        for &i in pages.unwrap_or(&all) {
-            let images = if pictures { kition_pdf_edit::reading_images(cos, i) } else { Ok(Vec::new()) };
-            match (self.info.pages.get(i), kition_pdf_edit::reading_pieces(cos, i), images) {
-                (Some(info), Ok(pieces), Ok(mut images)) => {
+        for &i in pages {
+            let Some((info, leaf)) = self.info.pages.get(i).zip(leaves.get(&i)) else {
+                unread.push(i);
+                continue;
+            };
+            let page = leaf.page(cos);
+            let images = if pictures { kition_pdf_edit::images_of(cos, &page) } else { Ok(Vec::new()) };
+            match (kition_pdf_edit::pieces_of(cos, &page), images) {
+                (Ok(pieces), Ok(mut images)) => {
                     images.retain(|image| image.mark != Some(MarkPlace::Backdrop));
                     read.push((i, info, pieces, images));
                 }
