@@ -63,6 +63,8 @@ impl Format {
 pub struct Report {
     pub comments: usize,
     pub fields: usize,
+    /// The fields that took a value.
+    pub filled: Vec<String>,
     /// Field values the form refused (format, validation, unknown options).
     pub rejected: Vec<String>,
 }
@@ -624,7 +626,10 @@ fn apply_values(doc: &mut Document, values: &[(String, Vec<String>)], report: &m
             let _ = doc.update_dict(f.obj, |d| d.set(b"Ff".to_vec(), Object::Int((f.flags & !kition_pdf_forms::flags::READ_ONLY) as i64)));
         }
         match kition_pdf_forms::set_value(doc, name, &v) {
-            Ok(()) => report.fields += 1,
+            Ok(()) => {
+                report.fields += 1;
+                report.filled.push(name.clone());
+            }
             Err(_) => report.rejected.push(name.clone()),
         }
         if ro {

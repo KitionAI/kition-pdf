@@ -15,6 +15,8 @@
   Greek and Central European ones, and in the common fonts also when the file does not say which characters they are.
   A letter nobody can tell is an empty box instead of another letter.
 - A list with several entries picked in an XFA form keeps them when the file is saved, compressed or split.
+- Where the XFA data of a form says something else than a read-only field, an edit that has nothing to do with that field
+  leaves its data as it is.
 - A page with a JPEG 2000 picture turned over into the corner of the page can be drawn.
 - Some files that took minutes to draw, or to read the text of, take seconds: those with very large masks drawn small,
   with thousands of objects packed together, or with thousands of labels on a page.

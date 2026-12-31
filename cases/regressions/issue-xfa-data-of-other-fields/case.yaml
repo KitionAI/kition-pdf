@@ -1,0 +1,24 @@
+format: 1
+id: regressions/issue-xfa-data-of-other-fields
+feature: pdf.forms
+intent: >-
+  Where the XFA data of a form says something else than a read-only field, as it can of a list, an edit that
+  has nothing to do with that field, a page that is turned, another field that is filled in, a change of
+  what the field is like while it stays read-only, leaves its data as it is. A reset leaves that of a list.
+  A field that takes input again, and imported data, go into the data, the data of a field that agrees with
+  it follows it, and a field the data has nothing of keeps its value.
+layer: gate
+tags: [data-safety]
+dimension: [data-safety]
+source:
+  kind: synthetic
+  from: >-
+    review of how a form and its XFA data follow each other, 2026-12-30
+  license: owned
+input: []
+steps:
+  - cargo-test: { package: kition-pdf-engine, filter: an_edit_of_an_xfa_form_leaves_the_data_that_says_something_else_than_a_read_only_field }
+  - cargo-test: { package: kition-pdf-engine, filter: the_data_of_an_xfa_form_follows_the_fields_it_agrees_with }
+expected:
+  - { actual: "out:steps", compare: exit, value: 0 }
+since: "2026-12-30"

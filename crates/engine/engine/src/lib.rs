@@ -1888,6 +1888,9 @@ fn check_permission(edit: &Edit, p: &kition_pdf_cos::Permissions) -> Result<(), 
 struct EditCtx {
     /// The datasets stream this edit wrote (later writes in the edit replace it in place).
     xfa_datasets: Option<kition_pdf_cos::ObjRef>,
+    /// The fields the edit gave a value, and those it cleared, by name.
+    filled: std::collections::HashSet<String>,
+    cleared: std::collections::HashSet<String>,
     date: Option<String>,
     /// Today in local time, for date tokens.
     today: (i64, u32, u32),
@@ -1907,7 +1910,8 @@ impl EditCtx {
             Some(counted) => seed ^= counted.rotate_left(17),
             None => seed ^= random_seed(),
         }
-        Self { xfa_datasets: None, date: now.map(kition_pdf_cos::pdf_date), today: (1970, 1, 1), seed, count: 0, author_id: None }
+        let (filled, cleared) = Default::default();
+        Self { xfa_datasets: None, filled, cleared, date: now.map(kition_pdf_cos::pdf_date), today: (1970, 1, 1), seed, count: 0, author_id: None }
     }
 
     /// 32 bytes of entropy for new encryption keys and salts. `RandomState` is seeded by the
@@ -2051,7 +2055,10 @@ fn run_edit(doc: &mut kition_pdf_cos::Document, edit: &Edit, cx: &mut EditCtx) -
         Edit::SetAnnotationInfo { page, index, author, subject, icon } => {
             kition_pdf_annot::set_info(doc, *page, *index, author.as_deref(), subject.as_deref(), *icon, &cx.meta())?;
         }
-        Edit::SetFieldValue { name, value } => kition_pdf_forms::set_value(doc, name, value)?,
+        Edit::SetFieldValue { name, value } => {
+            kition_pdf_forms::set_value(doc, name, value)?;
+            cx.filled.insert(name.clone());
+        }
         Edit::SetFieldImage { name, image } => {
             let (img, _) = embed_image(doc, name, image)?;
             let px = match &*doc.get(img) {
@@ -2062,6 +2069,10 @@ fn run_edit(doc: &mut kition_pdf_cos::Document, edit: &Edit, cx: &mut EditCtx) -
         }
         Edit::ResetForm { names } => {
             kition_pdf_forms::reset(doc, names.as_deref())?;
+            match names {
+                Some(names) => cx.cleared.extend(names.iter().cloned()),
+                None => cx.cleared.extend(kition_pdf_forms::fields(doc).into_iter().map(|f| f.name)),
+            }
         }
         Edit::AddField { page, rect, kind, name } => {
             kition_pdf_forms::add_field(doc, *page, *rect, kind, name.as_deref())?;
@@ -2197,7 +2208,7 @@ fn run_edit(doc: &mut kition_pdf_cos::Document, edit: &Edit, cx: &mut EditCtx) -
             }
         }
         Edit::ImportData { bytes, .. } => {
-            kition_pdf_xfdf::import(doc, bytes)?;
+            cx.filled.extend(kition_pdf_xfdf::import(doc, bytes)?.filled);
         }
         Edit::RemoveHidden { which } => {
             kition_pdf_redact::sanitize::remove_hidden(doc, which)?;
@@ -2544,15 +2555,34 @@ fn xfa_field_data(doc: &kition_pdf_cos::Document) -> Vec<kition_pdf_xfa::FieldDa
         .collect()
 }
 
-/// Keep the XFA datasets packet in step with the fields after an edit. Returns what could not
-/// be written.
-/// `datasets`: the stream this edit already wrote, replaced in place rather than added again
+/// Keep the XFA datasets packet in step with the fields after an edit of `before`. Data that said
+/// something else than a field before the edit stays as it is where the field is read-only before and
+/// after it, so that it does not take the data when the file is opened, and the edit has nothing to do
+/// with it. Clearing the form leaves that of a list, in which nobody picks. Returns what could not be
+/// written.
+/// `cx`: what the edit did. The stream it already wrote is replaced in place rather than added again
 /// (and set to the one written).
-fn xfa_sync_datasets(doc: &mut kition_pdf_cos::Document, datasets: &mut Option<kition_pdf_cos::ObjRef>) -> Result<Vec<String>, String> {
-    let data = xfa_field_data(doc);
-    let r = kition_pdf_xfa::write_datasets_reusing(doc, &data, *datasets).map_err(|e| e.to_string())?;
+fn xfa_sync_datasets(before: &kition_pdf_cos::Document, doc: &mut kition_pdf_cos::Document, cx: &mut EditCtx) -> Result<Vec<String>, String> {
+    let had = kition_pdf_forms::fields(before);
+    let unlike: std::collections::HashSet<String> = xfa_values_unlike(before, &had).into_iter().map(|(name, _)| name).collect();
+    let mut data = xfa_field_data(doc);
+    if !unlike.is_empty() {
+        let had: std::collections::HashMap<_, _> = had.iter().filter(|was| unlike.contains(&was.name)).map(|was| (was.obj, was)).collect();
+        let stays = |f: &kition_pdf_forms::Field, was: &kition_pdf_forms::Field| {
+            // Under a new name it has other data, or none.
+            was.read_only()
+                && f.read_only()
+                && was.name == f.name
+                && !cx.filled.contains(&f.name)
+                && if cx.cleared.contains(&f.name) { f.kind == kition_pdf_forms::FieldKind::List } else { was.value == f.value }
+        };
+        let fields = kition_pdf_forms::fields(doc);
+        let stay: std::collections::HashSet<_> = fields.iter().filter(|f| had.get(&f.obj).is_some_and(|was| stays(f, was))).map(|f| f.obj).collect();
+        data.retain(|datum| !stay.contains(&datum.obj));
+    }
+    let r = kition_pdf_xfa::write_datasets_reusing(doc, &data, cx.xfa_datasets).map_err(|e| e.to_string())?;
     if r.stream.is_some() {
-        *datasets = r.stream;
+        cx.xfa_datasets = r.stream;
     }
     Ok(r.warnings)
 }
@@ -2572,11 +2602,26 @@ fn note_warnings(list: &mut Vec<String>, new: &[String]) {
 /// Give the fields the values the XFA datasets hold (a form filled in another viewer). Returns
 /// the names of the fields that changed.
 fn xfa_values_from_datasets(doc: &mut kition_pdf_cos::Document) -> Result<Vec<String>, String> {
-    let data = xfa_field_data(doc);
     let fields = kition_pdf_forms::fields(doc);
     let mut changed = Vec::new();
-    for (name, value) in kition_pdf_xfa::read_values(doc, &data) {
-        let Some(f) = fields.iter().find(|f| f.name == name) else { continue };
+    for (name, value) in xfa_values_unlike(doc, &fields) {
+        if kition_pdf_forms::set_value(doc, &name, &value).is_ok() {
+            changed.push(name);
+        }
+    }
+    Ok(changed)
+}
+
+/// What the XFA datasets of `doc` hold for its `fields` where that is something else than the field does, by
+/// the field's name.
+fn xfa_values_unlike(doc: &kition_pdf_cos::Document, fields: &[kition_pdf_forms::Field]) -> Vec<(String, FieldValue)> {
+    let mut named = std::collections::HashMap::new();
+    for f in fields {
+        named.entry(f.name.as_str()).or_insert(f);
+    }
+    let mut unlike = Vec::new();
+    for (name, value) in kition_pdf_xfa::read_values(doc, &xfa_field_data(doc)) {
+        let Some(f) = named.get(name.as_str()) else { continue };
         let new = match value {
             kition_pdf_xfa::FieldData::Text(t) if matches!(f.kind, kition_pdf_forms::FieldKind::Combo | kition_pdf_forms::FieldKind::List) => {
                 // Saved values, one per line for a multi-select list; shown text stands for
@@ -2600,13 +2645,9 @@ fn xfa_values_from_datasets(doc: &mut kition_pdf_cos::Document) -> Result<Vec<St
             kition_pdf_xfa::FieldData::Radio(sel) => (f.value.first() != sel.as_ref()).then_some(FieldValue::Radio(sel)),
             kition_pdf_xfa::FieldData::None => None,
         };
-        if let Some(v) = new
-            && kition_pdf_forms::set_value(doc, &name, &v).is_ok()
-        {
-            changed.push(name);
-        }
+        unlike.extend(new.map(|value| (name, value)));
     }
-    Ok(changed)
+    unlike
 }
 
 /// Validate the signature fields of `cos` (written as `bytes`).
@@ -3023,8 +3064,7 @@ impl Session {
         // XFA forms keep their values in the datasets packet too, for XFA viewers.
         let mut xfa_notes = Vec::new();
         if is_xfa && matches!(scope_of(edit), Scope::Form | Scope::Full) {
-            let datasets = &mut cx.xfa_datasets;
-            xfa_notes = guard(|| xfa_sync_datasets(&mut next, datasets))
+            xfa_notes = guard(|| xfa_sync_datasets(&editor.cos, &mut next, &mut cx))
                 .unwrap_or_else(|m| Err(format!("writing the XFA data failed unexpectedly ({m})")))
                 .map_err(EditError::Write)?;
         }

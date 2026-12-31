@@ -2568,6 +2568,124 @@ fn a_list_of_an_xfa_form_keeps_its_picks() {
     assert!(s.get(again).unwrap().bytes == saved);
 }
 
+/// Data that says something else than a read-only field, which does not take it when the file is opened, stays as it
+/// is in an edit that has nothing to do with that field (`regressions/issue-xfa-data-of-other-fields`).
+#[test]
+fn an_edit_of_an_xfa_form_leaves_the_data_that_says_something_else_than_a_read_only_field() {
+    const NAME: &str = "form1[0].page1[0].name[0]";
+    const AGREE: &str = "form1[0].page1[0].agree[0]";
+    const PICK: &str = "<name><value>Lorem</value></name>";
+    let form = kition_pdf_xfa::fixtures::static_list_shell(&format!("<form1><page1>{PICK}<agree>1</agree></page1></form1>"));
+    let form = Arc::new(String::from_utf8(form).unwrap().replace("/Ff 2097152", "/Ff 2097153").into_bytes());
+    let xdp = |s: &Session, id| kition_pdf_xfa::read_packets(s.cos(id).unwrap()).unwrap().unwrap().xdp;
+    let value = |s: &Session, id| s.get(id).unwrap().form.iter().find(|f| f.name == NAME).unwrap().value.clone();
+    let mut s = Session::new().with_clock(|| 1_700_000_000);
+    // A page, another field, and with a reset the list too, which clears it.
+    for (edit, picked, agree) in [
+        (Edit::RotatePages { pages: vec![0], degrees: 90 }, &["Ipsum", "Amet"][..], "1"),
+        (Edit::SetFieldValue { name: AGREE.into(), value: FieldValue::Check(false) }, &["Ipsum", "Amet"], ""),
+        (Edit::ResetForm { names: None }, &[], ""),
+    ] {
+        let id = s.open("list.pdf", None, form.clone(), None).expect("opens");
+        assert!(value(&s, id) == ["Ipsum", "Amet"] && xdp(&s, id).contains(PICK));
+        s.apply(id, edit).unwrap();
+        assert_eq!(value(&s, id), picked);
+        assert!(xdp(&s, id).contains(&format!("{PICK}<agree>{agree}</agree>")), "{}", xdp(&s, id));
+    }
+    // A read-only check box that is not checked while its data says so. A reset says what it shows, though it had no check before.
+    let boxed = Arc::new(String::from_utf8(form.to_vec()).unwrap().replace("/V /Off /AS /Off", "/Ff 1 /AS /Off  ").into_bytes());
+    for (edit, agree) in [(Edit::RotatePages { pages: vec![0], degrees: 90 }, "1"), (Edit::ResetForm { names: None }, "")] {
+        let id = s.open("box.pdf", None, boxed.clone(), None).expect("opens");
+        s.apply(id, edit).unwrap();
+        assert!(s.get(id).unwrap().form.iter().find(|f| f.name == AGREE).unwrap().value.is_empty());
+        assert!(xdp(&s, id).contains(&format!("{PICK}<agree>{agree}</agree>")), "{}", xdp(&s, id));
+    }
+    // What a field is like is not what is filled in.
+    let id = s.open("list.pdf", None, form.clone(), None).expect("opens");
+    let options = ["Lorem", "Ipsum", "Dolor", "Amet"].map(|word| (word.to_string(), format!("{word}!"))).to_vec();
+    for (name, props) in [
+        (NAME, FieldProps { required: Some(true), ..Default::default() }),
+        (NAME, FieldProps { flags: vec![(field_flags::MULTI_SELECT, false)], ..Default::default() }),
+        (NAME, FieldProps { flags: vec![(field_flags::MULTI_SELECT, true)], ..Default::default() }),
+        (NAME, FieldProps { options: Some(options), ..Default::default() }),
+        (NAME, FieldProps { rect: Some((0, [72.0, 600.0, 300.0, 640.0])), ..Default::default() }),
+        (AGREE, FieldProps { name: Some("yes[0]".into()), ..Default::default() }),
+    ] {
+        s.apply(id, Edit::SetFieldProps { name: name.into(), props: Box::new(props.clone()) }).unwrap();
+        assert_eq!(value(&s, id), ["Ipsum", "Amet"], "{props:?}");
+        assert!(xdp(&s, id).contains(PICK), "{props:?}: {}", xdp(&s, id));
+    }
+    // A list that takes picks again would take the data when the file is opened: it says what the list shows then.
+    s.apply(id, Edit::SetFieldProps { name: NAME.into(), props: Box::new(FieldProps { read_only: Some(false), ..Default::default() }) }).unwrap();
+    assert!(xdp(&s, id).contains("<name><value>Ipsum</value><value>Amet</value></name>"), "{}", xdp(&s, id));
+    let saved = s.save_bytes(id).unwrap();
+    let again = s.open("again.pdf", None, saved, None).unwrap();
+    assert_eq!(value(&s, again), ["Ipsum", "Amet"]);
+    // Imported data fills in a read-only field too, also with the picks it has.
+    for (row, data) in [("Dolor", "<value>Dolor</value>"), ("\"Ipsum, Amet\"", "<value>Ipsum</value><value>Amet</value>")] {
+        let id = s.open("list.pdf", None, form.clone(), None).expect("opens");
+        let bytes = Arc::new(format!("{NAME}\n{row}\n").into_bytes());
+        s.apply(id, Edit::ImportData { name: "picks.csv".into(), bytes }).unwrap();
+        assert!(xdp(&s, id).contains(&format!("<name>{data}</name>")), "{}", xdp(&s, id));
+    }
+    // Under another name the field has other data.
+    let id = s.open("list.pdf", None, form, None).expect("opens");
+    let props = FieldProps { name: Some("other[0]".into()), ..Default::default() };
+    s.apply(id, Edit::SetFieldProps { name: NAME.into(), props: Box::new(props) }).unwrap();
+    assert!(xdp(&s, id).contains(&format!("{PICK}<agree>1</agree><other>Ipsum\nAmet</other>")), "{}", xdp(&s, id));
+}
+
+/// The data of a field that says what the field does follows it through an edit of what the field is like, and a
+/// field the data has nothing of keeps its value beside one that is filled in.
+#[test]
+fn the_data_of_an_xfa_form_follows_the_fields_it_agrees_with() {
+    let page = "form1[0].page1[0]";
+    let xdp = |s: &Session, id| kition_pdf_xfa::read_packets(s.cos(id).unwrap()).unwrap().unwrap().xdp;
+    let value = |s: &Session, id, name: &str| s.get(id).unwrap().form.iter().find(|f| f.name == format!("{page}.{name}")).unwrap().value.clone();
+    let mut s = Session::new().with_clock(|| 1_700_000_000);
+    // A read-only list whose data has the pick by the text it is shown as; its texts change as it takes picks again.
+    let form = String::from_utf8(kition_pdf_xfa::fixtures::static_list_shell("<form1><page1><name>2</name></page1></form1>")).unwrap();
+    let (words, now) = (
+        "/Ff 2097152 /Opt [(Lorem) (Ipsum) (Dolor) (Amet)] /V [(Ipsum) (Amet)] /I [1 3]",
+        "/Ff 2097153 /Opt [[(Lorem) (1)] [(Ipsum) (2)]] /V (Ipsum) /I [1]",
+    );
+    assert!(form.contains(words));
+    // Of the same length, so that the index stays right.
+    let form = Arc::new(form.replace(words, &format!("{now:0$}", words.len())).into_bytes());
+    let id = s.open("list.pdf", None, form.clone(), None).expect("opens");
+    assert!(s.get(id).unwrap().bytes == form, "the data says what is picked");
+    let swapped = vec![("Lorem".to_string(), "2".to_string()), ("Ipsum".to_string(), "1".to_string())];
+    let props = FieldProps { read_only: Some(false), options: Some(swapped), ..Default::default() };
+    s.apply(id, Edit::SetFieldProps { name: format!("{page}.name[0]"), props: Box::new(props) }).unwrap();
+    let saved = s.save_bytes(id).unwrap();
+    let again = s.open("again.pdf", None, saved, None).unwrap();
+    assert_eq!(value(&s, again, "name[0]"), ["Ipsum"]);
+    // Data that no option of a list says, until one is shown as it: the list keeps its picks.
+    let form = kition_pdf_xfa::fixtures::static_list_shell("<form1><page1><name>Sit</name></page1></form1>");
+    let id = s.open("list.pdf", None, Arc::new(form), None).expect("opens");
+    assert_eq!(value(&s, id, "name[0]"), ["Ipsum", "Amet"]);
+    let shown =
+        [("Lorem", "Lorem"), ("Ipsum", "Ipsum"), ("Dolor", "Sit"), ("Amet", "Amet")].map(|(saved, shown)| (saved.to_string(), shown.to_string()));
+    let props = FieldProps { options: Some(shown.to_vec()), ..Default::default() };
+    s.apply(id, Edit::SetFieldProps { name: format!("{page}.name[0]"), props: Box::new(props) }).unwrap();
+    let saved = s.save_bytes(id).unwrap();
+    let again = s.open("again.pdf", None, saved, None).unwrap();
+    assert_eq!(value(&s, again, "name[0]"), ["Ipsum", "Amet"]);
+    // Two fields of one name, of which the data has neither; the first is filled in already.
+    let form = String::from_utf8(kition_pdf_xfa::fixtures::static_shell("<form1><page1><other>1</other></page1></form1>")).unwrap();
+    let form = form
+        .replace("/T (name[0])", "/T (name[1])")
+        .replace("/FT /Btn /T (agree[0])", "/FT /Tx  /T (name[0]) ")
+        .replace("/V /Off /AS /Off", "/V (Ada)        ");
+    let id = s.open("names.pdf", None, Arc::new(form.into_bytes()), None).expect("opens");
+    assert_eq!(value(&s, id, "name[0]"), ["Ada"]);
+    s.apply(id, Edit::SetFieldValue { name: format!("{page}.name[1]"), value: FieldValue::Text("Bo".into()) }).unwrap();
+    assert!(xdp(&s, id).contains("<other>1</other><name>Ada</name><name>Bo</name>"), "{}", xdp(&s, id));
+    let saved = s.save_bytes(id).unwrap();
+    let again = s.open("again.pdf", None, saved, None).unwrap();
+    assert_eq!((value(&s, again, "name[0]"), value(&s, again, "name[1]")), (vec!["Ada".to_string()], vec!["Bo".to_string()]));
+}
+
 #[test]
 fn xfa_data_no_field_binds_to_survives_an_edit_and_save() {
     // Regression: editing a field replaced the whole data element with the fields' values.
