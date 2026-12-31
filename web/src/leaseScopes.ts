@@ -6,15 +6,17 @@
  *
  * The engine answers whether a command rewrites the whole file (`leaseScope`: `*`, also for an undo
  * or redo across such a rewrite); every other command is looked up in the table below by its id and
- * parameters, with the objects' places taken from the engine's `collaborationScene`. A command
- * that writes and is not in the table locks the pages its parameters name, or the whole document
- * when they name none (or none that exists): a command nobody thought about never writes unleased.
- * The commands that take no lease at all are listed in `LEASE_FREE`, with why.
+ * parameters, with the objects' places taken from the engine's `collaborationScene`, which also tells
+ * the comments a deletion concerns. A command that writes and is not in the table locks the pages its
+ * parameters name, or the whole document when they name none (or none that exists): a command nobody
+ * thought about never writes unleased. The commands that take no lease at all are listed in
+ * `LEASE_FREE`, with why.
  */
 import type { Frame } from './page/geometry.ts'
 
 export type PdfLocation = { id: string; kind: 'comment'|'link'|'field'|'bookmark'; tool: string; page: number; frame?: Frame; index?: number; parent?: string; path?: number[] }
-export type Scene = { pages: string[]; rows: PdfLocation[]; step?: { command: string; params: Params } | null }
+/** `deletes` are the comments the command deletes and all that go with them, by their `tool`: `null` when the engine cannot tell. */
+export type Scene = { pages: string[]; rows: PdfLocation[]; step?: { command: string; params: Params } | null; deletes?: string[] | null }
 type Params = Record<string, unknown>
 export type Scope = { type: 'page'; page: string } | { type: 'object'; page: string; id: string }
 
@@ -114,6 +116,8 @@ function scopes(scene: Scene, cmd: string, p: Params): (Scope | typeof WHOLE)[] 
   const allPages = scene.pages.map((_, index) => index + 1)
   if (cmd === 'edit.batch') return Array.isArray(p.steps) ? p.steps.flatMap(step => scopes(scene, step.command, step.params ?? {})) : []
   if (LEASE_FREE.has(cmd)) return []
+  // Only the engine tells which comments go; `commandKeys` adds their leases, once for all the steps.
+  if (cmd === 'comment.delete') return scene.deletes?.length ? [] : [WHOLE]
   if (/^comment\./.test(cmd)) {
     if (cmd === 'comment.edit' && 'body' in p && !['color','frame','width','fill','opacity'].some(k => k in p)) return []
     // `comment` names one comment by its id in comment.list (`comment:<annotation id>`), `id` the
@@ -121,7 +125,7 @@ function scopes(scene: Scene, cmd: string, p: Params): (Scope | typeof WHOLE)[] 
     const named = typeof p.comment === 'string' ? p.comment.replace(/^comment:/, '') : typeof p.id === 'string' ? p.id.replace(/^thread:/, '') : p.id
     const row = rows.find(r => r.kind === 'comment' && matches(r, named))
     if (!row) return fallback()
-    return members(scene, row, cmd === 'comment.delete' || cmd === 'comment.move')
+    return members(scene, row, cmd === 'comment.move')
   }
   if (/^form[._]/.test(cmd) && cmd !== 'form.setTabOrder') {
     const names = p.values && typeof p.values === 'object' ? Object.keys(p.values) : Array.isArray(p.fields) ? p.fields : [p.field ?? p.name]
@@ -159,7 +163,9 @@ export function commandKeys(full: string, scene: Scene, command: string, params:
   // An id no longer resolves. Reserve the whole file and let the command say why.
   if (scene.step === null) return [WHOLE]
   const step = scene.step ?? { command, params }
-  const keys = [...new Set(scopes(scene, step.command, step.params).map(key))]
+  const deleted = new Set(scene.deletes)
+  const comments = deleted.size ? scene.rows.filter(row => row.kind === 'comment' && deleted.has(row.tool)) : []
+  const keys = [...new Set([...scopes(scene, step.command, step.params), ...comments.flatMap(row => members(scene, row, false))].map(key))]
   if (keys.includes(WHOLE)) return [WHOLE]
   if (!keys.length && wholeHeldByOther) keys.push(WHOLE)
   return keys

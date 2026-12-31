@@ -14,7 +14,7 @@
 
 #![deny(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::unimplemented, clippy::todo, clippy::unreachable)]
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use kition_pdf_cos::{Dict, Document, ObjRef, Object, PdfString};
 
@@ -1479,8 +1479,8 @@ fn touch(d: &mut Dict, meta: &Meta) {
 }
 
 /// The comment at `index` of `page` and every reply under it at any depth, each by its page and its place in the page's
-/// `/Annots`: by the references that thread them in the file (`/IRT`), which need no `/NM`. What [`delete_annotation`]
-/// deletes is those of them on `page`.
+/// `/Annots`: by the references that thread them in the file (`/IRT`), which need no `/NM`. What a deletion takes is
+/// told by [`deleted_with`].
 pub fn with_replies(doc: &Document, page: usize, index: usize) -> Vec<(usize, usize)> {
     let mut found = vec![(page, index)];
     let mut answers: HashMap<ObjRef, Vec<(usize, usize, Option<ObjRef>)>> = HashMap::new();
@@ -1514,8 +1514,97 @@ fn is_comment(d: &Dict) -> bool {
     d.name(b"Subtype").is_some_and(|subtype| is_comment_subtype(&String::from_utf8_lossy(subtype)))
 }
 
-/// Delete a comment together with its pop-up and its replies (and theirs). What the edits made
-/// for them and nothing else uses is freed ([`Document::free_unreferenced_additions`]).
+/// Whether the annotation `d` is a pop-up, the window that another one's text is shown in.
+fn is_popup(d: &Dict) -> bool {
+    d.name(b"Subtype") == Some(b"Popup")
+}
+
+/// The comments that the deletion of the one at `index` of `page` concerns, that one first, each by its page and its place
+/// in the page's `/Annots`: what [`delete_annotation`] takes from the page, wherever it is listed, and every other reply
+/// under it, which loses what it answers. Whose words a deletion is checked against and the leases it needs go by this.
+pub fn deleted_with(doc: &Document, page: usize, index: usize) -> Vec<(usize, usize)> {
+    let mut found = with_replies(doc, page, index);
+    let known: HashSet<(usize, usize)> = found.iter().copied().collect();
+    let pages = page_refs(doc).unwrap_or_default();
+    let gone: HashSet<ObjRef> = pages.get(page).map(|page| going(doc, &annots(doc, *page), index)).unwrap_or_default().into_iter().collect();
+    for (page, page_ref) in pages.iter().enumerate() {
+        for (index, entry) in annots(doc, *page_ref).iter().enumerate() {
+            if entry.as_ref().is_some_and(|object| gone.contains(&object))
+                && !known.contains(&(page, index))
+                && doc.resolve(entry).as_dict().is_some_and(is_comment)
+            {
+                found.push((page, index));
+            }
+        }
+    }
+    found
+}
+
+/// Whether each of the comments at `places` goes by itself: none has a pop-up or a reply, or is listed twice. The list of
+/// each page is read once, and let go before the next one.
+pub fn stand_alone(doc: &Document, places: &[(usize, usize)]) -> bool {
+    let places: HashSet<(usize, usize)> = places.iter().copied().collect();
+    // The comments asked about, how often each object is listed, and what the replies and the pop-ups name.
+    let (mut asked, mut listed, mut named) = (Vec::new(), HashMap::new(), HashSet::new());
+    for (page, page_ref) in page_refs(doc).unwrap_or_default().into_iter().enumerate() {
+        for (index, entry) in annots(doc, page_ref).iter().enumerate() {
+            let object = entry.as_ref();
+            if let Some(object) = object {
+                *listed.entry(object).or_insert(0) += 1;
+            }
+            let annot = doc.resolve(entry);
+            let Some(d) = annot.as_dict() else { continue };
+            named.extend([b"IRT".as_slice(), b"Parent"].into_iter().filter_map(|key| d.reference(key)));
+            if places.contains(&(page, index)) {
+                if d.reference(b"Popup").is_some() {
+                    return false;
+                }
+                asked.extend(object);
+            }
+        }
+    }
+    asked.iter().all(|object| listed.get(object) == Some(&1) && !named.contains(object))
+}
+
+/// The objects that go from a page with the entry at `index` of its `list`: that one, its pop-ups, the replies to it
+/// (`/IRT`), and the same of those. An entry that is written in the list itself goes only as the one at `index`, and what
+/// is neither a comment nor a pop-up, such as a form field or a link that names a comment, stays.
+///
+/// The replies to a pop-up go when it says that it is the comment's (`/Parent`). They stay when only the comment says so
+/// (`/Popup`): another one may too.
+fn going(doc: &Document, list: &[Object], index: usize) -> Vec<ObjRef> {
+    let Some(target) = list.get(index).and_then(Object::as_ref) else { return Vec::new() };
+    let mut under: HashMap<ObjRef, Vec<ObjRef>> = HashMap::new();
+    let mut listed: HashSet<ObjRef> = HashSet::new();
+    for object in list.iter().filter_map(Object::as_ref).filter(|object| listed.insert(*object)) {
+        let annot = doc.get(object);
+        let Some(d) = annot.as_dict() else { continue };
+        let of = if is_popup(d) { d.reference(b"Parent") } else { d.reference(b"IRT").filter(|_| is_comment(d)) };
+        if let Some(of) = of {
+            under.entry(of).or_default().push(object);
+        }
+    }
+    let (mut order, mut windows) = (vec![target], Vec::new());
+    let mut taken = HashSet::from([target]);
+    let mut next = 0;
+    // What is under an object is taken once, so replies in a ring end.
+    while let Some(&one) = order.get(next) {
+        next += 1;
+        let mut found = under.remove(&one).unwrap_or_default();
+        if let Some(popup) = doc.get(one).as_dict().and_then(|d| d.reference(b"Popup"))
+            && let Some(window) = doc.get(popup).as_dict().filter(|d| is_popup(d))
+        {
+            let its = window.reference(b"Parent") == Some(one);
+            (if its { &mut found } else { &mut windows }).push(popup);
+        }
+        order.extend(found.into_iter().filter(|object| taken.insert(*object)));
+    }
+    order.extend(windows.into_iter().filter(|window| taken.insert(*window)));
+    order
+}
+
+/// Delete a comment together with its pop-up and its replies on the page, and theirs ([`deleted_with`]). What the edits
+/// made for them and nothing else uses is freed ([`Document::free_unreferenced_additions`]).
 pub fn delete_annotation(doc: &mut Document, page: usize, index: usize) -> Result<(), AnnotError> {
     let p = page_ref(doc, page)?;
     let list = annots(doc, p);
@@ -1523,42 +1612,14 @@ pub fn delete_annotation(doc: &mut Document, page: usize, index: usize) -> Resul
     if let Some(r) = target.as_ref() {
         unlocked(doc, r)?;
     }
-    let mut doomed: Vec<ObjRef> = target.as_ref().into_iter().collect();
-    let is_popup = |d: &Dict| d.name(b"Subtype") == Some(b"Popup");
-    // Replies (`/IRT`, [`with_replies`]) and pop-ups (`/Parent`) of anything doomed, to a fixpoint. What is neither, such
-    // as a form field or a link that names a comment, stays.
-    loop {
-        let before = doomed.len();
-        for e in &list {
-            let Some(r) = e.as_ref() else { continue };
-            if doomed.contains(&r) {
-                continue;
-            }
-            let obj = doc.get(r);
-            let Some(d) = obj.as_dict() else { continue };
-            let points_at = |k: &[u8]| d.reference(k).is_some_and(|t| doomed.contains(&t));
-            if (is_comment(d) && points_at(b"IRT")) || (is_popup(d) && points_at(b"Parent")) {
-                doomed.push(r);
-            }
-        }
-        for r in doomed.clone() {
-            if let Some(pop) = doc.get(r).as_dict().and_then(|d| d.reference(b"Popup"))
-                && !doomed.contains(&pop)
-                && doc.get(pop).as_dict().is_some_and(is_popup)
-            {
-                doomed.push(pop);
-            }
-        }
-        if doomed.len() == before {
-            break;
-        }
-    }
+    let going = going(doc, &list, index);
+    let gone: HashSet<ObjRef> = going.iter().copied().collect();
     let kept: Vec<Object> =
-        list.into_iter().enumerate().filter(|(i, e)| *i != index && !e.as_ref().is_some_and(|r| doomed.contains(&r))).map(|(_, e)| e).collect();
+        list.into_iter().enumerate().filter(|(i, e)| *i != index && !e.as_ref().is_some_and(|r| gone.contains(&r))).map(|(_, e)| e).collect();
     set_annots(doc, p, kept)?;
     // What this session made for them (the annotations, their appearances, their mentions) is
     // freed, so a save does not write the text of a comment deleted before it was saved.
-    doc.free_unreferenced_additions(&doomed);
+    doc.free_unreferenced_additions(&going);
     Ok(())
 }
 

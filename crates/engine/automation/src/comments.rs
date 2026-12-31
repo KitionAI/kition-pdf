@@ -1307,10 +1307,13 @@ impl Automation {
             return Ok(());
         }
         let all = self.comments(a)?;
-        // What an edit changes, and what a delete takes with it: every reply under the comment, by the references the
-        // file threads them with, as the engine deletes them.
+        // What an edit changes, the thread that is moved, and what a deletion takes, as the engine tells it.
         let (page, index) = self.comment_in_thread(a)?;
-        let places = if command == "comment.edit" { vec![(page, index)] } else { self.doc(a)?.with_replies(page, index) };
+        let places = match command {
+            "comment.edit" => vec![(page, index)],
+            "comment.delete" => self.doc(a)?.deleted_with(page, index),
+            _ => self.doc(a)?.with_replies(page, index),
+        };
         // An identity beside the name is matched alone; a name-only comment (another program's, or
         // one written without an identity) by its name.
         let own = |c: &Annotation| {
@@ -1318,7 +1321,8 @@ impl Automation {
             let author = c.author_id.as_deref().filter(|id| !id.is_empty()).or(name).unwrap_or_default();
             !author.is_empty() && is_own(author, name, &who, caller.name.as_deref())
         };
-        if places.iter().all(|(page, index)| all.iter().find(|c| (c.page, c.index) == (*page, *index)).is_some_and(own)) {
+        let at: std::collections::HashMap<(usize, usize), &Annotation> = all.iter().map(|c| ((c.page, c.index), c)).collect();
+        if places.iter().all(|place| at.get(place).is_some_and(|c| own(c))) {
             return Ok(());
         }
         let what = if text { "its text is changed only by its author" } else { "only its author changes it" };

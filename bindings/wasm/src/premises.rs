@@ -479,7 +479,7 @@ impl Reader {
                 let doc = self.doc.doc().ok_or("the document is not open")?;
                 let objects = doc.projection().ok_or("cannot read the comments")?;
                 let (page, _, target) = objects.comment(id).ok_or("cannot identify the comment")?;
-                let mut places: HashSet<_> = doc.with_replies(page, target.index.saturating_sub(1)).into_iter().skip(1).collect();
+                let mut places: HashSet<_> = doc.deleted_with(page, target.index.saturating_sub(1)).into_iter().skip(1).collect();
                 // Page and annotation order decides which of several state replies wins.
                 let mut replies = Vec::new();
                 for (p, view) in objects.pages.iter().enumerate() {
@@ -1483,13 +1483,13 @@ pub fn under(command: &str, params: &Value, objects: &Projection) -> Under {
 
 /// The annotation id of the thread a call's `id` names (`thread:<annotation id>`, as
 /// `comment.list` gives a thread).
-fn thread_named(params: &Value) -> Option<&str> {
+pub(crate) fn thread_named(params: &Value) -> Option<&str> {
     params.get("id").and_then(Value::as_str).and_then(|id| id.strip_prefix(projection::THREAD_PREFIX))
 }
 
 /// The annotation id of the comment a call's `comment` names (`comment:<annotation id>`, as
 /// `comment.list` gives a comment).
-fn comment_named(params: &Value) -> Option<&str> {
+pub(crate) fn comment_named(params: &Value) -> Option<&str> {
     params.get("comment").and_then(Value::as_str).and_then(|comment| comment.strip_prefix(projection::COMMENT_PREFIX))
 }
 

@@ -1,7 +1,9 @@
 //! Durable KDM state addresses and their positions on the displayed PDF pages.
 use super::*;
-use crate::agent;
+use crate::{agent, premises};
 use kition_kit::kdm::ObjectId;
+use kition_pdf_engine::projection::Projection;
+use std::collections::HashSet;
 
 impl PdfDocument {
     pub(crate) fn collaboration_scene(&mut self, listed: Option<(&str, Value)>) -> Result<String, String> {
@@ -80,10 +82,88 @@ impl PdfDocument {
                 Some(batch) => batch.and_then(|p| agent::params("edit.batch", p, &objects)).map(|p| ("edit.batch", p)),
                 None => agent::params(command, params, &objects).map(|p| (command, p)),
             };
+            if let Ok((command, params)) = &step {
+                let there: HashSet<&str> = rows.iter().filter(|row| row["kind"] == "comment").filter_map(|row| row["tool"].as_str()).collect();
+                let gone = self.deletes(command, params, &objects).filter(|ids| ids.iter().all(|id| there.contains(id)));
+                scene["deletes"] = json!(gone);
+            }
             scene["step"] = step.map_or(Value::Null, |(command, params)| json!({ "command": command, "params": params }));
         }
         Ok(scene.to_string())
     }
+
+    /// The ids of the comments that `command` concerns by deleting, by the list the deletion goes by itself
+    /// ([`kition_pdf_engine::Document::deleted_with`]): none for a command that deletes no comment, `None` when they
+    /// cannot be told. That is so when it names one that is not there, and of several when one has a pop-up or a reply:
+    /// what a step takes is known once those before it are done.
+    fn deletes<'a>(&self, command: &str, params: &Value, objects: &'a Projection) -> Option<Vec<&'a str>> {
+        let doc = self.doc()?;
+        let gone: HashSet<(usize, usize)> = match deleted(command, params, objects)?.as_slice() {
+            [] => return Some(Vec::new()),
+            [(page, index)] => doc.deleted_with(*page, *index).into_iter().collect(),
+            several if doc.stand_alone(several) => several.iter().copied().collect(),
+            _ => return None,
+        };
+        let on = objects.pages.iter().enumerate().flat_map(|(page, view)| view.comments.iter().map(move |comment| (page, comment)));
+        let ids: Vec<&str> =
+            on.filter(|(page, comment)| gone.contains(&(*page, comment.index.saturating_sub(1)))).map(|(_, comment)| comment.id.as_str()).collect();
+        (ids.len() == gone.len()).then_some(ids)
+    }
+}
+
+/// The comments that `command` names to delete, or the steps of a batch do, each by its page and its place there.
+fn deleted(command: &str, params: &Value, objects: &Projection) -> Option<Vec<(usize, usize)>> {
+    match command {
+        "edit.batch" => {
+            let steps = params["steps"].as_array().into_iter().flatten();
+            let each = steps.map(|step| deleted(step["command"].as_str().unwrap_or_default(), &step["params"], objects));
+            Some(each.collect::<Option<Vec<_>>>()?.concat())
+        }
+        "comment.delete" => {
+            let (page, _, comment) = objects.comment(premises::comment_named(params).or_else(|| premises::thread_named(params))?)?;
+            Some(vec![(page, comment.index.checked_sub(1)?)])
+        }
+        _ => Some(Vec::new()),
+    }
+}
+
+/// The scene of a deletion names every comment that goes, a reply to the pop-up too, and nobody else's. Of several it
+/// does only when none of them has a pop-up or a reply: the whole document is locked for the others.
+#[test]
+fn a_deletion_names_the_comments_that_go() {
+    let annot = |more: &str| format!("<< /Type /Annot /Rect [100 600 120 620] {more} >>");
+    let objects = [
+        "<< /Type /Catalog /Pages 2 0 R >>".to_string(),
+        "<< /Type /Pages /Kids [3 0 R] /Count 1 >>".into(),
+        "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Annots [4 0 R 5 0 R 6 0 R 7 0 R 8 0 R 9 0 R] >>".into(),
+        annot("/Subtype /Text /Contents (mine) /NM (n1) /Popup 5 0 R"),
+        annot("/Subtype /Popup /Parent 4 0 R"),
+        annot("/Subtype /Text /Contents (hers) /NM (n2) /IRT 5 0 R"),
+        annot("/Subtype /Text /Contents (theirs) /NM (n3) /IRT 4 0 R"),
+        annot("/Subtype /Text /Contents (another) /NM (n4)"),
+        annot("/Subtype /Text /Contents (one more) /NM (n5)"),
+    ];
+    let mut out = b"%PDF-1.7\n".to_vec();
+    let mut rows = String::new();
+    for (i, object) in objects.iter().enumerate() {
+        rows.push_str(&format!("{:010} 00000 n \n", out.len()));
+        out.extend(format!("{} 0 obj\n{object}\nendobj\n", i + 1).bytes());
+    }
+    let xref = out.len();
+    out.extend(format!("xref\n0 10\n0000000000 65535 f \n{rows}trailer\n<< /Size 10 /Root 1 0 R >>\nstartxref\n{xref}\n%%EOF\n").bytes());
+    let mut doc = PdfDocument::open("Pop-up.pdf", &out).unwrap();
+    let mut deletes = |command: &str, params: Value| {
+        let scene: Value = serde_json::from_str(&doc.collaboration_scene(Some((command, params))).unwrap()).unwrap();
+        scene["deletes"].clone()
+    };
+    assert_eq!(deletes("comment.delete", json!({ "id": "thread:n1" })), json!(["n1", "n2", "n3"]));
+    assert_eq!(deletes("comment.delete", json!({ "ids": ["comment:n3", "thread:n4", "thread:n5"] })), json!(["n3", "n4", "n5"]));
+    assert_eq!(deletes("comment.delete", json!({ "ids": ["thread:n1"] })), json!(["n1", "n2", "n3"]));
+    for several in [["thread:n1", "thread:n4"], ["thread:n4", "thread:n1"], ["comment:n3", "thread:n1"]] {
+        assert_eq!(deletes("comment.delete", json!({ "ids": several })), Value::Null, "{several:?}");
+    }
+    assert_eq!(deletes("comment.delete", json!({ "id": "thread:gone" })), Value::Null);
+    assert_eq!(deletes("comment.resolve", json!({ "id": "thread:n1" })), json!([]));
 }
 
 #[test]

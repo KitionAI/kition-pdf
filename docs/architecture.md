@@ -88,9 +88,12 @@ they are put back into a comment's object before its text or mentions change. `c
 answers the id as `author` (the name for a comment without one). Only the local person can supply
 an author. Hosts and agents write all annotations under their own IDs
 (`Automation::comment_rights`, `kition_kit::comments::Caller::serving`).
-A thread is a comment and every reply under it by the file's `/IRT` references, however deep: what
-the thread shows, whose replies a delete is checked against, and what it deletes
-(`kition_pdf_annot::with_replies`).
+A thread is a comment and every reply under it by the file's `/IRT` references, however deep
+(`kition_pdf_annot::with_replies`). A delete takes from the comment's page those that are objects of
+their own, with its pop-up, and with the replies to that when it says that it is the comment's
+(`/Parent`); whose words it is checked against, and the leases it needs, go by the same list and the
+replies elsewhere (`kition_pdf_annot::deleted_with`). Several at once take the leases of their comments
+when none of these has a pop-up or a reply or is listed twice (`stand_alone`), else that of the whole document.
 The people a comment mentions (KitCommon CM-C11, the shared `kdm.CommentMentions`) are taken by
 `comment.add`, `comment.reply` and `comment.edit` (`mentions`) only where the text says "@" + their
 name; the text stays the plain "@Name" in `/Contents`, and the people and their ranges are the
@@ -418,6 +421,6 @@ The editor negotiates `live-editing` at open. Each writer opens the same PDF, KD
 | Rewrite the backing file, including undo or redo across such a rewrite | `*` | Command |
 | Any other writing command (one the table above does not name, such as flattening or changing the document's properties) | The page scopes of the pages its parameters name; the whole document `*` when they name none, or an object or page the document does not have | Command |
 
-The table is `web/src/leaseScopes.ts`. The engine answers only whether a command needs `*` (`leaseScope`: a full rewrite, or an undo or redo across one); every other scope is looked up by command id and parameters, with the objects' places from the engine's `collaborationScene`. The writing commands that take no lease are listed there with the reason (`LEASE_FREE`: what creates a new object, merges by character, or undoes this person's own step), and `web/src/leaseScopes.test.mjs` walks every writing command of the engine and fails on one that would run without a lease and is not listed. A grant held from a press or a focus to its commit (a dragged annotation or page, a page text control) is confirmed before the command that writes reuses it (`web/src/leaseGrants.ts`, the SDK's `reconfirm`): when it expired while the connection was down and someone else holds it now, or the host cannot be reached, nothing is written, every scope taken for the command is released, and the person is told who holds it or that the other editors cannot be reached.
+The table is `web/src/leaseScopes.ts`. The engine answers only whether a command needs `*` (`leaseScope`: a full rewrite, or an undo or redo across one); every other scope is looked up by command id and parameters, with the objects' places from the engine's `collaborationScene`, which also tells the comments that a deletion concerns. The writing commands that take no lease are listed there with the reason (`LEASE_FREE`: what creates a new object, merges by character, or undoes this person's own step), and `web/src/leaseScopes.test.mjs` walks every writing command of the engine and fails on one that would run without a lease and is not listed. A grant held from a press or a focus to its commit (a dragged annotation or page, a page text control) is confirmed before the command that writes reuses it (`web/src/leaseGrants.ts`, the SDK's `reconfirm`): when it expired while the connection was down and someone else holds it now, or the host cannot be reached, nothing is written, every scope taken for the command is released, and the person is told who holds it or that the other editors cannot be reached.
 
 The SDK renders peer selections, carets, held objects and history authors in a separate canvas overlay. The preview, PDF writer and print command render the document from the engine. A remote deletion closes an open note card, discards its unposted draft, clears the selection and tells the editor. The host releases grants on disconnect and carries the same holder name and colour in presence, lease lists and refusals.

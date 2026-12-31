@@ -50,6 +50,7 @@ test('steps from the tools reserve the same pages and objects as editor steps', 
   const link = 'link:' + row('link').tool
   const bookmark = 'bookmark:' + row('bookmark').tool
   assert.deepEqual(listed('link.delete', { ids: [link] }), [object(p, row('link').id)])
+  assert.deepEqual(listed('comment.delete', { id: 'thread:' + row('comment').tool }), [object(p, row('comment').id)])
   assert.deepEqual(listed('edit.batch', { steps: [
     { command: 'link.delete', params: { id: link } },
     { command: 'bookmark.rename', params: { id: bookmark, title: 'Start' } },
@@ -92,6 +93,22 @@ test('the table still names the objects an edit touches', () => {
   assert.deepEqual(keys('comment.edit', { id: 'thread:n1', body: 'more' }), [])
   // One comment of a thread, by its id in comment.list (`comment:<annotation id>`).
   assert.deepEqual(keys('comment.edit', { id: 'thread:n1', comment: 'comment:n2', color: { rgb: '#FF0000' } }), [object('p1', 'c2')])
+})
+
+test('a deletion takes the leases of the comments that the engine names, and of the whole document when it names none', () => {
+  const taken = (deletes, command = 'comment.delete', params = { id: 'thread:n1' }) => commandKeys('', { ...scene, deletes }, command, params, false)
+  assert.deepEqual(taken(['n1', 'n2']), [object('p1', 'c1'), object('p1', 'c2')])
+  assert.deepEqual(taken(['n1']), [object('p1', 'c1')])
+  for (const unknown of [undefined, null, []]) assert.deepEqual(taken(unknown), [WHOLE])
+  const steps = [{ command: 'link.delete', params: { page: 2, index: 1 } }, { command: 'comment.delete', params: { id: 'thread:n2' } }]
+  assert.deepEqual(taken(['n2'], 'edit.batch', { steps }), [object('p2', 'l1'), object('p1', 'c2')])
+  assert.deepEqual(taken(null, 'edit.batch', { steps }), [WHOLE])
+  // Each row is looked at once, however many comments and steps there are.
+  let looked = 0
+  const rows = Array.from({ length: 10_000 }, (_, i) => ({ id: `c${i}`, kind: 'comment', page: 1, get tool() { looked += 1; return `n${i}` } }))
+  const many = { steps: rows.slice(0, 100).map((_, i) => ({ command: 'comment.delete', params: { id: `thread:n${i}` } })) }
+  const all = commandKeys('', { pages: ['p1'], rows, deletes: rows.map((_, i) => `n${i}`) }, 'edit.batch', many, false)
+  assert.deepEqual([all.length, looked], [10_000, 10_000])
 })
 
 test('lease-free commands take nothing, unless someone else rewrites the file', () => {

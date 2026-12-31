@@ -263,3 +263,89 @@ fn unseen_descendant_refuses_delete() {
         assert_eq!(saved.execute("file.properties", json!({})).unwrap()["annotations"].as_array().map_or(0, Vec::len), 0);
     }
 }
+
+/// Some programs answer the pop-up of a comment. Deleting the comment takes that reply from the page too, so one who may
+/// only comment does not delete it when the reply is somebody else's. Moving the comment leaves the reply as it is, and
+/// so does deleting it when the reply is written in the page's list itself or is on another page.
+#[test]
+fn a_reply_to_a_popup_refuses_delete() {
+    let file = |annots: [&str; 2]| {
+        let reply = "<< /Type /Annot /Subtype /Text /Rect [100 600 120 620] /Contents (hers) /T (Bo) /IRT 6 0 R >>";
+        let page = |annots: &str| format!("<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Annots {} >>", annots.replace("reply", reply));
+        let objects = [
+            "<< /Type /Catalog /Pages 2 0 R >>".to_string(),
+            "<< /Type /Pages /Kids [3 0 R 4 0 R] /Count 2 >>".into(),
+            page(annots[0]),
+            page(annots[1]),
+            "<< /Type /Annot /Subtype /Text /Rect [100 600 120 620] /Contents (mine) /T (Ann) /Popup 6 0 R >>".into(),
+            "<< /Type /Annot /Subtype /Popup /Rect [200 600 300 700] /Parent 5 0 R >>".into(),
+            reply.into(),
+        ];
+        let mut out = b"%PDF-1.7\n".to_vec();
+        let mut rows = String::new();
+        for (i, object) in objects.iter().enumerate() {
+            rows.push_str(&format!("{:010} 00000 n \n", out.len()));
+            out.extend(format!("{} 0 obj\n{object}\nendobj\n", i + 1).bytes());
+        }
+        let xref = out.len();
+        out.extend(format!("xref\n0 8\n0000000000 65535 f \n{rows}trailer\n<< /Size 8 /Root 1 0 R >>\nstartxref\n{xref}\n%%EOF\n").bytes());
+        out
+    };
+    let all = ["mine", "hers"];
+    let mut doc = PdfDocument::open("Pop-up.pdf", &file(["[5 0 R 6 0 R 7 0 R]", "[]"])).unwrap();
+    doc.set_comment_name("Ann");
+    doc.set_comment_role(Role::Comment);
+    let id = thread_of(&mut doc, all[0]);
+    let refused = doc.execute("comment.delete", json!({ "id": id })).unwrap_err();
+    assert!(refused.contains("only its author changes it"), "{refused}");
+    assert_eq!(bodies(&mut doc), all);
+    doc.execute("comment.move", json!({ "id": id, "anchor": { "point": { "x": 110, "y": 110 } } })).unwrap();
+    assert_eq!(bodies(&mut doc), all);
+    doc.set_comment_role(Role::Edit);
+    let id = thread_of(&mut doc, all[0]);
+    doc.execute("comment.delete", json!({ "id": id })).unwrap();
+    assert!(bodies(&mut doc).is_empty());
+    for annots in [["[5 0 R 6 0 R reply]", "[]"], ["[5 0 R 6 0 R]", "[7 0 R]"]] {
+        let mut doc = PdfDocument::open("Pop-up.pdf", &file(annots)).unwrap();
+        doc.set_comment_name("Ann");
+        doc.set_comment_role(Role::Comment);
+        let id = thread_of(&mut doc, all[0]);
+        doc.execute("comment.delete", json!({ "id": id })).unwrap();
+        assert_eq!(bodies(&mut doc), all[1..], "{annots:?}");
+    }
+}
+
+/// Two comments have the same pop-up, which the page does not list and which says that it is the first one's; two replies
+/// answer it. The deletion of both comments and of one of the replies is all or nothing: the first takes that reply too,
+/// so the second step fails and every comment stays. This guards how it was already; the leases that such a deletion
+/// takes are checked in `collab/locations.rs`.
+#[test]
+fn several_comments_with_one_popup_are_deleted_all_or_none() {
+    let annot = |words: &str, more: &str| {
+        format!("<< /Type /Annot /Subtype /Text /Rect [100 600 120 620] /Contents ({words}) /NM ({words}) /T (Ann) {more} >>")
+    };
+    let objects = [
+        "<< /Type /Catalog /Pages 2 0 R >>".to_string(),
+        "<< /Type /Pages /Kids [3 0 R] /Count 1 >>".into(),
+        "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Annots [5 0 R 7 0 R 8 0 R 9 0 R] >>".into(),
+        "<< /Length 0 >>\nstream\n\nendstream".into(),
+        annot("n5", "/Popup 6 0 R"),
+        "<< /Type /Annot /Subtype /Popup /Rect [200 600 300 700] /Parent 5 0 R >>".into(),
+        annot("n7", "/IRT 6 0 R"),
+        annot("n8", "/Popup 6 0 R"),
+        annot("n9", "/IRT 6 0 R"),
+    ];
+    let mut out = b"%PDF-1.7\n".to_vec();
+    let mut rows = String::new();
+    for (i, object) in objects.iter().enumerate() {
+        rows.push_str(&format!("{:010} 00000 n \n", out.len()));
+        out.extend(format!("{} 0 obj\n{object}\nendobj\n", i + 1).bytes());
+    }
+    let xref = out.len();
+    out.extend(format!("xref\n0 10\n0000000000 65535 f \n{rows}trailer\n<< /Size 10 /Root 1 0 R >>\nstartxref\n{xref}\n%%EOF\n").bytes());
+    let mut doc = PdfDocument::open("Pop-up.pdf", &out).unwrap();
+    let steps: Vec<Value> =
+        ["n5", "n7", "n8"].iter().map(|id| json!({ "command": "comment.delete", "params": { "id": format!("thread:{id}") } })).collect();
+    assert!(doc.execute("edit.batch", json!({ "steps": steps })).is_err());
+    assert_eq!(bodies(&mut doc), ["n5", "n7", "n8", "n9"]);
+}

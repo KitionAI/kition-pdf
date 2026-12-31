@@ -884,6 +884,16 @@ impl Document {
         self.editor.as_ref().map_or_else(|| vec![(page, index)], |e| kition_pdf_annot::with_replies(&e.cos, page, index))
     }
 
+    /// The comment at `(page, index)` and every other that its deletion concerns ([`kition_pdf_annot::deleted_with`]).
+    pub fn deleted_with(&self, page: usize, index: usize) -> Vec<(usize, usize)> {
+        self.editor.as_ref().map_or_else(|| vec![(page, index)], |e| kition_pdf_annot::deleted_with(&e.cos, page, index))
+    }
+
+    /// Whether each of the comments at `places` is deleted by itself ([`kition_pdf_annot::stand_alone`]).
+    pub fn stand_alone(&self, places: &[(usize, usize)]) -> bool {
+        self.editor.as_ref().is_none_or(|e| kition_pdf_annot::stand_alone(&e.cos, places))
+    }
+
     /// Comment properties of the comment at `(page, index)` (Comment Properties dialog).
     pub fn comment_props(&self, page: usize, index: usize) -> Option<kition_pdf_annot::Props> {
         self.editor.as_ref().and_then(|e| kition_pdf_annot::props(&e.cos, page, index))

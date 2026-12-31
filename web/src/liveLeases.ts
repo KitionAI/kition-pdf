@@ -31,7 +31,8 @@ export function usePdfCollaboration(host: HostConnection, doc: KitEngine|null, r
       // Even an insertion or unlocked text edit waits for a full-file rewrite.
       const whole = kitLeases(host).list().some(l => l.scope === WHOLE && !l.holder.self)
       const [origin, , published] = stated
-      const listed = origin?.kind === 'agent' || (origin?.kind === 'system' && published)
+      // The engine resolves an agent's ids, and tells the comments that go with a deleted one.
+      const listed = origin?.kind === 'agent' || (origin?.kind === 'system' && published) || command === 'comment.delete'
       const scene = full ? empty : listed ? await sceneOf(doc, command, JSON.stringify(params)) : await sceneOf(doc)
       const keys = commandKeys(full, scene, command, params, whole)
       const drop = await takePdfLeases(SDK, host, keys, command)

@@ -254,6 +254,91 @@ fn delete_takes_popup_and_reply_chain() {
     assert_eq!(delete_annotation(&mut doc, 0, 9), Err(AnnotError::NoSuchAnnotation { page: 0, index: 9 }));
 }
 
+/// Two pages with these `/Annots`, and `objects` from number 5.
+fn listing(annots: [&str; 2], objects: &[String]) -> Document {
+    let mut out = b"%PDF-1.7\n".to_vec();
+    let mut rows = String::new();
+    let page = |annots: &str| format!("<< /Type /Page /Parent 2 0 R /Annots {annots} >>");
+    let first = ["<< /Type /Catalog /Pages 2 0 R >>".into(), "<< /Type /Pages /Kids [3 0 R 4 0 R] /Count 2 /MediaBox [0 0 612 792] >>".into()];
+    for (i, o) in first.iter().chain(&annots.map(page)).chain(objects).enumerate() {
+        rows.push_str(&format!("{:010} 00000 n \n", out.len()));
+        out.extend(format!("{} 0 obj\n{o}\nendobj\n", i + 1).bytes());
+    }
+    let (xref, size) = (out.len(), 5 + objects.len());
+    out.extend(format!("xref\n0 {size}\n0000000000 65535 f \n{rows}trailer\n<< /Size {size} /Root 1 0 R >>\nstartxref\n{xref}\n%%EOF\n").bytes());
+    Document::open(Arc::new(out)).expect("opens")
+}
+
+/// An annotation that says `words`.
+fn saying(words: &str, more: &str) -> String {
+    format!("<< /Type /Annot /Subtype /Text /Rect [10 10 30 30] /Contents ({words}) {more} >>")
+}
+
+/// What a deletion takes from the page, and what it leaves. [`deleted_with`] names every comment that goes and every reply
+/// that loses what it answers. A reply that is written in the page's list itself stays, and so does one to a pop-up that
+/// does not say that it is the comment's. A comment stands alone when it has
+/// neither a pop-up nor a reply and is listed once.
+#[test]
+fn a_deletion_takes_the_replies_on_its_page() {
+    let window = |parent: &str| format!("<< /Type /Annot /Subtype /Popup /Rect [40 10 90 60] {parent} >>");
+    let to_popup = saying("Hal", "/IRT 6 0 R");
+    let objects = [
+        saying("Ann", "/Popup 6 0 R"),
+        window("/Parent 5 0 R"),
+        saying("Bo", "/IRT 5 0 R"),
+        saying("Cy", "/IRT 6 0 R"),
+        saying("Dee", "/Popup 6 0 R"),
+        window(""),
+        saying("Eve", "/Popup 10 0 R"),
+        saying("Fay", "/Popup 10 0 R"),
+        saying("Gil", "/IRT 10 0 R"),
+        format!("[5 0 R 6 0 R 8 0 R {to_popup}]"),
+        "<< /Type /Annot /Subtype /Link /Rect [0 0 9 9] /Contents (link) /IRT 5 0 R >>".into(),
+    ];
+    let inline = format!("[5 0 R 6 0 R {to_popup} {}]", saying("Ida", "/IRT 5 0 R"));
+    type Row<'a> = (&'a str, [&'a str; 2], &'a [(usize, usize)], [&'a [&'a str]; 2]);
+    let rows: [Row; 12] = [
+        ("a reply to the pop-up", ["[5 0 R 6 0 R 8 0 R 9 0 R]", "[]"], &[(0, 0), (0, 2)], [&["Dee"], &[]]),
+        ("a pop-up that the page does not list", ["[5 0 R 9 0 R 8 0 R]", "[]"], &[(0, 0), (0, 2)], [&["Dee"], &[]]),
+        ("the pop-up of another comment", ["[9 0 R 5 0 R 6 0 R 8 0 R]", "[]"], &[(0, 0)], [&["Ann", "Cy"], &[]]),
+        ("a pop-up that says nothing", ["[11 0 R 10 0 R 13 0 R]", "[]"], &[(0, 0)], [&["Gil"], &[]]),
+        ("such a pop-up of two comments", ["[11 0 R 12 0 R 10 0 R 13 0 R]", "[]"], &[(0, 0)], [&["Fay", "Gil"], &[]]),
+        ("replies in the list itself", [&inline, "[]"], &[(0, 0), (0, 3)], [&["Hal", "Ida"], &[]]),
+        ("one list of two pages", ["14 0 R", "14 0 R"], &[(0, 0), (0, 2), (1, 0), (1, 2)], [&["Hal"], &["Hal"]]),
+        ("a reply on another page", ["[5 0 R 6 0 R]", "[7 0 R]"], &[(0, 0), (1, 0)], [&[], &["Bo"]]),
+        ("a reply to the pop-up on another page", ["[5 0 R 6 0 R]", "[8 0 R]"], &[(0, 0)], [&[], &["Cy"]]),
+        ("a comment that two pages show", ["[5 0 R 7 0 R]", "[5 0 R 7 0 R]"], &[(0, 0), (0, 1), (1, 1), (1, 0)], [&[], &["Ann", "Bo"]]),
+        ("a reply that is listed twice", ["[5 0 R 6 0 R 8 0 R 8 0 R]", "[]"], &[(0, 0), (0, 2), (0, 3)], [&[], &[]]),
+        ("a link that names the comment", ["[5 0 R 15 0 R]", "[]"], &[(0, 0)], [&["link"], &[]]),
+    ];
+    for (what, annots, named, left) in rows {
+        let mut doc = listing(annots, &objects);
+        assert_eq!(deleted_with(&doc, 0, 0), named, "{what}");
+        delete_annotation(&mut doc, 0, 0).unwrap();
+        let doc = reopen(&doc);
+        let said = [0, 1].map(|page| list(&doc, page).iter().map(|d| text(d, b"Contents")).collect::<Vec<_>>());
+        assert_eq!(said, left.map(|words| words.iter().map(|w| w.to_string()).collect::<Vec<_>>()), "{what}");
+    }
+    // Bo and Cy, Cy and Gil on the other page, one with a pop-up, one with a reply too; and Gil, whom both pages list.
+    let pages = ["[7 0 R 8 0 R 9 0 R 5 0 R]", "[13 0 R]"];
+    let both = ["[7 0 R 8 0 R 9 0 R 13 0 R 5 0 R]", "[13 0 R]"];
+    for (annots, places, alone) in [
+        (pages, [(0, 0), (0, 1)], true),
+        (pages, [(0, 1), (1, 0)], true),
+        (pages, [(0, 1), (0, 2)], false),
+        (pages, [(0, 1), (0, 3)], false),
+        (both, [(0, 1), (1, 0)], false),
+        (both, [(0, 1), (0, 3)], false),
+    ] {
+        assert_eq!(stand_alone(&listing(annots, &objects), &places), alone, "{annots:?} {places:?}");
+    }
+    // A reply on another page, a pop-up that says whose it is, and a comment that two pages show.
+    for annots in [["[7 0 R]", "[16 0 R]"], ["[7 0 R 17 0 R]", "[]"], ["[7 0 R]", "[7 0 R]"]] {
+        let more = [saying("Jo", "/IRT 7 0 R"), window("/Parent 7 0 R")];
+        assert!(!stand_alone(&listing(annots, &[&objects[..], &more].concat()), &[(0, 0)]), "{annots:?}");
+    }
+}
+
 #[test]
 fn deleting_the_last_comment_removes_annots() {
     let mut doc = fixture();

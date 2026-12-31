@@ -1,0 +1,26 @@
+format: 1
+id: regressions/issue-delete-takes-reply-to-popup
+feature: pdf.comments
+intent: >-
+  Deleting a comment takes from its page, as some programs write them, also the replies to its pop-up, when the pop-up says
+  that it is the comment's. The check of whose words go and the leases of the deletion go by the list that the deletion
+  itself goes by, so one who may only comment is refused when such a reply is somebody else's, and all of it stays. A reply
+  that is written in the page's list itself stays, and so does one to a pop-up that does not say whose it is. Several
+  comments deleted at once take the lease of the whole document when one of them has a pop-up or a reply.
+layer: gate
+dimension: [data-safety, collab]
+source:
+  kind: synthetic
+  from: >-
+    ISO 32000-2 12.5.6.2 (IRT) and 12.5.6.14 (pop-ups), KitCommon CM-C12
+  license: owned
+input: []
+steps:
+  - cargo-test: { package: kition-pdf-annot, filter: a_deletion_takes_the_replies_on_its_page }
+  - cargo-test: { package: kition-pdf-kit, test: deleted_comments, filter: a_reply_to_a_popup_refuses_delete }
+  - cargo-test: { package: kition-pdf-kit, test: deleted_comments, filter: several_comments_with_one_popup_are_deleted_all_or_none }
+  - cargo-test: { package: kition-pdf-kit, filter: a_deletion_names_the_comments_that_go }
+  - exec: { cmd: [pnpm, --dir, web, exec, node, --test, --test-name-pattern, "a deletion takes the leases", src/leaseScopes.test.mjs] }
+expected:
+  - { actual: "out:exit", compare: exit, value: 0 }
+since: "2026-12-30"

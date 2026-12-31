@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- The replies that go with a deleted comment include those to its pop-up, as some programs write them: one who may only
+  comment deletes nothing when one of them is somebody else's. When the pop-up does not say that it is the comment's, the
+  replies to it stay.
+
 ## 0.2.2026123021
 
 - A PDF exported by an office program that puts a checksum of the file into it can be compressed and protected with a
