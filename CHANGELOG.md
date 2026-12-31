@@ -33,6 +33,8 @@
 - A page with a JPEG 2000 picture turned over into the corner of the page can be drawn.
 - Some files that took minutes to draw, or to read the text of, take seconds: those with very large masks drawn small,
   with thousands of objects packed together, or with thousands of labels on a page.
+- Letters are no longer missing where a font in the file has an index of glyphs that is out of order or cut, and a font's
+  map to characters is read when its beginning is damaged.
 
 ## 0.2.2026122913
 

@@ -1,4 +1,5 @@
 use crate::font::UNITS_PER_EM;
+use crate::font::glyph_index;
 use crate::font::outline::OutlinePath;
 use kurbo::BezPath;
 use skrifa::instance::{LocationRef, Size};
@@ -236,6 +237,10 @@ impl Debug for OpenTypeFontBlob {
 
 impl OpenTypeFontBlob {
     pub(crate) fn new(data: FontData, index: u32) -> Option<Self> {
+        let data = match glyph_index::repaired(data.as_ref().as_ref()) {
+            Some(repaired) => Arc::new(repaired) as FontData,
+            None => data,
+        };
         // Check first whether the font is valid so we can unwrap in the closure.
         let f = FontRef::from_index(data.as_ref().as_ref(), index).ok()?;
         // Reject fonts with invalid post table version, fixes pdf.js issue 9462. Not sure if there

@@ -178,6 +178,16 @@ fn a_map_of_cids_names_no_character() {
     assert!(with_cids("NoSuchFont", &codes) == cells(page("NoSuchFont", &codes, Some("Total"))), "all there is to go by");
 }
 
+/// Damage in what a `ToUnicode` map says of itself leaves the characters it names (`regressions/issue-glyphs-of-cut-fonts`).
+#[test]
+fn a_map_with_a_damaged_header_still_names_its_characters() {
+    let _one = no_font_came();
+    let sound = page("NoSuchFont", &[901, 902], Some("Hi"));
+    let damaged = String::from_utf8(sound.clone()).unwrap().replace("begincmap", "/A> def  ").into_bytes();
+    assert_eq!(damaged.len(), sound.len());
+    assert!(cells(damaged) == cells(sound));
+}
+
 /// What a glyph is that nothing in the file says is not guessed.
 #[test]
 fn an_unknown_glyph_is_a_box_and_no_other_letter() {

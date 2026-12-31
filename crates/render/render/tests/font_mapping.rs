@@ -216,6 +216,42 @@ fn unselected_file3_does_not_enable_opentype_cid_charset_mapping() {
     check_shape(&trace.0[0].2, 1);
 }
 
+/// The glyph index of a font a program cut to the glyphs it uses, as such programs leave it: with the
+/// field for its format of the other byte order, or with the glyphs' data in another order. Its glyphs
+/// were not drawn (`regressions/issue-glyphs-of-cut-fonts`).
+#[test]
+fn glyphs_are_found_by_a_glyph_index_that_is_not_as_the_format_has_it() {
+    let table = |font: &[u8], tag: &[u8; 4]| {
+        let number = |at: usize| u32::from_be_bytes(font[at..at + 4].try_into().unwrap()) as usize;
+        let record = (0..).map(|i| 12 + 16 * i).find(|at| font[*at..at + 4] == *tag).unwrap();
+        number(record + 8)..number(record + 8) + number(record + 12)
+    };
+    let sound = fixtures::programs::opentype(None);
+    let (head, loca, glyf) = (table(&sound, b"head").start, table(&sound, b"loca"), table(&sound, b"glyf"));
+    let second = u32::from_be_bytes(sound[loca.start + 8..loca.start + 12].try_into().unwrap()) as usize;
+
+    let mut swapped = sound.clone();
+    assert_eq!(swapped[head + 50..head + 52], [0, 1]);
+    swapped[head + 50..head + 52].copy_from_slice(&[1, 0]);
+
+    // The second glyph's data comes first, and after the first one's nothing is said to follow.
+    let mut mixed = sound.clone();
+    let after = glyf.len() - second;
+    mixed[glyf.clone()].rotate_left(second);
+    for (entry, offset) in [0, after, 0, after].into_iter().enumerate() {
+        mixed[loca.start + 4 * entry..][..4].copy_from_slice(&(offset as u32).to_be_bytes());
+    }
+    for font in [swapped, mixed] {
+        for code in [1, 2] {
+            let mut case = fixtures::cases().into_iter().find(|case| case.id == "truetype-identity").unwrap();
+            (case.font, case.code) = (font.clone(), code);
+            let trace = trace_pdf(fixtures::pdf(&case), case.id);
+            assert_eq!(trace.0[0].0, u32::from(code));
+            check_shape(&trace.0[0].2, u32::from(code));
+        }
+    }
+}
+
 /// The text of a font in the file that has no `ToUnicode` map is that of its character collection,
 /// by its CIDs; its glyphs still go by the CIDs. It was read as nothing.
 #[test]

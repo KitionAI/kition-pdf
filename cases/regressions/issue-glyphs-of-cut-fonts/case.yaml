@@ -1,0 +1,21 @@
+format: 1
+id: regressions/issue-glyphs-of-cut-fonts
+feature: pdf.preview
+intent: >-
+  A font in the file whose index of glyphs is not as the format has it shows its letters, and none is
+  missing or a box. A map to characters with a damaged beginning still says which characters a font
+  shows.
+layer: gate
+dimension: [fidelity]
+source:
+  kind: synthetic
+  from: >-
+    files of the web tools' test, 2026-12-30
+  license: owned
+input: []
+steps:
+  - cargo-test: { package: kition-pdf-render, filter: glyphs_are_found_by_a_glyph_index_that_is_not_as_the_format_has_it }
+  - cargo-test: { package: kition-pdf-render, filter: a_map_with_a_damaged_header_still_names_its_characters }
+expected:
+  - { actual: "out:steps", compare: exit, value: 0 }
+since: "2026-12-30"

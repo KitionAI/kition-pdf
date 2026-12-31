@@ -31,6 +31,7 @@ use std::sync::Arc;
 mod blob;
 mod cid;
 mod generated;
+mod glyph_index;
 pub mod glyph_order;
 mod glyph_simulator;
 pub(crate) mod outline;
@@ -696,8 +697,16 @@ pub(crate) fn read_to_unicode(dict: &Dict<'_>, cmap_resolver: &CMapResolverFn) -
                 .map(|d| Cow::Owned(d.to_vec()))
         })
         .and_then(|data| {
-            let cmap_resolver = cmap_resolver.clone();
-            CMap::parse(&data, move |name| (cmap_resolver)(name))
+            let parse = |data: &[u8]| {
+                let cmap_resolver = cmap_resolver.clone();
+                CMap::parse(data, move |name| (cmap_resolver)(name))
+            };
+            // Kition PDF patch: damage in the map's description of itself leaves what it maps.
+            parse(&data).or_else(|| {
+                let ranges = b"begincodespacerange";
+                let at = data.windows(ranges.len()).position(|part| part == ranges)?;
+                parse(&data[at..])
+            })
         })
 }
 
