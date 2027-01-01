@@ -1307,11 +1307,15 @@ impl Automation {
             return Ok(());
         }
         let all = self.comments(a)?;
-        // What an edit changes, the thread that is moved, and what a deletion takes, as the engine tells it.
+        // What an edit changes, the thread that is moved, and what a deletion takes and what it leaves without the
+        // comment it answers, as the engine tells it.
         let (page, index) = self.comment_in_thread(a)?;
         let places = match command {
             "comment.edit" => vec![(page, index)],
-            "comment.delete" => self.doc(a)?.deleted_with(page, index),
+            "comment.delete" => {
+                let doc = self.doc(a)?;
+                [doc.deleted_with(page, index), doc.left_by_deletion(page, index)].concat()
+            }
             _ => self.doc(a)?.with_replies(page, index),
         };
         // An identity beside the name is matched alone; a name-only comment (another program's, or

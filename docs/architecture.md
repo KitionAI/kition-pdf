@@ -92,7 +92,8 @@ A thread is a comment and every reply under it by the file's `/IRT` references, 
 (`kition_pdf_annot::with_replies`). A delete takes from the comment's page those that are objects of
 their own, with its pop-up, and with the replies to that when it says that it is the comment's
 (`/Parent`); whose words it is checked against, and the leases it needs, go by the same list and the
-replies elsewhere (`kition_pdf_annot::deleted_with`). Several at once take the leases of their comments
+replies elsewhere (`kition_pdf_annot::deleted_with`). The replies to a pop-up that does not say whose it
+is stay, and hinder one who may only comment when they are somebody else's (`left_by_deletion`). Several at once take the leases of their comments
 when none of these has a pop-up or a reply or is listed twice (`stand_alone`), else that of the whole document.
 The people a comment mentions (KitCommon CM-C11, the shared `kdm.CommentMentions`) are taken by
 `comment.add`, `comment.reply` and `comment.edit` (`mentions`) only where the text says "@" + their

@@ -1528,12 +1528,13 @@ fn is_popup(d: &Dict) -> bool {
 
 /// The comments that the deletion of the one at `index` of `page` concerns, that one first, each by its page and its place
 /// in the page's `/Annots`: what [`delete_annotation`] takes from the page, wherever it is listed, and every other reply
-/// under it, which loses what it answers. Whose words a deletion is checked against and the leases it needs go by this.
+/// under it, which loses what it answers. Whose words a deletion is checked against and the leases it needs go by this; the
+/// check goes by [`left_by_deletion`] too.
 pub fn deleted_with(doc: &Document, page: usize, index: usize) -> Vec<(usize, usize)> {
     let mut found = with_replies(doc, page, index);
     let known: HashSet<(usize, usize)> = found.iter().copied().collect();
     let pages = page_refs(doc).unwrap_or_default();
-    let gone: HashSet<ObjRef> = pages.get(page).map(|page| going(doc, &annots(doc, *page), index)).unwrap_or_default().into_iter().collect();
+    let gone: HashSet<ObjRef> = pages.get(page).map(|page| going(doc, &annots(doc, *page), index).0).unwrap_or_default().into_iter().collect();
     for (page, page_ref) in pages.iter().enumerate() {
         for (index, entry) in annots(doc, *page_ref).iter().enumerate() {
             if entry.as_ref().is_some_and(|object| gone.contains(&object))
@@ -1545,6 +1546,16 @@ pub fn deleted_with(doc: &Document, page: usize, index: usize) -> Vec<(usize, us
         }
     }
     found
+}
+
+/// The replies that stay on the page and lose what they answer when the comment at `index` of `page` is deleted, each by its
+/// page and its place there: those to a pop-up that goes and does not say whose it is, and the replies to them. They may be
+/// answers to the comment, so somebody else's among them hinder one who may delete only their own.
+pub fn left_by_deletion(doc: &Document, page: usize, index: usize) -> Vec<(usize, usize)> {
+    let Ok(of) = page_ref(doc, page) else { return Vec::new() };
+    let list = annots(doc, of);
+    let left: HashSet<ObjRef> = going(doc, &list, index).1.into_iter().collect();
+    list.iter().enumerate().filter(|(_, entry)| entry.as_ref().is_some_and(|object| left.contains(&object))).map(|(at, _)| (page, at)).collect()
 }
 
 /// Whether each of the comments at `places` goes by itself: none has a pop-up or a reply, or is listed twice. The list of
@@ -1578,9 +1589,9 @@ pub fn stand_alone(doc: &Document, places: &[(usize, usize)]) -> bool {
 /// is neither a comment nor a pop-up, such as a form field or a link that names a comment, stays.
 ///
 /// The replies to a pop-up go when it says that it is the comment's (`/Parent`). They stay when only the comment says so
-/// (`/Popup`): another one may too.
-fn going(doc: &Document, list: &[Object], index: usize) -> Vec<ObjRef> {
-    let Some(target) = list.get(index).and_then(Object::as_ref) else { return Vec::new() };
+/// (`/Popup`): another one may too. Those of a pop-up that names nobody are the second list, with the replies to them.
+fn going(doc: &Document, list: &[Object], index: usize) -> (Vec<ObjRef>, Vec<ObjRef>) {
+    let Some(target) = list.get(index).and_then(Object::as_ref) else { return Default::default() };
     let mut under: HashMap<ObjRef, Vec<ObjRef>> = HashMap::new();
     let mut listed: HashSet<ObjRef> = HashSet::new();
     for object in list.iter().filter_map(Object::as_ref).filter(|object| listed.insert(*object)) {
@@ -1591,7 +1602,7 @@ fn going(doc: &Document, list: &[Object], index: usize) -> Vec<ObjRef> {
             under.entry(of).or_default().push(object);
         }
     }
-    let (mut order, mut windows) = (vec![target], Vec::new());
+    let (mut order, mut windows, mut nobodys) = (vec![target], Vec::new(), Vec::new());
     let mut taken = HashSet::from([target]);
     let mut next = 0;
     // What is under an object is taken once, so replies in a ring end.
@@ -1601,13 +1612,23 @@ fn going(doc: &Document, list: &[Object], index: usize) -> Vec<ObjRef> {
         if let Some(popup) = doc.get(one).as_dict().and_then(|d| d.reference(b"Popup"))
             && let Some(window) = doc.get(popup).as_dict().filter(|d| is_popup(d))
         {
-            let its = window.reference(b"Parent") == Some(one);
-            (if its { &mut found } else { &mut windows }).push(popup);
+            let whose = window.reference(b"Parent").filter(|parent| doc.get(*parent).as_dict().is_some());
+            (if whose == Some(one) { &mut found } else { &mut windows }).push(popup);
+            if whose.is_none() {
+                nobodys.push(popup);
+            }
         }
         order.extend(found.into_iter().filter(|object| taken.insert(*object)));
     }
     order.extend(windows.into_iter().filter(|window| taken.insert(*window)));
-    order
+    let mut left = Vec::new();
+    while let Some(one) = nobodys.pop() {
+        let replies = under.remove(&one).unwrap_or_default().into_iter().filter(|reply| taken.insert(*reply));
+        let before = left.len();
+        left.extend(replies);
+        nobodys.extend_from_slice(left.get(before..).unwrap_or_default());
+    }
+    (order, left)
 }
 
 /// Delete a comment together with its pop-up and its replies on the page, and theirs ([`deleted_with`]). What the edits
@@ -1619,7 +1640,7 @@ pub fn delete_annotation(doc: &mut Document, page: usize, index: usize) -> Resul
     if let Some(r) = target.as_ref() {
         unlocked(doc, r)?;
     }
-    let going = going(doc, &list, index);
+    let (going, _) = going(doc, &list, index);
     let gone: HashSet<ObjRef> = going.iter().copied().collect();
     let kept: Vec<Object> =
         list.into_iter().enumerate().filter(|(i, e)| *i != index && !e.as_ref().is_some_and(|r| gone.contains(&r))).map(|(_, e)| e).collect();

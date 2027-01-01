@@ -22,6 +22,8 @@
   list and deleted on one page stays on the other, and so does a link. A comment, a reply, a link, a form field or a
   signature added to one page is on that page only, and merging the comments of one page into its content leaves the
   other's.
+- One who may only comment no longer deletes their comment while somebody else's reply to its pop-up would stay without
+  what it answers, where the pop-up does not say that it is the comment's: both stay, as they do where it says so.
 
 ## 0.2.2027010100
 

@@ -315,6 +315,56 @@ fn a_reply_to_a_popup_refuses_delete() {
     }
 }
 
+/// A pop-up that does not say whose it is may be the comment's all the same. One who may only comment does not delete the
+/// comment while somebody else's reply to the pop-up would lose what it answers: both stay. Their own replies hinder
+/// nothing, and one who may edit deletes the comment, with the pop-up and without the reply.
+#[test]
+fn a_reply_to_a_popup_of_nobody_refuses_delete() {
+    let file = |parent: &str, writer: &str| {
+        let objects = [
+            "<< /Type /Catalog /Pages 2 0 R >>".to_string(),
+            "<< /Type /Pages /Kids [3 0 R] /Count 1 >>".into(),
+            "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Annots [4 0 R 5 0 R 6 0 R] >>".into(),
+            "<< /Type /Annot /Subtype /Text /Rect [100 600 120 620] /Contents (first) /T (Ann) /Popup 5 0 R >>".into(),
+            format!("<< /Type /Annot /Subtype /Popup /Rect [200 600 300 700] {parent} >>"),
+            format!("<< /Type /Annot /Subtype /Text /Rect [100 600 120 620] /Contents (answer) /T ({writer}) /IRT 5 0 R >>"),
+        ];
+        let mut out = b"%PDF-1.7\n".to_vec();
+        let mut rows = String::new();
+        for (i, object) in objects.iter().enumerate() {
+            rows.push_str(&format!("{:010} 00000 n \n", out.len()));
+            out.extend(format!("{} 0 obj\n{object}\nendobj\n", i + 1).bytes());
+        }
+        let xref = out.len();
+        out.extend(format!("xref\n0 7\n0000000000 65535 f \n{rows}trailer\n<< /Size 7 /Root 1 0 R >>\nstartxref\n{xref}\n%%EOF\n").bytes());
+        out
+    };
+    let opened = |parent: &str, writer: &str| {
+        let mut doc = PdfDocument::open("Pop-up.pdf", &file(parent, writer)).unwrap();
+        doc.set_comment_name("Ann");
+        doc.set_comment_role(Role::Comment);
+        let id = thread_of(&mut doc, "first");
+        (doc, id)
+    };
+    // It says nothing, and it names what is not there.
+    for parent in ["", "/Parent 90 0 R"] {
+        let (mut doc, id) = opened(parent, "Bo");
+        for (command, params) in
+            [("comment.delete", json!({ "id": id })), ("edit.batch", json!({ "steps": [{ "command": "comment.delete", "params": { "id": id } }] }))]
+        {
+            let refused = doc.execute(command, params).unwrap_err();
+            assert!(refused.contains("only its author changes it"), "{parent:?} {command}: {refused}");
+            assert_eq!(bodies(&mut doc), ["first", "answer"], "{parent:?} {command}");
+        }
+        doc.set_comment_role(Role::Edit);
+        doc.execute("comment.delete", json!({ "id": id })).unwrap();
+        assert_eq!(bodies(&mut doc), ["answer"], "{parent:?}");
+    }
+    let (mut doc, id) = opened("", "Ann");
+    doc.execute("comment.delete", json!({ "id": id })).unwrap();
+    assert_eq!(bodies(&mut doc), ["answer"]);
+}
+
 /// Two comments have the same pop-up, which the page does not list and which says that it is the first one's; two replies
 /// answer it. The deletion of both comments and of one of the replies is all or nothing: the first takes that reply too,
 /// so the second step fails and every comment stays. This guards how it was already; the leases that such a deletion

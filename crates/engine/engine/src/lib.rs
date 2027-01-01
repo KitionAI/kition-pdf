@@ -927,6 +927,12 @@ impl Document {
         self.editor.as_ref().map_or_else(|| vec![(page, index)], |e| kition_pdf_annot::deleted_with(&e.cos, page, index))
     }
 
+    /// The replies that the deletion of the comment at `(page, index)` leaves without what they answer
+    /// ([`kition_pdf_annot::left_by_deletion`]).
+    pub fn left_by_deletion(&self, page: usize, index: usize) -> Vec<(usize, usize)> {
+        self.editor.as_ref().map_or_else(Vec::new, |e| kition_pdf_annot::left_by_deletion(&e.cos, page, index))
+    }
+
     /// Whether each of the comments at `places` is deleted by itself ([`kition_pdf_annot::stand_alone`]).
     pub fn stand_alone(&self, places: &[(usize, usize)]) -> bool {
         self.editor.as_ref().is_none_or(|e| kition_pdf_annot::stand_alone(&e.cos, places))

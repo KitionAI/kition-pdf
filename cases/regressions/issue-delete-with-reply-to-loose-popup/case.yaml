@@ -1,0 +1,22 @@
+format: 1
+id: regressions/issue-delete-with-reply-to-loose-popup
+feature: pdf.comments
+intent: >-
+  Some programs write the reply to a comment as a reply to its pop-up, and a pop-up that does not say whose it is, or names
+  what is not there. One who may only comment does not delete their comment then while the reply is somebody else's: both
+  stay. A pop-up that says that it is another comment's hinders nothing, nor do one's own replies. One who may edit
+  deletes the comment, and the reply stays.
+layer: gate
+dimension: [data-safety, collab]
+source:
+  kind: synthetic
+  from: >-
+    ISO 32000-2 12.5.6.2 (IRT) and 12.5.6.14 (pop-ups), KitCommon CM-C12
+  license: owned
+input: []
+steps:
+  - cargo-test: { package: kition-pdf-annot, filter: a_deletion_names_the_replies_to_a_popup_that_says_nothing }
+  - cargo-test: { package: kition-pdf-kit, test: deleted_comments, filter: a_reply_to_a_popup_of_nobody_refuses_delete }
+expected:
+  - { actual: "out:exit", compare: exit, value: 0 }
+since: "2027-01-01"

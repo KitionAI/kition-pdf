@@ -387,6 +387,45 @@ fn a_list_of_two_pages_is_split_before_it_changes() {
     }
 }
 
+/// The replies to a pop-up that does not say whose it is stay when the comment that has it goes, and lose what they
+/// answer with it: [`left_by_deletion`] names them (`regressions/issue-delete-with-reply-to-loose-popup`). Not those to one that says it is another's.
+#[test]
+fn a_deletion_names_the_replies_to_a_popup_that_says_nothing() {
+    let window = |parent: &str| format!("<< /Type /Annot /Subtype /Popup /Rect [40 10 90 60] {parent} >>");
+    let objects = [
+        saying("Ann", "/Popup 6 0 R"),
+        window(""),
+        saying("Bo", "/IRT 6 0 R"),
+        saying("Cy", "/IRT 7 0 R"),
+        saying("Dee", "/IRT 5 0 R /Popup 10 0 R"),
+        window(""),
+        saying("Eve", "/IRT 10 0 R"),
+        window("/Parent 13 0 R"),
+        saying("Fay", "/Popup 12 0 R"),
+        saying("Gil", "/IRT 12 0 R"),
+        saying("Hal", "/Popup 12 0 R"),
+        window("/Parent 99 0 R"),
+        saying("Ida", "/Popup 16 0 R"),
+        saying("Jo", "/IRT 16 0 R"),
+    ];
+    let rows: [(&str, &str, &[usize]); 7] = [
+        ("a reply, and a reply to it", "[5 0 R 6 0 R 7 0 R 8 0 R]", &[2, 3]),
+        ("a pop-up that the page does not list", "[5 0 R 7 0 R]", &[1]),
+        ("the pop-up of a reply", "[5 0 R 9 0 R 10 0 R 11 0 R]", &[3]),
+        ("no reply", "[5 0 R 6 0 R]", &[]),
+        ("a pop-up that is the comment's", "[13 0 R 12 0 R 14 0 R]", &[]),
+        ("a pop-up that is another's", "[15 0 R 13 0 R 12 0 R 14 0 R]", &[]),
+        ("a pop-up that names what is not there", "[17 0 R 16 0 R 18 0 R]", &[2]),
+    ];
+    for (what, annots, left) in rows {
+        let named: Vec<_> = left.iter().map(|at| (0, *at)).collect();
+        let doc = listing([annots, "[]"], &objects);
+        let gone = deleted_with(&doc, 0, 0);
+        assert_eq!(left_by_deletion(&doc, 0, 0), named, "{what}");
+        assert!(named.iter().all(|place| !gone.contains(place)), "{what}: what goes is not left");
+    }
+}
+
 #[test]
 fn deleting_the_last_comment_removes_annots() {
     let mut doc = fixture();
