@@ -54,7 +54,7 @@ pub(super) fn command() -> KitCommand {
         properties.insert("extension".into(), json!({ "type": "string", "description": "The file's extension." }));
         properties.insert("mime".into(), json!({ "type": "string", "description": "The file's type." }));
         properties.insert("dpi".into(), json!({ "type": "number", "description": "The resolution the picture was drawn at." }));
-        let warnings = "docx, html: the pages that could not be read in full, and why; the file holds what could be read.";
+        let warnings = "txt, docx, html: the pages that could not be read in full, and why; the file holds what could be read.";
         properties.insert("warnings".into(), json!({ "type": "array", "items": { "type": "string" }, "description": warnings }));
     }
     KitCommand {
@@ -168,10 +168,7 @@ impl PdfDocument {
         };
         let all = || (0..count).collect::<Vec<_>>();
         let picture = match format {
-            "txt" => {
-                let text = Exporter::new(doc).text_of(&asked.unwrap_or_else(all))?;
-                return Ok(one(text.into_bytes(), None));
-            }
+            "txt" => return Ok(made(doc.exported_text(&asked.unwrap_or_else(all))?)),
             "docx" => return Ok(made(doc.exported(OfficeFormat::Docx, asked.as_deref())?)),
             "html" => return Ok(made(doc.exported(OfficeFormat::Html, asked.as_deref())?)),
             "jpg" => ImageFormat::Jpeg { quality },

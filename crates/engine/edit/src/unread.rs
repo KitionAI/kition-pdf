@@ -1,14 +1,21 @@
-//! What of a page could not be read, for a file that is made of it (an export). The file holds
+//! What of a page could not be read, for a file that is made of it (an export, a page used as a watermark). The file holds
 //! all that can be read, and whoever made it is told which page is not there in full, and why: nothing is refused for a
 //! part of a page, and nothing is missing without a word.
 
-use std::collections::HashSet;
+use std::collections::{BTreeSet, HashSet};
 use std::sync::Arc;
 
+use kition_pdf_content::{Pieces, parse};
 use kition_pdf_cos::{CosError, Dict, Document, ObjRef, Object};
+use kition_pdf_model::Page;
+
+use crate::flatten::hidden;
 
 /// The most reasons that are named for one page.
 const NAMED: usize = 3;
+
+/// The most forms of one page that are looked into: a page that draws more is hostile.
+const MAX_FORMS: usize = 1 << 16;
 
 /// What of a page could not be read.
 #[derive(Clone, Debug, Default)]
@@ -53,6 +60,100 @@ impl Unread {
         let others = if others.is_empty() { String::new() } else { format!("; and {} more", others.len()) };
         (!named.is_empty()).then(|| named.join("; ") + &others)
     }
+
+    /// What of the content of `page` cannot be read: of its streams, and of the forms it draws.
+    pub fn of(doc: &Document, page: &Page) -> Self {
+        let mut unread = Self::default();
+        let content = Pieces::join(&content(doc, &page.dict, &mut unread)).data().to_vec();
+        let resources = resources(doc, &page.dict, &mut unread).unwrap_or_default();
+        unread.look_into(doc, vec![Drawn { data: content, resources, of: None }]);
+        unread
+    }
+
+    /// Adds what cannot be read of the appearances `page` shows: of its fields, and of its `comments` when it shows them.
+    pub fn with_appearances(mut self, doc: &Document, page: &Page, comments: bool) -> Self {
+        let mut held = None;
+        let list = match page.dict.get(b"Annots").map(|list| doc.follow(list, &mut held)) {
+            Some(Ok(Object::Array(list))) => list.as_slice(),
+            Some(Err(why)) => {
+                self.lost("its comments and fields", &why);
+                &[]
+            }
+            _ => &[],
+        };
+        let mut drawn = Vec::new();
+        for entry in list {
+            let mut held = None;
+            let dict = match doc.follow(entry, &mut held) {
+                Ok(Object::Dict(dict)) => dict,
+                Ok(_) => continue,
+                Err(why) => {
+                    self.lost("a comment or a field", &why);
+                    continue;
+                }
+            };
+            if hidden(doc, dict) || !(comments || matches!(dict.name(b"Subtype"), Some(b"Widget" | b"Link"))) {
+                continue;
+            }
+            let what = entry.as_ref().map_or_else(|| "a comment or a field".to_owned(), |r| format!("a comment or a field (object {})", r.num));
+            match appearance(doc, dict) {
+                Ok(Some((of, object))) => drawn.extend(self.enter(doc, &what, of, &object, None)),
+                Ok(None) => {}
+                Err(why) => self.lost(&what, &why),
+            }
+        }
+        self.look_into(doc, drawn);
+        self
+    }
+
+    /// The content of the form `object`, with the resources of what draws it when it has none.
+    fn enter(&mut self, doc: &Document, what: &str, of: ObjRef, object: &Object, drawn_in: Option<&Drawn>) -> Option<Drawn> {
+        let Object::Stream(stream) = object else { return None };
+        let (data, why) = doc.data_of(stream);
+        if let Some(why) = why {
+            self.lost(what, &why);
+        }
+        self.read(&data);
+        let own = resources(doc, &stream.dict, self);
+        let owner = if own.is_some() { Some(of) } else { drawn_in.and_then(|form| form.of) };
+        let resources = own.or_else(|| drawn_in.map(|form| form.resources.clone())).unwrap_or_default();
+        Some(Drawn { data, resources, of: owner })
+    }
+
+    /// Looks into the forms that `drawn` draw, and the forms those draw, each once with the same resources.
+    fn look_into(&mut self, doc: &Document, mut drawn: Vec<Drawn>) {
+        let mut seen: HashSet<(ObjRef, Option<ObjRef>)> = HashSet::new();
+        while let Some(at) = drawn.pop() {
+            // Most pages draw no XObject.
+            if !at.resources.contains(b"XObject") {
+                continue;
+            }
+            let ops = parse(&at.data).ops;
+            let names: BTreeSet<&[u8]> = ops.iter().filter(|op| op.is("Do")).filter_map(|op| op.name(0)).collect();
+            for name in names {
+                match form(doc, &at.resources, name) {
+                    Ok(Some((Some(r), object))) => {
+                        if seen.len() >= MAX_FORMS {
+                            return self.add(format!("it draws more than {MAX_FORMS} forms"));
+                        }
+                        if seen.insert((r, at.of)) {
+                            drawn.extend(self.enter(doc, &form_called(Some(r)), r, &object, Some(&at)));
+                        }
+                    }
+                    Ok(_) => {}
+                    Err(why) => self.lost(&drawn_as(name), &why),
+                }
+            }
+        }
+    }
+}
+
+/// Content that is looked into.
+struct Drawn {
+    data: Vec<u8>,
+    resources: Dict,
+    /// The form the resources are of; the page's are of none.
+    of: Option<ObjRef>,
 }
 
 /// How a form is named in a reason.
@@ -135,4 +236,21 @@ pub(crate) fn form(doc: &Document, resources: &Dict, name: &[u8]) -> Result<Opti
     let kind = stream.dict.get(b"Subtype").map(|kind| doc.follow(kind, &mut held)).transpose()?;
     let is_form = kind.and_then(Object::as_name) == Some(b"Form");
     Ok(is_form.then(|| (entry.as_ref(), object)))
+}
+
+/// The appearance the annotation `dict` shows, when it has one.
+fn appearance(doc: &Document, dict: &Dict) -> Result<Option<(ObjRef, Arc<Object>)>, CosError> {
+    let (mut held, mut held_states) = (None, None);
+    let Some(all) = dict.get(b"AP") else { return Ok(None) };
+    let Some(normal) = doc.follow(all, &mut held)?.as_dict().and_then(|all| all.get(b"N")) else { return Ok(None) };
+    let entry = match doc.follow(normal, &mut held_states)? {
+        Object::Stream(_) => normal,
+        Object::Dict(states) => match dict.name(b"AS").and_then(|state| states.get(state)) {
+            Some(entry) => entry,
+            None => return Ok(None),
+        },
+        _ => return Ok(None),
+    };
+    let Some(r) = entry.as_ref() else { return Ok(None) };
+    Ok(Some((r, doc.read(r)?)))
 }

@@ -4,9 +4,12 @@
 //! text, from a
 //! document's working file (so unsaved edits and hidden layers are respected, as on screen).
 
-use kition_pdf_render::{PageRenderer, RenderRequest, RequestKind};
+use kition_pdf_edit::Unread;
+use kition_pdf_render::{PageRenderer, RenderRequest, RenderWarning, RequestKind};
 
 use crate::Document;
+use crate::compare::Exported;
+use crate::unread::told;
 
 /// Renders and extracts pages of one document state.
 pub struct Exporter {
@@ -14,6 +17,8 @@ pub struct Exporter {
     pages: usize,
     /// Each page's displayed size in points, for [`Exporter::dpi_used`].
     sizes: Vec<(f32, f32)>,
+    /// The pages whose text was read only up to what the renderer reads of one page.
+    cut: Vec<usize>,
 }
 
 /// What an export needs from a document, as plain values that can move to a worker thread.
@@ -38,6 +43,30 @@ impl Document {
     }
 }
 
+impl Document {
+    /// The text of the pages `pages` (0-based, in that order; [`Exporter::text_of`]) as a file, and what to tell with it.
+    pub fn exported_text(&self, pages: &[usize]) -> Result<Exported, String> {
+        let mut exporter = Exporter::new(self);
+        let text = exporter.text_of(pages)?;
+        let Some(editor) = &self.editor else {
+            let why = self.read_only_reason.as_deref().unwrap_or("the document can't be read");
+            return Ok(Exported { bytes: text.into_bytes(), warnings: vec![format!("whether the pages could be read in full is not known: {why}")] });
+        };
+        let leaves = kition_pdf_model::leaves(&editor.cos, pages);
+        let lost = |page: &usize| {
+            let leaf = leaves.get(page)?.page(&editor.cos);
+            // The text of comments and of what is filled in is part of it, as it is shown.
+            let mut unread = Unread::of(&editor.cos, &leaf).with_appearances(&editor.cos, &leaf, !self.config.hide_comments);
+            if exporter.cut.contains(page) {
+                unread.add("it holds more than is read of one page".to_owned());
+            }
+            Some((*page, unread))
+        };
+        let warnings = told(pages.iter().filter_map(lost).collect(), text.trim().is_empty())?;
+        Ok(Exported { bytes: text.into_bytes(), warnings })
+    }
+}
+
 /// Export all images: the images `pages` (0-based) use, each once, skipping those under
 /// `min_side` pixels on their shorter side. JPEGs come out unchanged, other images as PNG.
 pub fn extract_images(src: &ExportSource, pages: &[usize], min_side: u32) -> Result<kition_pdf_create::ImageExport, String> {
@@ -59,7 +88,7 @@ impl Exporter {
     /// resolution they allow, as the interactive Export does; [`Exporter::dpi_used`] says at what.
     /// A source whose `config.reject_oversize` is set refuses such pages instead.
     pub fn from_source(src: ExportSource) -> Self {
-        Self { renderer: PageRenderer::new(src.bytes, src.config), pages: src.pages, sizes: src.sizes }
+        Self { renderer: PageRenderer::new(src.bytes, src.config), pages: src.pages, sizes: src.sizes, cut: Vec::new() }
     }
 
     /// The resolution page `page` is actually exported at when asked for `dpi`: lower than asked
@@ -101,6 +130,9 @@ impl Exporter {
     pub fn text(&mut self, page: usize) -> Result<String, String> {
         self.check(page)?;
         let r = self.renderer.render(RenderRequest { page, kind: RequestKind::Text, scale: 1.0, ..Default::default() });
+        if r.warnings.contains(&RenderWarning::ContentTruncated) {
+            self.cut.push(page);
+        }
         match r.text {
             Some(t) => Ok(t.plain_text()),
             None => Err(format!("page {}: {}", page + 1, r.error.unwrap_or_else(|| "no text layer".into()))),

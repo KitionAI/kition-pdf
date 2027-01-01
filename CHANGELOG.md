@@ -32,6 +32,8 @@
   be read, as before. An export is refused only when nothing of any page can be read. Content whose filter, or a form
   whose kind, the file gives by reference is exported too, and empty forms no longer count against the most forms an
   export follows on a page.
+- A text file says the same of a page that could not be read in full, and of a comment or a field on it whose picture
+  could not, as their text is in it.
 
 ## 0.2.2027010100
 

@@ -535,7 +535,7 @@ features:
     status: has
     commands: [file.export]
     paths: [bindings/wasm/src/export.rs, crates/engine/engine/src/compare.rs, crates/engine/engine/src/export.rs, crates/engine/engine/src/unread.rs, crates/engine/edit/src/unread.rs, bindings/wasm/tests/preview_export.rs, web/src/exportFiles.ts, web/src/exportPages.ts, web/tests/export.mjs]
-    cases: [pdf.export/formats, pdf.export/editor, regressions/issue-export-pages, regressions/issue-export-loses-scans, regressions/issue-export-text-across-streams, regressions/issue-export-line-in-reading-order, regressions/issue-export-tables-and-lines, regressions/issue-export-page-marks, regressions/issue-export-one-list-of-pages, regressions/issue-export-says-what-it-lacks]
+    cases: [pdf.export/formats, pdf.export/editor, regressions/issue-export-pages, regressions/issue-export-loses-scans, regressions/issue-export-text-across-streams, regressions/issue-export-line-in-reading-order, regressions/issue-export-tables-and-lines, regressions/issue-export-page-marks, regressions/issue-export-one-list-of-pages, regressions/issue-export-says-what-it-lacks, regressions/issue-text-export-says-what-it-lacks]
     since: "2026-12-22"
   - id: pdf.check.overflow
     title: "The check reports text cut off by its form field or text box, and added content outside its page"

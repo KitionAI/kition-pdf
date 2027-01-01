@@ -1,0 +1,21 @@
+format: 1
+id: regressions/issue-text-export-says-what-it-lacks
+feature: pdf.export
+intent: >-
+  A text file made of a page that is damaged in part names the page and why it is not there in full, in the words of the
+  other exports, also when it is the picture of a comment or a field that could not be read, whose text a text file holds.
+  A comment that is not shown is not told of. Before, text was missing without a word.
+layer: gate
+tags: [data-safety]
+dimension: [data-safety]
+source:
+  kind: synthetic
+  from: >-
+    review of what an export does with a damaged page, 2026-12-29 and 2026-12-30
+  license: owned
+input: []
+steps:
+  - cargo-test: { package: kition-pdf-automation, test: unread_content, filter: a_text_export_ }
+expected:
+  - { actual: "out:steps", compare: exit, value: 0 }
+since: "2027-01-01"

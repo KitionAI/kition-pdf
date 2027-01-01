@@ -218,7 +218,7 @@ fn an_export_says_which_page_could_not_be_read_in_full() {
     let (size, at) = (objects.len() + 1, file.len());
     file.extend(format!("xref\n0 {size}\n0000000000 65535 f \n{rows}trailer\n<< /Root 1 0 R /Size {size} >>\nstartxref\n{at}\n%%EOF\n").bytes());
     let mut doc = PdfDocument::open("Damaged.pdf", &file).unwrap();
-    for format in ["docx", "html"] {
+    for format in ["txt", "docx", "html"] {
         let answer = doc.execute("file.export", json!({ "format": format })).unwrap();
         let told = answer["warnings"].as_array().unwrap_or_else(|| panic!("{format} says nothing: {answer}"));
         assert_eq!(told.len(), 1, "{format}: {told:?}");

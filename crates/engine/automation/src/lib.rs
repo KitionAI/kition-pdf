@@ -1279,9 +1279,9 @@ impl Automation {
         let mut ex = kition_pdf_engine::export::Exporter::new(doc);
         if tool == "doc_export_text" {
             let path = self.resolve(a.str("path")?, true)?;
-            let text = ex.text_of(&pages).map_err(failed)?;
-            write_atomic(&path, text.as_bytes())?;
-            return Ok(json!({ "path": path.to_string_lossy(), "pages": pages.len(), "bytes": text.len() }));
+            let file = doc.exported_text(&pages).map_err(failed)?;
+            write_atomic(&path, &file.bytes)?;
+            return Ok(warned(json!({ "path": path.to_string_lossy(), "pages": pages.len(), "bytes": file.bytes.len() }), file.warnings));
         }
         let folder = self.resolve(a.str("folder")?, true)?;
         crate::make_dir(&folder)?;

@@ -110,7 +110,8 @@ impl Open {
     /// The text of the file exported as `ext`, and what the answer says with it.
     fn export(&mut self, ext: &str) -> Result<(String, Vec<String>), String> {
         let name = format!("out.{ext}");
-        let answer = self.call("doc_export_office", json!({ "path": name }))?;
+        let tool = if ext == "txt" { "doc_export_text" } else { "doc_export_office" };
+        let answer = self.call(tool, json!({ "path": name }))?;
         let file = std::fs::read(self.dir.join(&name)).unwrap();
         let text = if ext == "docx" { part(&file, "word/document.xml") } else { String::from_utf8(file).unwrap() };
         let warnings = answer.get("warnings").map(|all| all.as_array().unwrap().iter().map(|one| one.as_str().unwrap().to_owned()).collect());
@@ -256,6 +257,48 @@ fn an_export_holds_what_can_be_read_and_says_which_page_is_not_whole() {
     }
 }
 
+/// The text of a page is read by what draws it, which follows forms further than the other exports: what it says is the same.
+#[test]
+fn a_text_export_says_which_page_is_not_whole() {
+    for Row { name, file, shows, says } in rows() {
+        let (text, warnings) = Open::new(&format!("txt-{name}"), &file).export("txt").unwrap_or_else(|why| panic!("{name}: {why}"));
+        assert!(text.contains("First part") && text.contains("Another page"), "{name}: {text}");
+        let says = says.filter(|why| !why.contains("4096"));
+        assert_eq!(warnings.len(), usize::from(says.is_some()), "{name}: {warnings:?}");
+        match says {
+            // A filter that reads nothing of a damaged stream leaves its text out; the answer says so.
+            Some(why) => assert!(warnings[0].starts_with("page 1 could not be read in full") && warnings[0].contains(why), "{name}: {warnings:?}"),
+            None => assert!(shows.iter().all(|shown| text.contains(shown)), "{name}: {text}"),
+        }
+    }
+}
+
+/// The text of comments and fields is in a text file as they show it: what cannot be read of that is told of too, and not
+/// of a comment that is not shown.
+#[test]
+fn a_text_export_says_what_it_lacks_of_a_comment() {
+    let of = |flags: u32, state: &str, picture: &str| {
+        let comment = format!(
+            "<< /Type /Annot /Subtype /FreeText /Rect [100 100 200 120] /F {flags} /Contents (Look) /NM (c1) /AP << /N {picture} >> {state} >>"
+        );
+        vec![(30, comment.into_bytes()), (31, stream("/Type /XObject /Subtype /Form /BBox [0 0 100 20] /Filter /FlateDecode", CUT))]
+    };
+    let whole = stream("", SECOND.as_bytes());
+    for (name, more, told) in [
+        ("shown", of(4, "", "31 0 R"), true),
+        ("state", of(4, "/AS /On", "<< /On 31 0 R >>"), true),
+        ("other-state", of(4, "/AS /Off", "<< /On 31 0 R >>"), false),
+        ("hidden", of(2, "", "31 0 R"), false),
+    ] {
+        let mut open = Open::new(&format!("comment-{name}"), &damaged(&whole, &more));
+        let (_, warnings) = open.export("txt").unwrap();
+        assert_eq!(warnings.len(), usize::from(told), "{name}: {warnings:?}");
+        assert!(!told || warnings[0].contains("a comment or a field (object 30): FlateDecode"), "{name}: {warnings:?}");
+        // The other files hold no comments.
+        assert_eq!(open.export("html").unwrap().1, [""; 0], "{name}");
+    }
+}
+
 /// Forms in forms deeper than an export follows them.
 #[test]
 fn an_export_says_when_it_stops_at_forms_in_forms() {
@@ -277,7 +320,7 @@ fn an_export_says_when_it_stops_at_forms_in_forms() {
 #[test]
 fn an_export_of_which_nothing_can_be_read_is_refused() {
     let mut open = Open::new("nothing", &one_page(&stream("/Filter /FlateDecode", &[0x78, 0x9c, 0xff])));
-    for ext in ["docx", "html", "rtf"] {
+    for ext in ["docx", "html", "rtf", "txt"] {
         let why = open.export(ext).unwrap_err();
         assert!(why.contains("nothing of page 1 could be read") && why.contains("FlateDecode"), "{ext}: {why}");
         assert!(!open.dir.join(format!("out.{ext}")).exists(), "{ext}");

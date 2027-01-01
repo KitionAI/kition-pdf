@@ -1179,7 +1179,7 @@ pub fn tools() -> Vec<ToolDef> {
                 }),
                 &["doc", "folder"],
             )),
-        t("doc_export_text", "Export text", "Write the reading-order text of pages to a .txt file (pages separated by form feeds).")
+        t("doc_export_text", "Export text", "Write the reading-order text of pages to a .txt file (pages separated by form feeds). A page that is damaged in part is there as far as it could be read, and `warnings` says which and why.")
             .cmd("export.text")
             .with(schema(json!({ "doc": doc(), "path": { "type": "string" }, "pages": pages("to export (default: all)") }), &["doc", "path"])),
         t(

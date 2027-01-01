@@ -64,7 +64,7 @@ fn annotations_of(doc: &Document, list: &[Object]) -> Vec<(Option<ObjRef>, Dict)
     list.iter().map(|entry| (entry.as_ref(), doc.resolve(entry).as_dict().cloned().unwrap_or_default())).collect()
 }
 
-fn hidden(doc: &Document, d: &Dict) -> bool {
+pub(crate) fn hidden(doc: &Document, d: &Dict) -> bool {
     d.get(b"F").and_then(|f| doc.resolve(f).as_int()).unwrap_or(0) & (HIDDEN | NO_VIEW) != 0
 }
 
