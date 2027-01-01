@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { exportsSeveralFiles, pagesNamed } from './exportPages.ts'
+import { exportNotice, exportsSeveralFiles, pagesNamed } from './exportPages.ts'
 
 test('a range names each page once, in the order given', () => {
   assert.deepEqual(pagesNamed('1-3,5', 5), [1, 2, 3, 5])
@@ -18,4 +18,11 @@ test('only pictures of more than one page write several files', () => {
   assert.equal(exportsSeveralFiles('jpg', 'range', '2', 3), false)
   assert.equal(exportsSeveralFiles('jpg', 'current', '1-3', 3), false)
   assert.equal(exportsSeveralFiles('docx', 'range', '1-3', 3), false)
+})
+
+test('a file that lacks a part of a page is told of', () => {
+  const warnings = ['page 2 could not be read in full', 'page 5 could not be read in full']
+  assert.equal(exportNotice({ data: '', warnings }), 'page 2 could not be read in full …')
+  assert.equal(exportNotice({ data: '', warnings: warnings.slice(1) }), 'page 5 could not be read in full')
+  for (const none of [{ data: '' }, { warnings: [] }, { warnings: 'page 2' }, null]) assert.equal(exportNotice(none), '')
 })

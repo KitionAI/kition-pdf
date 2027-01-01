@@ -200,6 +200,20 @@ fn with_predictor(step: Step, params: &Params, name: &'static str) -> Step {
     }
 }
 
+/// Whether `data` come to the mark that ends data encoded with `filter`. The decoders take data without
+/// the mark for whole, as some writers leave it out; data that were cut off have none either, and only a
+/// caller who says what it could not read needs to know. Flate and Brotli data that stop early do not
+/// decode ([`decode`]), so they are not looked at here.
+pub fn is_ended(filter: &Filter, params: &Params, data: &[u8]) -> bool {
+    match filter {
+        Filter::Lzw => lzw::is_ended(data, params.early_change != 0),
+        Filter::AsciiHex => data.contains(&b'>'),
+        Filter::Ascii85 => ascii85::is_ended(data),
+        Filter::RunLength => runlength::is_ended(data),
+        _ => true,
+    }
+}
+
 /// Encodes `data` with `filter`. Supported: Flate (zlib, level 6), LZW, ASCIIHex,
 /// ASCII85, RunLength. For Flate and LZW, `params.predictor >= 2` applies the
 /// predictor first (TIFF 2, PNG 10–15; 15 chooses the per-row optimum). Brotli is only decoded.
@@ -301,6 +315,30 @@ mod tests {
         let chain = [(Filter::AsciiHex, Params::default())];
         assert!(matches!(decode(&chain, &hex, 99), Err(FilterError::LimitExceeded(99))));
         assert_eq!(decode(&chain, &hex, 100).unwrap().len(), 100);
+    }
+
+    #[test]
+    fn data_that_were_cut_off_have_no_end_mark() {
+        // Long enough for every width of an LZW code, and for a clear-table code.
+        let data: Vec<u8> = (0..40_000u32).map(|i| (i * i / 7 % 251) as u8).collect();
+        for early_change in [0, 1] {
+            let params = Params { early_change, ..Params::default() };
+            for filter in [Filter::Lzw, Filter::AsciiHex, Filter::Ascii85, Filter::RunLength] {
+                for data in [&data[..], b"", b"a"] {
+                    let whole = encode(&filter, &params, data).unwrap();
+                    assert!(is_ended(&filter, &params, &whole), "{filter:?} {early_change}");
+                    // `~>` starts the end with its first byte.
+                    let mark = whole.len() - usize::from(filter == Filter::Ascii85);
+                    for cut in [0, 1, mark / 3, mark / 2, mark.saturating_sub(2), mark - 1] {
+                        assert!(!is_ended(&filter, &params, &whole[..cut.min(mark - 1)]), "{filter:?} {early_change} cut to {cut}");
+                    }
+                }
+            }
+        }
+        assert!(!is_ended(&Filter::Lzw, &Params::default(), &[0x20]), "not one code");
+        assert!(!is_ended(&Filter::Ascii85, &Params::default(), b"<~9jqo^"), "the mark that may come first is none");
+        // What decodes only to its end says so itself.
+        assert!(is_ended(&Filter::Flate, &Params::default(), b""));
     }
 
     #[test]

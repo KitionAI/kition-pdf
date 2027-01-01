@@ -4,7 +4,7 @@ use kition_pdf_engine::DocId;
 use kition_pdf_engine::a11y::{Category, Options, Report, Rule, Status};
 use serde_json::{Value, json};
 
-use crate::{Args, Automation, Result, ToolError, child, failed, unused, write_atomic};
+use crate::{Args, Automation, Result, ToolError, child, failed, unused, warned, write_atomic};
 
 fn status_id(s: Status) -> &'static str {
     match s {
@@ -226,9 +226,9 @@ impl Automation {
         let ext = path.extension().map(|e| e.to_string_lossy().into_owned()).unwrap_or_default();
         let format = kition_pdf_engine::compare::OfficeFormat::from_extension(&ext)
             .ok_or_else(|| ToolError::InvalidArgs(format!("unsupported extension {ext:?} (docx, html or rtf)")))?;
-        let bytes = self.doc(a)?.export_office(format).map_err(failed)?;
-        write_atomic(&path, &bytes)?;
-        Ok(json!({ "path": path.to_string_lossy(), "bytes": bytes.len(), "format": format.extension() }))
+        let file = self.doc(a)?.exported(format, None).map_err(failed)?;
+        write_atomic(&path, &file.bytes)?;
+        Ok(warned(json!({ "path": path.to_string_lossy(), "bytes": file.bytes.len(), "format": format.extension() }), file.warnings))
     }
 
     fn pdfa_level(&self, a: &Args) -> Result<kition_pdf_engine::pdfa::Level> {

@@ -7,7 +7,7 @@ use kition_pdf_content::{Matrix, Op, Pieces, parse, serialize_ops};
 use kition_pdf_cos::{Dict, Document, ObjRef, Object, Stream};
 
 use crate::EditError;
-use crate::text::{Frame, Mark, MarkPlace, Marks, turn_of};
+use crate::text::{Forms, Frame, Mark, MarkPlace, Marks, turn_of};
 
 /// An image drawn on a page.
 #[derive(Clone, Debug, PartialEq)]
@@ -175,9 +175,9 @@ pub fn images_of(doc: &Document, p: &kition_pdf_model::Page) -> Result<Vec<Shown
     }
     struct Walk<'a> {
         doc: &'a Document,
-        /// The forms being read (cycle guard) and how many were entered (the page's budget).
+        /// The forms being read (cycle guard) and those entered (the page's budget).
         path: Vec<ObjRef>,
-        visits: usize,
+        forms: Forms,
         out: Vec<(ShownImage, Option<Mark>)>,
     }
     fn walk(w: &mut Walk, ops: &[Op], resources: &Dict, st: &mut State) {
@@ -194,7 +194,7 @@ pub fn images_of(doc: &Document, p: &kition_pdf_model::Page) -> Result<Vec<Shown
                 }
                 b"Do" => {
                     let Some(name) = op.name(0) else { continue };
-                    if let Some(form) = crate::text::form_call(w.doc, resources, name, st.ctm, &w.path, &mut w.visits) {
+                    if let Some(form) = crate::text::form_call(w.doc, resources, name, st.ctm, &w.path, &mut w.forms) {
                         if let Some(r) = form.obj {
                             w.path.push(r);
                         }
@@ -226,10 +226,12 @@ pub fn images_of(doc: &Document, p: &kition_pdf_model::Page) -> Result<Vec<Shown
         }
     }
     let res = p.dict.get(b"Resources").map(|r| doc.resolve(r)).and_then(|r| r.as_dict().cloned()).unwrap_or_default();
-    let mut w = Walk { doc, path: Vec::new(), visits: 0, out: Vec::new() };
     let mut st = State { ctm: crate::text::as_shown(doc, p), stack: Vec::new(), marks: Marks::within(doc, &res, None) };
-    // The page's streams are one stream in pieces (§7.8.2), split between any two tokens.
-    let pieces = Pieces::join(&streams(doc, &p.dict).into_iter().map(|(_, data)| data).collect::<Vec<_>>());
+    // The page's streams are one stream in pieces (§7.8.2), split between any two tokens. What of them cannot be read
+    // is told of by [`crate::text::pieces_of`] the page.
+    let mut forms = Forms::default();
+    let pieces = Pieces::join(&crate::unread::content(doc, &p.dict, &mut forms.unread));
+    let mut w = Walk { doc, path: Vec::new(), forms, out: Vec::new() };
     walk(&mut w, &pieces.parse().ops, &res, &mut st);
     let size = p.display_size(doc);
     let placed = |(mut image, mark): (ShownImage, Option<Mark>)| {

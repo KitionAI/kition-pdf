@@ -25,6 +25,7 @@ use kition_pdf_fonts::{GlyphError, KitionFont, japanese_face_has, japanese_glyph
 
 use crate::EditError;
 use crate::own_codes::{self, Look, Unfit, Unit};
+use crate::unread::{self, Unread};
 
 /// One line of existing text.
 #[derive(Clone, Debug, PartialEq)]
@@ -1100,44 +1101,73 @@ pub(crate) struct FormCall {
     pub(crate) ctm: Matrix,
 }
 
-/// The form XObject `name` in `resources`, drawn with `ctm`. `None` for images, missing names
-/// and forms already being read (`path`), nested too deep, or past the page's `visits` budget
-/// ([`MAX_FORM_VISITS`]); each form entered counts one visit.
+/// The forms one page's walk entered, against its budget ([`MAX_FORM_VISITS`]), and what of the page it could not read.
+#[derive(Default)]
+pub(crate) struct Forms {
+    entered: usize,
+    /// Those whose `/Subtype` is a reference, and those they draw, count by themselves: they take the place of none that
+    /// says what it is.
+    entered_by_reference: usize,
+    /// Whether a form holds nothing, for those it was asked of: one that does is not entered and counts for nothing.
+    empty: HashMap<kition_pdf_cos::ObjRef, bool>,
+    pub(crate) unread: Unread,
+}
+
+/// The form XObject `name` in `resources`, drawn with `ctm`, as far as it can be read. `None` for images, missing names,
+/// forms with nothing in them, forms already being read (`path`), nested too deep, or past the page's budget.
 pub(crate) fn form_call(
     doc: &Document,
     resources: &Dict,
     name: &[u8],
     ctm: Matrix,
     path: &[kition_pdf_cos::ObjRef],
-    visits: &mut usize,
+    forms: &mut Forms,
 ) -> Option<FormCall> {
-    if path.len() >= MAX_FORM_DEPTH || *visits >= MAX_FORM_VISITS {
+    let (obj, object) = match unread::form(doc, resources, name) {
+        Ok(form) => form?,
+        Err(why) => {
+            forms.unread.lost(&unread::drawn_as(name), &why);
+            return None;
+        }
+    };
+    let Object::Stream(s) = &*object else { return None };
+    if obj.is_some_and(|r| path.contains(&r) || forms.empty.get(&r) == Some(&true)) || s.raw.is_empty() {
         return None;
     }
-    let xobjects = resources.get(b"XObject").map(|x| doc.resolve(x)).and_then(|x| x.as_dict().cloned())?;
-    let o = xobjects.get(name)?;
-    let obj = o.as_ref();
-    if obj.is_some_and(|r| path.contains(&r)) {
+    let by_reference = |s: &Stream| matches!(s.dict.get(b"Subtype"), Some(Object::Ref(_)));
+    let within = || path.iter().any(|r| matches!(&*doc.get(*r), Object::Stream(s) if by_reference(s)));
+    let entered = if by_reference(s) || within() { &mut forms.entered_by_reference } else { &mut forms.entered };
+    let left_out = if path.len() >= MAX_FORM_DEPTH {
+        Some(format!("forms drawn by forms, more than {MAX_FORM_DEPTH} deep"))
+    } else {
+        (*entered >= MAX_FORM_VISITS).then(|| format!("it draws forms more than {MAX_FORM_VISITS} times, and what follows is left out"))
+    };
+    if let Some(left_out) = left_out {
+        let empty = obj.is_some_and(|r| *forms.empty.entry(r).or_insert_with(|| doc.data_of(s).0.is_empty()));
+        if !empty {
+            forms.unread.add(left_out);
+        }
         return None;
     }
-    let Object::Stream(s) = &*doc.resolve(o) else { return None };
-    if s.dict.name(b"Subtype") != Some(b"Form") {
+    let (data, why) = doc.data_of(s);
+    if let Some(why) = why {
+        forms.unread.lost(&unread::form_called(obj), &why);
+    }
+    if data.is_empty() {
+        if let Some(r) = obj {
+            forms.empty.insert(r, true);
+        }
         return None;
     }
+    *entered += 1;
     let m = s.dict.get(b"Matrix").map(|m| doc.resolve(m)).and_then(|m| {
         let a = m.as_array()?;
         let v: Vec<f64> = a.iter().filter_map(|x| doc.resolve(x).as_f64()).collect();
         <[f64; 6]>::try_from(v).ok().filter(|v| v.iter().all(|x| x.is_finite()))
     });
     // A form without its own resources uses the ones it was drawn with (PDF 1.1 files).
-    let own = s.dict.get(b"Resources").map(|r| doc.resolve(r)).and_then(|r| r.as_dict().cloned());
-    *visits = visits.saturating_add(1);
-    Some(FormCall {
-        obj,
-        data: s.decoded().unwrap_or_default(),
-        resources: own.unwrap_or_else(|| resources.clone()),
-        ctm: m.map_or(ctm, |m| Matrix(m).then(&ctm)),
-    })
+    let own = unread::resources(doc, &s.dict, &mut forms.unread);
+    Some(FormCall { obj, data, resources: own.unwrap_or_else(|| resources.clone()), ctm: m.map_or(ctm, |m| Matrix(m).then(&ctm)) })
 }
 
 /// The widest space between two words of a line, of the size of its letters.
@@ -1147,14 +1177,14 @@ const WIDE_GAP: f64 = 0.7;
 /// [`text_lines`] leaves out because it can only rewrite the page's own streams), and lines of only
 /// spaces. Lines from a form carry a stream number past the page's streams, one per form drawn.
 /// Their places are those of the page as it is shown, in the frame of the direction each reads in
-/// ([`Frame`]). The marks of the page come last.
-fn reading_lines(doc: &Document, p: &kition_pdf_model::Page) -> Result<Vec<TextLine>, EditError> {
+/// ([`Frame`]). The marks of the page come last. Also what of the page could not be read.
+fn reading_lines(doc: &Document, p: &kition_pdf_model::Page) -> Result<(Vec<TextLine>, Unread), EditError> {
     struct Walk<'a> {
         doc: &'a Document,
         lines: Vec<TextLine>,
         next_stream: usize,
         path: Vec<kition_pdf_cos::ObjRef>,
-        visits: usize,
+        forms: Forms,
         frames: Option<(f64, f64)>,
     }
     /// `stream_of` is the number of the stream an operator starts in.
@@ -1185,7 +1215,7 @@ fn reading_lines(doc: &Document, p: &kition_pdf_model::Page) -> Result<Vec<TextL
         }
     }
     fn enter(w: &mut Walk, resources: &Dict, name: &[u8], ts: Ts, mark: Option<Mark>) {
-        let Some(form) = form_call(w.doc, resources, name, ts.ctm, &w.path, &mut w.visits) else { return };
+        let Some(form) = form_call(w.doc, resources, name, ts.ctm, &w.path, &mut w.forms) else { return };
         let ops = parse(&form.data).ops;
         // The form starts with the graphics state at its `Do`, its own matrix applied.
         let marks = Marks::within(w.doc, &form.resources, mark);
@@ -1200,13 +1230,14 @@ fn reading_lines(doc: &Document, p: &kition_pdf_model::Page) -> Result<Vec<TextL
             w.path.pop();
         }
     }
-    let res = p.dict.get(b"Resources").map(|r| doc.resolve(r)).and_then(|r| r.as_dict().cloned()).unwrap_or_default();
-    let streams = content_streams(doc, &p.dict);
+    let mut forms = Forms::default();
+    let res = unread::resources(doc, &p.dict, &mut forms.unread).unwrap_or_default();
+    let streams = unread::content(doc, &p.dict, &mut forms.unread);
     let frames = Some(p.display_size(doc));
-    let mut w = Walk { doc, lines: Vec::new(), next_stream: streams.len(), path: Vec::new(), visits: 0, frames };
+    let mut w = Walk { doc, lines: Vec::new(), next_stream: streams.len(), path: Vec::new(), forms, frames };
     // The streams are one stream in pieces, as [`text_lines`] reads them: a string one piece ends
     // with may be shown by the operator the next one starts with.
-    let pieces = Pieces::join(&streams.into_iter().map(|(_, data)| data).collect::<Vec<_>>());
+    let pieces = Pieces::join(&streams);
     let mut carry = Carry { marks: Marks::within(doc, &res, None), frames, ..Carry::new() };
     carry.ts.ctm = as_shown(doc, p);
     walk(&mut w, &pieces.parse().ops, &res, &mut carry, &|op| pieces.pieces_of(op).0);
@@ -1217,7 +1248,7 @@ fn reading_lines(doc: &Document, p: &kition_pdf_model::Page) -> Result<Vec<TextL
     let (marks, body): (Vec<TextLine>, Vec<TextLine>) = w.lines.into_iter().partition(|line| line.mark.is_some());
     let mut lines = part_around_pieces(body);
     lines.extend(part_around_pieces(marks));
-    Ok(lines)
+    Ok((lines, w.forms.unread))
 }
 
 /// The matrix from the user space of `page` to the page as it is shown: points from its lower left corner.
@@ -1272,10 +1303,10 @@ pub struct TextPiece {
 }
 
 /// The pieces of the lines a page shows, in the order they are drawn, including text drawn by form
-/// XObjects and pieces of only spaces (Export to DOCX, HTML and RTF).
-pub fn pieces_of(doc: &Document, page: &kition_pdf_model::Page) -> Result<Vec<TextPiece>, EditError> {
+/// XObjects and pieces of only spaces (Export to DOCX, HTML and RTF), and what of the page could not be read.
+pub fn pieces_of(doc: &Document, page: &kition_pdf_model::Page) -> Result<(Vec<TextPiece>, Unread), EditError> {
     let size = page.display_size(doc);
-    let lines = reading_lines(doc, page)?;
+    let (lines, unread) = reading_lines(doc, page)?;
     let piece = |line: TextLine, goes_on: bool| {
         let mut rect = line.rect;
         let solid = line.runs.iter().filter_map(|run| run.solid).reduce(|all, run| (all.0.min(run.0), all.1.max(run.1)));
@@ -1296,7 +1327,7 @@ pub fn pieces_of(doc: &Document, page: &kition_pdf_model::Page) -> Result<Vec<Te
         }
     };
     let parts = |line: TextLine| part_at_wide_gaps(line).into_iter().enumerate().map(|(part, line)| piece(line, part > 0));
-    Ok(lines.into_iter().flat_map(parts).collect())
+    Ok((lines.into_iter().flat_map(parts).collect(), unread))
 }
 
 fn is_win_ansi_char(c: char) -> bool {
@@ -1912,13 +1943,13 @@ pub fn text_blocks(doc: &Document, page: usize) -> Result<Vec<TextBlock>, EditEr
 /// [`pieces_of`] the page `page` (0-based).
 #[cfg(test)]
 pub(crate) fn reading_pieces(doc: &Document, page: usize) -> Result<Vec<TextPiece>, EditError> {
-    pieces_of(doc, &page_dict(doc, page)?)
+    Ok(pieces_of(doc, &page_dict(doc, page)?)?.0)
 }
 
 /// The paragraphs of the lines [`pieces_of`] a page are of.
 #[cfg(test)]
 pub(crate) fn reading_blocks(doc: &Document, page: usize) -> Result<Vec<TextBlock>, EditError> {
-    let mut lines = reading_lines(doc, &page_dict(doc, page)?)?;
+    let (mut lines, _) = reading_lines(doc, &page_dict(doc, page)?)?;
     lines.retain(|line| !line.text.trim().is_empty());
     Ok(group_blocks(&lines))
 }

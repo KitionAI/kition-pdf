@@ -2114,6 +2114,14 @@ fn undrawn_warning(characters: &std::collections::BTreeSet<char>) -> String {
     )
 }
 
+/// `answer` with what to tell of it, when there is something.
+fn warned(mut answer: Value, warnings: Vec<String>) -> Value {
+    if !warnings.is_empty() {
+        answer["warnings"] = json!(warnings);
+    }
+    answer
+}
+
 /// What `file.flatten` answers of the comments it left, by the pages they are on.
 fn unflattened_warning(pages: &[usize]) -> Option<String> {
     let on: std::collections::BTreeSet<usize> = pages.iter().map(|page| page + 1).collect();

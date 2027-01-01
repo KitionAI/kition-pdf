@@ -25,3 +25,13 @@ export function exportsSeveralFiles(format: string, scope: string | undefined, p
   if (scope === 'allPictures') return count > 1
   return scope === 'range' && pagesNamed(pages, count).length > 1
 }
+
+/**
+ * What the engine tells with an exported file (`warnings`: the pages that could not be read in full, and why), as one
+ * notice names it: the first, and that there are more. Nothing when there is nothing to tell.
+ */
+export function exportNotice(answer: unknown): string {
+  const { warnings } = (answer ?? {}) as { warnings?: unknown }
+  const told = Array.isArray(warnings) ? warnings.filter((warning) => typeof warning === 'string') : []
+  return told.length > 1 ? `${told[0]} …` : (told[0] ?? '')
+}

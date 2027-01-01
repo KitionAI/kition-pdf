@@ -41,6 +41,19 @@ pub(crate) fn decode(data: &[u8], max: usize) -> Step {
     Ok(out)
 }
 
+/// Whether `data` have the EOD length byte.
+pub(crate) fn is_ended(data: &[u8]) -> bool {
+    let mut i = 0;
+    while let Some(&l) = data.get(i) {
+        match l {
+            128 => return true,
+            0..=127 => i += usize::from(l) + 2,
+            _ => i += 2,
+        }
+    }
+    false
+}
+
 pub(crate) fn encode(data: &[u8]) -> Vec<u8> {
     let mut out = Vec::with_capacity(data.len() + data.len() / 128 + 2);
     let n = data.len();

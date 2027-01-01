@@ -114,6 +114,24 @@ pub(crate) fn decode(data: &[u8], early: bool, max: usize) -> Step {
     Ok(out)
 }
 
+/// Whether `data`, which [`decode`] reads, have the EOD code.
+pub(crate) fn is_ended(data: &[u8], early: bool) -> bool {
+    let (mut next, mut w, mut after_a_code) = (FIRST, 9, false);
+    let mut r = BitReader { data, pos: 0, acc: 0, bits: 0 };
+    while let Some(code) = r.read(w) {
+        match code {
+            EOD => return true,
+            CLEAR => (next, w, after_a_code) = (FIRST, 9, false),
+            _ => {
+                next += usize::from(after_a_code && next < TABLE);
+                after_a_code = true;
+                w = width(next, early);
+            }
+        }
+    }
+    false
+}
+
 struct BitWriter {
     out: Vec<u8>,
     acc: u32,

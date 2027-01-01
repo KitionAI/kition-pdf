@@ -1,0 +1,307 @@
+//! Regression `issue-export-says-what-it-lacks`: a file made of a page that is damaged in part holds what can be read of it,
+//! as it always did, and the answer says which page that is, and why.
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
+
+use std::path::PathBuf;
+
+use kition_pdf_automation::{Automation, Content};
+use serde_json::{Value, json};
+
+/// A zlib stream that says it holds eight bytes as they are and holds four.
+const CUT: &[u8] = &[0x78, 0x9c, 0x01, 0x08, 0x00, 0xf7, 0xff, 0x00, 0x00, 0xff, 0xff];
+const FIRST: &str = "BT /F1 12 Tf 72 700 Td (First part) Tj ET";
+const SECOND: &str = "BT /F1 12 Tf 72 600 Td (Second part) Tj ET";
+/// What a form draws.
+const IN_A_FORM: &str = "BT /F1 12 Tf 72 500 Td (In a form) Tj ET";
+
+fn stream(dict: &str, data: &[u8]) -> Vec<u8> {
+    let mut out = format!("<< {dict} /Length {} >>\nstream\n", data.len()).into_bytes();
+    out.extend_from_slice(data);
+    out.extend_from_slice(b"\nendstream");
+    out
+}
+
+fn form(dict: &str, data: &[u8]) -> Vec<u8> {
+    stream(&format!("/Type /XObject /BBox [0 0 600 800] /Resources << /Font << /F1 9 0 R >> >> {dict}"), data)
+}
+
+/// A whole zlib stream of `data`, held as they are in one block.
+fn stored(data: &[u8]) -> Vec<u8> {
+    let length = u16::try_from(data.len()).unwrap().to_le_bytes();
+    let (a, b) = data.iter().fold((1u32, 0u32), |(a, b), byte| ((a + u32::from(*byte)) % 65521, (a + u32::from(*byte) + b) % 65521));
+    [&[0x78, 0x01, 0x01][..], &length[..], &length.map(|byte| !byte), data, &((b << 16) | a).to_be_bytes()].concat()
+}
+
+/// A file with the objects `objects` and its catalog (1), and the font Helvetica (9).
+fn pdf(objects: &[(u32, Vec<u8>)]) -> Vec<u8> {
+    let font = b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>".to_vec();
+    let mut objects = [&[(1, b"<< /Type /Catalog /Pages 2 0 R >>".to_vec()), (9, font)][..], objects].concat();
+    objects.sort_by_key(|(num, _)| *num);
+    let mut out = b"%PDF-1.7\n".to_vec();
+    let mut rows = String::from("xref\n0 1\n0000000000 65535 f \n");
+    for (num, object) in &objects {
+        rows.push_str(&format!("{num} 1\n{:010} 00000 n \n", out.len()));
+        out.extend(format!("{num} 0 obj\n").bytes());
+        out.extend_from_slice(object);
+        out.extend_from_slice(b"\nendobj\n");
+    }
+    let (size, at) = (objects.last().unwrap().0 + 1, out.len());
+    out.extend(format!("{rows}trailer\n<< /Root 1 0 R /Size {size} >>\nstartxref\n{at}\n%%EOF\n").bytes());
+    out
+}
+
+/// A file of one page with the content stream `content`.
+fn one_page(content: &[u8]) -> Vec<u8> {
+    let page = b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 600 800] /Contents 5 0 R >>".to_vec();
+    pdf(&[(2, b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>".to_vec()), (3, page), (5, content.to_vec())])
+}
+
+/// A file whose first page has two content streams, [`FIRST`] and `second`, and whose second one shows `Another page`. The
+/// objects `more` go with them: 20 is the form that is drawn as `/Fm`, 21 the one drawn as `/No`.
+fn damaged(second: &[u8], more: &[(u32, Vec<u8>)]) -> Vec<u8> {
+    let page = |contents: &str, more: &str| {
+        let resources = "/Resources << /Font << /F1 9 0 R >> /XObject << /Fm 20 0 R /No 21 0 R >> >>";
+        format!("<< /Type /Page /Parent 2 0 R /MediaBox [0 0 600 800] /Contents {contents} {resources} {more} >>").into_bytes()
+    };
+    let mut objects = vec![
+        (2, b"<< /Type /Pages /Kids [3 0 R 4 0 R] /Count 2 >>".to_vec()),
+        (3, page("[5 0 R 6 0 R]", if more.iter().any(|(num, _)| *num == 30) { "/Annots [30 0 R]" } else { "" })),
+        (4, page("7 0 R", "")),
+        (5, stream("", FIRST.as_bytes())),
+        (6, second.to_vec()),
+        (7, stream("", b"BT /F1 12 Tf 72 700 Td (Another page) Tj ET")),
+    ];
+    objects.extend_from_slice(more);
+    pdf(&objects)
+}
+
+/// An open document in a folder of its own.
+struct Open {
+    tools: Automation,
+    dir: PathBuf,
+    doc: u64,
+}
+
+impl Drop for Open {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.dir);
+    }
+}
+
+impl Open {
+    fn new(name: &str, file: &[u8]) -> Self {
+        let dir = std::env::temp_dir().join(format!("kition-pdf-unread-{}-{name}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("page.pdf"), file).unwrap();
+        let mut tools = Automation::new().with_root(&dir).unwrap();
+        let opened = tools.call("doc_open", &json!({ "path": "page.pdf" })).unwrap();
+        let Some(Content::Json(opened)) = opened.into_iter().next() else { panic!("no answer") };
+        Self { tools, dir, doc: opened["doc"].as_u64().unwrap() }
+    }
+
+    fn call(&mut self, name: &str, mut args: Value) -> Result<Value, String> {
+        args["doc"] = json!(self.doc);
+        match self.tools.call(name, &args).map_err(|e| e.to_string())?.into_iter().next() {
+            Some(Content::Json(answer)) => Ok(answer),
+            other => panic!("expected JSON: {other:?}"),
+        }
+    }
+
+    /// The text of the file exported as `ext`, and what the answer says with it.
+    fn export(&mut self, ext: &str) -> Result<(String, Vec<String>), String> {
+        let name = format!("out.{ext}");
+        let answer = self.call("doc_export_office", json!({ "path": name }))?;
+        let file = std::fs::read(self.dir.join(&name)).unwrap();
+        let text = if ext == "docx" { part(&file, "word/document.xml") } else { String::from_utf8(file).unwrap() };
+        let warnings = answer.get("warnings").map(|all| all.as_array().unwrap().iter().map(|one| one.as_str().unwrap().to_owned()).collect());
+        assert_ne!(warnings, Some(Vec::new()), "nothing to say is not said");
+        Ok((text, warnings.unwrap_or_default()))
+    }
+}
+
+/// The part `name` of a Word file.
+fn part(zip: &[u8], name: &str) -> String {
+    let at = |i: usize, n: usize| zip[i..i + n].iter().rev().fold(0usize, |v, b| v << 8 | *b as usize);
+    let mut i = 0;
+    while zip[i..].starts_with(b"PK\x03\x04") {
+        let (size, name_len) = (at(i + 18, 4), at(i + 26, 2));
+        let data = i + 30 + name_len;
+        if &zip[i + 30..data] == name.as_bytes() {
+            let mut s = String::new();
+            std::io::Read::read_to_string(&mut flate2::read::DeflateDecoder::new(&zip[data..data + size]), &mut s).unwrap();
+            return s;
+        }
+        i = data + size;
+    }
+    panic!("{name} missing")
+}
+
+struct Row {
+    name: &'static str,
+    file: Vec<u8>,
+    /// What the files show besides the first content stream and the second page.
+    shows: &'static [&'static str],
+    /// What the answer says of page 1; nothing when it was read in full.
+    says: Option<&'static str>,
+}
+
+/// The second content stream, or what it draws, damaged in the ways that earlier passed for whole, and files that are
+/// whole although their dictionaries point to what is not.
+fn rows() -> Vec<Row> {
+    let name = |name: &str| name.as_bytes().to_vec();
+    let no_end = {
+        // One block that is not the last, and neither the last one nor the checksum.
+        let length = u16::try_from(SECOND.len()).unwrap().to_le_bytes();
+        [&[0x78, 0x01, 0x00][..], &length[..], &length.map(|byte| !byte), SECOND.as_bytes()].concat()
+    };
+    let hex: String = SECOND.bytes().map(|byte| format!("{byte:02x}")).collect();
+    let unreadable = b"<< /Token (kept) /Key <48ZZ> >>".to_vec();
+    let then_the_form = |times: usize| stream("", format!("{} /Fm Do", "/No Do ".repeat(times)).as_bytes());
+    let (flate, whole) = ("/Filter /FlateDecode", form("/Subtype /Form", IN_A_FORM.as_bytes()));
+    let row = |name, file, shows, says| Row { name, file, shows, says };
+    vec![
+        row("flate", damaged(&stream(flate, CUT), &[]), &[], Some("content stream 2 (object 6): FlateDecode")),
+        row("filter", damaged(&stream("/Filter 11 0 R", b"4254zz"), &[(11, name("/ASCIIHexDecode"))]), &[], Some("ASCIIHexDecode")),
+        row(
+            "filter-in-list",
+            damaged(&stream("/Filter [11 0 R]", b"4254zz"), &[(11, name("/ASCIIHexDecode"))]),
+            &[],
+            Some("content stream 2 (object 6): ASCIIHexDecode"),
+        ),
+        row("run", damaged(&stream("/Filter /RunLengthDecode", &[0x20]), &[]), &[], Some("RunLengthDecode")),
+        row("lzw", damaged(&stream("/Filter /LZWDecode", &[0x20]), &[]), &[], Some("LZWDecode")),
+        row("hex-not-ended", damaged(&stream("/Filter /ASCIIHexDecode", hex.as_bytes()), &[]), &["Second part"], Some("ASCIIHexDecode")),
+        row(
+            "form",
+            damaged(&then_the_form(0), &[(12, name("/Form")), (20, form("/Subtype 12 0 R /Filter /FlateDecode", CUT))]),
+            &[],
+            Some("a form it draws (object 20): FlateDecode"),
+        ),
+        row("form-direct", damaged(&then_the_form(0), &[(20, form("/Subtype /Form /Filter /FlateDecode", CUT))]), &[], Some("object 20")),
+        row("end-block", damaged(&stream(flate, &no_end), &[]), &["Second part"], Some("FlateDecode")),
+        row(
+            "empty-forms",
+            damaged(&then_the_form(4096), &[(12, name("/Form")), (20, whole.clone()), (21, form("/Subtype 12 0 R", b""))]),
+            &["In a form"],
+            None,
+        ),
+        row("empty-forms-direct", damaged(&then_the_form(4096), &[(20, whole.clone()), (21, form("/Subtype /Form", b""))]), &["In a form"], None),
+        row(
+            "encoded-empty-forms",
+            damaged(&then_the_form(4096), &[(20, whole.clone()), (21, form("/Subtype /Form /Filter /FlateDecode", &stored(b"")))]),
+            &["In a form"],
+            None,
+        ),
+        row(
+            "forms-by-reference",
+            damaged(&then_the_form(4096), &[(12, name("/Form")), (20, whole.clone()), (21, form("/Subtype 12 0 R", b"q Q"))]),
+            &["In a form"],
+            None,
+        ),
+        row(
+            "many-forms",
+            damaged(&then_the_form(4096), &[(20, whole.clone()), (21, form("/Subtype /Form", b"q Q"))]),
+            &[],
+            Some("more than 4096 times"),
+        ),
+        row(
+            "whole-form",
+            damaged(&then_the_form(0), &[(12, name("/Form")), (20, form("/Subtype 12 0 R", IN_A_FORM.as_bytes()))]),
+            &["In a form"],
+            None,
+        ),
+        row("empty", damaged(&stream("/Filter 11 0 R", b""), &[(11, unreadable.clone())]), &[], None),
+        row(
+            "unreadable-filter",
+            damaged(&stream("/Filter 11 0 R", SECOND.as_bytes()), &[(11, unreadable.clone())]),
+            &["Second part"],
+            Some("object 11"),
+        ),
+        row(
+            "other-parameters",
+            damaged(
+                &stream(
+                    &format!("{flate} /DecodeParms << /Predictor 1 /Other [{}] /Lost 13 0 R >>", "11 0 R ".repeat(4096)),
+                    &stored(SECOND.as_bytes()),
+                ),
+                &[(11, [&b"("[..], &vec![b'x'; 1 << 20], b")"].concat()), (13, unreadable.clone())],
+            ),
+            &["Second part"],
+            None,
+        ),
+        row("unreadable", damaged(&unreadable, &[]), &[], Some("content stream 2 (object 6)")),
+        row("no-stream", damaged(b"<< /Length 4 >>", &[]), &[], Some("it is not a stream")),
+        row("nothing-there", damaged(b"null", &[]), &[], None),
+        row("whole", damaged(&stream(flate, &stored(SECOND.as_bytes())), &[]), &["Second part"], None),
+    ]
+}
+
+#[test]
+fn an_export_holds_what_can_be_read_and_says_which_page_is_not_whole() {
+    for Row { name, file, shows, says } in rows() {
+        let mut open = Open::new(name, &file);
+        for ext in ["docx", "html", "rtf"] {
+            let (text, warnings) = open.export(ext).unwrap_or_else(|why| panic!("{name} {ext}: {why}"));
+            for shown in ["First part", "Another page"].iter().chain(shows) {
+                assert!(text.contains(shown), "{name} {ext}: no {shown:?}: {warnings:?}");
+            }
+            match says {
+                None => assert_eq!(warnings, [""; 0], "{name} {ext}"),
+                Some(why) => {
+                    assert_eq!(warnings.len(), 1, "{name} {ext}: {warnings:?}");
+                    assert!(warnings[0].starts_with("page 1 could not be read in full") && warnings[0].contains(why), "{name} {ext}: {warnings:?}");
+                }
+            }
+        }
+    }
+}
+
+/// Forms in forms deeper than an export follows them.
+#[test]
+fn an_export_says_when_it_stops_at_forms_in_forms() {
+    let nested = |last: u32| -> Vec<(u32, Vec<u8>)> {
+        let draws = |next: u32| {
+            let resources = format!("/Resources << /Font << /F1 9 0 R >> /XObject << /Next {next} 0 R >> >>");
+            stream(&format!("/Type /XObject /Subtype /Form /BBox [0 0 600 800] {resources}"), b"/Next Do")
+        };
+        (20..last).map(|num| (num, draws(num + 1))).chain([(last, form("/Subtype /Form", IN_A_FORM.as_bytes()))]).collect()
+    };
+    for (last, shown) in [(31, true), (32, false)] {
+        let (text, warnings) = Open::new(&format!("deep-{last}"), &damaged(&stream("", b"/Fm Do"), &nested(last))).export("docx").unwrap();
+        assert_eq!((text.contains("In a form"), warnings.is_empty()), (shown, shown), "{last}: {warnings:?}");
+        assert!(shown || warnings[0].contains("more than 12 deep"), "{warnings:?}");
+    }
+}
+
+/// Nothing is there to export: the answer is why, and no file.
+#[test]
+fn an_export_of_which_nothing_can_be_read_is_refused() {
+    let mut open = Open::new("nothing", &one_page(&stream("/Filter /FlateDecode", &[0x78, 0x9c, 0xff])));
+    for ext in ["docx", "html", "rtf"] {
+        let why = open.export(ext).unwrap_err();
+        assert!(why.contains("nothing of page 1 could be read") && why.contains("FlateDecode"), "{ext}: {why}");
+        assert!(!open.dir.join(format!("out.{ext}")).exists(), "{ext}");
+    }
+}
+
+/// How a stream is read elsewhere is as it was: a comment whose picture shows its border and is cut before the text stays
+/// a comment when the page is flattened, and a page is shown and changed beside one that is damaged.
+#[test]
+fn only_what_is_made_of_a_page_is_told_of() {
+    // The data up to a flush: an empty block that is not the last.
+    let border = b"1 0 0 RG 1 1 98 18 re S ";
+    let length = u16::try_from(border.len()).unwrap().to_le_bytes();
+    let flushed = [&[0x78, 0x01, 0x00][..], &length[..], &length.map(|byte| !byte), border, &[0x00, 0x00, 0x00, 0xff, 0xff]].concat();
+    let comment = b"<< /Type /Annot /Subtype /FreeText /Rect [100 100 200 120] /F 4 /DA (/Helv 12 Tf 0 g) /Contents (Look here) /NM (c1) /AP << /N 31 0 R >> >>";
+    let picture = stream("/Type /XObject /Subtype /Form /BBox [0 0 100 20] /Filter /FlateDecode", &flushed);
+    let mut open = Open::new("flatten", &damaged(&stream("/Filter /FlateDecode", CUT), &[(30, comment.to_vec()), (31, picture)]));
+    let listed = |open: &mut Open| open.call("comment.list", json!({})).unwrap().to_string().contains("Look here");
+    assert!(listed(&mut open));
+    let _ = open.call("file.flatten", json!({}));
+    assert!(listed(&mut open), "the comment is still there");
+    open.call("page.addText", json!({ "page": 2, "at": [72, 72], "text": "Added here" })).unwrap();
+    let text = open.call("text.extract", json!({})).unwrap().to_string();
+    for shown in ["First part", "Another page", "Added here"] {
+        assert!(text.contains(shown), "{shown}: {text}");
+    }
+}

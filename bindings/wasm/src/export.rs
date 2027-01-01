@@ -6,7 +6,7 @@
 
 use base64::Engine as _;
 use kition_kit::KitCommand;
-use kition_pdf_engine::compare::OfficeFormat;
+use kition_pdf_engine::compare::{Exported, OfficeFormat};
 use kition_pdf_engine::export::{Exporter, ImageFormat};
 use serde_json::{Value, json};
 
@@ -54,6 +54,8 @@ pub(super) fn command() -> KitCommand {
         properties.insert("extension".into(), json!({ "type": "string", "description": "The file's extension." }));
         properties.insert("mime".into(), json!({ "type": "string", "description": "The file's type." }));
         properties.insert("dpi".into(), json!({ "type": "number", "description": "The resolution the picture was drawn at." }));
+        let warnings = "docx, html: the pages that could not be read in full, and why; the file holds what could be read.";
+        properties.insert("warnings".into(), json!({ "type": "array", "items": { "type": "string" }, "description": warnings }));
     }
     KitCommand {
         id: EXPORT.to_owned(),
@@ -156,14 +158,22 @@ impl PdfDocument {
             }
             answer
         };
+        // A page that is damaged in part is in the file as far as it could be read, which the answer says.
+        let made = |file: Exported| {
+            let mut answer = one(file.bytes, None);
+            if !file.warnings.is_empty() {
+                answer["warnings"] = json!(file.warnings);
+            }
+            answer
+        };
         let all = || (0..count).collect::<Vec<_>>();
         let picture = match format {
             "txt" => {
                 let text = Exporter::new(doc).text_of(&asked.unwrap_or_else(all))?;
                 return Ok(one(text.into_bytes(), None));
             }
-            "docx" => return Ok(one(doc.export_office_of(OfficeFormat::Docx, &asked.unwrap_or_else(all))?, None)),
-            "html" => return Ok(one(doc.export_office_of(OfficeFormat::Html, &asked.unwrap_or_else(all))?, None)),
+            "docx" => return Ok(made(doc.exported(OfficeFormat::Docx, asked.as_deref())?)),
+            "html" => return Ok(made(doc.exported(OfficeFormat::Html, asked.as_deref())?)),
             "jpg" => ImageFormat::Jpeg { quality },
             _ => ImageFormat::Png,
         };

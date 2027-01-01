@@ -15,9 +15,19 @@ fn push(out: &mut Vec<u8>, bytes: &[u8], max: usize) -> Result<(), Failure> {
     Ok(())
 }
 
-pub(crate) fn decode(data: &[u8], max: usize) -> Step {
+/// `data` without what may stand before the first group.
+fn body_of(data: &[u8]) -> &[u8] {
     let start = data.iter().position(|&b| !is_pdf_whitespace(b)).unwrap_or(data.len());
-    let body = data[start..].strip_prefix(b"<~").unwrap_or(&data[start..]);
+    data[start..].strip_prefix(b"<~").unwrap_or(&data[start..])
+}
+
+/// Whether `data` have the `~` that starts the EOD marker.
+pub(crate) fn is_ended(data: &[u8]) -> bool {
+    body_of(data).contains(&b'~')
+}
+
+pub(crate) fn decode(data: &[u8], max: usize) -> Step {
+    let body = body_of(data);
     let mut out = Vec::with_capacity((body.len() / 5 * 4 + 4).min(max));
     let mut acc: u64 = 0;
     let mut n = 0usize;

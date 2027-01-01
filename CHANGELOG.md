@@ -27,6 +27,11 @@
 - What is filled in an XFA form stays when the form has a read-only field of the same name after the one that is filled
   in: a page turned afterwards wrote the other one's value into the form's data, which was shown when the file was opened
   again.
+- A Word document, a web page or an RTF file made of a page that is damaged in part says so: the answer's `warnings`
+  name the page and why it was not read in full, and the editor tells the person who exports. The file holds what could
+  be read, as before. An export is refused only when nothing of any page can be read. Content whose filter, or a form
+  whose kind, the file gives by reference is exported too, and empty forms no longer count against the most forms an
+  export follows on a page.
 
 ## 0.2.2027010100
 

@@ -9,6 +9,7 @@ use kition_pdf_edit::MarkPlace;
 
 pub use kition_pdf_compare::{Change, Comparison, Kind, Side};
 
+use crate::unread::told;
 use crate::{DocId, Edit, EditError, Markup, NewAnnotation, NoteIcon, Session, Shape};
 
 /// The compare colours: replaced blue, inserted green, deleted red.
@@ -18,6 +19,14 @@ pub fn colour(kind: Kind) -> crate::Rgb {
         Kind::Inserted => [0.2, 0.75, 0.3],
         Kind::Deleted => [0.9, 0.25, 0.25],
     }
+}
+
+/// A file made of pages of a document.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Exported {
+    pub bytes: Vec<u8>,
+    /// The pages that could not be read in full, and why, for whoever asked for the file: it holds what could be read.
+    pub warnings: Vec<String>,
 }
 
 impl crate::Document {
@@ -169,12 +178,13 @@ impl crate::Document {
     /// watermarks, backgrounds and the numbers of lines are left out. An `Err` names the pages that can't be read or
     /// whose pictures can't be had: a file without them would look whole and not be.
     pub fn export_pages(&self, pages: Option<&[usize]>) -> Result<Vec<kition_pdf_export::ReadPage>, String> {
-        self.pages_read(pages, true)
+        self.pages_read(pages, true).map(|(pages, _)| pages)
     }
 
     /// [`Self::export_pages`], without the images (and whatever is wrong with them) when `pictures`
-    /// is false: an RTF file holds the text alone.
-    fn pages_read(&self, pages: Option<&[usize]>, pictures: bool) -> Result<Vec<kition_pdf_export::ReadPage>, String> {
+    /// is false: an RTF file holds the text alone. Also what to tell of the pages that are there only
+    /// as far as they could be read ([`told`]).
+    fn pages_read(&self, pages: Option<&[usize]>, pictures: bool) -> Result<(Vec<kition_pdf_export::ReadPage>, Vec<String>), String> {
         let editor = self.editor.as_ref().ok_or_else(|| self.read_only_reason.clone().unwrap_or_else(|| "the document can't be read".into()))?;
         let cos = &editor.cos;
         let all: Vec<usize> = (0..self.info.pages.len()).collect();
@@ -182,6 +192,7 @@ impl crate::Document {
         // The page tree is read once for all of them, and a page itself when its turn comes.
         let leaves = kition_pdf_model::leaves(cos, pages);
         let mut unread = Vec::new();
+        let mut in_part = Vec::new();
         let mut read = Vec::new();
         for &i in pages {
             let Some((info, leaf)) = self.info.pages.get(i).zip(leaves.get(&i)) else {
@@ -191,13 +202,15 @@ impl crate::Document {
             let page = leaf.page(cos);
             let images = if pictures { kition_pdf_edit::images_of(cos, &page) } else { Ok(Vec::new()) };
             match (kition_pdf_edit::pieces_of(cos, &page), images) {
-                (Ok(pieces), Ok(mut images)) => {
+                (Ok((pieces, lost)), Ok(mut images)) => {
+                    in_part.push((i, lost));
                     images.retain(|image| image.mark != Some(MarkPlace::Backdrop));
                     read.push((i, info, pieces, images));
                 }
                 _ => unread.push(i),
             }
         }
+        let warnings = told(in_part, read.iter().all(|(_, _, pieces, images)| pieces.is_empty() && images.is_empty()))?;
         // Pictures no program takes as they are (a fax, JBIG2 or JPEG 2000 scan) are drawn.
         let mut files: HashMap<ObjRef, Option<(&'static str, Vec<u8>)>> = HashMap::new();
         for image in read.iter().flat_map(|(_, _, _, images)| images) {
@@ -254,7 +267,7 @@ impl crate::Document {
             out.push(page);
         }
         if unread.is_empty() {
-            return Ok(out);
+            return Ok((out, warnings));
         }
         unread.sort_unstable();
         let named: Vec<String> = unread.iter().map(|i| (i + 1).to_string()).collect();
@@ -266,12 +279,18 @@ impl crate::Document {
 
     /// The document as a Word, HTML or RTF file ([`Self::export_pages`]).
     pub fn export_office(&self, format: OfficeFormat) -> Result<Vec<u8>, String> {
-        self.office_file(format, self.pages_read(None, format != OfficeFormat::Rtf)?)
+        self.exported(format, None).map(|file| file.bytes)
     }
 
     /// The pages `pages` (0-based, in that order) as a Word, HTML or RTF file.
     pub fn export_office_of(&self, format: OfficeFormat, pages: &[usize]) -> Result<Vec<u8>, String> {
-        self.office_file(format, self.pages_read(Some(pages), format != OfficeFormat::Rtf)?)
+        self.exported(format, Some(pages)).map(|file| file.bytes)
+    }
+
+    /// The pages `pages` (0-based, in that order; all without) as a Word, HTML or RTF file, and what to tell with it.
+    pub fn exported(&self, format: OfficeFormat, pages: Option<&[usize]>) -> Result<Exported, String> {
+        let (pages, warnings) = self.pages_read(pages, format != OfficeFormat::Rtf)?;
+        Ok(Exported { bytes: self.office_file(format, pages)?, warnings })
     }
 
     fn office_file(&self, format: OfficeFormat, pages: Vec<kition_pdf_export::ReadPage>) -> Result<Vec<u8>, String> {

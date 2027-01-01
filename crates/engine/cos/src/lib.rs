@@ -19,6 +19,7 @@ mod drawn;
 mod object;
 pub mod page_labels;
 mod parser;
+mod reading;
 mod security;
 mod writer;
 

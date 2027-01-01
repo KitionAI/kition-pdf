@@ -1,0 +1,28 @@
+format: 1
+id: regressions/issue-export-says-what-it-lacks
+feature: pdf.export
+intent: >-
+  A Word document, a web page or an RTF file made of a page that is damaged in part holds what can be read of it, and the
+  answer names the page and why it is not there in full: a content stream or a form that ends early, whose filter is given
+  by reference, that holds less than one code of its compression, or that is drawn past the limits of an export. A page
+  that is whole although its dictionaries point to what is not is not named, and how streams are read elsewhere does not
+  change. Only when nothing of any page can be read is there no file. Before, the export said that it had worked and
+  nothing else.
+layer: gate
+tags: [data-safety]
+dimension: [data-safety]
+source:
+  kind: synthetic
+  from: >-
+    review of what an export does with a damaged page, 2026-12-29 and 2026-12-30
+  license: owned
+input: []
+steps:
+  - cargo-test: { package: kition-pdf-filters, filter: data_that_were_cut_off_have_no_end_mark }
+  - cargo-test: { package: kition-pdf-cos, filter: "reading::" }
+  - cargo-test: { package: kition-pdf-automation, test: unread_content, filter: an_export_ }
+  - cargo-test: { package: kition-pdf-automation, test: unread_content, filter: only_what_is_made_of_a_page_is_told_of }
+  - cargo-test: { package: kition-pdf-kit, test: preview_export, filter: an_export_says_which_page_could_not_be_read_in_full }
+expected:
+  - { actual: "out:steps", compare: exit, value: 0 }
+since: "2027-01-01"

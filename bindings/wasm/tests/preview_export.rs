@@ -189,6 +189,47 @@ fn a_web_page_of_some_pages_has_their_footer_once() {
     }
 }
 
+/// A page that is damaged in part is exported as far as it can be read, and the answer says so, to the editor and to an
+/// agent (`regressions/issue-export-says-what-it-lacks`).
+#[test]
+fn an_export_says_which_page_could_not_be_read_in_full() {
+    let content = b"BT /F1 12 Tf 72 700 Td (First part) Tj ET";
+    // A zlib stream that says it holds eight bytes as they are and holds four.
+    let cut = [0x78, 0x9c, 0x01, 0x08, 0x00, 0xf7, 0xff, 0x00, 0x00, 0xff, 0xff];
+    let stream = |dict: &str, data: &[u8]| [format!("<< {dict} /Length {} >>\nstream\n", data.len()).as_bytes(), data, b"\nendstream"].concat();
+    let page = |contents: &str| {
+        let resources = "/Resources << /Font << /F1 << /Type /Font /Subtype /Type1 /BaseFont /Helvetica >> >> >>";
+        format!("<< /Type /Page /Parent 2 0 R /MediaBox [0 0 600 800] /Contents [{contents}] {resources} >>").into_bytes()
+    };
+    let objects = [
+        b"<< /Type /Catalog /Pages 2 0 R >>".to_vec(),
+        b"<< /Type /Pages /Kids [3 0 R 4 0 R] /Count 2 >>".to_vec(),
+        page("5 0 R"),
+        page("5 0 R 6 0 R"),
+        stream("", content),
+        stream("/Filter /FlateDecode", &cut),
+    ];
+    let mut file = b"%PDF-1.7\n".to_vec();
+    let mut rows = String::new();
+    for (i, object) in objects.iter().enumerate() {
+        rows.push_str(&format!("{:010} 00000 n \n", file.len()));
+        file.extend([format!("{} 0 obj\n", i + 1).as_bytes(), object, b"\nendobj\n"].concat());
+    }
+    let (size, at) = (objects.len() + 1, file.len());
+    file.extend(format!("xref\n0 {size}\n0000000000 65535 f \n{rows}trailer\n<< /Root 1 0 R /Size {size} >>\nstartxref\n{at}\n%%EOF\n").bytes());
+    let mut doc = PdfDocument::open("Damaged.pdf", &file).unwrap();
+    for format in ["docx", "html"] {
+        let answer = doc.execute("file.export", json!({ "format": format })).unwrap();
+        let told = answer["warnings"].as_array().unwrap_or_else(|| panic!("{format} says nothing: {answer}"));
+        assert_eq!(told.len(), 1, "{format}: {told:?}");
+        let told = told[0].as_str().unwrap();
+        assert!(told.starts_with("page 2 could not be read in full") && told.contains("FlateDecode"), "{format}: {told}");
+        assert!(format == "docx" || String::from_utf8(bytes(&answer, "data")).unwrap().matches("First part").count() == 2, "{format}");
+        assert_eq!(doc.execute_for_agent("file.export", json!({ "format": format })).unwrap()["warnings"], answer["warnings"], "{format}");
+        assert_eq!(doc.execute("file.export", json!({ "format": format, "pages": "1" })).unwrap().get("warnings"), None, "{format}");
+    }
+}
+
 #[test]
 fn an_export_it_cannot_make_is_refused() {
     let mut doc = document();

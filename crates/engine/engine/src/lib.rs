@@ -27,6 +27,7 @@ pub mod optimizer;
 mod redaction_check;
 pub mod signature_image;
 pub mod stamps;
+mod unread;
 mod upright_image;
 
 pub use signature_image::{ImageSignaturePreview, SignatureImage, displayed_box};

@@ -714,6 +714,8 @@ mod shown;
 pub use flatten::{appearance_placement, flatten, flatten_fill_sign, unflattened, upright_turn};
 pub mod images;
 pub use images::{ImageChange, PageImage, ShownImage, change_image, images_of, page_images, rect_to_rect, turn_about_centre};
+mod unread;
+pub use unread::Unread;
 pub mod text;
 pub use text::{
     BlockStyle, LineEdit, MarkPlace, TextBlock, TextLine, TextPiece, pieces_of, replace_block, replace_line, rewrite_block, text_blocks, text_lines,
