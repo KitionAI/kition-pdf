@@ -525,18 +525,19 @@ pub fn add_field(doc: &mut Document, page: usize, rect: [f64; 4], kind: &NewFiel
         (None, NewField::Radio { group: Some(g), .. }) => Some(g.as_str()),
         _ => name,
     };
+    let radio_group = match kind {
+        NewField::Radio { group, .. } => existing.iter().find(|f| f.kind == FieldKind::Radio && Some(&f.name) == group.as_ref()).cloned(),
+        _ => None,
+    };
     let name = match name.map(str::trim) {
         Some(n) if !n.is_empty() => {
-            if n.contains('.') {
+            // A group that is there may stand under a parent field, whose name its own begins with.
+            if n.contains('.') && radio_group.is_none() {
                 return invalid("field names can't contain a period");
             }
             n.to_string()
         }
         _ => free_name(&existing, kind.base_name()),
-    };
-    let radio_group = match kind {
-        NewField::Radio { group, .. } => existing.iter().find(|f| f.kind == FieldKind::Radio && Some(&f.name) == group.as_ref()).cloned(),
-        _ => None,
     };
     if radio_group.is_none() && existing.iter().any(|f| f.name == name) {
         return invalid(format!("a field named {name:?} already exists"));

@@ -132,7 +132,14 @@ fn a_scale_is_set_by_one_command_and_read_by_the_other() {
     let page = doc.agent_inspect().unwrap()["pages"][0]["id"].clone();
     doc.execute_as("measure.setScale", json!({ "page": page, "unitsPerPoint": 0.5, "unit": "m" }), &agent).unwrap();
     // A unit, a name or a frame alone sets no scale; neither does a point.
-    for params in [json!({ "unit": "cm" }), json!({ "name": "Plan" }), json!({ "distance": 3 }), json!({ "at": [10, 10] }), json!({})] {
+    for params in [
+        json!({ "unit": "cm" }),
+        json!({ "name": "Plan" }),
+        json!({ "distance": 3 }),
+        json!({ "at": [10, 10] }),
+        json!({}),
+        json!({ "unitsPerPoint": null, "unit": "cm" }),
+    ] {
         let mut params = params;
         params["page"] = page.clone();
         let refused = doc.execute_as("measure.setScale", params.clone(), &agent).unwrap_err();

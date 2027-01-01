@@ -464,6 +464,34 @@ fn every_field_type_can_be_added_named_and_drawn() {
     assert!(add_field(&mut doc, 0, [0.0, 0.0, 2.0, 2.0], &NewField::CheckBox, None).is_err(), "too small");
 }
 
+/// A group under a parent field has a period in its full name, which no new field's own name may have.
+#[test]
+fn a_radio_button_joins_a_group_under_a_parent_field() {
+    let mut objs: Vec<String> = vec![
+        "<< /Type /Catalog /Pages 2 0 R /AcroForm 4 0 R >>".into(),                      // 1
+        "<< /Type /Pages /Kids [3 0 R] /Count 1 /MediaBox [0 0 600 800] >>".into(),      // 2
+        "<< /Type /Page /Parent 2 0 R /Annots [7 0 R] >>".into(),                        // 3
+        "<< /Fields [5 0 R] /DA (/Helv 0 Tf 0 g) >>".into(),                             // 4
+        "<< /T (form) /Kids [6 0 R] >>".into(),                                          // 5
+        "<< /FT /Btn /T (size) /Parent 5 0 R /Ff 49152 /V /Off /Kids [7 0 R] >>".into(), // 6
+    ];
+    objs.push(
+        "<< /Type /Annot /Subtype /Widget /Parent 6 0 R /AS /Off /Rect [300 650 315 665] /P 3 0 R /AP << /N << /S 8 0 R /Off 8 0 R >> >> >>".into(),
+    ); // 7
+    objs.push("<< /Length 0 >>\nstream\n\nendstream".into()); // 8
+    let mut doc = document(&objs);
+    let radio = |group: &str| NewField::Radio { group: Some(group.into()), export: "L".into() };
+    let at = [330.0, 650.0, 345.0, 665.0];
+    assert_eq!(add_field(&mut doc, 0, at, &radio("form.size"), None).unwrap(), "form.size");
+    let doc = reopen(&doc);
+    let all = fields(&doc);
+    assert_eq!(all.len(), 1);
+    assert_eq!(field(&all, "form.size").widgets.iter().filter_map(|w| w.on_state.clone()).collect::<Vec<_>>(), ["S", "L"]);
+    // A group that is not there is begun by this name, which takes no period.
+    let mut doc = doc;
+    assert!(add_field(&mut doc, 0, at, &radio("form.colour"), None).is_err());
+}
+
 #[test]
 fn properties_rename_and_delete() {
     let mut doc = fixture();

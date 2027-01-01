@@ -5,7 +5,8 @@ intent: >-
   A radio button is called what its group is. form.addField given both a group and another name
   used one of them and dropped the other without a word: the name became the group's when the
   group was new, and was lost when it existed. Two names that differ are now refused, and the
-  description says to give the group.
+  description says to give the group. That also joins a group under a parent field, whose full name
+  has a period.
 layer: gate
 dimension: [function, ai]
 source:
@@ -16,6 +17,7 @@ source:
 input: []
 steps:
   - cargo-test: { package: kition-pdf-automation, test: automation, filter: a_radio_button_is_named_by_its_group }
+  - cargo-test: { package: kition-pdf-forms, filter: a_radio_button_joins_a_group_under_a_parent_field }
 expected:
   - { actual: "out:steps", compare: exit, value: 0 }
 since: "2027-01-01"

@@ -848,7 +848,7 @@ impl<'a> Inspector<'a> {
                         return Err("a raw prefix exceeds 2050 bytes");
                     }
                     // As the file holds it: the space that ends "App " stands before the number.
-                    self.text_as_held(d, b"P").unwrap_or_default()
+                    self.text_as_held(d, b"P").map(|prefix| prefix.trim_matches('\0').to_owned()).unwrap_or_default()
                 }
                 _ => String::new(),
             };
@@ -892,8 +892,8 @@ impl<'a> Inspector<'a> {
             }
             let mut label = prefix.clone();
             label.push_str(&number);
-            if label.is_empty() {
-                continue; // Keep the existing physical number for an empty custom label.
+            if label.trim().is_empty() {
+                continue; // Keep the existing physical number for a custom label that shows nothing.
             }
             total = total.checked_add(label.len()).ok_or("the total label size overflows")?;
             if total > MAX_LABEL_TOTAL_BYTES {
@@ -1764,6 +1764,11 @@ mod tests {
     fn a_labels_prefix_keeps_the_spaces_the_file_holds() {
         for (prefix, expected) in [("App ", ["App 1", "App 2", "App 3"]), (" - ", [" - 1", " - 2", " - 3"])] {
             let info = label_info(vec![Object::Integer(0), label_spec("D", prefix.into(), 1)], Vec::new());
+            assert_eq!(info.pages.iter().map(|p| p.label.as_str()).collect::<Vec<_>>(), expected);
+        }
+        // A label that shows nothing is the page's number, and no zero byte of the file's is part of one.
+        for (style, prefix, expected) in [("", "  ", ["1", "2", "3"]), ("D", "B\0", ["B1", "B2", "B3"])] {
+            let info = label_info(vec![Object::Integer(0), label_spec(style, prefix.into(), 1)], Vec::new());
             assert_eq!(info.pages.iter().map(|p| p.label.as_str()).collect::<Vec<_>>(), expected);
         }
     }

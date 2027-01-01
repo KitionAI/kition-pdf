@@ -2506,16 +2506,30 @@ fn a_fields_date_format_takes_no_minute_for_the_month() {
         json!({ "doc": doc, "page": 1, "kind": "text", "name": "When", "frame": { "x": 20, "y": 20, "width": 160, "height": 22 } }),
     );
     let set = |kind: &str, pattern: &str| json!({ "doc": doc, "field": "When", "format": { "kind": kind, "pattern": pattern } });
-    for (given, right) in
-        [("MM/dd/yyyy", "mm/dd/yyyy"), ("d MMMM yyyy", "d mmmm yyyy"), ("yyyy-MM-dd HH:mm", "yyyy-mm-dd HH:MM"), ("M/d/yy h:mm tt", "m/d/yy h:MM tt")]
-    {
-        match a.call("form.setProps", &set("date", given)) {
+    for (kind, given, right) in [
+        ("date", "MM/dd/yyyy", "mm/dd/yyyy"),
+        ("date", "d MMMM yyyy", "d mmmm yyyy"),
+        ("date", "yyyy-MM-dd HH:mm", "yyyy-mm-dd HH:MM"),
+        ("date", "M/d/yy h:mm tt", "m/d/yy h:MM tt"),
+        // The time first, and only the minute in the month's letter.
+        ("date", "HH:mm dd/MM/yyyy", "HH:MM dd/mm/yyyy"),
+        ("date", "yyyy-mm-dd HH:mm:ss", "yyyy-mm-dd HH:MM:ss"),
+        ("time", "HH:mm", "HH:MM"),
+        ("time", "h:mm:ss tt", "h:MM:ss tt"),
+    ] {
+        match a.call("form.setProps", &set(kind, given)) {
             Err(ToolError::InvalidArgs(message)) => assert!(message.ends_with(&format!("write {right:?}")), "{message}"),
             other => panic!("{given}: {other:?}"),
         }
-        ok(&mut a, "form.setProps", set("date", right));
+        ok(&mut a, "form.setProps", set(kind, right));
+    }
+    // An hour with a date around it, and no second month or minute to tell them apart by: as written.
+    for pattern in ["HH mm/dd/yyyy", "dd HH:MM"] {
+        ok(&mut a, "form.setProps", set("date", pattern));
     }
     ok(&mut a, "form.setProps", set("time", "HH:MM"));
+    ok(&mut a, "form.fill", json!({ "doc": doc, "values": { "When": "14:30" } }));
+    assert_eq!(ok(&mut a, "form.listFields", json!({ "doc": doc }))["fields"][0]["display"], "14:30");
     ok(&mut a, "form.setProps", set("date", "mm/dd/yyyy"));
     ok(&mut a, "form.fill", json!({ "doc": doc, "values": { "When": "2026-12-18" } }));
     let field = ok(&mut a, "form.listFields", json!({ "doc": doc }))["fields"][0].clone();

@@ -146,7 +146,7 @@ fn format_arg(v: &Value) -> Result<Format> {
         },
         "percent" => Format::Percent { decimals: num("decimals", 2, 255)?, sep: num("separator", 0, 4)? },
         "date" => Format::Date(s("pattern")?.map_or_else(|| Ok("mm/dd/yyyy".into()), date_pattern)?),
-        "time" => Format::Time(s("pattern")?.unwrap_or_else(|| "HH:MM".into())),
+        "time" => Format::Time(s("pattern")?.map_or_else(|| Ok("HH:MM".into()), date_pattern)?),
         "zip" => Format::Special(0),
         "zip4" => Format::Special(1),
         "phone" => Format::Special(2),
@@ -155,16 +155,42 @@ fn format_arg(v: &Value) -> Result<Format> {
     })
 }
 
-/// The pattern of a date format, where `m` is the month and `M` the minute. A minute with no hour before it is a
-/// month in another program's letters (`MM/dd/yyyy`): the field would show 00 for it, and lose the month of the date
-/// it is filled with.
+/// The pattern of a date or time format, where `m` is the month and `M` the minute. In another program's letters
+/// (`MM/dd/yyyy`, `HH:mm`) they are the other way round: the field would show the minute as the month, and lose the
+/// month of the date it is filled with. The minute follows the hour or stands before the seconds.
 fn date_pattern(pattern: String) -> Result<String> {
-    let (date, time) = pattern.split_at(pattern.find(['h', 'H']).unwrap_or(pattern.len()));
-    if !date.contains('M') {
+    let chars: Vec<char> = pattern.chars().collect();
+    // Each code: its letter, where it starts and how many letters it has.
+    let mut codes: Vec<(char, usize, usize)> = Vec::new();
+    for (at, c) in chars.iter().copied().enumerate().filter(|(_, c)| "ymdhHMs".contains(*c)) {
+        match codes.last_mut() {
+            Some((last, start, len)) if *last == c && *start + *len == at => *len += 1,
+            _ => codes.push((c, at, 1)),
+        }
+    }
+    let letter = |i: usize| codes.get(i).map(|code| code.0);
+    let months = codes.iter().filter(|code| matches!(code.0, 'm' | 'M')).count();
+    let mut right = chars.clone();
+    for (i, &(c, start, len)) in codes.iter().enumerate().filter(|(_, code)| matches!(code.0, 'm' | 'M')) {
+        let after_hour = i.checked_sub(1).and_then(letter).is_some_and(|c| matches!(c, 'h' | 'H'));
+        let meant = if len > 2 {
+            'm' // a month's name
+        } else if letter(i + 1) == Some('s') || after_hour && (months > 1 || !pattern.contains(['y', 'd'])) {
+            'M'
+        } else if after_hour {
+            c // the one of a date that begins with its hour: a month or a minute
+        } else {
+            'm'
+        };
+        right.iter_mut().skip(start).take(len).for_each(|c| *c = meant);
+    }
+    let right: String = right.into_iter().collect();
+    if right == pattern {
         return Ok(pattern);
     }
-    let right = date.replace('M', "m") + &time.replace('m', "M");
-    Err(bad(format!("`format.pattern`: {pattern:?} has the minute (M) in the month's place; the month is m: write {right:?}")))
+    Err(bad(format!(
+        "`format.pattern`: {pattern:?} has the month and the minute in each other's letters: the month is m, the minute M; write {right:?}"
+    )))
 }
 
 /// `{"border": {"rgb": "#FF0000"} | null (none), "fill": …, "width": 1-3, "style": "solid"|…, "textColor": …,

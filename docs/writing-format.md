@@ -292,7 +292,7 @@ Defaults the engine states in its schemas (other defaults are named in the param
   - `values` object, required, Field name → value, of the field's valueKind.
 - `form.reset` (writes): Reset fields to their default values: every field, or those whose names `fields` lists. Undoable.
   - `fields` string[]
-- `form.addField` (writes): Add a form field on page (a page's id) at frame {x, y, width, height} (points from the top-left of the displayed page); answers the new field's id. kind: text, checkbox, radio, comboBox, listBox, button, signature; a date is a text field with a date format (form.setProps' `format`). name defaults to the next free name (Text1, Check Box1, …). A radio button takes the name of its group, group (Group1 and so on when left out): it joins the group of that name or begins it, with the export value export; name is not for it. warnings names the characters no font here can draw, which show as "?" on the page (their text is kept). Undoable.
+- `form.addField` (writes): Add a form field on page (a page's id) at frame {x, y, width, height} (points from the top-left of the displayed page); answers the new field's id. kind: text, checkbox, radio, comboBox, listBox, button, signature; a date is a text field with a date format (form.setProps' `format`). name defaults to the next free name (Text1, Check Box1, …). A radio button takes the name of its group, group (Group1 and so on when left out): it joins the group of that name or begins it, with the export value export; leave name out. warnings names the characters no font here can draw, which show as "?" on the page (their text is kept). Undoable.
   - `caption` string, Button label.
   - `editable` boolean, Combo box accepts typed text.
   - `export` string, Radio button export value (default Choice1).
@@ -353,14 +353,14 @@ Defaults the engine states in its schemas (other defaults are named in the param
 - `fillSign.add` (writes): Fill in a form that has no fields, on page (a page's id): type text (text, 10 pt), place a check, cross, dot or line, today's date (in the date format of fillSign.setDateFormat, or format), or a signature or initials drawn from text in a script font. at [x, y] is in points from the top-left of the page: text's top-left, a mark's centre, a signature's left edge centred vertically. Answers the new annotation's id; comment.list lists it. warnings names the characters no font here can draw, which show as "?" on the page (their text is kept). Undoable.
   - `at` number[], required, [x, y] in points from the top-left of the displayed page. (maxItems 2, minItems 2)
   - `author` string
-  - `format` string, For kind date: this pattern instead of the one fillSign.setDateFormat set, in the same codes, e.g. "dd.MM.yyyy".
+  - `format` string, For kind date: this pattern (1 to 64 characters) instead of the one fillSign.setDateFormat set, in the same codes, e.g. "dd.MM.yyyy".
   - `kind` string, required, one of `text` | `check` | `cross` | `dot` | `line` | `date` | `signature` | `initials`
   - `language` string, For kind date: month and weekday names in this language code (see fillSign.setDateFormat) instead of the preference.
   - `name` string, The author's display name, written as the comment's author (instead of author when both are given). Without name or author the comment has no author.
   - `page` string, required, The page: a page's id ("page:…"), as pdf_inspect lists the pages.
   - `text` string, (minLength 1)
 - `fillSign.setDateFormat` (writes): Set how fillSign.add writes dates (a preference: nothing of the document changes), or read it when neither format nor language is given. format is a pattern of these codes: yyyy and yy (the year), MMMM, MMM, MM and M (the month), dd and d (the day), EEEE and EEE (the weekday), such as M/d/yyyy (the default), yyyy-MM-dd or EEEE, MMMM d, yyyy; \ before a letter shows it as it is. language sets the language of month and weekday names: a code from languages, or auto (English). Returns the format, the language, today in them, unwritable (characters of today's date that Fill & Sign can't write into a PDF yet, Western European only; fillSign.add refuses such a date), the ready-made presets and the languages.
-  - `format` string, The pattern, e.g. "yyyy-MM-dd".
+  - `format` string, The pattern, 1 to 64 characters, e.g. "yyyy-MM-dd".
   - `language` string
 
 ### Redact

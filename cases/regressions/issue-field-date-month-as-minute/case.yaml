@@ -4,8 +4,9 @@ feature: pdf.forms.fill
 intent: >-
   In the date format of a form field m is the month and M the minute, as its file holds it.
   form.setProps took MM/dd/yyyy without a word, and the field filled with 2026-12-18 showed
-  00/18/2026 and read back as another date. A minute with no hour before it is now refused with the
-  right pattern (mm/dd/yyyy), and the description says which letter is which.
+  00/18/2026 and read back as another date. The month and the minute in each other's letters
+  are now refused with the right pattern (mm/dd/yyyy, HH:MM), and the description says which letter
+  is which.
 layer: gate
 dimension: [function, data-safety]
 source:

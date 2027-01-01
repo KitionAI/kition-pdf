@@ -2,6 +2,23 @@
 
 ## Unreleased
 
+- An agent's run of several steps that names the revision it read (`basis`) changes the agent's own comments as often as
+  a run without it does. Another person's comment stays refused, with or without a `basis`. The run is tried on a copy
+  that shares the PDF's bytes, so a large file is no longer written and read again for it.
+- A form field's date or time `format` with the month and the minute in each other's letters (`MM/dd/yyyy`, `HH:mm`) is
+  refused with the right one to write (`mm/dd/yyyy`, `HH:MM`): the field lost the month of the date it was filled with.
+  The description says what the letters are.
+- The dates of Fill & Sign: what an agent reads about `fillSign.setDateFormat` and the `format` of `fillSign.add` names
+  the codes that are taken (`M` is the month, `M/d/yyyy` the default), and a pattern in other letters, such as
+  `yyyy-mm-dd`, is refused with the right one to write. `YYYY` and `DD` are refused too instead of written as they are.
+- A page label keeps the space that ends its prefix: numbering pages with the prefix `App ` answers and lists `App 1`, as
+  the file says, no longer `App1`.
+- `measure.setScale` says that it sets a scale and that `measure.getInfo` reads one. An agent's call that gives no scale
+  to set, only a unit or a name, is refused instead of answering the old scale.
+- `form.addField` refuses a radio button given both a `group` and another `name`, where it used to drop one of them. A
+  radio button takes the name of its group, and its description says to give the group. It joins a group under a parent
+  field too (`form.size`), which was refused for the period in the name.
+
 ## 0.2.2027010100
 
 - A bookmark into another PDF keeps its title without pointing to a page in this one. Splitting by bookmarks no longer
@@ -14,20 +31,6 @@
 - An export to DOCX, HTML or RTF finds the text and the pictures of all its pages by one list of the pages, built once.
 - A page keeps its label when moved or copied even if the PDF stores the first number, numbering style or start of the
   range in a separate object.
-- An agent's run of several steps that names the revision it read (`basis`) changes the agent's own comments as often as
-  a run without it does. Another person's comment stays refused, with or without a `basis`. The run is tried on a copy
-  that shares the PDF's bytes, so a large file is no longer written and read again for it.
-- A form field's date `format` with the minute in the month's place (`MM/dd/yyyy`) is refused with the right one to write
-  (`mm/dd/yyyy`): the field lost the month of the date it was filled with. The description says what the letters are.
-- The dates of Fill & Sign: what an agent reads about `fillSign.setDateFormat` and the `format` of `fillSign.add` names
-  the codes that are taken (`M` is the month, `M/d/yyyy` the default), and a pattern in other letters, such as
-  `yyyy-mm-dd`, is refused with the right one to write. `YYYY` and `DD` are refused too instead of written as they are.
-- A page label keeps the space that ends its prefix: numbering pages with the prefix `App ` answers and lists `App 1`, as
-  the file says, no longer `App1`.
-- `measure.setScale` says that it sets a scale and that `measure.getInfo` reads one. An agent's call that gives no scale
-  to set, only a unit or a name, is refused instead of answering the old scale.
-- `form.addField` refuses a radio button given both a `group` and another `name`, where it used to drop one of them. A
-  radio button takes the name of its group, and its description says to give the group.
 
 ## 0.2.2026123021
 

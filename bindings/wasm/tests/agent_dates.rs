@@ -58,6 +58,9 @@ fn a_date_pattern_in_other_letters_is_answered_with_the_right_one() {
         assert!(refused.contains("MMMM, MMM, MM and M (the month)") && !refused.contains("mmmm"), "{format}: {refused}");
     }
     assert_eq!(set(&mut doc, "d \\de MMMM").unwrap()["format"], "d \\de MMMM");
+    // Words around the date are written as they are.
+    let due = set(&mut doc, "Due yyyy").unwrap();
+    assert!(due["today"].as_str().unwrap().starts_with("Due 2"), "{due}");
     // The editor keeps the letters of its preferences.
     assert_eq!(doc.execute("fillSign.setDateFormat", json!({ "format": "yyyy-mm-dd" })).unwrap()["format"], "yyyy-mm-dd");
 }

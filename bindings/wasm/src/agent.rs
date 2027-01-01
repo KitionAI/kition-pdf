@@ -587,7 +587,7 @@ pub(crate) fn params(command: &str, params: Value, objects: &Projection) -> Resu
             }
         }
         "measure.setScale" => {
-            if !["unitsPerPoint", "points"].iter().any(|key| map.contains_key(*key)) {
+            if ["unitsPerPoint", "points"].iter().all(|key| map.get(*key).is_none_or(Value::is_null)) {
                 return Err("measure.setScale sets a scale: give unitsPerPoint, or points (two) with distance; measure.getInfo {page, points: [[x, y]]} reads the scale at a point".into());
             }
         }
@@ -653,28 +653,60 @@ fn agent_kind(kind: &str) -> &str {
 const DATE_CODES: &str = "yyyy and yy (the year), MMMM, MMM, MM and M (the month), dd and d (the day), EEEE and EEE (the weekday)";
 
 /// A date pattern in Unicode's letters (`M/d/yyyy`, `EEEE, MMMM d`) as Fill & Sign writes it
-/// (`m/d/yyyy`, `dddd, mmmm d`). Text in `\` stays as it is. A letter that is no date code is refused,
-/// with the pattern in the codes taken when the month, or another part, is only in another program's
-/// letters (`yyyy-mm-dd`, `DD.MM.YYYY`).
+/// (`m/d/yyyy`, `dddd, mmmm d`). Text in `\` stays as it is, and so do the capitals of a word that are
+/// no date code (the `D` of `Due M/d/yyyy`). Another letter that is no date code is refused, with the
+/// pattern in the codes taken when the month, or another part, is only in another program's letters
+/// (`yyyy-mm-dd`, `DD.MM.YYYY`), or a word needs `\` before its letters.
 fn kit_date_pattern(pattern: &str) -> Result<String, String> {
-    let wrong = match kit_date_codes(pattern) {
+    let wrong = match kit_date_codes(&words_as_they_are(pattern, "DY")) {
         Ok((_, false)) => return Err(format!("`format`: {pattern:?} shows no date; its codes are {DATE_CODES}")),
         Ok((out, true)) => return Ok(out),
         Err(wrong) => wrong,
     };
-    let right = date_runs(pattern, |c, run| match c {
-        'm' => 'M',
-        'Y' => 'y',
-        'D' => 'd',
-        'd' if run >= 3 => 'E',
-        other => other,
-    });
     // `m` beside `M` is a minute, which no date shows: nothing to write in its place.
-    let minutes = pattern.contains('m') && pattern.contains('M');
+    let (mut minute, mut month) = (false, false);
+    let right = date_runs(&words_as_they_are(pattern, CODE_LETTERS), |c, run| {
+        minute |= c == 'm';
+        month |= c == 'M';
+        match c {
+            'm' => 'M',
+            'Y' => 'y',
+            'D' => 'd',
+            'd' if run >= 3 => 'E',
+            other => other,
+        }
+    });
     Err(match kit_date_codes(&right) {
-        Ok((_, true)) if !minutes => format!("`format`: `{wrong}` is no date code; write {right:?}"),
+        Ok((_, true)) if !(minute && month) => format!("`format`: `{wrong}` is no date code; write {right:?}"),
         _ => format!("`format`: `{wrong}` is no date code; the codes are {DATE_CODES}, and \\ before a letter shows it as it is"),
     })
+}
+
+/// The letters some program's date patterns give a meaning.
+const CODE_LETTERS: &str = "yMdEmYDhHsta";
+
+/// `pattern` with a `\` before each of `letters` in its words. A word is a run of letters with one that no
+/// date pattern gives a meaning (`Due`, `le`); `yyyyMMdd` is none.
+fn words_as_they_are(pattern: &str, letters: &str) -> String {
+    let mut out = String::new();
+    let mut rest = pattern;
+    while let Some(first) = rest.chars().next() {
+        let len = match first {
+            '\\' => 1 + rest.chars().nth(1).map_or(0, char::len_utf8),
+            c if c.is_ascii_alphabetic() => rest.find(|c: char| !c.is_ascii_alphabetic()).unwrap_or(rest.len()),
+            c => c.len_utf8(),
+        };
+        let (word, after) = rest.split_at(len);
+        let is_word = first.is_ascii_alphabetic() && !word.chars().all(|c| CODE_LETTERS.contains(c));
+        for c in word.chars() {
+            if is_word && letters.contains(c) {
+                out.push('\\');
+            }
+            out.push(c);
+        }
+        rest = after;
+    }
+    out
 }
 
 /// `pattern` in Fill & Sign's letters, and whether it shows a date at all; or the first run of letters in it
@@ -1290,9 +1322,9 @@ fn agent_schema(command: &str, schema: &mut Map<String, Value>) {
         "fillSign.add" | "fillSign.setDateFormat" => {
             if let Some(format) = schema.get_mut("format") {
                 format["description"] = json!(if command == "fillSign.add" {
-                    "For kind date: this pattern instead of the one fillSign.setDateFormat set, in the same codes, e.g. \"dd.MM.yyyy\"."
+                    "For kind date: this pattern (1 to 64 characters) instead of the one fillSign.setDateFormat set, in the same codes, e.g. \"dd.MM.yyyy\"."
                 } else {
-                    "The pattern, e.g. \"yyyy-MM-dd\"."
+                    "The pattern, 1 to 64 characters, e.g. \"yyyy-MM-dd\"."
                 });
             }
         }
@@ -1569,7 +1601,7 @@ const DESCRIPTIONS: &[(&str, &str)] = &[
     ("form.reset", "Reset fields to their default values: every field, or those whose names `fields` lists. Undoable."),
     (
         "form.addField",
-        "Add a form field on page (a page's id) at frame {x, y, width, height} (points from the top-left of the displayed page); answers the new field's id. kind: text, checkbox, radio, comboBox, listBox, button, signature; a date is a text field with a date format (form.setProps' `format`). name defaults to the next free name (Text1, Check Box1, …). A radio button takes the name of its group, group (Group1 and so on when left out): it joins the group of that name or begins it, with the export value export; name is not for it. warnings names the characters no font here can draw, which show as \"?\" on the page (their text is kept). Undoable.",
+        "Add a form field on page (a page's id) at frame {x, y, width, height} (points from the top-left of the displayed page); answers the new field's id. kind: text, checkbox, radio, comboBox, listBox, button, signature; a date is a text field with a date format (form.setProps' `format`). name defaults to the next free name (Text1, Check Box1, …). A radio button takes the name of its group, group (Group1 and so on when left out): it joins the group of that name or begins it, with the export value export; leave name out. warnings names the characters no font here can draw, which show as \"?\" on the page (their text is kept). Undoable.",
     ),
     ("form.deleteField", "Delete the form field with this id and all its widgets. Undoable."),
     (
@@ -1780,11 +1812,15 @@ mod tests {
             ("dddd, mmmm d, yyyy", "EEEE, MMMM d, yyyy"),
             ("DD.MM.YYYY", "dd.MM.yyyy"),
             ("d \\de mmmm", "d \\de MMMM"),
+            ("yyyy年mm月dd日", "yyyy年MM月dd日"),
+            ("Paid M/d/yyyy", "P\\ai\\d M/d/yyyy"),
         ] {
             let refused = kit_date_pattern(given).err().unwrap_or_default();
             assert!(refused.ends_with(&format!("write {right:?}")), "{given}: {refused}");
             assert!(kit_date_pattern(right).is_ok(), "{right}");
         }
+        // A word's capital is no code, and was never taken for one.
+        assert_eq!(kit_date_pattern("Due M/d/yyyy").as_deref(), Ok("\\Due m/d/yyyy"));
         // Nothing to write instead: a time, a year of three digits, a month beside a minute, no date at all.
         for given in ["yyyy-MM-dd HH:mm", "yyy", "MMMMM", "MM/dd mm", "on \\d", ""] {
             let refused = kit_date_pattern(given).err().unwrap_or_default();
