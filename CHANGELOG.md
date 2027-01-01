@@ -19,6 +19,9 @@
   that shares the PDF's bytes, so a large file is no longer written and read again for it.
 - A form field's date `format` with the minute in the month's place (`MM/dd/yyyy`) is refused with the right one to write
   (`mm/dd/yyyy`): the field lost the month of the date it was filled with. The description says what the letters are.
+- The dates of Fill & Sign: what an agent reads about `fillSign.setDateFormat` and the `format` of `fillSign.add` names
+  the codes that are taken (`M` is the month, `M/d/yyyy` the default), and a pattern in other letters, such as
+  `yyyy-mm-dd`, is refused with the right one to write. `YYYY` and `DD` are refused too instead of written as they are.
 
 ## 0.2.2026123021
 

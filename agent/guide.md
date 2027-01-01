@@ -198,7 +198,8 @@ what to use instead. A new PDF is made with `pdf_create`.
   `format` (`form.setProps`). `comment.resolve` resolves and reopens; `measure.getInfo` reads a
   scale.
 - **Date patterns** (`fillSign.setDateFormat`, `fillSign.add`'s `format`) use Unicode's letters:
-  `M/d/yyyy`, `EEEE, MMMM d, yyyy`.
+  `M/d/yyyy`, `EEEE, MMMM d, yyyy`. A form field's date or time `format` (`form.setProps`) has the
+  letters its file holds: `mm/dd/yyyy`, `HH:MM`, where `m` is the month and `M` the minute.
 - **None** is `null` where a value can be removed (`comment.edit`'s `fill`, `form.setProps`'
   `format`, `validate`, `calculate` and appearance colours); leaving a member out changes nothing.
 - **Shares** are fractions from 0 to 1 (`opacity`, `file.auditSpace`'s `share`).

@@ -651,9 +651,58 @@ fn agent_kind(kind: &str) -> &str {
     projection::kind_word(kind)
 }
 
+/// The date codes an agent writes, as the descriptions of Fill & Sign's dates name them.
+const DATE_CODES: &str = "yyyy and yy (the year), MMMM, MMM, MM and M (the month), dd and d (the day), EEEE and EEE (the weekday)";
+
 /// A date pattern in Unicode's letters (`M/d/yyyy`, `EEEE, MMMM d`) as Fill & Sign writes it
-/// (`m/d/yyyy`, `dddd, mmmm d`). Text in `\` stays as it is.
+/// (`m/d/yyyy`, `dddd, mmmm d`). Text in `\` stays as it is. A letter that is no date code is refused,
+/// with the pattern in the codes taken when the month, or another part, is only in another program's
+/// letters (`yyyy-mm-dd`, `DD.MM.YYYY`).
 fn kit_date_pattern(pattern: &str) -> Result<String, String> {
+    let wrong = match kit_date_codes(pattern) {
+        Ok((_, false)) => return Err(format!("`format`: {pattern:?} shows no date; its codes are {DATE_CODES}")),
+        Ok((out, true)) => return Ok(out),
+        Err(wrong) => wrong,
+    };
+    let right = date_runs(pattern, |c, run| match c {
+        'm' => 'M',
+        'Y' => 'y',
+        'D' => 'd',
+        'd' if run >= 3 => 'E',
+        other => other,
+    });
+    // `m` beside `M` is a minute, which no date shows: nothing to write in its place.
+    let minutes = pattern.contains('m') && pattern.contains('M');
+    Err(match kit_date_codes(&right) {
+        Ok((_, true)) if !minutes => format!("`format`: `{wrong}` is no date code; write {right:?}"),
+        _ => format!("`format`: `{wrong}` is no date code; the codes are {DATE_CODES}, and \\ before a letter shows it as it is"),
+    })
+}
+
+/// `pattern` in Fill & Sign's letters, and whether it shows a date at all; or the first run of letters in it
+/// that is no date code.
+fn kit_date_codes(pattern: &str) -> Result<(String, bool), String> {
+    let (mut wrong, mut dated) = (None, false);
+    let out = date_runs(pattern, |c, run| {
+        let letter = match (c, run) {
+            ('y', 2 | 4) => 'y',
+            ('M', 1..=4) => 'm',
+            ('d', 1 | 2) | ('E', 3 | 4) => 'd',
+            ('y' | 'M' | 'd' | 'E' | 'm' | 'Y' | 'D' | 'h' | 'H' | 's' | 't' | 'a', _) => {
+                wrong.get_or_insert_with(|| c.to_string().repeat(run));
+                c
+            }
+            (other, _) => return other,
+        };
+        dated = true;
+        letter
+    });
+    wrong.map_or(Ok((out, dated)), Err)
+}
+
+/// `pattern` with each run of one character written in the character `letter` gives for it and its length.
+/// Text in `\` stays as it is.
+fn date_runs(pattern: &str, mut letter: impl FnMut(char, usize) -> char) -> String {
     let mut out = String::new();
     let mut chars = pattern.chars().peekable();
     while let Some(c) = chars.next() {
@@ -669,52 +718,18 @@ fn kit_date_pattern(pattern: &str) -> Result<String, String> {
             chars.next();
             run += 1;
         }
-        let letter = match c {
-            'M' => 'm',
-            'E' if run >= 3 => 'd',
-            'd' if run <= 2 => 'd',
-            'y' => 'y',
-            'm' | 'h' | 'H' | 's' | 'a' | 'E' | 'd' => {
-                return Err(format!(
-                    "`format`: `{}` is no date letter here; dates take y, M, d and EEE or EEEE (the weekday)",
-                    c.to_string().repeat(run)
-                ));
-            }
-            other => {
-                out.extend(std::iter::repeat_n(other, run));
-                continue;
-            }
-        };
-        out.extend(std::iter::repeat_n(letter, run));
+        out.extend(std::iter::repeat_n(letter(c, run), run));
     }
-    Ok(out)
+    out
 }
 
 /// A Fill & Sign date pattern (`m/d/yyyy`) in Unicode's letters (`M/d/yyyy`).
 fn unicode_date_pattern(pattern: &str) -> String {
-    let mut out = String::new();
-    let mut chars = pattern.chars().peekable();
-    while let Some(c) = chars.next() {
-        if c == '\\' {
-            out.push(c);
-            if let Some(next) = chars.next() {
-                out.push(next);
-            }
-            continue;
-        }
-        let mut run = 1;
-        while chars.peek() == Some(&c) {
-            chars.next();
-            run += 1;
-        }
-        let letter = match c {
-            'm' => 'M',
-            'd' if run >= 3 => 'E',
-            other => other,
-        };
-        out.extend(std::iter::repeat_n(letter, run));
-    }
-    out
+    date_runs(pattern, |c, run| match c {
+        'm' => 'M',
+        'd' if run >= 3 => 'E',
+        other => other,
+    })
 }
 
 /// The commands that delete objects named by id, and take several: what the tool deletes one at a
@@ -1274,6 +1289,15 @@ fn agent_schema(command: &str, schema: &mut Map<String, Value>) {
         "measure.setScale" => {
             schema.remove("at");
         }
+        "fillSign.add" | "fillSign.setDateFormat" => {
+            if let Some(format) = schema.get_mut("format") {
+                format["description"] = json!(if command == "fillSign.add" {
+                    "For kind date: this pattern instead of the one fillSign.setDateFormat set, in the same codes, e.g. \"dd.MM.yyyy\"."
+                } else {
+                    "The pattern, e.g. \"yyyy-MM-dd\"."
+                });
+            }
+        }
         "form.addField" => {
             // A date field is a text field with a date format (form.setProps); an image field
             // shows a picture an agent names no file for.
@@ -1481,6 +1505,10 @@ const DESCRIPTIONS: &[(&str, &str)] = &[
     (
         "fillSign.add",
         "Fill in a form that has no fields, on page (a page's id): type text (text, 10 pt), place a check, cross, dot or line, today's date (in the date format of fillSign.setDateFormat, or format), or a signature or initials drawn from text in a script font. at [x, y] is in points from the top-left of the page: text's top-left, a mark's centre, a signature's left edge centred vertically. Answers the new annotation's id; comment.list lists it. warnings names the characters no font here can draw, which show as \"?\" on the page (their text is kept). Undoable.",
+    ),
+    (
+        "fillSign.setDateFormat",
+        "Set how fillSign.add writes dates (a preference: nothing of the document changes), or read it when neither format nor language is given. format is a pattern of these codes: yyyy and yy (the year), MMMM, MMM, MM and M (the month), dd and d (the day), EEEE and EEE (the weekday), such as M/d/yyyy (the default), yyyy-MM-dd or EEEE, MMMM d, yyyy; \\ before a letter shows it as it is. language sets the language of month and weekday names: a code from languages, or auto (English). Returns the format, the language, today in them, unwritable (characters of today's date that Fill & Sign can't write into a PDF yet, Western European only; fillSign.add refuses such a date), the ready-made presets and the languages.",
     ),
     (
         "file.setWatermark",
@@ -1743,6 +1771,26 @@ mod tests {
         assert!(kit_date_pattern("d/m/yyyy").is_err(), "m is a minute");
         for pattern in ["M/d/yyyy", "EEEE, MMMM d, yyyy", "dd.MM.yy", "EEE d MMM"] {
             assert_eq!(unicode_date_pattern(&kit_date_pattern(pattern).unwrap_or_default()), pattern);
+        }
+    }
+
+    #[test]
+    fn a_pattern_in_other_letters_is_answered_with_the_right_one() {
+        for (given, right) in [
+            ("yyyy-mm-dd", "yyyy-MM-dd"),
+            ("m/d/yyyy", "M/d/yyyy"),
+            ("dddd, mmmm d, yyyy", "EEEE, MMMM d, yyyy"),
+            ("DD.MM.YYYY", "dd.MM.yyyy"),
+            ("d \\de mmmm", "d \\de MMMM"),
+        ] {
+            let refused = kit_date_pattern(given).err().unwrap_or_default();
+            assert!(refused.ends_with(&format!("write {right:?}")), "{given}: {refused}");
+            assert!(kit_date_pattern(right).is_ok(), "{right}");
+        }
+        // Nothing to write instead: a time, a year of three digits, a month beside a minute, no date at all.
+        for given in ["yyyy-MM-dd HH:mm", "yyy", "MMMMM", "MM/dd mm", "on \\d", ""] {
+            let refused = kit_date_pattern(given).err().unwrap_or_default();
+            assert!(refused.contains(DATE_CODES) && !refused.contains("write "), "{given}: {refused}");
         }
     }
 

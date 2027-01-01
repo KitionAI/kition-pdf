@@ -710,7 +710,7 @@ features:
     priority: P1
     status: partial
     commands: [fillSign.add, fillSign.setDateFormat]
-    cases: [regressions/issue-today-is-utc-in-the-editor, pdf.fill-sign/save-reopen, regressions/issue-written-upright-on-turned-pages]
+    cases: [regressions/issue-today-is-utc-in-the-editor, pdf.fill-sign/save-reopen, regressions/issue-written-upright-on-turned-pages, regressions/issue-date-codes-an-agent-reads]
     target: "Adobe Acrobat"
     gap: "The engine has these commands; no case yet shows the area working end to end in the editor and surviving save and reopen."
     since: "2026-11-17"

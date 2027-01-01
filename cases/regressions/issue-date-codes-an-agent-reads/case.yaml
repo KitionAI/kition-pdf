@@ -1,0 +1,23 @@
+format: 1
+id: regressions/issue-date-codes-an-agent-reads
+feature: pdf.fill-sign
+intent: >-
+  An agent writes the dates of Fill & Sign in Unicode's letters (M is the month), and the
+  description of fillSign.setDateFormat named the letters of the editor's preferences (m), so
+  the pattern it called the default was refused. The description, the default and the examples
+  an agent reads are now what is taken, and a pattern in other letters (yyyy-mm-dd) is refused
+  with the right one (yyyy-MM-dd).
+layer: gate
+dimension: [ai, function]
+source:
+  kind: synthetic
+  from: >-
+    bindings/wasm/tests/agent_dates.rs
+  license: owned
+input: []
+steps:
+  - cargo-test: { package: kition-pdf-kit, test: agent_dates }
+  - cargo-test: { package: kition-pdf-kit, lib: true, filter: a_pattern_in_other_letters_is_answered_with_the_right_one }
+expected:
+  - { actual: "out:steps", compare: exit, value: 0 }
+since: "2027-01-01"
