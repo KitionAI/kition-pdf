@@ -587,10 +587,8 @@ pub(crate) fn params(command: &str, params: Value, objects: &Projection) -> Resu
             }
         }
         "measure.setScale" => {
-            if !["unitsPerPoint", "points", "distance", "frame", "name", "unit", "precision"].iter().any(|key| map.contains_key(*key)) {
-                return Err(
-                    "measure.setScale sets a scale (unitsPerPoint, or points with distance); measure.getInfo reads the scale at a point".into()
-                );
+            if !["unitsPerPoint", "points"].iter().any(|key| map.contains_key(*key)) {
+                return Err("measure.setScale sets a scale: give unitsPerPoint, or points (two) with distance; measure.getInfo {page, points: [[x, y]]} reads the scale at a point".into());
             }
         }
         "fillSign.setDateFormat" | "fillSign.add" => {

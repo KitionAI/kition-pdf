@@ -1,0 +1,22 @@
+format: 1
+id: regressions/issue-scale-set-and-read
+feature: pdf.measure
+intent: >-
+  measure.setScale was described as setting or reading a scale. For an agent it only sets one,
+  and measure.getInfo reads it, but the text that said so named a parameter measure.getInfo does
+  not take, and a call with only a unit or a name answered the old scale as if it had set one.
+  The title and the description now say what the command does, and a call that sets no scale is
+  refused with the call that reads one.
+layer: gate
+dimension: [ai, function]
+source:
+  kind: synthetic
+  from: >-
+    bindings/wasm/tests/callouts_and_measurements.rs
+  license: owned
+input: []
+steps:
+  - cargo-test: { package: kition-pdf-kit, test: callouts_and_measurements, filter: a_scale_is_set_by_one_command_and_read_by_the_other }
+expected:
+  - { actual: "out:steps", compare: exit, value: 0 }
+since: "2027-01-01"

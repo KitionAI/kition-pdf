@@ -4,6 +4,7 @@
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
 
 use kition_kit::KitDocument;
+use kition_kit::kdm::Origin;
 use kition_pdf_kit::PdfDocument;
 use serde_json::{Value, json};
 
@@ -116,4 +117,27 @@ fn measurements_read_square_units_and_draw_their_labels() {
     for caption in ["Frontage: 20.00 m", "Brassica bed: 32.50 m²"] {
         assert!(text.contains(caption), "{caption:?} in {text:?}");
     }
+}
+
+/// `measure.setScale` sets a scale and says so; what reads one is `measure.getInfo`, called as the refusals say.
+#[test]
+fn a_scale_is_set_by_one_command_and_read_by_the_other() {
+    let mut doc = PdfDocument::create("plan.pdf", 612, 792).unwrap();
+    let agent = Origin::agent("agent:scale");
+    let commands = doc.agent_commands();
+    let set = commands.iter().find(|command| command.id == "measure.setScale").unwrap();
+    assert_eq!(set.title, "Set a measurement scale");
+    assert!(set.description.starts_with("Set the scale") && set.description.contains("measure.getInfo reads the scale"), "{}", set.description);
+
+    let page = doc.agent_inspect().unwrap()["pages"][0]["id"].clone();
+    doc.execute_as("measure.setScale", json!({ "page": page, "unitsPerPoint": 0.5, "unit": "m" }), &agent).unwrap();
+    // A unit, a name or a frame alone sets no scale; neither does a point.
+    for params in [json!({ "unit": "cm" }), json!({ "name": "Plan" }), json!({ "distance": 3 }), json!({ "at": [10, 10] }), json!({})] {
+        let mut params = params;
+        params["page"] = page.clone();
+        let refused = doc.execute_as("measure.setScale", params.clone(), &agent).unwrap_err();
+        assert!(refused.contains("measure.getInfo {page, points: [[x, y]]}"), "{params}: {refused}");
+    }
+    let read = doc.execute_as("measure.getInfo", json!({ "page": page, "points": [[10, 10]] }), &agent).unwrap();
+    assert_eq!(read["scale"]["unit"], "m", "{read}");
 }

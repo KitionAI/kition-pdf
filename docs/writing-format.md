@@ -434,7 +434,7 @@ Defaults the engine states in its schemas (other defaults are named in the param
   - `points` array[], required, (maxItems 2048, minItems 1)
 - `measure.list` (reads): Saved measurement annotations with calculated values, scale and vertices in display coordinates. Measurements with unsupported imported formats (compound or fractional units, non-rectilinear scales) or invalid geometry are listed under unsupported with a reason.
   - `page` string, The page: a page's id ("page:…"), as pdf_inspect lists the pages.
-- `measure.setScale` (writes): Read the scale at a point, or add a rectangular viewport using unitsPerPoint or two calibration points and their real-world distance. Existing measurements retain their original scales. Undoable.
+- `measure.setScale` (writes): Set the scale of a rectangle of the page (frame) with unitsPerPoint, or with two calibration points and their real-world distance. Existing measurements retain their original scales. measure.getInfo reads the scale at a point. Undoable.
   - `distance` number
   - `frame` object, The viewport the scale applies to (default: the whole page). {x, y, width, height} in points from the top-left of the displayed page (y down).
   - `name` string

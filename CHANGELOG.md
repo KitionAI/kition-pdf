@@ -24,6 +24,8 @@
   `yyyy-mm-dd`, is refused with the right one to write. `YYYY` and `DD` are refused too instead of written as they are.
 - A page label keeps the space that ends its prefix: numbering pages with the prefix `App ` answers and lists `App 1`, as
   the file says, no longer `App1`.
+- `measure.setScale` says that it sets a scale and that `measure.getInfo` reads one. An agent's call that gives no scale
+  to set, only a unit or a name, is refused instead of answering the old scale.
 
 ## 0.2.2026123021
 

@@ -196,7 +196,7 @@ what to use instead. A new PDF is made with `pdf_create`.
   (`form.setProps {"ids": [...], "comb": true}`), both as `form.listFields` reads them; a check
   box's value and `default` are `true` or `false`. A date field is a text field with a date
   `format` (`form.setProps`). `comment.resolve` resolves and reopens; `measure.getInfo` reads a
-  scale.
+  scale, `measure.setScale` only sets one.
 - **Date patterns** (`fillSign.setDateFormat`, `fillSign.add`'s `format`) use Unicode's letters:
   `M/d/yyyy`, `EEEE, MMMM d, yyyy`. A form field's date or time `format` (`form.setProps`) has the
   letters its file holds: `mm/dd/yyyy`, `HH:MM`, where `m` is the month and `M` the minute.

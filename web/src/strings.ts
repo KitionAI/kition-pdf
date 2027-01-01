@@ -710,7 +710,7 @@ export const PHRASES: Record<string, Record<string, string>> = {
     'Remove hidden information / Sanitize': '删除隐藏信息 / 清理文档',
     'Add text to a page': '在页面上添加文本',
     'Read a measurement': '读取测量',
-    'Set or read a measurement scale': '设置或读取测量比例',
+    'Set a measurement scale': '设置测量比例',
     'Snap a measurement vertex': '吸附测量顶点',
     'Set page boxes / crop': '设置页面框 / 裁剪',
     'Add header and footer': '添加页眉和页脚',

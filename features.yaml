@@ -635,7 +635,7 @@ features:
     priority: P1
     status: partial
     commands: [measure.distance, measure.perimeter, measure.area, measure.getInfo, measure.list, measure.setScale, measure.setSnap]
-    cases: [pdf.measure/save-reopen]
+    cases: [pdf.measure/save-reopen, regressions/issue-scale-set-and-read]
     paths: [web/src/commandIcons.ts]
     target: "Adobe Acrobat"
     gap: "The engine has these commands; no case yet shows the area working end to end in the editor and surviving save and reopen."
