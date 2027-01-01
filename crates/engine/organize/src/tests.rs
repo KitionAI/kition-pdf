@@ -1382,6 +1382,28 @@ fn assert_labels(doc: &Document, wanted: &[&str], what: &str) {
 }
 
 #[test]
+fn indirect_page_label_numbers_follow_their_pages() {
+    for (start, style, first) in [("0", "/D", "6 0 R"), ("0", "7 0 R", "7"), ("8 0 R", "/D", "7"), ("0", "/D", "7")] {
+        let objects = [
+            format!("<< /Type /Catalog /Pages 2 0 R /PageLabels << /Nums [{start} 5 0 R] >> >>"),
+            "<< /Type /Pages /Kids [3 0 R 4 0 R] /Count 2 /MediaBox [0 0 200 400] /Resources << >> >>".into(),
+            "<< /Type /Page /Parent 2 0 R >>".into(),
+            "<< /Type /Page /Parent 2 0 R >>".into(),
+            format!("<< /P (A-) /S {style} /St {first} >>"),
+            "7".into(),
+            "/D".into(),
+            "0".into(),
+        ];
+        let mut d = open(build(&objects, "/Root 1 0 R"));
+        let before = pages(&d).unwrap();
+        assert_labels(&extract_pages(&d, &[1]).unwrap(), &["A-8"], "extracted");
+        move_pages(&mut d, &[1], 0).unwrap();
+        assert_eq!(pages(&d).unwrap(), [before[1].clone(), before[0].clone()]);
+        assert_labels(&d, &["A-8", "A-7"], "moved");
+    }
+}
+
+#[test]
 fn a_page_keeps_its_label_when_pages_are_rearranged() {
     let cases: [(&str, Edit, &[&str]); 12] = [
         ("delete in the front matter", |d| crate::delete_pages(d, &[1]).unwrap(), &["i", "iii", "1", "2"]),

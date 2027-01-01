@@ -8,6 +8,8 @@
   comment deletes nothing when one of them is somebody else's. When the pop-up does not say that it is the comment's, the
   replies to it stay.
 - An export to DOCX, HTML or RTF finds the text and the pictures of all its pages by one list of the pages, built once.
+- A page keeps its label when moved or copied even if the PDF stores the first number, numbering style or start of the
+  range in a separate object.
 
 ## 0.2.2026123021
 
