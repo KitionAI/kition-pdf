@@ -367,6 +367,13 @@ pdf_run { "path": "link.pdf", "steps": [{ "command": "link.delete", "params": { 
 - **Text is placed, not flowed.** [`page.addText`](/kits/pdf/commands/page.addText/) adds a text
   object at a position; it does not reflow the page. Check the preview for overlaps after you add
   text.
+- **Chinese needs no font of its own.** [`page.addText`](/kits/pdf/commands/page.addText/) writes
+  Chinese, Japanese and Arabic with `helvetica`, `times` and `courier` too, as text that can be
+  searched and copied. Add Chinese and Japanese apart from Arabic: one text with both is refused.
+  Western European letters can stand beside Arabic, but may be read back in another order. Headers,
+  footers and watermarks take Chinese and Japanese, not Arabic. For another script, such as Korean
+  or Russian, name a font installed on the computer that has it. Text that cannot be written is
+  refused, and nothing changes.
 - **Comments or page content:** [`page.addText`](/kits/pdf/commands/page.addText/) writes page
   content; comments (sticky notes, highlights) are separate annotations that
   [`comment.list`](/kits/pdf/commands/comment.list/) shows.

@@ -239,7 +239,7 @@ Defaults the engine states in its schemas (other defaults are named in the param
   - `start` integer, Number of the first page in the range (default 1). (minimum 1)
   - `style` string, one of `decimal` | `upperRoman` | `lowerRoman` | `upperAlpha` | `lowerAlpha` | `none`, Numbering style (default decimal; none = prefix only).
   - `to` string, required, The last page labelled: a page's id ("page:…"), as pdf_inspect lists the pages.
-- `page.addText` (writes): Add text as page content (not a comment) on page (a page's id): at [x, y] (top-left, points from the top-left of the displayed page) with width (wrap width, default 200), or frame. Newlines start new lines; long lines wrap. Style: fontFamily helvetica/times/courier, a document font's family or a font installed on this computer, fontSize, bold, italic, color, align left/center/right. Answers the new item's id, which content.set takes. Undoable.
+- `page.addText` (writes): Add text as page content (not a comment) on page (a page's id): at [x, y] (top-left, points from the top-left of the displayed page) with width (wrap width, default 200), or frame. Newlines start new lines; long lines wrap. Style: fontFamily helvetica/times/courier, a document font's family or a font installed on this computer, fontSize, bold, italic, color, align left/center/right. Chinese, Japanese and Arabic text is written with helvetica, times and courier too (text with Arabic in it takes no Chinese or Japanese: add that on its own); for another script they lack, name a font that has it. Answers the new item's id, which content.set takes. Undoable.
   - `align` string, one of `left` | `center` | `right` | `justify`
   - `at` number[], (maxItems 2, minItems 2)
   - `bold` boolean

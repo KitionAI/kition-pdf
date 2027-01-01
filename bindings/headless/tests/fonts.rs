@@ -51,6 +51,45 @@ async fn an_agent_writes_chinese_japanese_and_arabic() {
     assert_eq!(pdf.windows(chinese.len()).filter(|window| window == chinese).count(), 5);
 }
 
+/// As the guide says: whichever standard family a text names, its Chinese, Japanese and Arabic is
+/// written and found again as text.
+#[tokio::test(flavor = "multi_thread")]
+async fn every_standard_family_takes_chinese_japanese_and_arabic() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = std::fs::canonicalize(dir.path()).unwrap();
+    let kit = KitDefinition::from_manifest_text(include_str!("../../../kit.json")).unwrap();
+    let kits = KitManager::new(Some(root), vec![(kit, Some(PathBuf::from(PROGRAM)))]);
+    call(&kits, "pdf_create", json!({ "path": "families.pdf" })).await;
+    let answer = call(&kits, "pdf_inspect", json!({ "path": "families.pdf" })).await.to_string();
+    let page = answer.split('"').find(|text| text.starts_with("page:")).unwrap_or_else(|| panic!("a page's id in {answer}"));
+    let texts = ["图书馆", "日本語のテキスト", "مرحبا"];
+    for (row, family) in ["helvetica", "times", "courier"].iter().enumerate() {
+        for (column, text) in texts.iter().enumerate() {
+            let params = json!({ "page": page, "at": [72 + 160 * column, 72 + 60 * row], "width": 150, "text": text, "fontFamily": family });
+            call(&kits, "pdf_run", json!({ "path": "families.pdf", "steps": [{ "command": "page.addText", "params": params }] })).await;
+        }
+    }
+    // What the guide says of text with Arabic in it, and of a header.
+    let refused = async |command: &str, params: Value| {
+        let input = json!({ "path": "families.pdf", "steps": [{ "command": command, "params": params }] });
+        let answer = tools::call_as(&kits, "pdf_run", &input, CallOptions::default(), "agent-fonts").await.expect("one of the kit's tools");
+        answer.map(|output| output.output).expect_err("refused").structured().to_string()
+    };
+    let mixed = json!({ "page": page, "at": [72, 400], "text": "مرحبا 图书馆" });
+    assert!(refused("page.addText", mixed).await.contains("U+56FE"));
+    assert!(refused("file.setHeaderFooter", json!({ "headerLeft": "مرحبا" })).await.contains("U+0645"));
+    let beside = json!({ "page": page, "at": [72, 440], "text": "مرحبا Hello" });
+    for (command, params) in [("page.addText", beside), ("file.setHeaderFooter", json!({ "headerLeft": "机密 社外秘" }))] {
+        call(&kits, "pdf_run", json!({ "path": "families.pdf", "steps": [{ "command": command, "params": params }] })).await;
+    }
+    for (text, count) in [("图书馆", 3), ("日本語のテキスト", 3), ("مرحبا", 4), ("机密", 1)] {
+        let steps = json!([{ "command": "text.find", "params": { "text": text } }]);
+        let found = call(&kits, "pdf_run", json!({ "path": "families.pdf", "steps": steps })).await;
+        assert_eq!(found["completed"][0]["result"]["count"], count, "{text}: {found}");
+    }
+    kits.shutdown().await;
+}
+
 #[test]
 fn the_executable_holds_no_font() {
     let program = std::fs::read(PROGRAM).unwrap();
