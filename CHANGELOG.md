@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.2.2027010100
+
 - A bookmark into another PDF keeps its title without pointing to a page in this one. Splitting by bookmarks no longer
   starts a part at a page number or destination name that belongs to the other file.
 - The guide for agents and the description of `page.addText` say which text needs no font of its own: Chinese, Japanese
