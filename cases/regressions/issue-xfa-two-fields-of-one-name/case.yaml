@@ -1,0 +1,21 @@
+format: 1
+id: regressions/issue-xfa-two-fields-of-one-name
+feature: pdf.forms
+intent: >-
+  Fields of one name have one place in the data of an XFA form. The one that takes input has it, whatever a read-only one of
+  the same name after it holds: what is filled in is in the data after a page is turned and the file is saved, and in the
+  field when it is opened again. Before, each of them was written there and the last one counted.
+layer: gate
+tags: [data-safety]
+dimension: [data-safety]
+source:
+  kind: synthetic
+  from: >-
+    review of how a form and its XFA data follow each other, 2026-12-30
+  license: owned
+input: []
+steps:
+  - cargo-test: { package: kition-pdf-engine, filter: what_is_filled_in_an_xfa_form_stays_beside_a_read_only_field_of_its_name }
+expected:
+  - { actual: "out:steps", compare: exit, value: 0 }
+since: "2027-01-01"

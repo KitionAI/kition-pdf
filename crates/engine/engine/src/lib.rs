@@ -2609,6 +2609,20 @@ fn xfa_field_data(doc: &kition_pdf_cos::Document) -> Vec<kition_pdf_xfa::FieldDa
         .collect()
 }
 
+/// Leaves one field of each name that has data: fields of one name have one place for it, and the first one that takes
+/// input has that place, or the first one when none does. The others keep what they hold for themselves.
+fn one_of_each_name(data: &mut Vec<kition_pdf_xfa::FieldDatum>, fields: &[kition_pdf_forms::Field]) {
+    let read_only: std::collections::HashSet<_> = fields.iter().filter(|f| f.read_only()).map(|f| f.obj).collect();
+    let mut chosen = std::collections::HashMap::new();
+    for datum in data.iter().filter(|datum| datum.data != kition_pdf_xfa::FieldData::None) {
+        let held = chosen.entry(datum.name.clone()).or_insert(datum.obj);
+        if read_only.contains(held) && !read_only.contains(&datum.obj) {
+            *held = datum.obj;
+        }
+    }
+    data.retain(|datum| chosen.get(&datum.name) == Some(&datum.obj));
+}
+
 /// Keep the XFA datasets packet in step with the fields after an edit of `before`. Data that said
 /// something else than a field before the edit stays as it is where the field is read-only before and
 /// after it, so that it does not take the data when the file is opened, and the edit has nothing to do
@@ -2620,6 +2634,8 @@ fn xfa_sync_datasets(before: &kition_pdf_cos::Document, doc: &mut kition_pdf_cos
     let had = kition_pdf_forms::fields(before);
     let unlike: std::collections::HashSet<String> = xfa_values_unlike(before, &had).into_iter().map(|(name, _)| name).collect();
     let mut data = xfa_field_data(doc);
+    let fields = kition_pdf_forms::fields(doc);
+    one_of_each_name(&mut data, &fields);
     if !unlike.is_empty() {
         let had: std::collections::HashMap<_, _> = had.iter().filter(|was| unlike.contains(&was.name)).map(|was| (was.obj, was)).collect();
         let stays = |f: &kition_pdf_forms::Field, was: &kition_pdf_forms::Field| {
@@ -2630,7 +2646,6 @@ fn xfa_sync_datasets(before: &kition_pdf_cos::Document, doc: &mut kition_pdf_cos
                 && !cx.filled.contains(&f.name)
                 && if cx.cleared.contains(&f.name) { f.kind == kition_pdf_forms::FieldKind::List } else { was.value == f.value }
         };
-        let fields = kition_pdf_forms::fields(doc);
         let stay: std::collections::HashSet<_> = fields.iter().filter(|f| had.get(&f.obj).is_some_and(|was| stays(f, was))).map(|f| f.obj).collect();
         data.retain(|datum| !stay.contains(&datum.obj));
     }

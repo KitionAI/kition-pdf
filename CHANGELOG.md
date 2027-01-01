@@ -24,6 +24,9 @@
   other's.
 - One who may only comment no longer deletes their comment while somebody else's reply to its pop-up would stay without
   what it answers, where the pop-up does not say that it is the comment's: both stay, as they do where it says so.
+- What is filled in an XFA form stays when the form has a read-only field of the same name after the one that is filled
+  in: a page turned afterwards wrote the other one's value into the form's data, which was shown when the file was opened
+  again.
 
 ## 0.2.2027010100
 

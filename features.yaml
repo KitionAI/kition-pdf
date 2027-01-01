@@ -605,7 +605,7 @@ features:
     paths: [bindings/wasm/src/collab.rs, crates/engine/automation/src/signing.rs, crates/engine/forms/src/author.rs, bindings/wasm/tests/engine_regressions.rs]
     target: "Adobe Acrobat"
     gap: "The engine has these commands; no case yet shows the area working end to end in the editor and surviving save and reopen."
-    cases: [regressions/issue-3, regressions/issue-rename-field-sibling-collision, regressions/issue-delete-field-calculation-order, pdf.forms/save-reopen, regressions/issue-fields-without-looks, regressions/issue-xfa-list-choices, regressions/issue-xfa-data-of-other-fields]
+    cases: [regressions/issue-3, regressions/issue-rename-field-sibling-collision, regressions/issue-delete-field-calculation-order, pdf.forms/save-reopen, regressions/issue-fields-without-looks, regressions/issue-xfa-list-choices, regressions/issue-xfa-data-of-other-fields, regressions/issue-xfa-two-fields-of-one-name]
     since: "2026-11-17"
   - id: pdf.redact
     title: "Redaction: mark, apply, clear"

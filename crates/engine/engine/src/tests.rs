@@ -2743,6 +2743,37 @@ fn the_data_of_an_xfa_form_follows_the_fields_it_agrees_with() {
     assert_eq!((value(&s, again, "name[0]"), value(&s, again, "name[1]")), (vec!["Ada".to_string()], vec!["Bo".to_string()]));
 }
 
+/// Two field objects of one name, the one that takes input first and a read-only one after it, have one place in the data
+/// (`regressions/issue-xfa-two-fields-of-one-name`): what is filled in goes there and stays there, whatever the other holds.
+#[test]
+fn what_is_filled_in_an_xfa_form_stays_beside_a_read_only_field_of_its_name() {
+    const NAME: &str = "form1[0].page1[0].name[0]";
+    let data = |s: &Session, id| {
+        let data = kition_pdf_xfa::data_of(s.cos(id).unwrap()).unwrap();
+        data.text_at(&kition_pdf_xfa::som_to_path(NAME)).map(str::to_owned)
+    };
+    let value = |s: &Session, id| s.get(id).unwrap().form.iter().find(|f| f.name == NAME).unwrap().value.clone();
+    let mut s = Session::new().with_clock(|| 1_700_000_000);
+    // The data has the place, with what the fields say or with nothing, or has none.
+    for held in ["<name>Old</name>", "<name/>", ""] {
+        let form =
+            String::from_utf8(kition_pdf_xfa::fixtures::static_shell(&format!("<form1><page1>{held}<other>1</other></page1></form1>"))).unwrap();
+        let form = form.replace("/FT /Btn /T (agree[0])", "/FT /Tx  /T (name[0]) ").replace("/V /Off /AS /Off", "/V (Old) /Ff 1  ");
+        let mut id = s.open("names.pdf", None, Arc::new(form.into_bytes()), None).expect("opens");
+        s.apply(id, Edit::SetFieldValue { name: NAME.into(), value: FieldValue::Text("Ada".into()) }).unwrap();
+        assert_eq!((data(&s, id).as_deref(), value(&s, id)), (Some("Ada"), vec!["Ada".to_string()]), "{held:?} filled in");
+        for turned in 1..=2 {
+            s.apply(id, Edit::RotatePages { pages: vec![0], degrees: 90 }).unwrap();
+            assert_eq!(data(&s, id).as_deref(), Some("Ada"), "{held:?} turned {turned}");
+            let saved = s.save_bytes(id).unwrap();
+            id = s.open("again.pdf", None, saved, None).unwrap();
+            let warnings = &s.get(id).unwrap().xfa_warnings;
+            assert!(warnings.is_empty(), "{held:?}: nothing is taken from the data again: {warnings:?}");
+            assert_eq!((data(&s, id).as_deref(), value(&s, id)), (Some("Ada"), vec!["Ada".to_string()]), "{held:?} opened again {turned}");
+        }
+    }
+}
+
 #[test]
 fn xfa_data_no_field_binds_to_survives_an_edit_and_save() {
     // Regression: editing a field replaced the whole data element with the fields' values.
