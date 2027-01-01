@@ -702,6 +702,36 @@ fn tab_order_follows_the_page_setting() {
     assert!(set_tab_order(&mut doc.clone(), &[3], TabOrder::Row).is_err());
 }
 
+/// `regressions/issue-one-annotation-list-of-two-pages`: two pages have one list. A field added to one of them, and a
+/// new tab order of one, do not show on the other.
+#[test]
+fn a_list_of_two_pages_is_split_before_a_field_changes_it() {
+    let widget = |name: &str| format!("<< /Type /Annot /Subtype /Widget /FT /Tx /T ({name}) /Rect [50 700 250 720] /P 3 0 R >>");
+    let doc = document(&[
+        "<< /Type /Catalog /Pages 2 0 R /AcroForm << /Fields [6 0 R 7 0 R] >> >>".into(),
+        "<< /Type /Pages /Kids [3 0 R 4 0 R] /Count 2 /MediaBox [0 0 600 800] >>".into(),
+        "<< /Type /Page /Parent 2 0 R /Annots 5 0 R >>".into(),
+        "<< /Type /Page /Parent 2 0 R /Annots 5 0 R >>".into(),
+        "[6 0 R 7 0 R]".into(),
+        widget("One"),
+        widget("Two"),
+    ]);
+    let listed = |doc: &Document, page: u32| -> Vec<u32> {
+        let page = doc.get(kition_pdf_cos::ObjRef::new(page, 0)).as_dict().cloned().unwrap();
+        doc.resolve(page.get(b"Annots").unwrap()).as_array().unwrap().iter().map(|o| o.as_ref().unwrap().num).collect()
+    };
+    for (page, other) in [(0, 4), (1, 3)] {
+        let mut doc = doc.clone();
+        add_field(&mut doc, page, [50.0, 600.0, 250.0, 620.0], &NewField::Text { multiline: false }, Some("Three")).unwrap();
+        let doc = reopen(&doc);
+        assert_eq!((listed(&doc, other), listed(&doc, 7 - other).len()), (vec![6, 7], 3), "a field on page {page}");
+    }
+    let mut doc = doc;
+    move_in_tab_order(&mut doc, "Two", true).unwrap();
+    let doc = reopen(&doc);
+    assert_eq!((listed(&doc, 3), listed(&doc, 4)), (vec![7, 6], vec![6, 7]));
+}
+
 #[test]
 fn options_tab_flags_alignment_and_defaults() {
     let mut doc = one_page();

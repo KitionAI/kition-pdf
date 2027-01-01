@@ -235,6 +235,8 @@ fn flatten_which(doc: &mut Document, pages: &[usize], which: Which) -> Result<us
         Which::Comments { fields: true, .. } => Fields::of(doc),
         _ => Fields::default(),
     };
+    // Each page that has the list of another one gets its own: what is merged into one page is still to be seen on the other.
+    let shared = kition_pdf_model::shared_annots(doc);
     let mut drawn = 0;
     let mut removed_widgets: HashSet<ObjRef> = HashSet::new();
     for &i in pages {
@@ -379,7 +381,7 @@ fn flatten_which(doc: &mut Document, pages: &[usize], which: Which) -> Result<us
             place_tagged(doc, &page, "Flattened", content.into_bytes(), false)?;
         }
         let page_now = page_list(doc)[i].clone();
-        match page_now.dict.get(b"Annots").and_then(|a| a.as_ref()).filter(|r| doc.get(*r).as_array().is_some()) {
+        match page_now.dict.reference(b"Annots").filter(|r| !shared.contains(r) && doc.get(*r).as_array().is_some()) {
             Some(r) => doc.set(r, Object::Array(kept)),
             None => doc.update_dict(page.obj, |d| {
                 if kept.is_empty() {

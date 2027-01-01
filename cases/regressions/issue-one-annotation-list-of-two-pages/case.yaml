@@ -1,0 +1,26 @@
+format: 1
+id: regressions/issue-one-annotation-list-of-two-pages
+feature: pdf.comments
+intent: >-
+  Two pages may have one array object as their list of annotations. Deleting a comment that is written in that list took it
+  from both pages, and a comment, a reply, a link, a form field or a signature added to one page showed on the other. The
+  page that changes gets a list of its own now, and the other one keeps what it has; so it does when the comments of one
+  page are merged into its content and when its tab order changes. A comment that is an object of its own is one comment on
+  both pages, and its deletion names both places.
+layer: gate
+dimension: [data-safety]
+source:
+  kind: synthetic
+  from: >-
+    ISO 32000-2 7.7.3.3 (the Annots of a page)
+  license: owned
+input: []
+steps:
+  - cargo-test: { package: kition-pdf-annot, filter: a_list_of_two_pages_is_split_before_it_changes }
+  - cargo-test: { package: kition-pdf-forms, filter: a_list_of_two_pages_is_split_before_a_field_changes_it }
+  - cargo-test: { package: kition-pdf-edit, filter: flattening_one_of_two_pages_with_one_list_leaves_the_comments_of_the_other }
+  - cargo-test: { package: kition-pdf-sign, test: pdf, filter: a_signature_on_a_page_with_the_list_of_another_is_not_on_that_one }
+  - cargo-test: { package: kdm-model, filter: a_comment_comes_back_to_its_own_page_only }
+expected:
+  - { actual: "out:exit", compare: exit, value: 0 }
+since: "2027-01-01"

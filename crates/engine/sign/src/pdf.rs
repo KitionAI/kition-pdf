@@ -1469,11 +1469,11 @@ fn sign_inner(
             // Print + Locked.
             w.set(b"F".to_vec(), Object::Int(4 | 128));
             let wr = doc.add(Object::Dict(w));
-            // Page /Annots (indirect arrays are updated in place).
+            // Page /Annots (an indirect array is updated in place, unless another page has it too).
             let pd = doc.get(page).as_dict().cloned().unwrap_or_default();
             let mut a = doc.read_array(&pd, b"Annots")?;
             a.push(Object::Ref(wr));
-            match pd.reference(b"Annots") {
+            match kition_pdf_annot::own_annots(&doc, page) {
                 Some(ar) => doc.set(ar, Object::Array(a)),
                 None => doc.update_dict(page, |d| d.set(b"Annots".to_vec(), Object::Array(a)))?,
             }

@@ -290,6 +290,32 @@ fn filled(own: &Dict, above: impl Fn(&[u8]) -> Option<Object>) -> Dict {
     dict
 }
 
+/// The array objects that more than one page has as its `/Annots`. A page whose list changes gets a list of its own
+/// instead: what is written into one of these shows on the other pages too.
+pub fn shared_annots(doc: &Document) -> HashSet<ObjRef> {
+    let (mut seen, mut shared) = (HashSet::new(), HashSet::new());
+    each_leaf(
+        doc,
+        (),
+        |above, _, _| above,
+        |_, page, _| {
+            if let Some(list) = page.reference(b"Annots")
+                && !seen.insert(list)
+            {
+                shared.insert(list);
+            }
+        },
+    );
+    shared
+}
+
+/// The array object that an edit of the `/Annots` of `page` writes the changed list to. `None` when the page's dictionary
+/// takes it: the list is there already, there is none, or another page has the same one ([`shared_annots`]).
+pub fn own_annots(doc: &Document, page: ObjRef) -> Option<ObjRef> {
+    let list = doc.get(page).as_dict()?.reference(b"Annots")?;
+    (doc.get(list).as_array().is_some() && !shared_annots(doc).contains(&list)).then_some(list)
+}
+
 /// Calls `leaf` with each page in document order, its own dictionary and what the tree above it gives: `top` for the
 /// root, and of a node `give` what the node above it has, the node and its dictionary.
 fn each_leaf<A: Clone>(doc: &Document, top: A, give: impl Fn(A, ObjRef, &Dict) -> A, mut leaf: impl FnMut(ObjRef, &Dict, &A)) {

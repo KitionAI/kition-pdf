@@ -1230,9 +1230,9 @@ pub fn move_in_tab_order(doc: &mut Document, name: &str, earlier: bool) -> Resul
             _ => o.clone(),
         })
         .collect();
-    match annots_obj {
-        Object::Ref(ar) => doc.set(ar, Object::Array(new_list)),
-        _ => doc.update_dict(pr, |d| d.set(b"Annots".to_vec(), Object::Array(new_list)))?,
+    match kition_pdf_model::own_annots(doc, pr) {
+        Some(ar) => doc.set(ar, Object::Array(new_list)),
+        None => doc.update_dict(pr, |d| d.set(b"Annots".to_vec(), Object::Array(new_list)))?,
     }
     doc.update_dict(pr, |d| {
         d.remove(b"Tabs");

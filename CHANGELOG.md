@@ -18,6 +18,10 @@
 - `form.addField` refuses a radio button given both a `group` and another `name`, where it used to drop one of them. A
   radio button takes the name of its group, and its description says to give the group. It joins a group under a parent
   field too (`form.size`), which was refused for the period in the name.
+- Two pages that have one list of annotations in the file no longer change together: a comment that is written in the
+  list and deleted on one page stays on the other, and so does a link. A comment, a reply, a link, a form field or a
+  signature added to one page is on that page only, and merging the comments of one page into its content leaves the
+  other's.
 
 ## 0.2.2027010100
 

@@ -149,11 +149,16 @@ fn list_of(doc: &Document, holder: Holder) -> Vec<Object> {
     d.get(holder.key()).map(|list| doc.resolve(list).as_array().cloned().unwrap_or_default()).unwrap_or_default()
 }
 
-/// Writes the list: into the array object it references when indirect, else into its holder.
+/// Writes the list: into the array object it references when indirect, else into its holder. A page whose list another
+/// page has too gets its own.
 fn set_list(doc: &mut Document, holder: Holder, list: Vec<Object>) {
     let Some((place, d)) = holder_dict(doc, holder) else { return };
     let key = holder.key();
-    if let Some(array) = d.reference(key).filter(|r| doc.get(*r).as_array().is_some()) {
+    let array = match (holder, &place) {
+        (Holder::Page(_), Place::Object(page)) => kition_pdf_annot::own_annots(doc, *page),
+        _ => d.reference(key).filter(|r| doc.get(*r).as_array().is_some()),
+    };
+    if let Some(array) = array {
         doc.set(array, Object::Array(list));
         return;
     }
@@ -290,6 +295,39 @@ pub(crate) fn repair(doc: &mut Document, added: &[(u32, String, Vec<String>)]) {
 #[cfg(test)]
 mod tests {
     use serde_json::json;
+
+    /// `regressions/issue-one-annotation-list-of-two-pages`: a comment that the list of its page lost to another change
+    /// of the page comes back to that page, and not to the one that has the same list.
+    #[test]
+    fn a_comment_comes_back_to_its_own_page_only() {
+        use kition_pdf_cos::{Dict, Document, ObjRef, Object};
+        let objects = [
+            "<< /Type /Catalog /Pages 2 0 R >>",
+            "<< /Type /Pages /Kids [3 0 R 4 0 R] /Count 2 /MediaBox [0 0 200 200] >>",
+            "<< /Type /Page /Parent 2 0 R /Annots 5 0 R >>",
+            "<< /Type /Page /Parent 2 0 R /Annots 5 0 R >>",
+            "[6 0 R]",
+            "<< /Type /Annot /Subtype /Text /Rect [10 10 30 30] /Contents (Ann) >>",
+        ];
+        let (mut file, mut rows) = (b"%PDF-1.7\n".to_vec(), String::new());
+        for (i, object) in objects.iter().enumerate() {
+            rows.push_str(&format!("{:010} 00000 n \n", file.len()));
+            file.extend(format!("{} 0 obj\n{object}\nendobj\n", i + 1).bytes());
+        }
+        let xref = file.len();
+        file.extend(format!("xref\n0 7\n0000000000 65535 f \n{rows}trailer\n<< /Size 7 /Root 1 0 R >>\nstartxref\n{xref}\n%%EOF\n").bytes());
+        let mut doc = Document::open(std::sync::Arc::new(file)).unwrap();
+        let (first, second) = (ObjRef::new(3, 0), ObjRef::new(4, 0));
+        let mut comment = Dict::new();
+        comment.set(b"Type".to_vec(), Object::name("Annot"));
+        comment.set(b"Subtype".to_vec(), Object::name("Text"));
+        comment.set(b"P".to_vec(), Object::Ref(first));
+        let added = doc.add(Object::Dict(comment));
+        super::repair(&mut doc, &[(added.num, "one.1".into(), Vec::new())]);
+        let listed = [first, second].map(|page| super::list_of(&doc, super::Holder::Page(page.num)));
+        let old = Object::Ref(ObjRef::new(6, 0));
+        assert_eq!(listed, [vec![old.clone(), Object::Ref(added)], vec![old]]);
+    }
 
     #[test]
     fn marks_are_read_only_from_a_list() {

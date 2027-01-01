@@ -333,6 +333,32 @@ fn flattening_keeps_a_note_whose_appearance_is_missing() {
     assert!(flat.contains("q 1 0 0 1 10 10 cm /PCFl0 Do Q"), "{flat}");
 }
 
+/// `regressions/issue-one-annotation-list-of-two-pages`: two pages have one list of comments. Those of one page go into
+/// its content and stay on the other, and both pages get theirs when both are flattened.
+#[test]
+fn flattening_one_of_two_pages_with_one_list_leaves_the_comments_of_the_other() {
+    let doc = build(&[
+        "<< /Type /Catalog /Pages 2 0 R >>",
+        "<< /Type /Pages /Kids [3 0 R 4 0 R] /Count 2 /MediaBox [0 0 200 200] >>",
+        "<< /Type /Page /Parent 2 0 R /Annots 5 0 R >>",
+        "<< /Type /Page /Parent 2 0 R /Annots 5 0 R >>",
+        "[6 0 R << /Type /Annot /Subtype /Square /Rect [50 50 90 90] /C [1 0 0] /AP << /N 7 0 R >> >>]",
+        "<< /Type /Annot /Subtype /Square /Rect [10 10 30 30] /C [1 0 0] /AP << /N 7 0 R >> >>",
+        &stream("/Type /XObject /Subtype /Form /BBox [0 0 20 20]", "1 0 0 rg 0 0 20 20 re f"),
+    ]);
+    let comments = |doc: &Document, page: usize| {
+        let page = &kition_pdf_model::pages(doc)[page];
+        page.dict.get(b"Annots").map_or(0, |list| doc.resolve(list).as_array().unwrap().len())
+    };
+    let drawn = |doc: &Document, page: usize| streams(doc, page).concat().matches(" Do Q").count();
+    for (pages, left, merged) in [(&[0][..], [0, 2], [2, 0]), (&[1], [2, 0], [0, 2]), (&[0, 1], [0, 0], [2, 2])] {
+        let mut doc = doc.clone();
+        assert_eq!(flatten(&mut doc, pages, true, false).unwrap(), merged.iter().sum::<usize>(), "{pages:?}");
+        let doc = reopen(&doc);
+        assert_eq!(([0, 1].map(|page| comments(&doc, page)), [0, 1].map(|page| drawn(&doc, page))), (left, merged), "{pages:?}");
+    }
+}
+
 /// `regressions/issue-looks-that-stay-upright`: a comment that is not to turn with its page (`NoRotate`)
 /// is upright on a page shown turned, about the upper-left corner of its rectangle, and stays where it
 /// was shown when it is merged into the page.

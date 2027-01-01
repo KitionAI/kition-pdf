@@ -469,7 +469,7 @@ fn add_to_page(doc: &mut Document, page: ObjRef, widget: ObjRef) -> Result<(), F
     let existing = doc.get(page).as_dict().cloned().unwrap_or_default();
     let mut a = doc.read_array(&existing, b"Annots")?;
     a.push(Object::Ref(widget));
-    match existing.reference(b"Annots").filter(|r| doc.get(*r).as_array().is_some()) {
+    match kition_pdf_model::own_annots(doc, page) {
         Some(r) => doc.set(r, Object::Array(a)),
         None => doc.update_dict(page, |d| d.set(b"Annots".to_vec(), Object::Array(a)))?,
     }

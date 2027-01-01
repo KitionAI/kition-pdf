@@ -3,7 +3,7 @@
 
 use kition_pdf_cos::{Dict, Document, ObjRef, Object, PdfString};
 
-use crate::{AnnotError, DeviceColor, annots, page_ref, page_refs, set_annots};
+use crate::{AnnotError, DeviceColor, annots, page_ref, page_refs, set_annots, set_annots_beside};
 
 /// Where a link goes.
 #[derive(Clone, Debug, PartialEq)]
@@ -285,6 +285,7 @@ pub fn delete(doc: &mut Document, page: usize, index: usize) -> Result<(), Annot
 /// Remove every link on `pages` (all when `None`). Returns how many went.
 pub fn remove_all(doc: &mut Document, pages: Option<&[usize]>) -> Result<usize, AnnotError> {
     let refs = page_refs(doc)?;
+    let shared = kition_pdf_model::shared_annots(doc);
     let mut n = 0;
     for (pi, p) in refs.iter().enumerate() {
         if pages.is_some_and(|ps| !ps.contains(&pi)) {
@@ -298,7 +299,7 @@ pub fn remove_all(doc: &mut Document, pages: Option<&[usize]>) -> Result<usize, 
             .collect();
         if kept.len() != list.len() {
             n += list.len() - kept.len();
-            set_annots(doc, *p, kept)?;
+            set_annots_beside(doc, *p, kept, &shared)?;
         }
     }
     Ok(n)

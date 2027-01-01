@@ -339,6 +339,54 @@ fn a_deletion_takes_the_replies_on_its_page() {
     }
 }
 
+/// Two pages whose lists are one array object, with the comments and the link written in it (`regressions/issue-one-annotation-list-of-two-pages`):
+/// what an edit does to the list of one page is not done to the other's. A comment that is an object of its own is
+/// one comment on both pages, as `a_deletion_takes_the_replies_on_its_page` has it.
+#[test]
+fn a_list_of_two_pages_is_split_before_it_changes() {
+    let shared = format!("[{} {} << /Type /Annot /Subtype /Link /Rect [10 10 30 30] /Contents (link) >>]", saying("Ann", ""), saying("Bo", ""));
+    type Act = fn(&mut Document, usize);
+    let rows: [(&str, Act, &[&str]); 7] = [
+        ("delete", |doc, page| delete_annotation(doc, page, 0).unwrap(), &["Bo", "link"]),
+        (
+            "add",
+            |doc, page| {
+                add_annotation(doc, &new(page, Shape::Rectangle { rect: [5.0, 5.0, 50.0, 50.0] }), &meta("a")).unwrap();
+            },
+            &["Ann", "Bo", "link", "hello"],
+        ),
+        (
+            "reply",
+            |doc, page| {
+                add_reply(doc, page, 1, "Yes", "Cy", &meta("r")).unwrap();
+            },
+            &["Ann", "Bo", "link", "Yes"],
+        ),
+        ("write", |doc, page| set_contents(doc, page, 1, "Bo again", &meta("")).unwrap(), &["Ann", "Bo again", "link"]),
+        ("move", |doc, page| move_annotation(doc, page, 0, 5.0, 5.0, &meta("")).unwrap(), &["Ann", "Bo", "link"]),
+        (
+            "add a link",
+            |doc, page| {
+                links::add(doc, page, [1.0, 1.0, 9.0, 9.0], &links::LinkAction::Uri("https://example.org".into()), &links::LinkStyle::default())
+                    .unwrap();
+            },
+            &["Ann", "Bo", "link", ""],
+        ),
+        ("delete the links of a page", |doc, page| assert_eq!(links::remove_all(doc, Some(&[page])).unwrap(), 1), &["Ann", "Bo"]),
+    ];
+    for (what, act, left) in rows {
+        for page in [0, 1] {
+            let mut doc = listing(["5 0 R", "5 0 R"], std::slice::from_ref(&shared));
+            let before = list(&doc, page);
+            act(&mut doc, page);
+            let doc = reopen(&doc);
+            assert_eq!(list(&doc, 1 - page), before, "{what} on page {page}: the other page");
+            assert_eq!(list(&doc, page).iter().map(|d| text(d, b"Contents")).collect::<Vec<_>>(), left, "{what} on page {page}");
+            assert_ne!(list(&doc, page), before, "{what} on page {page}");
+        }
+    }
+}
+
 #[test]
 fn deleting_the_last_comment_removes_annots() {
     let mut doc = fixture();

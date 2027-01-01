@@ -122,6 +122,33 @@ fn signing_then_validating_with_and_without_trust() {
     }
 }
 
+/// `regressions/issue-one-annotation-list-of-two-pages`: a signature on one of two pages that have one list is on that page only.
+#[test]
+fn a_signature_on_a_page_with_the_list_of_another_is_not_on_that_one() {
+    let id = pkcs12::open(&data("ec-p256.p12"), "test").unwrap();
+    let mut doc = open(&fixture());
+    let first = Object::Ref(kition_pdf_cos::ObjRef::new(3, 0));
+    let mut page = doc.resolve(&first).as_dict().cloned().unwrap();
+    let list = doc.add(page.get(b"Annots").cloned().unwrap());
+    page.set(b"Annots".to_vec(), Object::Ref(list));
+    let second = Object::Ref(doc.add(page.clone()));
+    doc.set(first.as_ref().unwrap(), page);
+    doc.update_dict(kition_pdf_cos::ObjRef::new(2, 0), |d| {
+        d.set(b"Kids".to_vec(), Object::Array(vec![first.clone(), second.clone()]));
+        d.set(b"Count".to_vec(), Object::Int(2));
+    })
+    .unwrap();
+    let two = write_incremental(&doc, &SaveOptions::default()).unwrap();
+    for (page, lengths) in [(0, [2, 1]), (1, [1, 2])] {
+        let signed = open(&kition_pdf_sign::sign(&open(&two), &id, &SignOptions { page, ..opts() }).unwrap());
+        let listed = [&first, &second].map(|page| {
+            let page = signed.resolve(page).as_dict().cloned().unwrap();
+            signed.resolve(page.get(b"Annots").unwrap()).as_array().unwrap().len()
+        });
+        assert_eq!(listed, lengths, "signed on page {page}");
+    }
+}
+
 #[test]
 fn signing_an_existing_field_and_counter_signing() {
     let id = pkcs12::open(&data("ec-p256.p12"), "test").unwrap();

@@ -47,7 +47,7 @@ pub enum AnnotError {
 
 pub type Rgb = [f64; 3];
 
-pub use kition_pdf_model::DeviceColor;
+pub use kition_pdf_model::{DeviceColor, own_annots};
 
 /// Text markup kinds (§12.5.6.10).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -700,12 +700,19 @@ fn annots(doc: &Document, page: ObjRef) -> Vec<Object> {
     doc.resolve(a).as_array().cloned().unwrap_or_default()
 }
 
-/// Replace a page's `/Annots`, writing into the shared array object when it is indirect. One that
-/// cannot be read is not replaced: `list` is without what it holds.
+/// Replace a page's `/Annots`, writing into the array object when it is indirect. One that cannot be
+/// read is not replaced: `list` is without what it holds. One that another page has too stays as it is
+/// for that one, and the page gets its own.
 fn set_annots(doc: &mut Document, page: ObjRef, list: Vec<Object>) -> Result<(), AnnotError> {
+    let shared = kition_pdf_model::shared_annots(doc);
+    set_annots_beside(doc, page, list, &shared)
+}
+
+/// [`set_annots`] for an edit of page after page, which finds out once which lists are `shared`.
+fn set_annots_beside(doc: &mut Document, page: ObjRef, list: Vec<Object>, shared: &HashSet<ObjRef>) -> Result<(), AnnotError> {
     let existing = doc.get(page).as_dict().and_then(|d| d.reference(b"Annots"));
     match existing {
-        Some(r) if doc.read(r)?.as_array().is_some() => doc.set(r, Object::Array(list)),
+        Some(r) if doc.read(r)?.as_array().is_some() && !shared.contains(&r) => doc.set(r, Object::Array(list)),
         _ => doc.update_dict(page, |d| {
             if list.is_empty() {
                 d.remove(b"Annots");
@@ -1616,7 +1623,12 @@ pub fn delete_annotation(doc: &mut Document, page: usize, index: usize) -> Resul
     let gone: HashSet<ObjRef> = going.iter().copied().collect();
     let kept: Vec<Object> =
         list.into_iter().enumerate().filter(|(i, e)| *i != index && !e.as_ref().is_some_and(|r| gone.contains(&r))).map(|(_, e)| e).collect();
-    set_annots(doc, p, kept)?;
+    // A comment that is an object of its own is one comment on every page that has this list, and goes
+    // from each ([`deleted_with`] names them); one that is written in the list goes from this page.
+    match doc.get(p).as_dict().and_then(|d| d.reference(b"Annots")).filter(|_| target.as_ref().is_some()) {
+        Some(every) if doc.read(every)?.as_array().is_some() => doc.set(every, Object::Array(kept)),
+        _ => set_annots(doc, p, kept)?,
+    }
     // What this session made for them (the annotations, their appearances, their mentions) is
     // freed, so a save does not write the text of a comment deleted before it was saved.
     doc.free_unreferenced_additions(&going);
