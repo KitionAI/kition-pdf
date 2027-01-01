@@ -292,12 +292,12 @@ Defaults the engine states in its schemas (other defaults are named in the param
   - `values` object, required, Field name → value, of the field's valueKind.
 - `form.reset` (writes): Reset fields to their default values: every field, or those whose names `fields` lists. Undoable.
   - `fields` string[]
-- `form.addField` (writes): Add a form field on page (a page's id) at frame {x, y, width, height} (points from the top-left of the displayed page); answers the new field's id. kind: text, checkbox, radio, comboBox, listBox, button, signature; a date is a text field with a date format (form.setProps' `format`). name defaults to the next free name (Text1, Check Box1, …). Radio buttons join the radio group named by group (a new group otherwise) with the export value export. warnings names the characters no font here can draw, which show as "?" on the page (their text is kept). Undoable.
+- `form.addField` (writes): Add a form field on page (a page's id) at frame {x, y, width, height} (points from the top-left of the displayed page); answers the new field's id. kind: text, checkbox, radio, comboBox, listBox, button, signature; a date is a text field with a date format (form.setProps' `format`). name defaults to the next free name (Text1, Check Box1, …). A radio button takes the name of its group, group (Group1 and so on when left out): it joins the group of that name or begins it, with the export value export; name is not for it. warnings names the characters no font here can draw, which show as "?" on the page (their text is kept). Undoable.
   - `caption` string, Button label.
   - `editable` boolean, Combo box accepts typed text.
   - `export` string, Radio button export value (default Choice1).
   - `frame` object, required, The field's widget. {x, y, width, height} in points from the top-left of the displayed page (y down).
-  - `group` string, Radio group to join.
+  - `group` string, A radio button's group: the one to join, or the name of a new one.
   - `kind` string, required, one of `text` | `checkbox` | `radio` | `comboBox` | `listBox` | `button` | `signature`
   - `multiSelect` boolean
   - `multiline` boolean

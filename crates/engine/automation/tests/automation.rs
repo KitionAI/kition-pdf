@@ -2522,6 +2522,39 @@ fn a_fields_date_format_takes_no_minute_for_the_month() {
     assert_eq!((&field["value"], &field["display"]), (&json!("2026-12-18"), &json!("12/18/2026")), "{field}");
 }
 
+/// `regressions/issue-radio-group-and-name`: a radio button is called what its group is. Given a `name` of another kind
+/// it took the one and dropped the other without a word.
+#[test]
+fn a_radio_button_is_named_by_its_group() {
+    let dir = workdir("radio-names");
+    let mut a = auto(&dir);
+    let doc = ok(&mut a, "doc_open", json!({ "path": "a.pdf" }))["doc"].as_u64().unwrap();
+    let mut x = 0;
+    let mut button = |names: Value| {
+        x += 20;
+        let mut args =
+            json!({ "doc": doc, "page": 1, "kind": "radio", "export": format!("E{x}"), "frame": { "x": x, "y": 40, "width": 14, "height": 14 } });
+        args.as_object_mut().unwrap().extend(names.as_object().unwrap().clone());
+        args
+    };
+    let both = json!({ "group": "Color", "name": "Red" });
+    let refused = |a: &mut Automation, args: Value| match a.call("form.addField", &args) {
+        Err(ToolError::InvalidArgs(message)) => message,
+        other => panic!("{other:?}"),
+    };
+    // Neither a new group nor an existing one drops a name given.
+    let message = refused(&mut a, button(both.clone()));
+    assert!(message.contains("give `group` (\"Color\") without `name` (\"Red\")"), "{message}");
+    assert_eq!(ok(&mut a, "form.listFields", json!({ "doc": doc }))["count"], 0);
+    assert_eq!(ok(&mut a, "form.addField", button(json!({ "group": "Color" })))["field"], "Color");
+    refused(&mut a, button(both));
+    assert_eq!(ok(&mut a, "form.addField", button(json!({ "group": "Color" })))["field"], "Color");
+    // The group's name given twice says one thing.
+    assert_eq!(ok(&mut a, "form.addField", button(json!({ "group": "Color", "name": "Color" })))["field"], "Color");
+    let fields = ok(&mut a, "form.listFields", json!({ "doc": doc }));
+    assert_eq!((&fields["count"], fields["fields"][0]["widgets"].as_array().unwrap().len()), (&json!(1), 3), "{fields}");
+}
+
 /// `regressions/issue-hand-radio-widgets`: form.listFields gave only a field's first widget, so
 /// the editor could not put a radio group's other buttons on the page. Now every widget comes with
 /// its page, frame, place in the tab order, whether it has an appearance and, for a radio button or

@@ -458,7 +458,7 @@ pub fn tools() -> Vec<ToolDef> {
         t(
             "form.addField",
             "Prepare form: add a field",
-            "Add a form field on a page. kind: text, date, checkbox, radio, comboBox, listBox, button, image (a picture placeholder; fill it with form.fill), signature. frame {x, y, width, height} in points from the top-left of the displayed page. name defaults to the next free name (Text1, Check Box1, Group1, Dropdown1, List Box1, Button1, Image1, Signature1, Date1). Radio buttons join the radio group named by group (a new group otherwise) with the export value export. Returns the field's name. warnings names the characters no font here can draw, which show as \"?\" on the page (their text is kept). Undoable.",
+            "Add a form field on a page. kind: text, date, checkbox, radio, comboBox, listBox, button, image (a picture placeholder; fill it with form.fill), signature. frame {x, y, width, height} in points from the top-left of the displayed page. name defaults to the next free name (Text1, Check Box1, Group1, Dropdown1, List Box1, Button1, Image1, Signature1, Date1). A radio button takes the name of its group, group (Group1 and so on when left out): it joins the group of that name or begins it, with the export value export; name is not for it. Returns the field's name. warnings names the characters no font here can draw, which show as \"?\" on the page (their text is kept). Undoable.",
         )
         .with(schema(
             json!({
@@ -468,7 +468,7 @@ pub fn tools() -> Vec<ToolDef> {
                 "frame": rect_param("The field's widget."),
                 "name": { "type": "string" },
                 "multiline": { "type": "boolean" },
-                "group": { "type": "string", "description": "Radio group to join." },
+                "group": { "type": "string", "description": "A radio button's group: the one to join, or the name of a new one." },
                 "export": { "type": "string", "description": "Radio button export value (default Choice1)." },
                 "options": { "type": "array", "items": { "type": "object", "properties": { "value": { "type": "string" }, "label": { "type": "string" } }, "required": ["value", "label"], "additionalProperties": false }, "description": "Combo box / list box items: each {value, label} (its export value and the text it shows, as form.listFields reads them)." },
                 "editable": { "type": "boolean", "description": "Combo box accepts typed text." },

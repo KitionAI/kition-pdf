@@ -709,6 +709,15 @@ impl Automation {
             "date" => NewField::Date,
             "checkbox" => NewField::CheckBox,
             "radio" => {
+                // A radio button has no name of its own: what it is called is its group.
+                let given = |key: &str| a.opt_str(key).map(|v| v.map(str::trim).filter(|v| !v.is_empty()));
+                if let (Some(group), Some(name)) = (given("group")?, given("name")?)
+                    && group != name
+                {
+                    return Err(bad(format!(
+                        "a radio button takes its group's name: give `group` ({group:?}) without `name` ({name:?}); `export` is what tells it from the others of its group"
+                    )));
+                }
                 NewField::Radio { group: a.opt_str("group")?.map(str::to_owned), export: a.opt_str("export")?.unwrap_or("Choice1").to_owned() }
             }
             "comboBox" => NewField::Combo { options: options()?, editable: a.opt_bool("editable")?.unwrap_or(false) },

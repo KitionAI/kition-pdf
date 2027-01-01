@@ -1,0 +1,21 @@
+format: 1
+id: regressions/issue-radio-group-and-name
+feature: pdf.forms.fill
+intent: >-
+  A radio button is called what its group is. form.addField given both a group and another name
+  used one of them and dropped the other without a word: the name became the group's when the
+  group was new, and was lost when it existed. Two names that differ are now refused, and the
+  description says to give the group.
+layer: gate
+dimension: [function, ai]
+source:
+  kind: synthetic
+  from: >-
+    crates/engine/automation/tests/automation.rs
+  license: owned
+input: []
+steps:
+  - cargo-test: { package: kition-pdf-automation, test: automation, filter: a_radio_button_is_named_by_its_group }
+expected:
+  - { actual: "out:steps", compare: exit, value: 0 }
+since: "2027-01-01"

@@ -26,6 +26,8 @@
   the file says, no longer `App1`.
 - `measure.setScale` says that it sets a scale and that `measure.getInfo` reads one. An agent's call that gives no scale
   to set, only a unit or a name, is refused instead of answering the old scale.
+- `form.addField` refuses a radio button given both a `group` and another `name`, where it used to drop one of them. A
+  radio button takes the name of its group, and its description says to give the group.
 
 ## 0.2.2026123021
 
