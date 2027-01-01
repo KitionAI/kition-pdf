@@ -33,7 +33,8 @@
   whose kind, the file gives by reference is exported too, and empty forms no longer count against the most forms an
   export follows on a page.
 - A text file says the same of a page that could not be read in full, and of a comment or a field on it whose picture
-  could not, as their text is in it.
+  could not, as their text is in it. A page whose content takes more than 512 MiB to read, or one stream of it more
+  than 256 MiB, is not checked in full, which is said too; the text of it is in the file as before.
 - A page of another PDF used as a watermark, a background or a stamp says so too when it could not be read in full: the
   answer names the file, the page and why. One of which nothing can be read is refused, as it would show nothing.
 

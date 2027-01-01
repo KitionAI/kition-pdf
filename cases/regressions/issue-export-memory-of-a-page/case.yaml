@@ -1,0 +1,29 @@
+format: 1
+id: regressions/issue-export-memory-of-a-page
+feature: pdf.export
+intent: >-
+  What a text export, or a page used as a mark, looks into to say what it lacks is held one stream at a time, and its
+  operators not at all: a file of a megabyte whose forms, comments or content say a gigabyte takes no more memory than
+  the largest of them, and forms that use one table of resources hold that one and no copy of it. A page whose content
+  takes more than 512 MiB to read, or one stream of it more than 256 MiB, with all that the filters make on the way, is not
+  looked into any further, and the answer says that it could not be checked in full. A page that holds less is told of as
+  before. Earlier, all that a page draws was held decoded at once.
+layer: gate
+tags: [data-safety]
+dimension: [data-safety]
+source:
+  kind: synthetic
+  from: >-
+    review of what an export does with a damaged page, 2027-01-01
+  license: owned
+input: []
+steps:
+  - cargo-test: { package: kition-pdf-edit, filter: one_stream_of_a_page_is_held_at_a_time }
+  - cargo-test: { package: kition-pdf-edit, filter: forms_that_wait_share_one_table_of_resources }
+  - cargo-test: { package: kition-pdf-edit, filter: a_stream_too_large_to_be_drawn_is_told_of }
+  - cargo-test: { package: kition-pdf-content, filter: what_is_drawn_is_found_piece_by_piece }
+  - cargo-test: { package: kition-pdf-cos, filter: "reading::" }
+  - cargo-test: { package: kition-pdf-automation, test: unread_content, filter: a_page_of_too_much_content_is_told_of }
+expected:
+  - { actual: "out:steps", compare: exit, value: 0 }
+since: "2027-01-01"

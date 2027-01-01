@@ -344,6 +344,41 @@ fn a_page_used_as_a_mark_says_what_it_lacks() {
     }
 }
 
+/// A page that draws `forms` forms, each of a megabyte of spaces that is a kilobyte in the file, and then [`FIRST`].
+fn many_forms(forms: u32) -> Vec<u8> {
+    let mut packed = flate2::write::ZlibEncoder::new(Vec::new(), flate2::Compression::best());
+    std::io::Write::write_all(&mut packed, &vec![b' '; 1 << 20]).unwrap();
+    let spaces = form("/Subtype /Form /Filter /FlateDecode", &packed.finish().unwrap());
+    let (names, draws): (String, String) = (20..20 + forms).map(|num| (format!("/F{num} {num} 0 R "), format!("/F{num} Do "))).unzip();
+    let page = format!(
+        "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 600 800] /Contents 5 0 R /Resources << /Font << /F1 9 0 R >> /XObject << {names} >> >> >>"
+    );
+    let mut objects =
+        vec![(2, b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>".to_vec()), (3, page.into_bytes()), (5, stream("", (draws + FIRST).as_bytes()))];
+    objects.extend((20..20 + forms).map(|num| (num, spaces.clone())));
+    pdf(&objects)
+}
+
+/// Regression `issue-export-memory-of-a-page`: a small file may hold any amount of content. What an export looks into has an
+/// end, and the answer says when it is reached; the file holds what it always did.
+#[test]
+fn a_page_of_too_much_content_is_told_of() {
+    let why = "its content takes more than 512 MiB to read";
+    for (forms, all) in [(100, true), (600, false)] {
+        let file = many_forms(forms);
+        assert!(file.len() < 1 << 20, "{}", file.len());
+        let (text, warnings) = Open::new(&format!("much-{forms}"), &file).export("txt").unwrap();
+        assert!(text.contains("First part"), "{forms}: {text}");
+        let told = format!("page 1 could not be checked in full, so the file may lack some of it: {why}");
+        assert_eq!(warnings, if all { vec![] } else { vec![told] }, "{forms}");
+        let mut open = Open::new(&format!("much-mark-{forms}"), &one_page(&stream("", b"")));
+        std::fs::write(open.dir.join("mark.pdf"), &file).unwrap();
+        let answer = open.call("file.setBackground", json!({ "file": "mark.pdf" })).unwrap();
+        let told = json!([format!("page 1 of mark.pdf could not be checked in full, so its picture here may lack some of it: {why}")]);
+        assert_eq!(answer.get("warnings"), (!all).then_some(&told), "{forms}");
+    }
+}
+
 /// Forms in forms deeper than an export follows them.
 #[test]
 fn an_export_says_when_it_stops_at_forms_in_forms() {

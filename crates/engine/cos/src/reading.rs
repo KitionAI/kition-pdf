@@ -4,7 +4,7 @@
 use std::borrow::Cow;
 use std::sync::Arc;
 
-use kition_pdf_filters::{Filter, Params, decode, decode_tolerant, is_ended};
+use kition_pdf_filters::{Filter, FilterError, Params, decode, decode_tolerant, is_ended};
 
 use crate::{CosError, Dict, Document, MAX_DECODED, Object, Stream};
 
@@ -22,26 +22,31 @@ impl Document {
     /// [`Stream::decoded`] gives something this gives no less; it also follows references in `/Filter` and
     /// `/DecodeParms`. An empty stream has all its data, whatever its dictionary says.
     pub fn data_of(&self, stream: &Stream) -> (Vec<u8>, Option<CosError>) {
+        let too_much = || (Vec::new(), Some(CosError::Filter(FilterError::LimitExceeded(MAX_DECODED).to_string())));
+        let mut room = usize::MAX;
+        self.data_within(stream, &mut room).unwrap_or_else(too_much)
+    }
+
+    /// [`Document::data_of`] for one who has `room` for so many bytes, and is left with the rest of it. What each filter
+    /// makes takes its part, also when the next one makes nothing of it: `None` when it all is more than there is room for.
+    pub fn data_within(&self, stream: &Stream, room: &mut usize) -> Option<(Vec<u8>, Option<CosError>)> {
         if stream.raw.is_empty() {
-            return (Vec::new(), None);
+            return Some((Vec::new(), None));
         }
         let cut = self.check_whole(stream).err();
         let chain = match self.filters_of(&stream.dict) {
             Ok(chain) => chain,
-            Err(why) => return (stream.decoded().unwrap_or_default(), cut.or(Some(why))),
+            Err(why) => return Some((decoded_in_steps(&stream.filters(), &stream.raw, room)?.0, cut.or(Some(why)))),
         };
-        if chain.is_empty() {
-            return match stream.decoded() {
-                Ok(data) => (data, cut),
-                Err(why) => (Vec::new(), cut.or(Some(why))),
-            };
-        }
-        let (mut data, damaged) = decoded_in_steps(&chain, &stream.raw);
-        // The filter a reference names may be a wrong one.
+        let (mut data, damaged) = decoded_in_steps(&chain, &stream.raw, room)?;
+        // The filter a reference names may be a wrong one. The same filters give the same again.
         if data.is_empty() && damaged.is_some() {
-            data = stream.decoded().unwrap_or_default();
+            let named = stream.filters();
+            if named != chain {
+                data = decoded_in_steps(&named, &stream.raw, room)?.0;
+            }
         }
-        (data, cut.or(damaged.map(CosError::Filter)))
+        Some((data, cut.or(damaged.map(CosError::Filter))))
     }
 
     /// The filters of a stream with the dictionary `dict` ([`Stream::filters`]), references followed: those of the names
@@ -107,7 +112,11 @@ impl Document {
 }
 
 /// `raw` decoded by one filter of `chain` after the other, as far as each can, and the first reason why that is not all.
-fn decoded_in_steps(chain: &[(Filter, Params)], raw: &[u8]) -> (Vec<u8>, Option<String>) {
+/// `None` when they give more than there is `room` for, or one of them more than [`MAX_DECODED`].
+fn decoded_in_steps(chain: &[(Filter, Params)], raw: &[u8], room: &mut usize) -> Option<(Vec<u8>, Option<String>)> {
+    if chain.is_empty() {
+        *room = room.checked_sub(raw.len()).filter(|_| raw.len() <= MAX_DECODED)?;
+    }
     let mut data = Cow::Borrowed(raw);
     let mut damaged = None;
     for step in chain {
@@ -116,20 +125,30 @@ fn decoded_in_steps(chain: &[(Filter, Params)], raw: &[u8]) -> (Vec<u8>, Option<
             break;
         }
         let (filter, params) = step;
-        let one = std::slice::from_ref(step);
-        let (decoded, partial) = match decode_tolerant(one, &data, MAX_DECODED) {
-            Ok(decoded) => decoded,
-            Err(why) => return (Vec::new(), Some(why.to_string())),
+        let (one, max) = (std::slice::from_ref(step), MAX_DECODED.min(*room));
+        let mut made = 0;
+        let (decoded, why) = match decode(one, &data, max) {
+            Ok(decoded) if is_ended(filter, params, &data) => (decoded, None),
+            Ok(decoded) => (decoded, Some(format!("{}: the data stop before their end mark", filter.name()))),
+            Err(FilterError::LimitExceeded(_)) => return None,
+            Err(why) => {
+                // A predictor that fails loses data that were decoded all the same: they are decoded without it to count them.
+                if params.predictor != 1 {
+                    let plain = [(filter.clone(), Params { predictor: 1, ..params.clone() })];
+                    made = decode_tolerant(&plain, &data, max).map_or(0, |(made, _)| made.len());
+                }
+                match decode_tolerant(one, &data, max) {
+                    Ok((decoded, _)) => (decoded, Some(why.to_string())),
+                    Err(FilterError::LimitExceeded(_)) => return None,
+                    Err(why) => return Some((Vec::new(), Some(why.to_string()))),
+                }
+            }
         };
-        let why = if partial {
-            decode(one, &data, MAX_DECODED).err().map(|why| why.to_string())
-        } else {
-            (!is_ended(filter, params, &data)).then(|| format!("{}: the data stop before their end mark", filter.name()))
-        };
+        *room -= made.max(decoded.len());
         damaged = damaged.or(why);
         data = Cow::Owned(decoded);
     }
-    (data.into_owned(), damaged)
+    Some((data.into_owned(), damaged))
 }
 
 #[cfg(test)]
@@ -175,6 +194,10 @@ mod tests {
         for stream in streams {
             assert_eq!(stream.decoded().unwrap(), text, "{:?}", stream.dict);
             assert_eq!(doc.data_of(&stream), (text.clone(), None), "{:?}", stream.dict);
+            let (enough, mut room) = (text.len() * 4, text.len() * 4);
+            assert_eq!(doc.data_within(&stream, &mut room), Some((text.clone(), None)), "{:?}", stream.dict);
+            assert!(room <= enough - text.len(), "{room}: {:?}", stream.dict);
+            assert_eq!(doc.data_within(&stream, &mut (enough - room - 1)), None, "{:?}", stream.dict);
         }
         // Nothing, whatever it is said to be.
         for filter in [Object::name("FlateDecode"), Object::name("Nonsense"), Object::Ref(ObjRef { num: 99, generation: 0 })] {
@@ -202,6 +225,52 @@ mod tests {
         }
     }
 
+    /// What a filter makes counts although the next one makes nothing of it, also where the filters are read a second way.
+    #[test]
+    fn what_every_filter_makes_takes_its_room() {
+        let mut doc = Document::new_empty();
+        // Hexadecimal data that end where they begin.
+        let packed = kition_pdf_filters::encode(&Filter::RunLength, &Params::default(), &[b'>'; 1000]).unwrap();
+        let wrong = Object::Ref(doc.add(Object::name("Nonsense")));
+        for (second, gives, left) in [(Object::name("ASCIIHexDecode"), 0, 1500), (wrong, 1000, 500)] {
+            let filters = Object::Array(vec![Object::name("RunLengthDecode"), second]);
+            let stream = Stream::from_raw(dict(&[("Filter", filters)]), packed.clone());
+            let mut room = 2500;
+            let (data, _) = doc.data_within(&stream, &mut room).unwrap();
+            assert_eq!((data.len(), room), (gives, left), "{:?}", stream.dict);
+            assert_eq!(doc.data_within(&stream, &mut (2500 - left - 1)), None, "{:?}", stream.dict);
+        }
+    }
+
+    /// What a predictor that is a wrong one, or fails on the way, loses of the data counts, and once: the same filters are
+    /// not read a second time. What is read stays what it was.
+    #[test]
+    fn what_a_predictor_loses_takes_its_room() {
+        let mut doc = Document::new_empty();
+        // Rows of four bytes, of which the second has a tag that there is not.
+        let rows = [[0, b'B', b'T', b' ', b'E'], [9; 5]].concat().repeat(100);
+        let packed = kition_pdf_filters::encode(&Filter::Flate, &Params::default(), &rows).unwrap();
+        let params = |predictor: i64| dict(&[("Predictor", predictor.into()), ("Columns", 4.into())]);
+        let elsewhere = Object::Ref(doc.add(params(7)));
+        for (params, gives, left) in [
+            (params(7).into(), &b""[..], 1500),
+            (params(12).into(), b"BT E", 1500),
+            (Object::Array(vec![params(7).into()]), b"", 1500),
+            (elsewhere, &rows, 500),
+        ] {
+            let stream = Stream::from_raw(dict(&[("Filter", Object::name("FlateDecode")), ("DecodeParms", params)]), packed.clone());
+            let mut room = 2500;
+            let (data, why) = doc.data_within(&stream, &mut room).unwrap();
+            assert_eq!((&data[..], room), (gives, left), "{:?}", stream.dict);
+            assert!(why.unwrap().to_string().contains("FlateDecode: corrupt data: invalid P"), "{:?}", stream.dict);
+            assert_eq!(doc.data_within(&stream, &mut (2500 - left - 1)), None, "{:?}", stream.dict);
+        }
+        // A filter that cannot be read has nothing to count, whatever predictor it is given.
+        let picture = Stream::from_raw(dict(&[("Filter", Object::name("DCTDecode")), ("DecodeParms", params(7).into())]), b"picture".to_vec());
+        let (data, why) = doc.data_within(&picture, &mut 10).unwrap();
+        assert!(data.is_empty() && why.unwrap().to_string().contains("DCTDecode"));
+    }
+
     /// What can be read, and why there is no more.
     #[test]
     fn a_damaged_stream_gives_what_it_has_and_says_why() {
@@ -214,6 +283,8 @@ mod tests {
         let (data, why) = read(&["FlateDecode"], b"\x78\x9c\x01\x08\x00\xf7\xffBT E");
         assert_eq!(data, b"BT E");
         assert!(why.contains("FlateDecode"), "{why}");
+        let cut = Stream::from_raw(dict(&[("Filter", Object::name("FlateDecode"))]), b"\x78\x9c\x01\x08\x00\xf7\xffBT E".to_vec());
+        assert_eq!(doc.data_within(&cut, &mut 4).unwrap().0, b"BT E");
         let lzw = kition_pdf_filters::encode(&Filter::Lzw, &Params::default(), &b"BT (Cut) Tj ET ".repeat(9)).unwrap();
         let (data, why) = read(&["LZWDecode"], &lzw[..lzw.len() / 2]);
         assert!(data.starts_with(b"BT (Cut)"), "{data:?}");

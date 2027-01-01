@@ -160,7 +160,13 @@ fn inline_image(data: &[u8], pos: usize) -> (Dict, Vec<u8>, usize) {
     }
     // One whitespace byte separates ID from the data.
     let begin = (lx.pos + 1).min(data.len());
-    // The data ends at whitespace + `EI` + (whitespace or end). Search for that pattern.
+    let (end, next) = image_end(data, begin).unwrap_or((data.len(), data.len()));
+    (dict, data[begin..end].to_vec(), next)
+}
+
+/// Where the data of an inline image that begin at `begin` end, and the position after their `EI`: whitespace + `EI` +
+/// (whitespace or end).
+fn image_end(data: &[u8], begin: usize) -> Option<(usize, usize)> {
     let mut i = begin;
     while i + 2 <= data.len() {
         if data[i] == b'E'
@@ -168,12 +174,91 @@ fn inline_image(data: &[u8], pos: usize) -> (Dict, Vec<u8>, usize) {
             && (i == begin || is_ws(data[i - 1]))
             && data.get(i + 2).is_none_or(|b| is_ws(*b) || is_delim(*b))
         {
-            let end_data = if i > begin && is_ws(data[i - 1]) { i - 1 } else { i };
-            return (dict, data[begin..end_data].to_vec(), i + 2);
+            return Some((if i > begin && is_ws(data[i - 1]) { i - 1 } else { i }, i + 2));
         }
         i += 1;
     }
-    (dict, data[begin..].to_vec(), data.len())
+    None
+}
+
+/// Finds what `Do` draws in content that is read piece by piece, split as [`Pieces`] says. It holds no more than the first
+/// operand of one operator, where [`parse`] holds them all, which takes many times the memory of the content.
+#[derive(Debug, Default)]
+pub struct Draws {
+    /// How many operands the next operator has so far, and the first of them when it is a name.
+    operands: usize,
+    first: Option<Vec<u8>>,
+    image: InlineImage,
+}
+
+/// Where in an inline image the reading is.
+#[derive(Debug, Default, PartialEq)]
+enum InlineImage {
+    #[default]
+    Outside,
+    Parameters,
+    Data,
+}
+
+impl Draws {
+    /// Reads the next piece and calls `drawn` with the name of every XObject it draws.
+    pub fn read(&mut self, piece: &[u8], mut drawn: impl FnMut(&[u8])) {
+        let mut lx = Lexer::new(piece, 0);
+        if self.image == InlineImage::Data {
+            lx.pos = self.after_image(piece, 0);
+        }
+        loop {
+            lx.skip_ws();
+            let at = lx.pos;
+            let Some(&b) = piece.get(at) else { return };
+            if matches!(b, b'/' | b'(' | b'+' | b'-' | b'.') || b.is_ascii_digit() {
+                match lx.object() {
+                    Ok(Object::Name(name)) => self.operand(Some(name)),
+                    Ok(_) => self.operand(None),
+                    // An unterminated string runs to the end.
+                    Err(_) if b == b'(' => return,
+                    Err(_) => lx.pos = at + 1,
+                }
+                continue;
+            }
+            // An array, a dictionary and a string in hexadecimal are an operand, and what is in them is read after it.
+            if is_delim(b) {
+                lx.pos = at + 1;
+                if matches!(b, b'[' | b'<') {
+                    self.operand(None);
+                }
+                continue;
+            }
+            match lx.token() {
+                b"" => lx.pos = at + 1,
+                b"true" | b"false" | b"null" => self.operand(None),
+                keyword => {
+                    match (keyword, &self.first) {
+                        (b"Do", Some(name)) => drawn(name),
+                        (b"BI", _) => self.image = InlineImage::Parameters,
+                        // One whitespace byte separates ID from the data.
+                        (b"ID", _) if self.image == InlineImage::Parameters => lx.pos = self.after_image(piece, (lx.pos + 1).min(piece.len())),
+                        _ => {}
+                    }
+                    (self.operands, self.first) = (0, None);
+                }
+            }
+        }
+    }
+
+    fn operand(&mut self, name: Option<Vec<u8>>) {
+        if self.operands == 0 {
+            self.first = name;
+        }
+        self.operands += 1;
+    }
+
+    /// The position after the inline image whose data go on at `begin` of `piece`: its end when they go on in the next one.
+    fn after_image(&mut self, piece: &[u8], begin: usize) -> usize {
+        let end = image_end(piece, begin);
+        self.image = if end.is_some() { InlineImage::Outside } else { InlineImage::Data };
+        end.map_or(piece.len(), |(_, next)| next)
+    }
 }
 
 /// Write one operator (with a trailing newline).

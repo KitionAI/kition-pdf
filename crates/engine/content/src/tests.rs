@@ -88,3 +88,43 @@ fn pieces_parse_as_one_stream_and_splice_back() {
     assert_eq!(out.len(), 3);
     assert!(Pieces::join::<&[u8]>(&[]).splice([(0..1, b"x".to_vec())]).is_empty());
 }
+
+/// What is drawn is found without keeping the operators, and is what [`parse`] gives, wherever the content is split.
+#[test]
+fn what_is_drawn_is_found_piece_by_piece() {
+    let drawn = |pieces: &[&[u8]]| {
+        let (mut names, mut draws) = (Vec::new(), Draws::default());
+        for piece in pieces {
+            draws.read(piece, |name| names.push(String::from_utf8_lossy(name).into_owned()));
+        }
+        names
+    };
+    for (content, names) in [
+        (&["q 1 0 0 1 0 0 cm", "/Fm", "Do", "Q", "/Im Do"][..], &["Fm", "Im"][..]),
+        (&["/Fm Do", "/Fm Do"], &["Fm", "Fm"]),
+        (&["1 0 0 1 9 9cm/Fm Do"], &["Fm"]),
+        (&["(a \\) /No Do) Tj", "% /No Do\n", "/Fm Do"], &["Fm"]),
+        (&["[ (a) -20 (/No Do) ] TJ", "<2F4E6F> Tj", "/Fm Do"], &["Fm"]),
+        (&["/Span << /MCID 0 /ActualText (/No Do) >> BDC", "/Fm Do", "EMC"], &["Fm"]),
+        (&["BI /W 1 /H 1 /BPC 8 /CS /G", "ID /No Do \x01 EIx\nEI", "/Fm Do"], &["Fm"]),
+        (&["/#46m Do", ") ] >> /A Do"], &["Fm", "A"]),
+        (&["Do", "1 Do", "1 /No Do", "[ 1 ] /No Do", "true /No Do", "/No true gs", "/Fm Do"], &["Fm"]),
+        (&["/Fm Do", "(no end /No Do"], &["Fm"]),
+        (&["BI /W 1 ID no end /No Do"], &[]),
+    ] {
+        let joined = content.join("\n");
+        let parsed = parse(joined.as_bytes());
+        let of_parse: Vec<_> = parsed.ops.iter().filter(|op| op.is("Do")).filter_map(|op| op.name(0)).map(String::from_utf8_lossy).collect();
+        assert_eq!(of_parse, names, "{joined}");
+        assert_eq!(drawn(&[joined.as_bytes()]), names, "{joined}");
+        assert_eq!(drawn(&content.iter().map(|piece| piece.as_bytes()).collect::<Vec<_>>()), names, "{content:?}");
+    }
+    // An operand or the data of an inline image may be in another piece than what comes before it.
+    for (pieces, names) in [
+        (&[&b"/Fm "[..], b"", b" Do /A"][..], &["Fm"][..]),
+        (&[b"BI /W 1", b"/H 1 ID \x01/No Do", b"/No Do\nEI /Fm", b"Do"], &["Fm"]),
+        (&[b"BI /W 1 ID", b"EI /Fm Do"], &["Fm"]),
+    ] {
+        assert_eq!(drawn(pieces), names, "{pieces:?}");
+    }
+}

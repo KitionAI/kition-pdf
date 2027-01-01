@@ -48,6 +48,8 @@ impl Document {
     pub fn exported_text(&self, pages: &[usize]) -> Result<Exported, String> {
         let mut exporter = Exporter::new(self);
         let text = exporter.text_of(pages)?;
+        // What was drawn is let go before the pages are looked into.
+        let Exporter { cut, .. } = exporter;
         let Some(editor) = &self.editor else {
             let why = self.read_only_reason.as_deref().unwrap_or("the document can't be read");
             return Ok(Exported { bytes: text.into_bytes(), warnings: vec![format!("whether the pages could be read in full is not known: {why}")] });
@@ -57,7 +59,7 @@ impl Document {
             let leaf = leaves.get(page)?.page(&editor.cos);
             // The text of comments and of what is filled in is part of it, as it is shown.
             let mut unread = Unread::of(&editor.cos, &leaf).with_appearances(&editor.cos, &leaf, !self.config.hide_comments);
-            if exporter.cut.contains(page) {
+            if cut.contains(page) {
                 unread.add("it holds more than is read of one page".to_owned());
             }
             Some((*page, unread))
