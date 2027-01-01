@@ -273,6 +273,19 @@ fn a_text_export_says_which_page_is_not_whole() {
     }
 }
 
+/// Of a file that is only shown, as its page tree lists a page twice, it is not known whether a page was read in full: the
+/// answer says that and why, and not that a page could not be read.
+#[test]
+fn a_text_export_of_a_file_that_is_only_shown_says_what_is_not_known() {
+    let page = b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 600 800] /Contents 5 0 R /Resources << /Font << /F1 9 0 R >> >> >>";
+    let twice = (2, b"<< /Type /Pages /Kids [3 0 R 3 0 R] /Count 2 >>".to_vec());
+    let file = pdf(&[twice, (3, page.to_vec()), (5, stream("", FIRST.as_bytes()))]);
+    let (text, warnings) = Open::new("only-shown", &file).export("txt").unwrap();
+    assert!(text.contains("First part"), "{text}");
+    assert_eq!(warnings.len(), 1, "{warnings:?}");
+    assert!(warnings[0].starts_with("whether the pages could be read in full is not known: its page tree is damaged"), "{warnings:?}");
+}
+
 /// The text of comments and fields is in a text file as they show it: what cannot be read of that is told of too, and not
 /// of a comment that is not shown.
 #[test]

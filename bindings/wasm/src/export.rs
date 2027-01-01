@@ -54,7 +54,8 @@ pub(super) fn command() -> KitCommand {
         properties.insert("extension".into(), json!({ "type": "string", "description": "The file's extension." }));
         properties.insert("mime".into(), json!({ "type": "string", "description": "The file's type." }));
         properties.insert("dpi".into(), json!({ "type": "number", "description": "The resolution the picture was drawn at." }));
-        let warnings = "txt, docx, html: the pages that could not be read in full, and why; the file holds what could be read.";
+        let warnings =
+            "txt, docx, html: what the file may lack, and why, such as a page that could not be read in full; it holds what could be read.";
         properties.insert("warnings".into(), json!({ "type": "array", "items": { "type": "string" }, "description": warnings }));
     }
     KitCommand {
@@ -158,7 +159,7 @@ impl PdfDocument {
             }
             answer
         };
-        // A page that is damaged in part is in the file as far as it could be read, which the answer says.
+        // A page that is damaged in part is in the file as far as it could be read, and the answer says what it may lack.
         let made = |file: Exported| {
             let mut answer = one(file.bytes, None);
             if !file.warnings.is_empty() {

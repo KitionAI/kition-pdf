@@ -1,0 +1,22 @@
+format: 1
+id: regressions/issue-export-notice-says-too-much
+feature: pdf.export
+intent: >-
+  The text of a PDF that can be shown and not edited, as its page tree is damaged, is exported, and the answer says that it is
+  not known whether its pages could be read in full. The notice of the editor says no more than that: the file may lack
+  something, and why. Earlier it said of every such file that a page could not be read in full.
+layer: gate
+tags: [data-safety]
+dimension: [data-safety]
+source:
+  kind: synthetic
+  from: >-
+    review of what an export does with a damaged page, 2027-01-01
+  license: owned
+input: []
+steps:
+  - exec: { cmd: [pnpm, --dir, web, exec, node, --test, src/exportPages.test.mjs] }
+  - cargo-test: { package: kition-pdf-automation, test: unread_content, filter: a_text_export_of_a_file_that_is_only_shown }
+expected:
+  - { actual: "out:steps", compare: exit, value: 0 }
+since: "2027-01-01"

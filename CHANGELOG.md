@@ -35,6 +35,8 @@
 - A text file says the same of a page that could not be read in full, and of a comment or a field on it whose picture
   could not, as their text is in it. A page whose content takes more than 512 MiB to read, or one stream of it more
   than 256 MiB, is not checked in full, which is said too; the text of it is in the file as before.
+- The notice of an export in the editor says that the file may lack something, and why. It no longer says that a page could
+  not be read in full where that is only not known, as of a text file of a PDF that can be shown and not edited.
 - A page of another PDF used as a watermark, a background or a stamp says so too when it could not be read in full: the
   answer names the file, the page and why. One of which nothing can be read is refused, as it would show nothing.
 
