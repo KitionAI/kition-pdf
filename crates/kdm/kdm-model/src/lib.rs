@@ -161,6 +161,18 @@ impl PdfModel {
         Ok(Self { doc, pristine, ids, bases, password: password.map(str::to_owned) })
     }
 
+    /// This view for a copy of its KDM state under `actor`: the same document and numbers, the bytes
+    /// of the base shared.
+    pub(crate) fn fork(&self, actor: ActorId) -> Self {
+        Self {
+            doc: self.doc.clone(),
+            pristine: self.pristine.clone(),
+            ids: self.ids.of_actor(actor.get()),
+            bases: self.bases.clone(),
+            password: self.password.clone(),
+        }
+    }
+
     pub fn ids(&self) -> &Ids {
         &self.ids
     }

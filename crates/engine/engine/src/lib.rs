@@ -568,6 +568,44 @@ impl Document {
         self.keep_comment_ids();
     }
 
+    /// A copy of the document ([`Session::fork`]): the file's bytes and its parsed objects are shared,
+    /// what the session keeps beside the file (the comments' user ids among it) is copied.
+    fn fork(&self) -> Result<Self, EditError> {
+        let editor = self.editor.as_ref().map(|editor| Editor { undo: Vec::new(), redo: Vec::new(), open_steps: 0, ..editor.clone() });
+        Ok(Self {
+            id: self.id,
+            name: self.name.clone(),
+            path: self.path.clone(),
+            bytes: self.bytes.clone(),
+            display: self.display.clone(),
+            info: self.info.clone(),
+            renderer: RenderPool::new(self.display.clone(), render_threads(), self.config.clone()),
+            password: self.password.clone(),
+            dirty: self.dirty,
+            generation: self.generation,
+            snapshot_generation: self.snapshot_generation,
+            snapshotted: self.snapshotted,
+            read_only_reason: self.read_only_reason.clone(),
+            form: self.form.clone(),
+            marks: self.marks.clone(),
+            added: self.added.clone(),
+            links: self.links.clone(),
+            signatures: self.signatures.clone(),
+            trust: self.trust.clone(),
+            sig_cache: self.sig_cache.clone(),
+            editor,
+            permissions: self.permissions,
+            config: self.config.clone(),
+            xfa: self.xfa.clone(),
+            xfa_warnings: self.xfa_warnings.clone(),
+            link: self.link.fork()?,
+            comments_panel: self.comments_panel,
+            comment_author: self.comment_author.clone(),
+            comment_ids: self.comment_ids.clone(),
+            undrawn: self.undrawn.clone(),
+        })
+    }
+
     /// PDF Optimizer ▸ Audit space usage.
     pub fn audit_space(&self) -> Vec<optimize::SpaceUse> {
         self.editor.as_ref().map(|e| optimize::audit_space(&e.cos, self.bytes.len() as u64)).unwrap_or_default()
@@ -2934,6 +2972,23 @@ impl Session {
             undrawn: Undrawn::default(),
         });
         Ok(id)
+    }
+
+    /// A session of its own with a copy of document `id`, for a plan of what edits would do
+    /// (`KitDocument::fork_for_premises`): the same state, objects and ids, with who wrote its
+    /// comments, and no step to undo. The bytes of the file are shared. Refuses a document that has
+    /// made no KDM state yet.
+    pub fn fork(&self, id: DocId) -> Result<Self, EditError> {
+        let doc = self.get(id).ok_or(EditError::NoDocument)?.fork()?;
+        Ok(Self {
+            docs: vec![doc],
+            next_id: self.next_id,
+            clock: self.clock,
+            trust: self.trust.clone(),
+            date_format: self.date_format.clone(),
+            date_language: self.date_language.clone(),
+            origin: self.origin.clone(),
+        })
     }
 
     /// Set the local person's ID for new comments. Hosts and agents use their own IDs.

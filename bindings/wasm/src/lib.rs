@@ -889,6 +889,12 @@ impl KitDocument for PdfDocument {
         self.under_call(command, params)
     }
 
+    /// The document as it is, with who wrote its comments and what the person may do with them, its
+    /// bytes shared ([`kition_pdf_engine::Session::fork`]). It holds no step to undo.
+    fn fork_for_premises(&self) -> Result<Self, String> {
+        Ok(Self::of(self.auto.fork(self.id).map_err(|error| error.to_string())?, self.id))
+    }
+
     /// The addressed ids named by object number that another program's rewrite left unproven
     /// ([`premises`]).
     fn unproven_identities(&self, objects: &[Value]) -> Result<Vec<Value>, String> {

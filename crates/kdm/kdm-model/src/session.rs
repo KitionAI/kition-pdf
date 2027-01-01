@@ -113,6 +113,27 @@ impl PdfSession {
         Ok(session)
     }
 
+    /// A copy that shares nothing it can change, for a plan of what edits would do
+    /// (`KitDocument::fork_for_premises`): the same state, version, view and object numbers, under an
+    /// actor of its own and with no step to undo. The base and the stream data are shared, never
+    /// copied: a PDF may be hundreds of megabytes.
+    pub fn fork(&self) -> Result<Self> {
+        let actor = ActorId::random();
+        let kdm_state = self.kdm_state.fork(actor).map_err(kit_err)?;
+        let index = BlobIndex::build(&kdm_state);
+        Ok(Self {
+            live: false,
+            kdm_state,
+            model: self.model.fork(actor),
+            blobs: self.blobs.clone(),
+            index,
+            blob_log: Vec::new(),
+            dropped: 0,
+            last: Written::default(),
+            group: None,
+        })
+    }
+
     /// The view: the document as of the last record, undo, redo or import.
     pub fn document(&self) -> &Document {
         &self.model.doc

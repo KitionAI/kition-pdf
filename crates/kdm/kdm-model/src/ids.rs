@@ -59,6 +59,12 @@ impl Ids {
         Self { actor, ..Self::default() }
     }
 
+    /// The same numbering for a copy of the KDM state under an actor of its own: every object keeps
+    /// its number, and what the copy adds gets keys no other KDM state gives.
+    pub fn of_actor(&self, actor: u64) -> Self {
+        Self { actor, ..self.clone() }
+    }
+
     pub fn epoch(&self) -> &str {
         &self.epoch
     }

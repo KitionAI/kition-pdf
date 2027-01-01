@@ -169,6 +169,12 @@ impl Automation {
         Self { comment_role: self.comment_role, comment_name: self.comment_name.clone(), root: self.root.clone(), ..Self::new() }
     }
 
+    /// A session of its own for the same person with a copy of document `id`, for a plan of what
+    /// commands would do ([`Session::fork`]).
+    pub fn fork(&self, id: DocId) -> std::result::Result<Self, kition_pdf_engine::EditError> {
+        Ok(Self { session: self.session.fork(id)?, ..self.for_same_person() })
+    }
+
     /// What the person this session serves may do with comments: `edit` (the default, as for a
     /// headless session, which the host opens only for one who may edit), `comment` or `view`, as
     /// the host's permission says (the editor sets it when a document opens, `setCommentRole`).

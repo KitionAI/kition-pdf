@@ -82,6 +82,7 @@ features:
       - regressions/issue-premise-same-field
       - regressions/issue-pdf-state-clock
       - regressions/issue-pdf-undo-size
+      - regressions/issue-own-comments-with-a-basis
     since: "2026-11-17"
   - id: pdf.agent.act
     title: An agent inserts and orders pages

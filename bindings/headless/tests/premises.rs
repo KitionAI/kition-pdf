@@ -97,6 +97,48 @@ async fn a_stale_deletion_keeps_checks_and_review_states() {
     f.shutdown().await;
 }
 
+/// A run of several steps with a `basis` is tried on a copy of the document first, which knows who wrote each comment:
+/// the agent changes its own comments and their replies, several at once and one twice, and nobody else's.
+// regressions/issue-own-comments-with-a-basis
+#[tokio::test(flavor = "multi_thread")]
+async fn a_run_with_a_basis_changes_several_of_the_agents_own_comments() {
+    let f = Fixture::new(3);
+    f.colleague(&[("comment.add", json!({ "page": 3, "kind": "note", "at": [300, 500], "body": "Ann's", "author": "user:ann", "name": "Ann" }))]);
+    let note = |body: &str, y: u64| step("comment.add", json!({ "page": 3, "kind": "note", "at": [300, y], "body": body }));
+    f.ok("run", json!({ "steps": [note("one", 300), note("two", 400)] })).await;
+    let listed = || read_on_disk(&f.file(), "comment.list", json!({ "page": 3 }))["threads"].as_array().unwrap().clone();
+    let named = |body: &str| listed().iter().find(|thread| thread["comments"][0]["body"] == body).unwrap()["id"].clone();
+    let (one, two, ann) = (named("one"), named("two"), named("Ann's"));
+    f.ok("run", json!({ "steps": [step("comment.reply", json!({ "id": one, "body": "reply" }))] })).await;
+    let reply = listed().iter().find(|thread| thread["id"] == one).unwrap()["comments"][1]["id"].clone();
+    let edit = |id: &Value, body: &str| step("comment.edit", json!({ "id": id, "body": body }));
+    let edits = [
+        [edit(&one, "one, edited"), edit(&two, "two, edited")],
+        [edit(&two, "two, again"), edit(&two, "two, and again")],
+        [edit(&one, "one, again"), step("comment.edit", json!({ "id": one, "comment": reply, "body": "reply, edited" }))],
+    ];
+    for steps in edits {
+        let (_, basis) = f.inspect().await;
+        f.ok("run", json!({ "basis": basis, "steps": steps })).await;
+    }
+    let said = || -> Vec<String> {
+        let comments = listed().into_iter().flat_map(|thread| thread["comments"].as_array().unwrap().clone());
+        comments.map(|comment| comment["body"].as_str().unwrap().to_owned()).collect()
+    };
+    // Down the page, as comment.list gives them.
+    let now = ["note 3", "one, again", "reply, edited", "two, and again", "Ann's"];
+    assert_eq!(said(), now);
+    let (_, basis) = f.inspect().await;
+    for call in [json!({ "basis": basis }), json!({})] {
+        let mut call = call;
+        call["steps"] = json!([edit(&two, "not written"), edit(&ann, "the agent's now")]);
+        let refused = f.refused("run", call.clone()).await.to_string();
+        assert!(refused.contains("only by its author"), "{call}: {refused}");
+        assert_eq!(said(), now, "{call}");
+    }
+    f.shutdown().await;
+}
+
 /// A fill rests on the value of the fields it fills.
 #[tokio::test(flavor = "multi_thread")]
 async fn form_fills_hold_the_values_they_set() {

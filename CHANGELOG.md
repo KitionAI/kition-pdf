@@ -14,6 +14,9 @@
 - An export to DOCX, HTML or RTF finds the text and the pictures of all its pages by one list of the pages, built once.
 - A page keeps its label when moved or copied even if the PDF stores the first number, numbering style or start of the
   range in a separate object.
+- An agent's run of several steps that names the revision it read (`basis`) changes the agent's own comments as often as
+  a run without it does. Another person's comment stays refused, with or without a `basis`. The run is tried on a copy
+  that shares the PDF's bytes, so a large file is no longer written and read again for it.
 
 ## 0.2.2026123021
 

@@ -357,6 +357,40 @@ fn a_host_edit_keeps_the_history_after_an_optimized_save() {
     assert_eq!(comments(&s, id), [(1, "keep".to_string())]);
 }
 
+/// A copy of a document for a plan of what edits would do: the same state under the same version, objects and ids,
+/// with an undo history of its own (an empty one). The file's bytes are shared, never copied: they may be hundreds of
+/// megabytes. What is done on the copy stays there.
+#[test]
+fn a_copy_for_a_plan_shares_the_files_bytes_and_keeps_its_edits_to_itself() {
+    let (mut s, id) = open(fixture(2));
+    assert!(s.fork(id).is_err(), "a document without a KDM state has nothing a plan could start from");
+    s.apply(id, note(0, "kept")).unwrap();
+    let saved = s.save_bytes(id).unwrap();
+    s.mark_saved(id, saved, None).unwrap();
+    s.apply(id, note(1, "unsaved")).unwrap();
+    let (version, state) = (s.version(id).unwrap(), s.state_hash(id).unwrap());
+    let mut plan = s.fork(id).unwrap();
+    {
+        let (doc, copy) = (s.get(id).unwrap(), plan.get(id).unwrap());
+        assert!(Arc::ptr_eq(&doc.bytes, &copy.bytes) && Arc::ptr_eq(&doc.display, &copy.display));
+        let (kdm, copied) = (doc.kdm().unwrap(), copy.kdm().unwrap());
+        assert!(Arc::ptr_eq(kdm.model().pristine().bytes(), copied.model().pristine().bytes()));
+        assert!(Arc::ptr_eq(kdm.document().bytes(), copied.document().bytes()));
+        assert!(!kdm.blobs().0.is_empty() && kdm.blobs().0.iter().all(|(hash, bytes)| Arc::ptr_eq(bytes, &copied.blobs().0[hash])));
+        assert_eq!(doc.projection(), copy.projection());
+        assert_eq!((copy.dirty, copy.can_undo()), (true, None));
+    }
+    assert_eq!((plan.version(id).unwrap(), plan.state_hash(id).unwrap()), (version.clone(), state.clone()));
+    plan.apply(id, note(0, "planned")).unwrap();
+    plan.apply(id, fill("planned")).unwrap();
+    assert!(plan.get(id).unwrap().kdm().unwrap().kdm_state().changes_since(&version).is_ok(), "the plan is on the document's line of changes");
+    assert_eq!((comments(&plan, id).len(), plan.undo(id).is_ok()), (3, true));
+    assert_eq!((s.version(id).unwrap(), s.state_hash(id).unwrap()), (version, state), "the document is as it was");
+    assert_eq!(comments(&s, id), [(0, "kept".to_owned()), (1, "unsaved".to_owned())]);
+    s.undo(id).unwrap();
+    assert_eq!(comments(&s, id), [(0, "kept".to_owned())]);
+}
+
 #[test]
 fn saving_keeps_the_kdm_state_and_the_next_save_appends() {
     let (mut s, id) = open(fixture(2));

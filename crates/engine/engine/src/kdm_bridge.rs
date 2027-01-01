@@ -99,6 +99,20 @@ impl Link {
         Self { synced: cos.cloned(), source: cos.map(|cos| cos.bytes().clone()), ..Self::default() }
     }
 
+    /// The link of a copy of the document ([`Session::fork`]), to a copy of its KDM state
+    /// ([`PdfSession::fork`]). A document without one has no state a copy could start from.
+    pub(crate) fn fork(&self) -> Result<Self, EditError> {
+        let kdm = self.kdm.as_ref().ok_or_else(|| kdm_state_error("the document has no KDM state yet"))?;
+        Ok(Self {
+            kdm: Some(kdm.fork().map_err(kdm_state_error)?),
+            synced: self.synced.clone(),
+            identity: self.identity,
+            source: self.source.clone(),
+            content_id: self.content_id.clone(),
+            ..Self::default()
+        })
+    }
+
     /// The id the document had, else the one the file's bytes name (the same file opened twice is
     /// the same document).
     fn file_identity(&self) -> Option<KdmDocId> {
@@ -714,6 +728,8 @@ impl Session {
         doc.link.synced = doc.editor.as_ref().map(|e| e.cos.clone());
         doc.link.kdm = Some(kdm);
         doc.link.at_file();
+        // Who wrote each comment, as the KDM state holds it: the file the view was read from names no one.
+        doc.keep_comment_ids();
         Ok(id)
     }
 
@@ -802,6 +818,8 @@ impl Session {
         doc.link.synced = doc.editor.as_ref().map(|e| e.cos.clone());
         doc.link.kdm = Some(kdm);
         doc.link.at_file();
+        // Who wrote each comment, as the KDM state holds it: the file the view was read from names no one.
+        doc.keep_comment_ids();
         Ok(id)
     }
 

@@ -1,0 +1,24 @@
+format: 1
+id: regressions/issue-own-comments-with-a-basis
+feature: pdf.agent.premises
+intent: >-
+  A run of several steps with a basis is tried on a copy of the document first. The copy did not know
+  who wrote the comments, so an agent was refused two changes of its own comments in one run and
+  allowed them one at a time. The copy now knows what the document knows, shares the file's bytes and
+  refuses another person's comment as the document does; a document opened from another's state knows
+  who wrote its comments too.
+layer: gate
+dimension: [function, security]
+source:
+  kind: synthetic
+  from: >-
+    kition-base crates/kition-kit/src/lib.rs (KitDocument::fork_for_premises), KitCommon CM-C12
+  license: owned
+input: []
+steps:
+  - cargo-test: { package: kition-pdf, test: premises, filter: a_run_with_a_basis_changes_several_of_the_agents_own_comments }
+  - cargo-test: { package: kition-pdf-kit, test: premise_fork }
+  - cargo-test: { package: kition-pdf-engine, test: kdm_bridge, filter: a_copy_for_a_plan_shares_the_files_bytes_and_keeps_its_edits_to_itself }
+expected:
+  - { actual: "out:steps", compare: exit, value: 0 }
+since: "2027-01-01"
