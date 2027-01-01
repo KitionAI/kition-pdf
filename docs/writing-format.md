@@ -315,7 +315,7 @@ Defaults the engine states in its schemas (other defaults are named in the param
   - `editable` boolean, A field flag, as form.listFields reads it in `flags`.
   - `fileSelect` boolean, A field flag, as form.listFields reads it in `flags`.
   - `fontSize` number, (minimum 0)
-  - `format` object or null, Format tab: {"kind": "number", "decimals": 2, "currency": "$", "separator": 0-4, "negative": 0-3}, {"kind": "percent"}, {"kind": "date"|"time", "pattern": "mm/dd/yyyy"}, {"kind": "zip"|"zip4"|"phone"|"ssn"}, {"kind": "mask", "mask": "AA-9999"}, or null to remove it.
+  - `format` object or null, Format tab: {"kind": "number", "decimals": 2, "currency": "$", "separator": 0-4, "negative": 0-3}, {"kind": "percent"}, {"kind": "date"|"time", "pattern": "mm/dd/yyyy"|"HH:MM"} (the file's own letters: m is the month, M the minute), {"kind": "zip"|"zip4"|"phone"|"ssn"}, {"kind": "mask", "mask": "AA-9999"}, or null to remove it.
   - `frame` object, Move/resize the field's widget. {x, y, width, height} in points from the top-left of the displayed page (y down).
   - `ids` string[], required, The fields to change, by id ("field:…"), 1 to 1000; name, frame and rotation change one field.
   - `label` string, What a person knows the field by (its alternate name, which viewers also show as its tooltip).

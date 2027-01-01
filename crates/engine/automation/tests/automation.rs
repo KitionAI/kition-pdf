@@ -2480,6 +2480,35 @@ fn tab_order_and_field_appearance_through_tools() {
     ));
 }
 
+/// `regressions/issue-field-date-month-as-minute`: in a form field's date format `m` is the month and `M` the minute.
+/// Given `MM/dd/yyyy` the field took it, and filled with 18 December it showed and kept 00/18/2026.
+#[test]
+fn a_fields_date_format_takes_no_minute_for_the_month() {
+    let dir = workdir("date-letters");
+    let mut a = auto(&dir);
+    let doc = ok(&mut a, "doc_open", json!({ "path": "a.pdf" }))["doc"].as_u64().unwrap();
+    ok(
+        &mut a,
+        "form.addField",
+        json!({ "doc": doc, "page": 1, "kind": "text", "name": "When", "frame": { "x": 20, "y": 20, "width": 160, "height": 22 } }),
+    );
+    let set = |kind: &str, pattern: &str| json!({ "doc": doc, "field": "When", "format": { "kind": kind, "pattern": pattern } });
+    for (given, right) in
+        [("MM/dd/yyyy", "mm/dd/yyyy"), ("d MMMM yyyy", "d mmmm yyyy"), ("yyyy-MM-dd HH:mm", "yyyy-mm-dd HH:MM"), ("M/d/yy h:mm tt", "m/d/yy h:MM tt")]
+    {
+        match a.call("form.setProps", &set("date", given)) {
+            Err(ToolError::InvalidArgs(message)) => assert!(message.ends_with(&format!("write {right:?}")), "{message}"),
+            other => panic!("{given}: {other:?}"),
+        }
+        ok(&mut a, "form.setProps", set("date", right));
+    }
+    ok(&mut a, "form.setProps", set("time", "HH:MM"));
+    ok(&mut a, "form.setProps", set("date", "mm/dd/yyyy"));
+    ok(&mut a, "form.fill", json!({ "doc": doc, "values": { "When": "2026-12-18" } }));
+    let field = ok(&mut a, "form.listFields", json!({ "doc": doc }))["fields"][0].clone();
+    assert_eq!((&field["value"], &field["display"]), (&json!("2026-12-18"), &json!("12/18/2026")), "{field}");
+}
+
 /// `regressions/issue-hand-radio-widgets`: form.listFields gave only a field's first widget, so
 /// the editor could not put a radio group's other buttons on the page. Now every widget comes with
 /// its page, frame, place in the tab order, whether it has an appearance and, for a radio button or

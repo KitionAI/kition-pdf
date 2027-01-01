@@ -535,7 +535,7 @@ pub fn tools() -> Vec<ToolDef> {
                     },
                     "required": ["kind"],
                     "additionalProperties": false
-                }, { "type": "null" }], "description": "Format tab: {\"kind\": \"number\", \"decimals\": 2, \"currency\": \"$\", \"separator\": 0-4, \"negative\": 0-3}, {\"kind\": \"percent\"}, {\"kind\": \"date\"|\"time\", \"pattern\": \"mm/dd/yyyy\"}, {\"kind\": \"zip\"|\"zip4\"|\"phone\"|\"ssn\"}, {\"kind\": \"mask\", \"mask\": \"AA-9999\"}, or null to remove it." },
+                }, { "type": "null" }], "description": "Format tab: {\"kind\": \"number\", \"decimals\": 2, \"currency\": \"$\", \"separator\": 0-4, \"negative\": 0-3}, {\"kind\": \"percent\"}, {\"kind\": \"date\"|\"time\", \"pattern\": \"mm/dd/yyyy\"|\"HH:MM\"} (the file's own letters: m is the month, M the minute), {\"kind\": \"zip\"|\"zip4\"|\"phone\"|\"ssn\"}, {\"kind\": \"mask\", \"mask\": \"AA-9999\"}, or null to remove it." },
                 "validate": { "oneOf": [{
                     "type": "object",
                     "description": "{min?, max?}, at least one a number",

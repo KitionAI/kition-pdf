@@ -17,6 +17,8 @@
 - An agent's run of several steps that names the revision it read (`basis`) changes the agent's own comments as often as
   a run without it does. Another person's comment stays refused, with or without a `basis`. The run is tried on a copy
   that shares the PDF's bytes, so a large file is no longer written and read again for it.
+- A form field's date `format` with the minute in the month's place (`MM/dd/yyyy`) is refused with the right one to write
+  (`mm/dd/yyyy`): the field lost the month of the date it was filled with. The description says what the letters are.
 
 ## 0.2.2026123021
 

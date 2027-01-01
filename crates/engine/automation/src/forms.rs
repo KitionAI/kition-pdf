@@ -145,7 +145,7 @@ fn format_arg(v: &Value) -> Result<Format> {
                 .unwrap_or(false),
         },
         "percent" => Format::Percent { decimals: num("decimals", 2, 255)?, sep: num("separator", 0, 4)? },
-        "date" => Format::Date(s("pattern")?.unwrap_or_else(|| "mm/dd/yyyy".into())),
+        "date" => Format::Date(s("pattern")?.map_or_else(|| Ok("mm/dd/yyyy".into()), date_pattern)?),
         "time" => Format::Time(s("pattern")?.unwrap_or_else(|| "HH:MM".into())),
         "zip" => Format::Special(0),
         "zip4" => Format::Special(1),
@@ -153,6 +153,18 @@ fn format_arg(v: &Value) -> Result<Format> {
         "ssn" => Format::Special(3),
         _ => Format::Mask(s("mask")?.ok_or_else(|| bad("`format.mask` is missing; a mask format needs one, such as \"AA-9999\""))?),
     })
+}
+
+/// The pattern of a date format, where `m` is the month and `M` the minute. A minute with no hour before it is a
+/// month in another program's letters (`MM/dd/yyyy`): the field would show 00 for it, and lose the month of the date
+/// it is filled with.
+fn date_pattern(pattern: String) -> Result<String> {
+    let (date, time) = pattern.split_at(pattern.find(['h', 'H']).unwrap_or(pattern.len()));
+    if !date.contains('M') {
+        return Ok(pattern);
+    }
+    let right = date.replace('M', "m") + &time.replace('m', "M");
+    Err(bad(format!("`format.pattern`: {pattern:?} has the minute (M) in the month's place; the month is m: write {right:?}")))
 }
 
 /// `{"border": {"rgb": "#FF0000"} | null (none), "fill": …, "width": 1-3, "style": "solid"|…, "textColor": …,
