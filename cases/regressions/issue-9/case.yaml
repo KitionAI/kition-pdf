@@ -1,0 +1,16 @@
+format: 1
+id: regressions/issue-9
+feature: pdf.bookmarks.edit
+intent: >-
+  A bookmark into another PDF keeps its title but has no page in this file, even if
+  the page number or destination name also exists here. Only local bookmarks split the file.
+layer: gate
+dimension: function
+source: { kind: issue, from: "KitionAI/kition-pdf#9", license: owned }
+input: []
+steps:
+  - cargo-test: { package: kition-pdf-automation, test: automation, filter: only_local_bookmarks_split_the_document }
+expected:
+  - { actual: out:cargo-test, compare: exit, value: 0 }
+since: "2027-01-01"
+timeout_s: 60

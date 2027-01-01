@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- A bookmark into another PDF keeps its title without pointing to a page in this one. Splitting by bookmarks no longer
+  starts a part at a page number or destination name that belongs to the other file.
 - The replies that go with a deleted comment include those to its pop-up, as some programs write them: one who may only
   comment deletes nothing when one of them is somebody else's. When the pop-up does not say that it is the comment's, the
   replies to it stay.

@@ -135,10 +135,10 @@ features:
     priority: P0
     status: has
     commands: [bookmark.add, bookmark.list]
-    paths: [bindings/wasm/tests/round_trip.rs, web/tests/hand/pages.mjs]
+    paths: [bindings/wasm/tests/round_trip.rs, web/tests/hand/pages.mjs, crates/engine/organize/src/outline.rs, crates/render/render/src/inspect.rs, crates/engine/automation/tests/automation.rs]
     gap: "In the editor bookmarks are added (Cmd+B), renamed and deleted in place in the panel (web/tests/hand/pages.mjs); a bookmark goes to the top of its page (no position or zoom), and moving one goes only through the parameters dialog."
     target: "Adobe Acrobat"
-    cases: [pdf.bookmarks.edit/save-reopen]
+    cases: [pdf.bookmarks.edit/save-reopen, regressions/issue-9]
     since: "2026-11-17"
   - id: pdf.forms.fill
     title: "Text, check box and combo box fields and their filled values survive saving and reopening"
