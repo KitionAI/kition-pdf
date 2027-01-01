@@ -34,6 +34,8 @@
   export follows on a page.
 - A text file says the same of a page that could not be read in full, and of a comment or a field on it whose picture
   could not, as their text is in it.
+- A page of another PDF used as a watermark, a background or a stamp says so too when it could not be read in full: the
+  answer names the file, the page and why. One of which nothing can be read is refused, as it would show nothing.
 
 ## 0.2.2027010100
 

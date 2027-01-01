@@ -3,6 +3,8 @@
 
 use kition_pdf_edit::Unread;
 
+use crate::MarkFile;
+
 /// The most pages a reason is given for; those after them are named together.
 const REASONS: usize = 20;
 
@@ -24,6 +26,31 @@ pub(crate) fn told(pages: Vec<(usize, Unread)>, empty: bool) -> Result<Vec<Strin
         told.push(format!("{} could not be read in full either", named(others.iter().map(|(page, _)| *page))));
     }
     Ok(told)
+}
+
+impl MarkFile {
+    /// The page this takes from a PDF, when it is one.
+    pub(crate) fn source(&self) -> Option<Result<kition_pdf_cos::Document, kition_pdf_cos::CosError>> {
+        let head = &self.bytes[..self.bytes.len().min(1024)];
+        head.windows(5).any(|w| w == b"%PDF-").then(|| kition_pdf_cos::Document::open(self.bytes.clone()))
+    }
+
+    /// What of its page in `source` cannot be read and is not in the picture made of it. An `Err` when nothing of it can be:
+    /// the picture would show nothing.
+    pub(crate) fn lost_of(&self, source: &kition_pdf_cos::Document) -> Result<Option<String>, String> {
+        let Some(leaf) = kition_pdf_model::leaves(source, &[self.page]).remove(&self.page) else { return Ok(None) };
+        let unread = Unread::of(source, &leaf.page(source));
+        let (page, name) = (self.page + 1, &self.name);
+        match unread.why() {
+            Some(why) if unread.is_all() => Err(format!("nothing of page {page} of {name} could be read: {why}")),
+            why => Ok(why.map(|why| format!("page {page} of {name} could not be read in full, so its picture here may lack some of it: {why}"))),
+        }
+    }
+
+    /// What to tell of the picture made of this: that the page it is of could not be read in full, and why.
+    pub fn lost(&self) -> Option<String> {
+        self.lost_of(&self.source()?.ok()?).ok().flatten()
+    }
 }
 
 /// Pages (1-based, in order) as a sentence names them: "page 4", "pages 1-3, 7".

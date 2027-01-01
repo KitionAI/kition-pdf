@@ -299,6 +299,51 @@ fn a_text_export_says_what_it_lacks_of_a_comment() {
     }
 }
 
+/// A page of another file that is damaged in part is used as far as it can be read, and the answer says which file and page.
+#[test]
+fn a_page_used_as_a_mark_says_what_it_lacks() {
+    let (flate, form_cut) = ("/Filter /FlateDecode", vec![(20, form("/Subtype /Form /Filter /FlateDecode", CUT))]);
+    let by_reference = [(11, b"/ASCIIHexDecode".to_vec())];
+    let hex = SECOND.bytes().map(|byte| format!("{byte:02x}")).collect::<String>() + ">";
+    let marks = [
+        ("file.setWatermark", json!({ "file": "mark.pdf", "rotation": 0 })),
+        ("file.setBackground", json!({ "file": "mark.pdf" })),
+        ("stamp_custom", json!({ "page": 1, "path": "mark.pdf", "at": [300, 300] })),
+    ];
+    for (name, mark, page, shows, says) in [
+        ("cut", damaged(&stream(flate, CUT), &[]), 1, "First part", Some("FlateDecode")),
+        ("form", damaged(&stream("", b"/Fm Do"), &form_cut), 1, "First part", Some("a form it draws (object 20)")),
+        ("unknown", damaged(&stream("/Filter /Nonsense", b"x"), &[]), 1, "First part", Some("Nonsense")),
+        ("whole-page", damaged(&stream(flate, CUT), &[]), 2, "Another page", None),
+        ("reference", damaged(&stream("/Filter 11 0 R", hex.as_bytes()), &by_reference), 1, "Second part", None),
+    ] {
+        for (tool, args) in &marks {
+            let mut open = Open::new(&format!("mark-{name}-{tool}"), &one_page(&stream("", b"")));
+            std::fs::write(open.dir.join("mark.pdf"), &mark).unwrap();
+            let mut args = args.clone();
+            args["filePage"] = json!(page);
+            let answer = open.call(tool, args).unwrap_or_else(|why| panic!("{name} {tool}: {why}"));
+            match says {
+                None => assert_eq!(answer.get("warnings"), None, "{name} {tool}: {answer}"),
+                Some(why) => {
+                    let told = answer["warnings"][0].as_str().unwrap_or_else(|| panic!("{name} {tool}: {answer}"));
+                    assert!(told.starts_with("page 1 of mark.pdf could not be read in full") && told.contains(why), "{name} {tool}: {told}");
+                }
+            }
+            let (text, _) = open.export("txt").unwrap();
+            assert!(text.contains(shows), "{name} {tool}: {text}");
+        }
+    }
+    // A mark that would show nothing is none.
+    let nothing = one_page(&stream(flate, &[0x78, 0x9c, 0xff]));
+    for (tool, args) in &marks {
+        let mut open = Open::new(&format!("mark-nothing-{tool}"), &one_page(&stream("", b"")));
+        std::fs::write(open.dir.join("mark.pdf"), &nothing).unwrap();
+        let why = open.call(tool, args.clone()).unwrap_err();
+        assert!(why.contains("nothing of page 1 of mark.pdf could be read"), "{tool}: {why}");
+    }
+}
+
 /// Forms in forms deeper than an export follows them.
 #[test]
 fn an_export_says_when_it_stops_at_forms_in_forms() {

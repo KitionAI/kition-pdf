@@ -4282,9 +4282,10 @@ fn embed_image(
 
 /// Bring a mark's picture into `doc`: a PDF page as a form XObject, or an image.
 fn mark_source(doc: &mut kition_pdf_cos::Document, f: &MarkFile) -> Result<kition_pdf_edit::MarkSource, EditError> {
-    let head = &f.bytes[..f.bytes.len().min(1024)];
-    if head.windows(5).any(|w| w == b"%PDF-") {
-        let src = kition_pdf_cos::Document::open(f.bytes.clone()).map_err(|e| EditError::Source(format!("{}: {e}", f.name)))?;
+    if let Some(src) = f.source() {
+        let src = src.map_err(|e| EditError::Source(format!("{}: {e}", f.name)))?;
+        // What is lost of it in part is told by [`MarkFile::lost`].
+        f.lost_of(&src).map_err(EditError::Source)?;
         let (xobject, size) = kition_pdf_organize::page_as_form(doc, &src, f.page)?;
         Ok(kition_pdf_edit::MarkSource { xobject, size, image: false })
     } else {

@@ -1,0 +1,21 @@
+format: 1
+id: regressions/issue-mark-says-what-it-lacks
+feature: pdf.page-marks
+intent: >-
+  A page of another PDF used as a watermark, a background or a stamp is used as far as it can be read, and the answer
+  names the file, the page and why it is not there in full. One of which nothing can be read is refused, as the mark would
+  show nothing. Before, the part that could not be read was left out without a word.
+layer: gate
+tags: [data-safety]
+dimension: [data-safety]
+source:
+  kind: synthetic
+  from: >-
+    review of what an export does with a damaged page, 2026-12-29 and 2026-12-30
+  license: owned
+input: []
+steps:
+  - cargo-test: { package: kition-pdf-automation, test: unread_content, filter: a_page_used_as_a_mark_says_what_it_lacks }
+expected:
+  - { actual: "out:steps", compare: exit, value: 0 }
+since: "2027-01-01"

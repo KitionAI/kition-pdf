@@ -15,7 +15,7 @@ use kition_pdf_engine::{
 use kition_pdf_render::{Annotation, PageInfo};
 use serde_json::{Value, json};
 
-use crate::{Args, Automation, Content, DEFAULT_DPI, MAX_DPI, Result, ToolError, encode_png, failed};
+use crate::{Args, Automation, Content, DEFAULT_DPI, MAX_DPI, Result, ToolError, encode_png, failed, warned};
 
 /// Keep the local person's ID separately when it differs from their display name.
 pub(crate) fn author_identity(a: &Args) -> Option<String> {
@@ -1180,19 +1180,15 @@ impl Automation {
         let name = a.opt_str("name")?.map(str::to_owned).unwrap_or_else(|| file.rsplit_once('.').map_or(file.clone(), |(s, _)| s.to_owned()));
         let [x, y] = a.need::<2>("at", "a stamp (its centre)")?;
         let [ux, uy] = to_user(&info, x, y);
-        let edit = Edit::AddCustomStamp {
-            page,
-            rect: [ux, uy, ux, uy],
-            name,
-            file: kition_pdf_engine::MarkFile {
-                name: file,
-                bytes: std::sync::Arc::new(bytes),
-                page: a.opt_int("filePage")?.unwrap_or(1).max(1) as usize - 1,
-            },
-            // `name` labels the stamp here, so only `author` is its author.
-            author: self.written_as(a.opt_str("author")?),
+        let file = kition_pdf_engine::MarkFile {
+            name: file,
+            bytes: std::sync::Arc::new(bytes),
+            page: a.opt_int("filePage")?.unwrap_or(1).max(1) as usize - 1,
         };
-        self.apply(a, edit)
+        let lost = file.lost();
+        // `name` labels the stamp here, so only `author` is its author.
+        let edit = Edit::AddCustomStamp { page, rect: [ux, uy, ux, uy], name, file, author: self.written_as(a.opt_str("author")?) };
+        Ok(warned(self.apply(a, edit)?, lost.into_iter().collect()))
     }
 }
 

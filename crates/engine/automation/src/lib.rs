@@ -1266,7 +1266,11 @@ impl Automation {
                 Edit::RemoveMarks { pages, kind }
             }
         };
-        self.apply(a, edit)
+        let lost = match &edit {
+            Edit::AddWatermark { file: Some(file), .. } | Edit::AddBackground { file: Some(file), .. } => file.lost(),
+            _ => None,
+        };
+        Ok(warned(self.apply(a, edit)?, lost.into_iter().collect()))
     }
 
     fn export(&mut self, tool: &str, a: &Args) -> Result<Value> {

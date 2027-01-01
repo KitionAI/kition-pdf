@@ -901,8 +901,9 @@ fn copy_outline_level(
 
 /// Page `page` of `src` as a form XObject in `dst` (its content and resources, no annotations),
 /// for backgrounds and watermarks taken from a PDF. The form's `/BBox` is the page's crop box
-/// and its `/Matrix` undoes the page rotation, so it draws upright as displayed. Returns the
-/// form and its displayed size in points.
+/// and its `/Matrix` undoes the page rotation, so it draws upright as displayed. Content that is
+/// damaged is there as far as it can be read ([`Document::data_of`]). Returns the form and its
+/// displayed size in points.
 pub fn page_as_form(dst: &mut Document, src: &Document, page: usize) -> Result<(ObjRef, (f64, f64)), OrganizeError> {
     use kition_pdf_cos::Stream;
     let all = whole_tree(src)?;
@@ -928,7 +929,7 @@ pub fn page_as_form(dst: &mut Document, src: &Document, page: usize) -> Result<(
         for o in list {
             if let Object::Stream(s) = &*src.read_value(&o)? {
                 src.check_whole(s)?;
-                content.extend(s.decoded().map_err(|e| OrganizeError::Invalid(format!("page {} content: {e}", page + 1)))?);
+                content.extend(src.data_of(s).0);
                 content.push(b'\n');
             }
         }

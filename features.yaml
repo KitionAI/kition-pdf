@@ -657,7 +657,7 @@ features:
     priority: P1
     status: partial
     commands: [file.setHeaderFooter, file.setWatermark, file.setBackground, file.removeMarks]
-    cases: [pdf.page-marks/save-reopen]
+    cases: [pdf.page-marks/save-reopen, regressions/issue-mark-says-what-it-lacks]
     target: "Adobe Acrobat"
     gap: "The engine has these commands; no case yet shows the area working end to end in the editor and surviving save and reopen."
     since: "2026-11-17"
