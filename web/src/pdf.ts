@@ -147,7 +147,7 @@ export const TABS: Array<{ id: string; label: string; menus: string[] }> = [
 export function pageFromField(text: string, pages: readonly { label: string }[], count: number): number | null {
   const wanted = text.trim()
   if (!wanted || count < 1) return null
-  const index = pages.findIndex((item) => item.label === wanted)
+  const index = pages.findIndex((item) => item.label.trim() === wanted)
   if (index >= 0) return index
   if (!/^\d+$/.test(wanted)) return null
   return Math.max(0, Math.min(count - 1, Number(wanted) - 1))

@@ -596,14 +596,18 @@ impl<'a> Inspector<'a> {
     }
 
     fn text(&self, d: &Dictionary, key: &[u8]) -> Option<String> {
-        let o = self.resolve(d.get(key).ok()?);
-        let s = match o {
-            Object::String(bytes, _) => text_string(bytes),
-            Object::Name(n) => String::from_utf8_lossy(n).into_owned(),
-            _ => return None,
-        };
+        let s = self.text_as_held(d, key)?;
         let s = s.trim_matches('\0').trim().to_string();
         (!s.is_empty()).then_some(s)
+    }
+
+    /// [`Self::text`] with the spaces around it.
+    fn text_as_held(&self, d: &Dictionary, key: &[u8]) -> Option<String> {
+        match self.resolve(d.get(key).ok()?) {
+            Object::String(bytes, _) => Some(text_string(bytes)),
+            Object::Name(n) => Some(String::from_utf8_lossy(n).into_owned()),
+            _ => None,
+        }
     }
 
     fn name(&self, d: &Dictionary, key: &[u8]) -> Option<String> {
@@ -843,7 +847,8 @@ impl<'a> Inspector<'a> {
                     if raw.len() > MAX_PREFIX_BYTES {
                         return Err("a raw prefix exceeds 2050 bytes");
                     }
-                    self.text(d, b"P").unwrap_or_default()
+                    // As the file holds it: the space that ends "App " stands before the number.
+                    self.text_as_held(d, b"P").unwrap_or_default()
                 }
                 _ => String::new(),
             };
@@ -1752,6 +1757,14 @@ mod tests {
             let info = label_info(vec![Object::Integer(0), label_spec(style, Vec::new(), first)], Vec::new());
             assert_eq!(info.pages.iter().map(|p| p.label.as_str()).collect::<Vec<_>>(), expected);
             assert!(info.warnings.is_empty(), "{:?}", info.warnings);
+        }
+    }
+
+    #[test]
+    fn a_labels_prefix_keeps_the_spaces_the_file_holds() {
+        for (prefix, expected) in [("App ", ["App 1", "App 2", "App 3"]), (" - ", [" - 1", " - 2", " - 3"])] {
+            let info = label_info(vec![Object::Integer(0), label_spec("D", prefix.into(), 1)], Vec::new());
+            assert_eq!(info.pages.iter().map(|p| p.label.as_str()).collect::<Vec<_>>(), expected);
         }
     }
 

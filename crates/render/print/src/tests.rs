@@ -68,6 +68,10 @@ fn page_selection() {
     assert!(matches!(select_pages(5, Some("7"), &[], Subset::All, false), Err(PrintError::Invalid(_))));
     assert!(matches!(select_pages(5, Some("x"), &[], Subset::All, false), Err(PrintError::Invalid(_))));
     assert_eq!(select_pages(1, None, &[], Subset::Even, false), Err(PrintError::NoPages));
+    // A label is found by its words, whatever spaces the file puts around them.
+    let spaced: Vec<String> = ["Cover ", "App 1", " - 2"].iter().map(|s| s.to_string()).collect();
+    assert_eq!(select_pages(3, Some("Cover, - 2"), &spaced, Subset::All, false).unwrap(), [0, 2]);
+    assert_eq!(select_pages(3, Some("App 1"), &spaced, Subset::All, false).unwrap(), [1]);
     // An explicit list (selected thumbnails): positions, never labels, in the order given.
     assert_eq!(select_listed(5, &[1, 3], Subset::All, false).unwrap(), [1, 3]);
     assert_eq!(select_listed(5, &[0, 2, 4], Subset::Even, false).unwrap(), [2]);

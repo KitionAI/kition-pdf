@@ -13,8 +13,8 @@ pub enum Subset {
 /// Resolve one range token: a page label, or a number (1-based).
 fn page_of(tok: &str, count: usize, labels: &[String]) -> Result<usize, PrintError> {
     let t = tok.trim();
-    // Page labels win over numbers ("use logical page numbers").
-    if let Some(i) = labels.iter().position(|l| l == t) {
+    // Page labels win over numbers ("use logical page numbers"). A label may begin or end with a space.
+    if let Some(i) = labels.iter().position(|l| l.trim() == t) {
         return Ok(i);
     }
     match t.parse::<usize>() {
@@ -35,7 +35,7 @@ pub fn select_pages(count: usize, range: Option<&str>, labels: &[String], subset
             for part in r.split([',', ';']).map(str::trim).filter(|p| !p.is_empty()) {
                 match part.split_once('-') {
                     // A label may itself contain a dash ("A-1"): try the whole token first.
-                    Some(_) if labels.iter().any(|l| l == part) => pages.push(page_of(part, count, labels)?),
+                    Some(_) if labels.iter().any(|l| l.trim() == part) => pages.push(page_of(part, count, labels)?),
                     Some((a, b)) => {
                         let from = if a.trim().is_empty() { 0 } else { page_of(a, count, labels)? };
                         let to = if b.trim().is_empty() { count.saturating_sub(1) } else { page_of(b, count, labels)? };

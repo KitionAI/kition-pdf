@@ -22,6 +22,8 @@
 - The dates of Fill & Sign: what an agent reads about `fillSign.setDateFormat` and the `format` of `fillSign.add` names
   the codes that are taken (`M` is the month, `M/d/yyyy` the default), and a pattern in other letters, such as
   `yyyy-mm-dd`, is refused with the right one to write. `YYYY` and `DD` are refused too instead of written as they are.
+- A page label keeps the space that ends its prefix: numbering pages with the prefix `App ` answers and lists `App 1`, as
+  the file says, no longer `App1`.
 
 ## 0.2.2026123021
 

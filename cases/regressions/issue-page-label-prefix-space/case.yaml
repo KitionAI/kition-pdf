@@ -1,0 +1,24 @@
+format: 1
+id: regressions/issue-page-label-prefix-space
+feature: pdf.pages.organize
+intent: >-
+  A page label whose prefix ends with a space ("App ") was written to the file as it is ("App
+  1") and read back without the space ("App1"), in the answer of page.number, in the list of
+  pages and on the page field. A label now reads as the file holds it, and a person or a range
+  of pages to print still finds it by its words.
+layer: gate
+dimension: [function, conversion]
+source:
+  kind: synthetic
+  from: >-
+    crates/engine/automation/tests/automation.rs
+  license: owned
+input: []
+steps:
+  - cargo-test: { package: kition-pdf-render, lib: true, filter: a_labels_prefix_keeps_the_spaces_the_file_holds }
+  - cargo-test: { package: kition-pdf-automation, test: automation, filter: a_page_labels_prefix_keeps_its_space }
+  - cargo-test: { package: kition-pdf-print, lib: true, filter: page_selection }
+  - exec: { cmd: [pnpm, --dir, web, exec, node, --test, src/pdf.test.mjs] }
+expected:
+  - { actual: "out:steps", compare: exit, value: 0 }
+since: "2027-01-01"

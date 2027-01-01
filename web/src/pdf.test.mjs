@@ -17,6 +17,7 @@ test('the page field takes a label or a number kept to the document, and nothing
   assert.equal(pageFromField('ii', pages, 4), 1)
   assert.equal(pageFromField(' 2 ', pages, 4), 3)
   assert.equal(pageFromField('3', [{ label: '1' }, { label: '2' }, { label: '3' }], 3), 2)
+  assert.equal(pageFromField('Cover', [{ label: '1' }, { label: 'Cover ' }], 2), 1)
   assert.equal(pageFromField('99', pages, 4), 3)
   assert.equal(pageFromField('0', [{ label: '1' }, { label: '2' }], 2), 0)
   for (const text of ['abc', '', '  ', '2.5', '-1', '1e3']) assert.equal(pageFromField(text, pages, 4), null, text)

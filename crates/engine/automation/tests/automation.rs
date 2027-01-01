@@ -819,6 +819,19 @@ fn numbering_pages_through_tools() {
     assert!(matches!(a.call("page.number", &json!({ "doc": doc, "from": 1, "to": 1, "style": "klingon" })), Err(ToolError::InvalidArgs(_))));
 }
 
+/// `regressions/issue-page-label-prefix-space`: the labels answered are the file's, the space that ends a prefix too.
+#[test]
+fn a_page_labels_prefix_keeps_its_space() {
+    let dir = workdir("label-space");
+    let mut a = auto(&dir);
+    let doc = ok(&mut a, "doc_open", json!({ "path": "a.pdf" }))["doc"].as_u64().unwrap();
+    let r = ok(&mut a, "page.number", json!({ "doc": doc, "from": 1, "to": 2, "prefix": "App " }));
+    assert_eq!(r["labels"], json!(["App 1", "App 2", "3"]));
+    ok(&mut a, "doc_save", json!({ "doc": doc, "path": "labelled.pdf" }));
+    let file = kition_pdf_cos::Document::open(std::fs::read(dir.join("labelled.pdf")).unwrap().into()).unwrap();
+    assert_eq!(json!(kition_pdf_organize::page_labels(&file).unwrap()), r["labels"], "the file's labels");
+}
+
 /// The `KitCommon` thread commands: a note thread by its anchor, replies, edits and deletes by
 /// thread and comment id, resolve and reopen (the review state), moving, the list's filters, and
 /// going from thread to thread.
