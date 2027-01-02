@@ -71,12 +71,20 @@ try {
     await closed()
     await step('the same password twice protects the document', (await dialog().count()) === 0 && (await security()) === 'Encrypted', await security())
 
+    // A field above page 2's other one, and after it among what the page holds.
+    await ask('form.addField', { kind: 'text', page: 2, name: 'above', frame: { x: 380, y: 20, width: 100, height: 20 } })
+    const order = async () => {
+      const at = Object.fromEntries((await ask('form.listFields')).fields.map(({ name, widgets }) => [name, widgets[0].tab]))
+      return at.above < at.observer ? 'by rows' : 'as added'
+    }
+    const added = await order()
     await tab('forms')
     await openForm('form.setTabOrder')
     await step('the tab order is chosen from the orders there are', (await kit.locator('#param-order option').count()) === 4 && (await kit.locator('#param-pages').inputValue()) === '')
     await run().click()
     await closed()
     await step('the tab order is set', (await dialog().count()) === 0 && !(await notices()).some((text) => /失败/.test(text)), JSON.stringify(await notices()))
+    await step('the fields follow one another by the order chosen', added === 'as added' && (await order()) === 'by rows', `${added}, then ${await order()}`)
 
     await openForm('form.setProps')
     const fields = async () => (await ask('form.listFields')).fields
@@ -161,6 +169,21 @@ try {
     await write(kit.getByTestId('pdf-palette-field'), 'file.setWatermark')
     await step('nor among the commands a person searches', searched.length === 0 && await until(async () => (await kit.getByTestId('pdf-palette-item').count()) > 0, 20), searched.join(', '))
     await clear()
+    // The same editor drawn with menus instead of the ribbon.
+    const drawn = await page.context().newPage()
+    await drawn.setViewportSize({ width: 1900, height: 1000 })
+    await drawn.goto(`${new URL(page.url()).origin}/dev.html?locale=zh-CN&modes=menus`)
+    const menus = drawn.frameLocator('#kit')
+    const held = {}
+    for (const id of ['comment', 'edit', 'pages', 'forms', 'protect', 'document']) {
+      await menus.getByTestId(`ribbon-tab-${id}`).click({ timeout: 90_000 })
+      await menus.locator('.kui-popover [data-testid^="pdf-cmd-"]').first().waitFor()
+      held[id] = await menus.locator('.kui-popover [data-testid^="pdf-cmd-"]').evaluateAll((rows) => rows.map((row) => row.getAttribute('data-testid').slice('pdf-cmd-'.length)))
+      await menus.getByTestId(`ribbon-tab-${id}`).click()
+    }
+    const inMenus = Object.values(held).flat()
+    await step('nor in the menus', (await menus.locator('.kui-app').getAttribute('data-mode')) === 'menus' && Object.values(held).every((list) => list.length > 0) && !agents.some((id) => inMenus.includes(id)), `${Object.entries(held).map(([id, list]) => `${id} ${list.length}`).join(', ')}; ${agents.filter((id) => inMenus.includes(id)).join(', ')}`)
+    await drawn.close()
     await step('an agent has them as before', (await ask('link.list')).links?.length === 0 && (await ask('form.listFields')).fields?.length > 0 && (await pageText(1)).includes('Page 1 heading'))
   })
 

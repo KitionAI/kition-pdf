@@ -19,5 +19,5 @@ expected:
   - { actual: "out:steps", compare: exit, value: 0 }
 requires: [chromium]
 tags: [browser]
-timeout_s: 900
+timeout_s: 600
 since: "2027-01-01"
