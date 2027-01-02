@@ -27,12 +27,12 @@ export function exportsSeveralFiles(format: string, scope: string | undefined, p
 }
 
 /**
- * What the engine tells with an exported file (`warnings`: what the file may lack, and why), in its own words: the first, and
- * that there are more. Nothing when there is nothing to tell. These words name streams and filters: they are for the
- * browser's console, and a person reads `exportLacks`.
+ * What the browser's console is told of an exported file that may lack something (the answer's `warnings`): which page, and
+ * that it was not read or not checked in full; the first, and that there are more. Nothing when there is nothing to tell. The
+ * engine's reasons stay out of it: they name what is in the file, and may hold a word of it. A person reads `exportLacks`.
  */
 export function exportNotice(answer: unknown): string {
-  const told = warningsOf(answer)
+  const told = warningsOf(answer).map((warning) => OF_PAGES.exec(warning)?.[0] ?? (warning.startsWith(NOT_KNOWN) ? NOT_KNOWN : 'not all of the document could be read in full'))
   return told.length > 1 ? `${told[0]} …` : (told[0] ?? '')
 }
 
@@ -43,6 +43,8 @@ const warningsOf = (answer: unknown): string[] => {
 
 /** The engine's words for what it knows of pages (`told` in `crates/engine/engine/src/unread.rs`): which, and that they were not read, or not checked, in full. */
 const OF_PAGES = /^pages? (\d[\d, -]*?) could not be (read|checked) in full/
+/** And of a document that is only shown. */
+const NOT_KNOWN = 'whether the pages could be read in full is not known'
 
 /**
  * What an exported file may lack (the answer's `warnings`), for the notice a person reads: a sentence in the editor's
@@ -56,7 +58,7 @@ export function exportLacks(answer: unknown, t: (key: string, values?: Record<st
   for (const told of warningsOf(answer)) {
     const [, pages, what] = OF_PAGES.exec(told) ?? []
     if (pages) for (const page of pagesIn(pages)) (what === 'read' ? unread : unchecked).add(page)
-    else if (told.startsWith('whether the pages could be read in full is not known')) notKnown = true
+    else if (told.startsWith(NOT_KNOWN)) notKnown = true
     else other = true
   }
   for (const page of unread) unchecked.delete(page)

@@ -4,7 +4,8 @@ feature: pdf.export
 intent: >-
   A person who exports a PDF with a damaged page is told once, in one notice in the language of the editor, that the file may
   lack something and which page to look at. Earlier there were two notices, both with the engine's English words for the
-  stream and its filter. Those words are in the browser's console, and the answer an agent gets has them as before.
+  stream and its filter. Only the answer an agent gets has those words, as before; the browser's console gets the page and no
+  word of the document.
   web/tests/hand/export-lacks.mjs exports such a file as a Word document and as text from the editor in Chinese.
 layer: gate
 dimension: function

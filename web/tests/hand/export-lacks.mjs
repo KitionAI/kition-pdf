@@ -1,7 +1,8 @@
 // What an export tells of a damaged page, by hand: node tests/hand/export-lacks.mjs [chromium|webkit]
 // Page 2 of the PDF is cut off in the middle of its content. Exported from the editor in Chinese as a Word document and as
 // text, the file is made all the same, and the person is told once: in the editor's language, naming the page, without the
-// engine's words for the stream and its filter, which only the console gets. An agent's answer keeps its `warnings`.
+// engine's words for the stream and its filter. The browser's console gets the page and the kind of reason, and nothing of
+// the document. An agent's answer keeps its `warnings`.
 // Real pointer and keys only. Prints PASS or FAIL per step.
 import { deflateSync } from 'node:zlib'
 import { openHand } from './harness.mjs'
@@ -65,7 +66,8 @@ try {
       await step(`${format}: nothing in it is for a programmer`, !/stream|FlateDecode|deflate|object|could not/i.test(of), of)
     })
   }
-  await step('the console has the engine\'s own words', consoled.some((text) => /page 2 could not be read in full.*FlateDecode/.test(text)))
+  const warned = consoled.filter((text) => /could not be read in full/.test(text))
+  await step('the console names the page, and nothing of the document', warned.length > 0 && warned.every((text) => /page 2 could not be read in full/.test(text) && !/stream|FlateDecode|report|Costs/.test(text)), JSON.stringify(warned))
   const { warnings } = await ask('file.export', { format: 'docx' })
   await step('an agent\'s answer names the page and the stream', warnings?.length === 1 && /^page 2 could not be read in full.*FlateDecode/.test(warnings[0]), JSON.stringify(warnings))
 } finally {

@@ -3,8 +3,8 @@
 ## Unreleased
 
 - Exporting a PDF with a damaged page shows one notice instead of two, in the language of the editor: the file may lack
-  something, and which page to compare with the document. The engine's own words for it are in the browser's console and
-  in the answer an agent gets.
+  something, and which page to compare with the document. The engine's own words for it are in the answer an agent gets; the
+  browser's console gets the page and nothing of the document.
 - Compressed content that was damaged and still decodes to its end is told too: its checksum is wrong and some of it is no
   content of a page, or it ends long before its last byte. Data that are whole with a wrong checksum, as some programs write
   them, are exported without a word.

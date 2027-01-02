@@ -6,7 +6,7 @@ import { PICTURE_FORMATS, exportLacks, exportNotice, pagesNamed } from './export
  * stops between two pages (KitCommon CM-F5); anything else, a malformed range too, in one call,
  * which the engine answers or refuses. An export that could not read a page in full is made all the
  * same: its file says what it may lack (`warnings`) in the editor's language, which the frame's one
- * notice of the export shows under the file's name; the engine's own words go to the console.
+ * notice of the export shows under the file's name; the console gets the page, and nothing of the document.
  */
 export function pageExport(baseName: () => string, pageCount: () => number, t: Strings): ExportRun {
   return async (params, { editor, signal, progress }) => {

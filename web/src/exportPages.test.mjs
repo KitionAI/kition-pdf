@@ -70,3 +70,18 @@ test('the pages are found in the words the engine has for them', async () => {
   for (const what of ['could not be read in full', 'could not be checked in full']) assert.ok(words.includes(`"${what}"`), what)
   assert.ok(text.includes('"whether the pages could be read in full is not known: {why}"'))
 })
+
+test('the console is told the page and nothing that is in the document', () => {
+  const engine = [
+    'page 2 could not be read in full, so the file may lack some of it: object 14: unexpected keyword "Robin"',
+    'pages 4-6, 9 could not be checked in full either',
+    'page 3 of budget.pdf could not be read in full, so its picture here may lack some of it: /Logo',
+    'whether the pages could be read in full is not known: object 3 is damaged',
+  ]
+  assert.deepEqual(engine.map((warning) => exportNotice({ warnings: [warning] })), [
+    'page 2 could not be read in full',
+    'pages 4-6, 9 could not be checked in full',
+    'not all of the document could be read in full',
+    'whether the pages could be read in full is not known',
+  ])
+})
