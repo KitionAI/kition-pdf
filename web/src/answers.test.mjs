@@ -97,6 +97,28 @@ test('a page that is too large to look through is not called damaged', async () 
   assert.doesNotMatch(say('en-US').t(large.key, large.values), /damaged/)
 })
 
+test('a signed or a protected file is refused in the person\'s words, with what to do next', async () => {
+  const engine = await source('../../crates/engine/engine/src/lib.rs')
+  const said = (name) => new RegExp(`#\\[error\\("([^"]+)"\\)\\]\\s+${name}\\(`).exec(engine)[1].replace('{0}', 'Remove hidden information')
+  for (const [name, key, next] of [['SignedRewrite', 'signedRewrite', /签名之前的文件/], ['NotPermitted', 'notAllowed', /没有限制的文件/]]) {
+    const refused = refusalOf(new Error(`file.removeHidden: ${said(name)}`))
+    assert.deepEqual([refused?.key, refused?.nothing], [key, false])
+    assert.match(say('zh-CN').t(key), next)
+    for (const locale of ['en-US', 'zh-CN']) assert.doesNotMatch(say(locale).t(key), /owner|rewrite|file\./)
+  }
+})
+
+test('finding what is hidden sends nobody to a removal that is refused', () => {
+  const answer = (notRemovableReason, earlierRevisions = 1) => answerOf('file.getHiddenInfo', { total: 0, categories: [], earlierRevisions, notRemovableReason }, say('en-US'))
+  assert.match(answer(null).next, /^Remove hidden information takes out/)
+  const signed = answer("Sanitize document isn't possible in a signed document: it would rewrite the file and invalidate the signatures")
+  assert.deepEqual(signed.rows, answer(null).rows)
+  assert.match(signed.next, /signed.*from before it was signed/)
+  assert.match(answer("the document's security settings don't allow changes to the document; open it with the owner password to make this change").next, /protected.*without them/)
+  assert.match(answer('the edited document could not be written: unsupported').next, /cannot be written anew here/)
+  for (const why of [signed, answer('unsupported', null)]) assert.doesNotMatch(why.next, /Remove hidden information/)
+})
+
 test('earlier versions that could not be looked for are not told as none', () => {
   const answer = (count) => answerOf('file.getHiddenInfo', { total: count, categories: [{ category: 'comments', label: 'Comments and markups', count }], earlierRevisions: null }, say('en-US'))
   assert.deepEqual(answer(0).rows, [{ name: 'Earlier versions of the document in its file', value: 'Not known' }])

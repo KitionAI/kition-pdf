@@ -260,6 +260,9 @@
     "earlierRevisions": {
      "type": "json"
     },
+    "notRemovableReason": {
+     "type": "json"
+    },
     "total": {
      "type": "number"
     }

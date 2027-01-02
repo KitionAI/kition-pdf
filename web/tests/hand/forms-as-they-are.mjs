@@ -5,7 +5,7 @@
 // another page turns to it; a link goes to an address or to a page, never both; lists are whole however long the
 // document's are. A document without hidden information that still holds an earlier version says so, and drops it; words
 // deleted and not saved yet are told too, and are not in the file saved after hidden information was removed. A font that
-// does not say whether it is bold is not exchanged before the person says it.
+// does not say whether it is bold is not exchanged before the person says it. Nobody is sent to a removal that is refused.
 // unread: what could not be read, in a damaged file or for a failure, is told as that and never as nothing being there; what
 // was read of it is there.
 // Real pointer and keys; a choice of a native list is picked with selectOption. Prints PASS or FAIL per step.
@@ -396,7 +396,7 @@ try {
       await step('the deleted words are not in the file saved after it', !/fee|900/.test(file) && (file.match(/%%EOF/g) ?? []).length === 1, `${(file.match(/%%EOF/g) ?? []).length} versions, ${/fee|900/.test(file) ? 'with' : 'without'} the deleted words`)
     })
 
-    await part('hidden information of a file whose index was rebuilt', async () => {
+    await part('hidden information that is not taken out', async () => {
       const found = async () => {
         await clear()
         await kit.getByTestId('ribbon-tab-document').click()
@@ -404,6 +404,39 @@ try {
         await until(async () => (await notices()).length > 0 || (await kit.getByTestId('pdf-answer').count()) > 0)
         return (await kit.getByTestId('pdf-answer').count()) ? (await kit.getByTestId('pdf-answer').innerText()).replace(/\s+/g, ' ') : (await notices()).join(' ')
       }
+      const removed = async () => {
+        await open('document', 'file.removeHidden').catch(() => undefined)
+        if (await dialog().count()) await run().click()
+        await until(async () => (await kit.getByTestId('pdf-param-failure').count()) > 0 || (await dialog().count()) === 0, 40)
+        return (await kit.getByTestId('pdf-param-failure').textContent({ timeout: 500 }).catch(() => '')) || (await notices()).join(' ')
+      }
+      await openFile('signed.pdf', pdfOf([
+        '<< /Type /Catalog /Pages 2 0 R /AcroForm << /Fields [6 0 R] /SigFlags 3 >> >>',
+        '<< /Type /Pages /Kids [3 0 R] /Count 1 >>',
+        page1.replace('/Contents', '/Annots [6 0 R] /Contents'),
+        words('BT /F1 14 Tf 72 700 Td (The fee is 900 a year.) Tj ET'),
+        '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>',
+        '<< /Type /Annot /Subtype /Widget /FT /Sig /T (Approval) /Rect [72 100 200 140] /P 3 0 R /F 132 /V 7 0 R >>',
+        '<< /Type /Sig /Filter /Adobe.PPKLite /SubFilter /adbe.pkcs7.detached /ByteRange [0 10 20 10] /Contents <00> /M (D:20270101000000Z) >>',
+      ], [[4, words('BT /F1 14 Tf 72 700 Td (The fee is 700 a year.) Tj ET')]]))
+      const signed = await found()
+      await step('of a signed file the person is not sent to a removal that is refused', /旧版本/.test(signed) && /已经签名.*签名之前的文件/.test(signed) && !/用“删除隐藏信息/.test(signed), signed)
+      const refused = await removed()
+      await step('and the removal is refused in words, with what to do next', /已经签名.*签名之前的文件/.test(refused) && !/signed|rewrite/.test(refused), refused)
+
+      await openFile('limits.pdf', small('3 0 R', [[4, words('BT /F1 14 Tf 72 700 Td (The fee is 700 a year.) Tj ET')]]))
+      await open('document', 'file.protect')
+      await write(field('permissionsPassword'), 'aurora-1')
+      await write(kit.getByTestId('pdf-param-again-permissionsPassword'), 'aurora-1')
+      await field('changes').selectOption('none')
+      await done()
+      const before = await page.evaluate(() => window.devHost.files.get('limits.pdf').version)
+      await page.keyboard.press(`${mod}+s`)
+      await until(async () => (await page.evaluate(() => window.devHost.files.get('limits.pdf').version)) > before)
+      await openFile('limited.pdf', Buffer.from(await page.evaluate(() => [...new Uint8Array(window.devHost.files.get('limits.pdf').bytes)])))
+      const limited = await removed()
+      await step('a protected file is refused in words, with what to do next', /限制不允许.*没有限制的文件/.test(limited) && !/security|password/.test(limited), limited)
+
       // Where the index is, the file says wrongly: it is put together from what the file has.
       const whole = small('3 0 R', [[4, words('BT /F1 14 Tf 72 700 Td (The fee is 700 a year.) Tj ET')]]).toString('latin1')
       await openFile('rebuilt.pdf', Buffer.from(`${whole.slice(0, whole.lastIndexOf('startxref'))}startxref\n7\n%%EOF\n`, 'latin1'))

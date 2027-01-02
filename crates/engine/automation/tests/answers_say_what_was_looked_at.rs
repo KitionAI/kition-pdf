@@ -364,12 +364,44 @@ fn earlier_versions_of_a_rebuilt_file_are_not_said_to_be_none() {
         assert_eq!(ok(&mut a, "text.listLines", json!({ "doc": doc, "page": 1 }))["lines"][0]["text"], "Notes");
         let found = hidden(&mut a, &doc);
         assert!(found.as_object().unwrap().contains_key("earlierRevisions") && found["earlierRevisions"].is_null(), "{found}");
+        assert!(found["notRemovableReason"].is_null(), "{found}");
         let mut all = json!({ "doc": doc });
         all.as_object_mut().unwrap().extend(params.as_object().unwrap().clone());
         ok(&mut a, change, all);
         assert_eq!(hidden(&mut a, &doc)["earlierRevisions"], 0, "{change}");
         ok(&mut a, "doc_save", json!({ "doc": doc }));
         assert!(!has(&std::fs::read(dir.join("rebuilt.pdf")).unwrap(), "Confidential"), "{change}");
+    }
+}
+
+/// Finding what is hidden says where removing it is refused, and why: a file that is signed, and one whose security allows no
+/// changes.
+#[test]
+fn what_keeps_hidden_information_in_a_file_is_told() {
+    let dir = workdir("kept");
+    std::fs::write(dir.join("memo.pdf"), file("3 0 R")).unwrap();
+    let mut a = automation(&dir);
+    let open = |a: &mut Automation, name: &str| ok(a, "doc_open", json!({ "path": name }))["doc"].clone();
+    let memo = open(&mut a, "memo.pdf");
+    assert!(ok(&mut a, "file.getHiddenInfo", json!({ "doc": memo }))["notRemovableReason"].is_null());
+
+    ok(&mut a, "sign_id_create", json!({ "name": "Robin Quay", "key": "p256", "password": "secret1", "path": "robin.p12" }));
+    let sign = json!({ "doc": memo, "id": "robin.p12", "password": "secret1", "field": "Approval", "out": "signed.pdf" });
+    ok(&mut a, "sign_document", sign);
+    let limited = open(&mut a, "memo.pdf");
+    ok(&mut a, "file.protect", json!({ "doc": limited, "permissionsPassword": "boss", "changes": "none" }));
+    ok(&mut a, "doc_save", json!({ "doc": limited, "path": "limited.pdf" }));
+
+    for (name, why) in
+        [("signed.pdf", "isn't possible in a signed document"), ("limited.pdf", "the document's security settings don't allow changes")]
+    {
+        let doc = open(&mut a, name);
+        let told = ok(&mut a, "file.getHiddenInfo", json!({ "doc": doc }));
+        let reason = told["notRemovableReason"].as_str().unwrap_or_else(|| panic!("{name}: {told}"));
+        assert!(reason.contains(why), "{name}: {reason}");
+        // As it is refused.
+        let refused = a.call("file.removeHidden", &json!({ "doc": doc })).map(|_| ()).unwrap_err().to_string();
+        assert!(refused.contains(reason), "{name}: {refused}");
     }
 }
 

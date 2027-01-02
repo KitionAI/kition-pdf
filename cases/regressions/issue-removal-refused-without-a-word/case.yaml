@@ -1,0 +1,25 @@
+format: 1
+id: regressions/issue-removal-refused-without-a-word
+feature: pdf.document
+intent: >-
+  Finding hidden information in a signed document, or in one whose security allows no changes, does not send the
+  person to a removal that is refused: it says why and what to do next, and the refusal says the same in the language
+  of the editor. file.getHiddenInfo answers the reason.
+layer: gate
+dimension: function
+source:
+  kind: issue
+  from: review of the forms of the editor, 2027-01-01
+  license: owned
+input: []
+steps:
+  - cargo-test: { package: kition-pdf-automation, test: answers_say_what_was_looked_at, filter: what_keeps_hidden_information_in_a_file_is_told }
+  - exec: { cmd: [pnpm, --dir, web, exec, node, --test, src/answers.test.mjs] }
+  - exec: { cmd: [pnpm, --dir, web, exec, node, --test, src/commandForms.test.mjs] }
+  - exec: { cmd: [pnpm, --dir, web, exec, node, tests/hand/forms-as-they-are.mjs, chromium, forms] }
+expected:
+  - { actual: "out:steps", compare: exit, value: 0 }
+requires: [chromium]
+tags: [browser]
+timeout_s: 600
+since: "2027-01-01"

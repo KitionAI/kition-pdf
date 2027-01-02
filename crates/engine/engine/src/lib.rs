@@ -1040,6 +1040,21 @@ impl Document {
         (!cos.revisions().is_empty()).then(|| cos.revision_ends().len().saturating_sub(usize::from(!changed)))
     }
 
+    /// Why what is hidden in the document cannot be taken out of it ([`Edit::RemoveHidden`], [`Edit::Sanitize`]), which
+    /// writes the whole file anew.
+    pub fn removal_refused(&self) -> Option<EditError> {
+        let allowed = || {
+            self.check_editable()?;
+            self.permissions().map_or(Ok(()), |allows| check_permission(&Edit::Sanitize, &allows))?;
+            let cos = self.editor.as_ref().map(|editor| &editor.cos);
+            if self.is_signed() && cos.is_some_and(|cos| !(cos.full_save_required() || cos.encryption_changed())) {
+                return Err(EditError::SignedRewrite(Edit::Sanitize.label()));
+            }
+            cos.map_or(Ok(()), |cos| kition_pdf_cos::check_write_capability(cos, true)).map_err(|e| EditError::Write(e.to_string()))
+        };
+        allowed().err()
+    }
+
     /// Notes about damage repaired while opening (Document Properties ▸ Advanced, notices).
     pub fn repair_log(&self) -> Vec<String> {
         self.editor.as_ref().map(|e| e.cos.repair_log().to_vec()).unwrap_or_default()

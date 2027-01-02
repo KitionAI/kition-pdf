@@ -26,7 +26,9 @@
 - Finding or removing hidden information in a file that has none counted, and that still holds earlier versions of itself,
   says that there are some, also for what was deleted and is not saved yet; saved after it was removed, the file holds the
   last version only, without the deleted words. `file.getHiddenInfo` answers `earlierRevisions`, null where that is not
-  known because the index of the file had to be rebuilt.
+  known because the index of the file had to be rebuilt, and `notRemovableReason`, why `file.removeHidden` would be refused:
+  for a signed document, or one whose security allows no changes, the editor says what to do next instead of sending the
+  person there, and the refusals are in the language of the editor.
 - Going to a page (typed, a bookmark, a link, the next comment, Page Down) no longer jumps back to the one before, which
   happened when that one was still being drawn.
 - `text.edit` with `fontFamily` alone keeps a paragraph bold and italic as it is, and `text.listParagraphs` answers both as

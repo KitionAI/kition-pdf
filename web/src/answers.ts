@@ -117,6 +117,14 @@ export function earlierVersions(answer: unknown): number | null {
   return earlierRevisions === null ? null : Number(earlierRevisions)
 }
 
+/** What a person is told where `file.removeHidden` would refuse the file (a key of the strings); null where it would not. */
+export function notRemovable(answer: unknown): string | null {
+  const reason = (answer as Item | null)?.notRemovableReason
+  if (!reason) return null
+  const key = refusalOf(reason)?.key
+  return key === 'signedRewrite' ? 'hiddenSigned' : key === 'notAllowed' ? 'hiddenNotAllowed' : 'hiddenNotHere'
+}
+
 const ANSWERS: Record<string, (answer: unknown, say: Say) => Answer | null> = {
   'accessibility.check': accessibility,
   'pdfa.verify': (answer, say) => pdfa(answer, say, false),
@@ -130,7 +138,7 @@ const ANSWERS: Record<string, (answer: unknown, say: Say) => Answer | null> = {
     if (earlier !== 0) rows.push({ name: t('hiddenEarlierVersions'), value: earlier === null ? t('hiddenNotKnown') : String(earlier) })
     if (!rows.length) return { text: t('hiddenNone') }
     const remove = earlier === null ? 'hiddenRemoveUnknown' : earlier ? 'hiddenRemoveEarlier' : 'hiddenRemove'
-    return { text: t(counted || earlier !== null ? 'hiddenFound' : 'hiddenOnlyUnknown'), rows, next: t(remove) }
+    return { text: t(counted || earlier !== null ? 'hiddenFound' : 'hiddenOnlyUnknown'), rows, next: t(notRemovable(answer) ?? remove) }
   },
   'file.auditSpace': (answer, { t, p }) => {
     const used = items(answer, 'categories').filter((category) => Number(category.bytes) > 0).sort((a, b) => Number(b.bytes) - Number(a.bytes))
@@ -197,6 +205,8 @@ const REFUSALS: readonly { words: RegExp; key: string; values?: readonly string[
   { words: /the paragraph's font is known in this slant only/, key: 'oneSlant' },
   { words: /no italic font has the characters of this text/, key: 'noItalic' },
   { words: /nothing in the file says whether this paragraph is bold/, key: 'boldNotKnown' },
+  { words: /isn't possible in a signed document: it would rewrite the file/, key: 'signedRewrite' },
+  { words: /the document's security settings don't allow/, key: 'notAllowed' },
   { words: /page (\d+) is out of range: the document has (\d+) pages?/, key: 'pageOutOfRange', values: ['page', 'count'] },
 ]
 

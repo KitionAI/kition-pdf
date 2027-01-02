@@ -197,6 +197,7 @@ impl Automation {
             "total": total,
             "categories": items,
             "earlierRevisions": doc.earlier_revisions(),
+            "notRemovableReason": doc.removal_refused().map(|why| why.to_string()),
         }))
     }
 

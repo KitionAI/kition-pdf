@@ -157,6 +157,14 @@ test('a file whose earlier versions are not known can be cleaned', async () => {
   assert.match(await otherwise(read, say('en-US')), /is not known\. Run this and save the document/)
 })
 
+test('a file with earlier versions that refuses to be cleaned says why', async () => {
+  const { otherwise } = FORMS['file.removeHidden'].choose.hiddenInfo
+  const notRemovableReason = "Sanitize document isn't possible in a signed document: it would rewrite the file and invalidate the signatures"
+  const said = await otherwise(async () => ({ total: 0, categories: [], earlierRevisions: 2, notRemovableReason }), say('en-US'))
+  assert.match(said, /^This document is signed/)
+  assert.doesNotMatch(said, /Run this/)
+})
+
 test('a date is put in as all dates are written, or otherwise this once', async () => {
   const settings = (language) => ({ 'fillSign.setDateFormat': { format: 'dd.mm.yyyy', language, presets: ['mm/dd/yyyy', 'dd.mm.yyyy'], languages: [{ code: 'de', name: 'Deutsch' }] } })
   assert.deepEqual((await choicesOf('fillSign.add', 'format', settings('auto'))).map(({ params }) => params.format), ['dd.mm.yyyy', 'mm/dd/yyyy'])
