@@ -62,6 +62,25 @@ test('what the engine finds and refuses has words for a person', async () => {
   assert.equal(refusalOf(new Error('corrupt data')), null)
 })
 
+test('a list that is cut off says so, and where the rest is', () => {
+  const compared = (count) => answerOf('file.compare', { identical: false, replaced: 0, inserted: count, deleted: 0, changes: Array.from({ length: Math.min(count, 500) }, (_, i) => ({ kind: 'inserted', old: { text: '', page: 1 }, new: { text: `word ${i}`, page: 1 } })) }, say('en-US'))
+  const [all, cut] = [compared(200), compared(201)]
+  assert.equal(all.rows.length, 200)
+  assert.equal(all.next, 'Mark differences as comments shows them on the pages.')
+  assert.equal(cut.rows.length, 200)
+  assert.match(cut.next, /^Only the first 200 are listed here\./)
+})
+
+test('a file that is only shown is no file without comments, signatures or hidden information', async () => {
+  // The words are the engine's own.
+  const engine = (await source('../../crates/engine/engine/src/lib.rs')).match(/only the pages of this document can be shown[^"{]*/)?.[0]
+  const shown = refusalOf(new Error(`signature.list: ${engine}it cannot be read`))
+  assert.deepEqual([shown.key, shown.nothing], ['onlyShown', false])
+  for (const locale of ['en-US', 'zh-CN']) assert.ok(!/only the pages|structure/.test(say(locale).t(shown.key)))
+  const none = refusalOf(new Error('the document has no comments'))
+  assert.deepEqual([none.key, none.nothing], ['noComments', true])
+})
+
 test('what a person is asked for or told is no agent\'s command', () => {
   for (const command of [...ANSWERED, ...Object.keys(FORMS)]) assert.ok(!AGENT_COMMANDS.has(command), command)
 })

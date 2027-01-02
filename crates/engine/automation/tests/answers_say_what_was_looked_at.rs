@@ -1,0 +1,93 @@
+//! Regression `issue-answers-nobody-sees`: an answer never says that there is nothing where nothing was looked at, and a
+//! command does not pass over in silence what it was given to do.
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
+
+use std::path::PathBuf;
+
+use kition_pdf_automation::{Automation, Content};
+use serde_json::{Value, json};
+
+fn workdir(name: &str) -> PathBuf {
+    let dir = std::env::temp_dir().join(format!("kition-pdf-looked-at-{name}-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    dir
+}
+
+fn automation(dir: &std::path::Path) -> Automation {
+    Automation::new().with_root(dir).unwrap()
+}
+
+fn ok(a: &mut Automation, command: &str, params: Value) -> Value {
+    match a.call(command, &params).unwrap_or_else(|e| panic!("{command}: {e}")).remove(0) {
+        Content::Json(answer) => answer,
+        other => panic!("{command}: {other:?}"),
+    }
+}
+
+/// Two pages are shown and one can be found by its number: the page tree lists the page twice, as `kids` says.
+fn file(kids: &str) -> Vec<u8> {
+    let content = "BT /F1 12 Tf 72 700 Td (Name: ____________) Tj ET";
+    let objects = [
+        "<< /Type /Catalog /Pages 2 0 R /AcroForm << /Fields [6 0 R] >> >>".to_string(),
+        format!("<< /Type /Pages /Kids [{kids}] /Count {} >>", kids.matches('R').count()),
+        "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 600 800] /Contents 4 0 R /Resources << /Font << /F1 5 0 R >> >> /Annots [6 0 R] >>".into(),
+        format!("<< /Length {} >>\nstream\n{content}\nendstream", content.len()),
+        "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>".into(),
+        "<< /Type /Annot /Subtype /Widget /FT /Sig /T (Approval) /Rect [72 100 200 140] /P 3 0 R >>".into(),
+        "<< /Title (Draft) /Author (Robin) >>".into(),
+    ];
+    let mut out = b"%PDF-1.7\n".to_vec();
+    let mut rows = format!("xref\n0 {}\n0000000000 65535 f \n", objects.len() + 1);
+    for (i, object) in objects.iter().enumerate() {
+        rows.push_str(&format!("{:010} 00000 n \n", out.len()));
+        out.extend(format!("{} 0 obj\n{object}\nendobj\n", i + 1).bytes());
+    }
+    let at = out.len();
+    out.extend(format!("{rows}trailer\n<< /Root 1 0 R /Info 7 0 R /Size {} >>\nstartxref\n{at}\n%%EOF\n", objects.len() + 1).bytes());
+    out
+}
+
+#[test]
+fn a_file_whose_structure_is_not_read_is_not_answered_for() {
+    let dir = workdir("shown");
+    std::fs::write(dir.join("whole.pdf"), file("3 0 R")).unwrap();
+    std::fs::write(dir.join("shown.pdf"), file("3 0 R 3 0 R")).unwrap();
+    let mut a = automation(&dir);
+    let whole = ok(&mut a, "doc_open", json!({ "path": "whole.pdf" }));
+    let shown = ok(&mut a, "doc_open", json!({ "path": "shown.pdf" }));
+    assert_eq!((whole["editable"].as_bool(), shown["editable"].as_bool()), (Some(true), Some(false)), "{shown}");
+    let why = shown["readOnlyReason"].as_str().unwrap();
+    for (command, found) in [
+        ("signature.list", "/count"),
+        ("file.getHiddenInfo", "/total"),
+        ("pdfa.verify", "/issues/0"),
+        ("form.detectFields", "/fields/0"),
+        ("file.auditSpace", "/categories/0"),
+        ("accessibility.listFigures", "/count"),
+        ("accessibility.check", "/results/0"),
+    ] {
+        // The same file, whole, has something of each.
+        let answer = ok(&mut a, command, json!({ "doc": whole["doc"] }));
+        assert!(answer.pointer(found).is_some(), "{command}: {answer}");
+        let refused = a.call(command, &json!({ "doc": shown["doc"] })).unwrap_err().to_string();
+        assert!(refused.contains("only the pages of this document can be shown") && refused.contains(why), "{command}: {refused}");
+    }
+    assert_eq!(ok(&mut a, "signature.list", json!({ "doc": whole["doc"] }))["count"], 1);
+}
+
+/// A document without a word has no text beside which to mark what is gone from it: the mark is at the top of its page.
+#[test]
+fn what_is_gone_from_a_document_without_text_is_marked() {
+    let dir = workdir("compared");
+    let mut a = automation(&dir);
+    let old = ok(&mut a, "file.new", json!({ "from": "text", "text": "The box holds 900 beads." }))["doc"].clone();
+    let blank = ok(&mut a, "file.new", json!({ "from": "blank" }))["doc"].clone();
+    assert_eq!(ok(&mut a, "file.compare", json!({ "doc": blank, "other": old }))["deleted"], 1);
+    assert_eq!(ok(&mut a, "file.compareMark", json!({ "doc": blank, "other": old }))["comments"], 1);
+    let threads = ok(&mut a, "comment.list", json!({ "doc": blank }))["threads"].clone();
+    assert_eq!(threads[0]["comments"][0]["body"], "Deleted: \"The box holds 900 beads.\"", "{threads}");
+    assert_eq!(threads[0]["page"], 1);
+    let at = &threads[0]["frame"];
+    assert!(at["x"].as_f64().unwrap() < 72.0 && at["y"].as_f64().unwrap() < 72.0, "{at}");
+}

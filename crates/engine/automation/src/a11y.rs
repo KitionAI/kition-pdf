@@ -75,13 +75,13 @@ impl Automation {
 
     pub(crate) fn a11y_check(&self, a: &Args) -> Result<Value> {
         let o = self.a11y_options(a)?;
-        let r = self.doc(a)?.accessibility_check(&o).ok_or_else(|| failed("the document can't be read for checking"))?;
+        let r = self.read_doc(a)?.accessibility_check(&o).ok_or_else(|| failed("the document can't be read for checking"))?;
         Ok(report_json(&r))
     }
 
     pub(crate) fn a11y_report(&self, a: &Args) -> Result<Value> {
         let o = self.a11y_options(a)?;
-        let doc = self.doc(a)?;
+        let doc = self.read_doc(a)?;
         let r = doc.accessibility_check(&o).ok_or_else(|| failed("the document can't be read for checking"))?;
         let path = self.resolve(a.str("path")?, true)?;
         let (y, m, d) = self.session.today();
@@ -104,7 +104,7 @@ impl Automation {
     }
 
     pub(crate) fn accessibility_figures(&self, a: &Args) -> Result<Value> {
-        let doc = self.doc(a)?;
+        let doc = self.read_doc(a)?;
         let list: Vec<Value> = doc
             .figures()
             .iter()
@@ -238,7 +238,7 @@ impl Automation {
 
     pub(crate) fn pdfa_verify(&self, a: &Args) -> Result<Value> {
         let level = self.pdfa_level(a)?;
-        let doc = self.doc(a)?;
+        let doc = self.read_doc(a)?;
         let issues: Vec<Value> = doc
             .pdfa_verify(level)
             .iter()
@@ -430,7 +430,7 @@ impl Automation {
 
     pub(crate) fn form_detect_fields(&mut self, a: &Args) -> Result<Value> {
         let pages = if a.opt_ints("pages")?.is_some() { self.pages(a, "pages")? } else { Vec::new() };
-        let id = self.doc(a)?.id;
+        let id = self.read_doc(a)?.id;
         let found = self.session.detect_fields(id, &pages);
         let doc = self.doc(a)?;
         let list: Vec<Value> = found

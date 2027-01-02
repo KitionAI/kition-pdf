@@ -838,6 +838,18 @@ impl Document {
         self.editor.is_some() && self.read_only_reason.is_none()
     }
 
+    /// Refuses what looks through the document's structure where that could not be read and only its pages are shown: a
+    /// check that looked at nothing would answer that there is nothing.
+    pub fn check_structure_read(&self) -> Result<(), String> {
+        match &self.editor {
+            Some(_) => Ok(()),
+            None => {
+                let why = self.read_only_reason.as_deref().unwrap_or("its structure could not be read");
+                Err(format!("only the pages of this document can be shown, so this could not be looked for in it: {why}"))
+            }
+        }
+    }
+
     /// The error of an edit of a document that is only read.
     fn check_editable(&self) -> Result<(), EditError> {
         if self.editable() { Ok(()) } else { Err(EditError::ReadOnly(self.read_only_reason.clone().unwrap_or_default())) }

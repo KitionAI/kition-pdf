@@ -644,7 +644,7 @@ impl Automation {
             }
             "file.auditSpace" => {
                 let rows: Vec<Value> = self
-                    .doc(&a)?
+                    .read_doc(&a)?
                     .audit_space()
                     .iter()
                     .map(|u| json!({ "category": u.category.label(), "bytes": u.bytes, "share": (u.percent * 100.0).round() / 10_000.0 }))
@@ -820,6 +820,14 @@ impl Automation {
         let id = a.int("doc")?;
         let id = u64::try_from(id).map_err(|_| ToolError::InvalidArgs("doc must be positive".into()))?;
         self.session.get(DocId(id)).ok_or_else(|| ToolError::Failed(format!("no open document with id {id} (see doc_list)")))
+    }
+
+    /// The document, for a command that answers what it finds in the document's structure
+    /// ([`Document::check_structure_read`]).
+    fn read_doc(&self, a: &Args) -> Result<&Document> {
+        let doc = self.doc(a)?;
+        doc.check_structure_read().map_err(failed)?;
+        Ok(doc)
     }
 
     fn doc_open(&mut self, a: &Args) -> Result<Value> {

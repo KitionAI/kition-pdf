@@ -125,8 +125,10 @@ impl Session {
                 Kind::Deleted => format!("Deleted: \"{}\"", ch.old.text),
             };
             let shape = if ch.new.rects.is_empty() {
-                let Some(r) = ch.new.near else { continue };
-                Shape::Note { at: [r[0], r[3]], icon: NoteIcon::Note }
+                // A document without a word has no place for what is gone from it: the top of its page is one.
+                let corner = || self.get(new).and_then(|d| d.info.pages.get(ch.new.page)).map(|page| page.view_to_user(18.0, 18.0).map(f64::from));
+                let Some(at) = ch.new.near.map(|r| [r[0], r[3]]).or_else(corner) else { continue };
+                Shape::Note { at, icon: NoteIcon::Note }
             } else {
                 Shape::TextMarkup {
                     kind: Markup::Highlight,

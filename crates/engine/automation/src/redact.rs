@@ -190,7 +190,7 @@ impl Automation {
     }
 
     pub(crate) fn doc_hidden_info(&self, a: &Args) -> Result<Value> {
-        let doc = self.doc(a)?;
+        let doc = self.read_doc(a)?;
         let items: Vec<Value> = doc.hidden_info().into_iter().map(|(h, n)| json!({ "category": h.id(), "label": h.label(), "count": n })).collect();
         let total: usize = doc.hidden_info().iter().map(|c| c.1).sum();
         Ok(json!({ "total": total, "categories": items }))

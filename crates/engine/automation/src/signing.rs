@@ -75,7 +75,7 @@ impl Automation {
     }
 
     pub(crate) fn sign_list(&self, a: &Args) -> Result<Value> {
-        let doc = self.doc(a)?;
+        let doc = self.read_doc(a)?;
         let list: Vec<Value> = doc.signatures.iter().map(|s| self.sig_json(a, s)).collect::<Result<_>>()?;
         let signed = doc.signatures.iter().filter(|s| s.signed).count();
         let all_valid = signed > 0 && doc.signatures.iter().filter(|s| s.signed).all(|s| s.status == SignatureStatus::Valid);

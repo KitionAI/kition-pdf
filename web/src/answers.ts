@@ -105,6 +105,9 @@ function signatures(answer: unknown, { t, p }: Say): Answer {
   }
 }
 
+/** The most differences listed: the rest are on the pages (the engine lists 500 at most). */
+const LISTED = 200
+
 /** Bytes as the person reads them. */
 const size = (bytes: number) => (bytes < 1024 ? `${bytes} B` : bytes < 1024 * 1024 ? `${(bytes / 1024).toFixed(1)} KB` : `${(bytes / 1024 / 1024).toFixed(1)} MB`)
 
@@ -132,14 +135,15 @@ const ANSWERS: Record<string, (answer: unknown, say: Say) => Answer | null> = {
     if ((answer as Item).identical === true) return { text: p('No differences in the text.') }
     const text = (one: unknown) => String((one as Item | undefined)?.text ?? '')
     const line = (value: string) => (value.length > 80 ? `${value.slice(0, 79)}…` : value)
+    const all = ['replaced', 'inserted', 'deleted'].reduce((sum, kind) => sum + count(answer, kind), 0)
     const kinds: Record<string, string> = { replaced: 'compareReplaced', inserted: 'compareInserted', deleted: 'compareDeleted' }
     return {
       text: t('compareCounts', { replaced: String(count(answer, 'replaced')), inserted: String(count(answer, 'inserted')), deleted: String(count(answer, 'deleted')) }),
-      rows: items(answer, 'changes').slice(0, 200).map((change) => ({
+      rows: items(answer, 'changes').slice(0, LISTED).map((change) => ({
         name: t(kinds[String(change.kind)] ?? 'compareReplaced', { old: line(text(change.old)), new: line(text(change.new)) }),
         value: onPages([change.new as Item], say),
       })),
-      next: t('compareNext'),
+      next: all > LISTED ? t('compareFirst', { count: String(LISTED) }) : t('compareNext'),
     }
   },
   'file.compareMark': (answer, { t, p }) => (count(answer, 'comments') ? { text: t('compareMarked', { count: String(count(answer, 'comments')) }), level: 'success' } : { text: p('No differences in the text.') }),
@@ -176,6 +180,8 @@ const REFUSALS: readonly { words: RegExp; key: string; values?: readonly string[
   { words: /the document isn't protected/, key: 'notProtected', nothing: true },
   { words: /there is nothing to remove$/, key: 'noMarksToRemove', nothing: true },
   { words: /the document has no tags/, key: 'noTags', nothing: true },
+  { words: /the document has no comments/, key: 'noComments', nothing: true },
+  { words: /only the pages of this document can be shown/, key: 'onlyShown' },
   { words: /page (\d+) is out of range: the document has (\d+) pages?/, key: 'pageOutOfRange', values: ['page', 'count'] },
 ]
 
