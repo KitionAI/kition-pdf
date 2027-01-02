@@ -1,0 +1,22 @@
+format: 1
+id: regressions/issue-digits-beside-chinese
+feature: pdf.text
+intent: >-
+  Text on a page is changed to Chinese with digits, letters or signs beside it, such as a year before a word. No one
+  face has both: text.edit refused the first digit, or drew traditional characters in their Japanese forms. Each part
+  is drawn from a face that has it, in one font, so the paragraph stays one and is changed again. A character that no
+  face has is named, and nothing changes.
+layer: gate
+dimension: function
+source:
+  kind: synthetic
+  from: crates/engine/edit/tests/text_beside_chinese.rs
+  license: owned
+input: []
+steps:
+  - cargo-test: { package: kition-pdf-edit, test: text_beside_chinese }
+  - cargo-test: { package: kition-pdf-edit, filter: what_stands_beside_chinese_comes_from_a_face_that_has_it }
+  - cargo-test: { package: kition-pdf, test: fonts, filter: an_agent_changes_a_paragraph_to_chinese_with_digits_and_letters }
+expected:
+  - { actual: "out:steps", compare: exit, value: 0 }
+since: "2027-01-02"

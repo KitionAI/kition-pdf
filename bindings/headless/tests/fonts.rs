@@ -90,6 +90,35 @@ async fn every_standard_family_takes_chinese_japanese_and_arabic() {
     kits.shutdown().await;
 }
 
+/// Text that is on the page already is changed to Chinese with digits and letters beside it, which no one face has: the
+/// files of all the faces it needs come before the command runs, and the paragraph stays one.
+///
+/// Case: `regressions/issue-digits-beside-chinese`.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_agent_changes_a_paragraph_to_chinese_with_digits_and_letters() {
+    for text in ["2027 年度报告", "报告（A 组）第 2 版", "报告 ①"] {
+        let dir = tempfile::tempdir().unwrap();
+        let root = std::fs::canonicalize(dir.path()).unwrap();
+        let kit = KitDefinition::from_manifest_text(include_str!("../../../kit.json")).unwrap();
+        // A process of its own for each text: no face is there from the one before.
+        let kits = KitManager::new(Some(root), vec![(kit, Some(PathBuf::from(PROGRAM)))]);
+        call(&kits, "pdf_create", json!({ "path": "report.pdf" })).await;
+        let answer = call(&kits, "pdf_inspect", json!({ "path": "report.pdf" })).await.to_string();
+        let page = answer.split('"').find(|text| text.starts_with("page:")).unwrap_or_else(|| panic!("a page's id in {answer}"));
+        let run = async |steps: Value| call(&kits, "pdf_run", json!({ "path": "report.pdf", "steps": steps })).await;
+        run(json!([{ "command": "page.addText", "params": { "page": page, "at": [72, 72], "width": 400, "text": "Report" } }])).await;
+        let list = json!([{ "command": "text.listParagraphs", "params": { "page": page } }]);
+        let before = run(list.clone()).await;
+        let id = &before["completed"][0]["result"]["paragraphs"][0]["id"];
+        run(json!([{ "command": "text.edit", "params": { "id": id, "text": text } }])).await;
+        let after = run(list).await;
+        let paragraphs = after["completed"][0]["result"]["paragraphs"].as_array().unwrap();
+        assert_eq!(paragraphs.iter().map(|paragraph| &paragraph["text"]).collect::<Vec<_>>(), [text], "{after}");
+        assert_eq!(paragraphs[0]["baseFont"], "DroidSansFallback-Regular", "{after}");
+        kits.shutdown().await;
+    }
+}
+
 #[test]
 fn the_executable_holds_no_font() {
     let program = std::fs::read(PROGRAM).unwrap();

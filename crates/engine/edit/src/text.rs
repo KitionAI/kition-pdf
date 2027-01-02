@@ -1361,7 +1361,7 @@ const MAX_TYPE3_GLYPHS: usize = 240;
 #[derive(Clone)]
 struct Type3Fallback {
     name: String,
-    /// The family its glyphs come from ("Shippori Mincho").
+    /// The family its glyphs, or the East Asian ones among them, come from ("Shippori Mincho").
     family: &'static str,
     codes: Vec<(char, u8, f64)>,
 }
@@ -1373,7 +1373,9 @@ fn pdf_num(v: f64) -> String {
 fn type3_path(face: &KitionFont, ch: char) -> Result<(Vec<u8>, f64), EditError> {
     let glyph = japanese_glyph_from(face, ch).map_err(|e| match e {
         GlyphError::NoFont => no_fallback_font(),
-        GlyphError::Missing => EditError::Invalid(format!("no fallback font has a glyph for U+{:04X}", ch as u32)),
+        GlyphError::Missing => {
+            EditError::Invalid(format!("no font here can draw \"{ch}\" (U+{:04X}), so the text stays as it is; use other characters", u32::from(ch)))
+        }
         GlyphError::TooComplex => EditError::Invalid(format!("Japanese fallback glyph U+{:04X} is too complex", ch as u32)),
     })?;
     let (dx, width) = proportional(ch, &glyph);
@@ -1440,6 +1442,30 @@ fn fallback_face<'a>(faces: &[&'a KitionFont], chars: &[char], has_glyph: impl F
     faces.iter().copied().find(|face| chars.iter().all(|ch| has_glyph(face, *ch))).or_else(|| faces.first().copied())
 }
 
+/// The faces a text is drawn from.
+struct Drawn<'a> {
+    /// The one the font is named after.
+    lead: &'a KitionFont,
+    /// The one each character is drawn from.
+    each: Vec<&'a KitionFont>,
+}
+
+/// The faces `chars` are drawn from: the East Asian ones from the best face that has them all, and what stands beside
+/// them (digits, letters, signs) from that face too, or from the best that has those. The Chinese face has no digits
+/// and the Japanese ones lack Chinese characters, so one face for the whole text would refuse a year before a Chinese
+/// word, or draw the word in Japanese forms. A character its face lacks comes from any that has it.
+fn fallback_faces<'a>(faces: &[&'a KitionFont], chars: &[char], has_glyph: impl Fn(&KitionFont, char) -> bool) -> Option<Drawn<'a>> {
+    let (wide, beside): (Vec<char>, Vec<char>) = chars.iter().copied().partition(|ch| kition_pdf_fonts::is_wide(*ch));
+    let of_beside = fallback_face(faces, &beside, &has_glyph)?;
+    let lead = if wide.is_empty() { of_beside } else { fallback_face(faces, &wide, &has_glyph)? };
+    let of_beside = if beside.iter().all(|ch| has_glyph(lead, *ch)) { lead } else { of_beside };
+    let face_of = |ch: char| {
+        let face = if kition_pdf_fonts::is_wide(ch) { lead } else { of_beside };
+        if has_glyph(face, ch) { face } else { faces.iter().copied().find(|other| has_glyph(other, ch)).unwrap_or(face) }
+    };
+    Some(Drawn { lead, each: chars.iter().map(|ch| face_of(*ch)).collect() })
+}
+
 fn type3_font(doc: &mut Document, fonts_res: &mut Dict, text: &str, family: crate::added::Family, bold: bool) -> Result<Type3Fallback, EditError> {
     let faces = kition_pdf_fonts::document_cjk_fonts(text, family == crate::added::Family::Times, bold);
     let mut chars = Vec::new();
@@ -1454,9 +1480,11 @@ fn type3_font(doc: &mut Document, fonts_res: &mut Dict, text: &str, family: crat
     if chars.is_empty() {
         return Err(EditError::Invalid("replacement text is empty".into()));
     }
-    // The faces differ in coverage (e.g. of Cyrillic), so use the best face that has every
-    // character. When none has them all, the best face reports the character it lacks.
-    let face = fallback_face(&faces, &chars, japanese_face_has).ok_or_else(no_fallback_font)?;
+    let Drawn { lead: face, each } = fallback_faces(&faces, &chars, japanese_face_has).ok_or_else(no_fallback_font)?;
+    // Each file still to come is asked for, not the first alone: the host brings them together, once.
+    if each.iter().filter(|face| kition_pdf_fonts::package::ready(face).is_none()).count() > 0 {
+        return Err(no_fallback_font());
+    }
     let family = face.family;
     let mut codes = Vec::with_capacity(chars.len());
     let mut charprocs = Dict::new();
@@ -1466,10 +1494,10 @@ fn type3_font(doc: &mut Document, fonts_res: &mut Dict, text: &str, family: crat
         "/CIDInit /ProcSet findresource begin\n12 dict begin\nbegincmap\n/CMapType 2 def\n1 begincodespacerange\n<01> <FF>\nendcodespacerange\n",
     );
     cmap.push_str(&format!("{} beginbfchar\n", chars.len()));
-    for (i, ch) in chars.into_iter().enumerate() {
+    for (i, (ch, drawn)) in chars.into_iter().zip(each).enumerate() {
         let code = u8::try_from(i + 1).map_err(|_| EditError::Invalid("Japanese replacement has too many unique characters".into()))?;
         let glyph_name = format!("g{code:02X}");
-        let (path, width) = type3_path(face, ch)?;
+        let (path, width) = type3_path(drawn, ch)?;
         let mut pd = Dict::new();
         pd.set(b"Length".to_vec(), path.len() as i64);
         let proc_ref = doc.add(Object::Stream(Stream::from_raw(pd, path)));
@@ -2588,5 +2616,38 @@ mod tests {
         // No face has them all: the best face stays, and names the missing glyph.
         assert_eq!(fallback_face(&faces, &['a', 'ф'], |_, ch| ch.is_ascii()).map(|f| f.family), Some("Mincho"));
         assert!(fallback_face(&[], &['a'], has).is_none());
+    }
+
+    #[test]
+    fn what_stands_beside_chinese_comes_from_a_face_that_has_it() {
+        static HANS: &[&str] = &["Hans"];
+        static JPAN: &[&str] = &["Jpan"];
+        let chinese = KitionFont { family: "Chinese", style: "Regular", scripts: HANS, bytes: b"" };
+        let mincho = KitionFont { family: "Mincho", style: "Regular", scripts: JPAN, bytes: b"" };
+        let gothic = KitionFont { family: "Gothic", style: "Regular", scripts: JPAN, bytes: b"" };
+        // The Chinese face has Chinese characters alone; the others have \u{5e74} too, in its Japanese form, and not
+        // \u{62a5}; only the Gothic one has the Cyrillic letter.
+        let has = |face: &KitionFont, ch: char| match ch {
+            '\u{62a5}' => face.family == "Chinese",
+            '\u{5e74}' => true,
+            '\u{444}' => face.family == "Gothic",
+            _ => ch.is_ascii() && face.family != "Chinese",
+        };
+        let drawn = |faces: &[&KitionFont], text: &str| {
+            let drawn = fallback_faces(faces, &text.chars().collect::<Vec<_>>(), has).unwrap();
+            (drawn.lead.family, drawn.each.iter().map(|face| face.family).collect::<Vec<_>>())
+        };
+        let faces = [&chinese, &mincho, &gothic];
+        assert_eq!(drawn(&faces, "2\u{62a5}"), ("Chinese", vec!["Mincho", "Chinese"]));
+        // A face with the whole text does not take the Chinese characters from the better one.
+        assert_eq!(drawn(&faces, "\u{5e74}2"), ("Chinese", vec!["Chinese", "Mincho"]));
+        // What stands beside them is drawn by one face where one has it all.
+        assert_eq!(drawn(&faces, "\u{62a5}2\u{444}"), ("Chinese", vec!["Chinese", "Gothic", "Gothic"]));
+        // Text without any is as before: the best face that has it all.
+        assert_eq!(drawn(&faces, "ab"), ("Mincho", vec!["Mincho", "Mincho"]));
+        assert_eq!(drawn(&faces, "a\u{444}"), ("Gothic", vec!["Gothic", "Gothic"]));
+        // No face has them all: each comes from one that has it, and what none has stays with the best.
+        assert_eq!(drawn(&[&mincho, &chinese], "\u{62a5}\u{5e74}\u{444}"), ("Chinese", vec!["Chinese", "Chinese", "Mincho"]));
+        assert!(fallback_faces(&[], &['a'], has).is_none());
     }
 }
