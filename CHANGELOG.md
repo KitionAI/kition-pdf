@@ -13,6 +13,11 @@
   list instead of typed as a name or a number, and the form is filled in with how they are; only what is changed is sent.
 - Mark for redaction marks the selected text, or with none a box for each drag over the pages.
 - A form field, or a measurement scale, added in the editor without a name no longer gets the name of the person.
+- The checks of the editor tell what they found: accessibility, PDF/A, signatures, hidden information, the space used, the
+  form fields found and the differences between two files, each with its pages and what to do next. A button with nothing to
+  do here says so. Next, Previous and Go to a comment go to the comment.
+- The commands that only list the document for an agent's next step (links, fields, text lines, objects and the like) are
+  off the editor's ribbon, its menus and its command palette. Commands, parameters and answers are the same for an agent.
 
 ## 0.2.2027010117
 

@@ -1,0 +1,67 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { readFile } from 'node:fs/promises'
+import { inChinese, say } from './words-support.mjs'
+import { ANSWERED, FOUND_OF, answerOf, refusalOf } from './answers.ts'
+import { AGENT_COMMANDS, FORMS } from './commandForms.ts'
+
+const source = (path) => readFile(new URL(path, import.meta.url), 'utf8')
+
+test('a check is answered with what is wrong, where, and what to do', () => {
+  const pdfa = { compliant: false, level: 'PDF/A-2b', issues: [
+    { clause: '6.2.11.4', fixable: true, message: "The font Helvetica isn't embedded", page: null },
+    { clause: '6.3.3', fixable: false, message: 'A Widget annotation has no appearance stream', page: 2 },
+    { clause: '6.3.3', fixable: false, message: 'A Widget annotation has no appearance stream', page: 4 },
+  ] }
+  const { text, rows, next } = answerOf('pdfa.verify', pdfa, say('zh-CN'))
+  assert.match(text, /不符合 PDF\/A-2b/)
+  assert.deepEqual(rows, [{ name: '字体 Helvetica 没有嵌入文件', value: '' }, { name: '表单域没有自己的外观', value: '第 2、4 页' }])
+  assert.match(next, /另存为 PDF\/A/)
+  assert.equal(answerOf('pdfa.verify', { compliant: true, level: 'PDF/A-2b', issues: [] }, say('en-US')).rows, undefined)
+  // What could not be changed is said after saving as PDF/A too: that is no success.
+  assert.match(answerOf('pdfa.convert', { ...pdfa, issues: pdfa.issues.slice(1) }, say('en-US')).text, /not PDF\/A-2b yet/)
+
+  const checked = answerOf('accessibility.check', { failed: 2, manual: 1, passed: 18, results: [
+    { rule: 'title', name: 'Title', status: 'failed', findings: [{ message: 'The document has no title', page: null }] },
+    { rule: 'tagged-content', name: 'Tagged content', status: 'failed', findings: [{ message: 'x', page: 2 }, { message: 'y', page: 2 }, { message: 'z', page: 3 }] },
+    { rule: 'logical-reading-order', name: 'Logical Reading Order', status: 'manual', findings: [] },
+    { rule: 'bookmarks', name: 'Bookmarks', status: 'passed', findings: [] },
+  ] }, say('en-US'))
+  assert.deepEqual(checked.rows, [{ name: 'Title', value: 'Failed. Put it right with Fix an accessibility problem' }, { name: 'Tagged content', value: 'Pages 2, 3' }, { name: 'Logical Reading Order', value: 'Needs manual check' }])
+
+  assert.deepEqual(answerOf('signature.list', { count: 0, signatures: [] }, say('zh-CN')), { text: '本文档没有签名。' })
+  assert.equal(answerOf('file.getHiddenInfo', { categories: [{ label: 'Metadata', count: 0 }] }, say('en-US')).text, 'Nothing hidden was found in this document.')
+  assert.equal(answerOf('form.detectFields', { fields: [] }, say('zh-CN')).text, '未检测到表单域')
+  assert.deepEqual(answerOf('file.auditSpace', { categories: [{ category: 'Images', bytes: 0, share: 0 }, { category: 'Fonts', bytes: 2048, share: 0.8 }, { category: 'Forms', bytes: 512, share: 0.2 }] }, say('en-US')).rows, [{ name: 'Fonts', value: '2.0 KB (80.0%)' }, { name: 'Forms', value: '512 B (20.0%)' }])
+  const changes = [{ kind: 'replaced', old: { text: 'May', page: 1 }, new: { text: 'June', page: 2 } }, { kind: 'deleted', old: { text: 'soon', page: 3 }, new: { text: '', page: 3 } }]
+  const compared = answerOf('file.compare', { identical: false, replaced: 1, inserted: 0, deleted: 1, changes }, say('en-US'))
+  assert.deepEqual([compared.text, compared.rows], ['1 replaced, 0 inserted, 1 deleted.', [{ name: '“May” became “June”', value: 'Page 2' }, { name: 'Deleted: “soon”', value: 'Page 3' }]])
+  assert.equal(answerOf('file.compare', { identical: true, changes: [] }, say('zh-CN')).rows, undefined)
+  assert.equal(answerOf('file.compareMark', { comments: 2 }, say('zh-CN')).text, '已把 2 处差异标为批注。')
+  assert.equal(answerOf('page.rotate', {}, say('en-US')), null)
+})
+
+test('what the engine finds and refuses has words for a person', async () => {
+  // What the PDF/A check finds, where it tells it apart from what a conversion did.
+  const preflight = (await source('../../crates/engine/preflight/src/lib.rs')).split('#[cfg(test)]')[0]
+  const issues = [...preflight.matchAll(/issue\(\s*"[\d.]+",\s*(?:format!\()?"([^"]+)"/g)].map(([, text]) => text.replace(/\{\w*\}/g, '{name}'))
+  assert.ok(issues.length > 20, `${issues.length} messages`)
+  assert.deepEqual(issues.filter((text) => !inChinese(text)), [])
+  assert.deepEqual(issues.filter((text) => text.includes('{name}') && !FOUND_OF.includes(text)), [])
+  // The rules of the accessibility check, and the parts of a file and the hidden information that are counted.
+  const rules = [...(await source('../../crates/engine/a11y/src/lib.rs')).matchAll(/"[\w-]+",\s*C::\w+,\s*"([^"]+)"/g)].map(([, name]) => name)
+  assert.equal(rules.length, 32)
+  assert.deepEqual(rules.filter((text) => !inChinese(text)), [])
+  // Refusals of commands that have nothing to do here.
+  for (const words of ['there are no links to remove', 'no unlinked web addresses were found in the text', 'there are no redaction marks', 'this document has no tagged headings to make bookmarks from', "the document isn't protected", 'there is nothing to remove', 'the document has no tags']) {
+    const refused = refusalOf(new Error(words))
+    assert.ok(refused?.nothing, words)
+    for (const locale of ['en-US', 'zh-CN']) say(locale).t(refused.key, refused.values)
+  }
+  assert.equal(say('zh-CN').t('pageOutOfRange', refusalOf('page.move: page 99 is out of range: the document has 8 pages').values), '没有第 99 页：这份文档共 8 页。')
+  assert.equal(refusalOf(new Error('corrupt data')), null)
+})
+
+test('what a person is asked for or told is no agent\'s command', () => {
+  for (const command of [...ANSWERED, ...Object.keys(FORMS)]) assert.ok(!AGENT_COMMANDS.has(command), command)
+})

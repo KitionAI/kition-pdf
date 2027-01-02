@@ -1,11 +1,25 @@
 /**
- * What a person is asked for a command. The engine's schema says
+ * What a person is asked for a command, and which commands are an agent's alone. The engine's schema says
  * what a command takes; it is written for an agent, which reads numbers and positions from one command and gives
  * them to the next. Here a person gets the parameters that make sense to one, by names they know: what the
  * document has is chosen from a list (`choose`), a command that can do nothing without a value asks for it although
  * its schema can do without (`asks`, `needs`, `oneOf`), and what takes JSON is not asked for. The commands, their
  * ids, parameters and answers are the same for an agent.
  */
+
+/**
+ * The commands with nothing to show a person, or whose place for a person is another one (the pages, a side panel,
+ * the clipboard, Export, the frame's Properties): they are not on the ribbon, in the menus or in the command palette.
+ */
+export const AGENT_COMMANDS: ReadonlySet<string> = new Set([
+  // Read the document for the next command; the side panels and the pages show the same.
+  'action.list', 'bookmark.list', 'comment.list', 'comment.previewImage', 'content.list', 'file.inspect', 'file.listRevisions', 'form.listActions', 'form.listFields',
+  'accessibility.listFigures', 'link.list', 'measure.getInfo', 'measure.list', 'measure.setSnap', 'object.list', 'page.listImages', 'page.render', 'text.extract', 'text.listLines', 'text.listParagraphs', 'text.select',
+  // Take JSON, or are done by hand on the page: a comment is dragged, a form is filled in where it is.
+  'comment.move', 'form.fill', 'form.setActions', 'object.move',
+  // Opens its document beside this one, where the editor does not show it: the host makes a new file.
+  'file.new',
+])
 
 type Typed = Readonly<Record<string, string>>
 

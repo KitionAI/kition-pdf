@@ -1,8 +1,10 @@
-// The ribbon's buttons by hand, in the Chinese editor: node tests/hand/buttons.mjs [chromium|webkit] [asks]
+// The ribbon's buttons by hand, in the Chinese editor: node tests/hand/buttons.mjs [chromium|webkit] [asks|answers]
 // asks: a button that can do nothing without a value asks for it, in the editor's own words (a watermark, the passwords, the
 // tab order, a field's properties, filled in with how they are), and marking for redaction is a drag over the page.
+// answers: a check and a count tell the person what they found, a button with nothing to do says so, going to a comment goes
+// there, and the commands that only answer an agent are neither on the ribbon nor among the commands a person searches.
 // Real pointer and keys; a choice of a native list is picked with selectOption. Prints PASS or FAIL per step.
-import { COUNTRIES, handPdf } from './fixture.mjs'
+import { COUNTRIES, NOTE, handPdf } from './fixture.mjs'
 import { openHand } from './harness.mjs'
 
 const which = process.argv[2] ?? 'chromium'
@@ -16,6 +18,7 @@ const segment = (name, body) => (!only || only === name ? part(name, body) : und
 const button = (command) => kit.getByTestId(`pdf-cmd-${command}`).first()
 const dialog = () => kit.getByTestId('pdf-params-dialog')
 const run = () => kit.getByTestId('command-dialog-run')
+const answer = () => kit.getByTestId('pdf-answer')
 const notices = () => frame().evaluate(() => [...document.querySelectorAll('.kui-toast')].map((toast) => toast.innerText.replace(/\s+/g, ' ').trim()))
 const clear = async () => {
   for (let i = 0; i < 2; i += 1) await page.keyboard.press('Escape')
@@ -104,6 +107,60 @@ try {
     await step('a drag over the page marks the box', (await marks()).length === 1, JSON.stringify(await marks()))
     await page.keyboard.press('Escape')
     await step('Escape ends it', await until(async () => (await kit.getByTestId('pdf-fill-bar').count()) === 0, 20))
+  })
+
+  if (!only) await openFixture(handPdf())
+
+  await segment('answers', async () => {
+    const told = async (command) => {
+      await clear()
+      await button(command).click()
+      await until(async () => (await answer().count()) > 0 || (await notices()).length > 0)
+      const text = (await answer().count()) ? await answer().innerText() : (await notices()).join(' ')
+      return { text, rows: await answer().locator('dt').allTextContents() }
+    }
+    await tab('document')
+    for (const [command, name, known] of [['accessibility.check', 'the accessibility check', '标题'], ['pdfa.verify', 'the PDF/A check', 'Helvetica'], ['file.auditSpace', 'the count of the space used', 'KB']]) {
+      const { text, rows } = await told(command)
+      await step(`${name} tells what it found`, rows.length > 0 && text.includes(known) && /[\u4e00-\u9fff]/.test(text), text.replace(/\s+/g, ' ').slice(0, 300))
+    }
+    const hidden = await told('file.getHiddenInfo')
+    await step('hidden information is told by kind and count', hidden.rows.some((row) => /批注/.test(row)), hidden.text.replace(/\s+/g, ' '))
+    await tab('protect')
+    await step('a document without signatures is said to have none', /没有签名/.test((await told('signature.list')).text), (await told('signature.list')).text)
+    await tab('edit')
+    const links = await told('link.removeAll')
+    await step('with no links to remove it says so, and that is no failure', /没有/.test(links.text) && !/失败|there are/.test(links.text), links.text)
+    await tab('pages')
+    const headings = await told('bookmark.addFromStructure')
+    await step('with no headings to make bookmarks of it says so', /标题/.test(headings.text) && !/失败|tagged/.test(headings.text), headings.text)
+    await tab('comment')
+    await button('comment.next').click()
+    await until(async () => /6/.test(await kit.getByTestId('pdf-status').textContent()))
+    await step('Next comment goes to the comment', /6/.test(await kit.getByTestId('pdf-status').textContent()), `${await kit.getByTestId('pdf-status').textContent()}, on page ${NOTE.page}`)
+
+    // What only an agent reads.
+    const agents = ['text.extract', 'text.listLines', 'form.listFields', 'link.list', 'bookmark.list', 'content.list', 'comment.list', 'action.list', 'file.listRevisions', 'file.inspect', 'measure.list', 'object.list', 'page.render']
+    const met = []
+    for (const id of ['comment', 'edit', 'pages', 'forms', 'protect', 'document']) {
+      await tab(id)
+      for (const command of agents) if (await kit.getByTestId(`pdf-cmd-${command}`).count()) met.push(`${id}: ${command}`)
+    }
+    await step('the lists an agent reads are not on the ribbon', met.length === 0, met.join(', '))
+    await clear()
+    await page.keyboard.press(`${mod}+Shift+P`)
+    await kit.getByTestId('pdf-palette-field').waitFor()
+    const searched = []
+    for (const id of agents) {
+      await write(kit.getByTestId('pdf-palette-field'), id)
+      await settle(60)
+      const found = await kit.getByTestId('pdf-palette-item').evaluateAll((rows) => rows.map((row) => row.getAttribute('data-command')))
+      if (found.includes(id)) searched.push(id)
+    }
+    await write(kit.getByTestId('pdf-palette-field'), 'file.setWatermark')
+    await step('nor among the commands a person searches', searched.length === 0 && await until(async () => (await kit.getByTestId('pdf-palette-item').count()) > 0, 20), searched.join(', '))
+    await clear()
+    await step('an agent has them as before', (await ask('link.list')).links?.length === 0 && (await ask('form.listFields')).fields?.length > 0 && (await pageText(1)).includes('Page 1 heading'))
   })
 
 } finally {

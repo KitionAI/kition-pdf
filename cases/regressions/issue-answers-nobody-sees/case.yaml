@@ -1,0 +1,25 @@
+format: 1
+id: regressions/issue-answers-nobody-sees
+feature: pdf.editor.params-and-fields
+intent: >-
+  A check tells the person who presses its button what it found, by name, place and what to do next: accessibility, PDF/A,
+  signatures, hidden information, the space used, form fields found. A button with nothing to do here says so, and that is
+  no failure: no links to remove, no headings to make bookmarks of. Next comment goes to the comment. Earlier these
+  answers went to nobody, and the button seemed dead. The commands that list the document for an agent's next step are
+  neither on the ribbon nor in the menus and the command palette; an agent has them as before.
+layer: gate
+dimension: function
+source:
+  kind: issue
+  from: a hand walkthrough of the editor
+  license: owned
+input: []
+steps:
+  - exec: { cmd: [pnpm, --dir, web, exec, node, --test, src/answers.test.mjs] }
+  - exec: { cmd: [pnpm, --dir, web, exec, node, tests/hand/buttons.mjs, chromium, answers] }
+expected:
+  - { actual: "out:steps", compare: exit, value: 0 }
+requires: [chromium]
+tags: [browser]
+timeout_s: 600
+since: "2027-01-01"

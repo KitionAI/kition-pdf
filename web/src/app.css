@@ -500,6 +500,28 @@
   background: none;
 }
 
+/* What a check or a list answered (AnswerDialog.tsx): a row each, with where it is under it. */
+.pdf-answer-rows {
+  max-height: min(50vh, 420px);
+  margin: 0 0 10px;
+  overflow: auto;
+}
+
+.pdf-answer-rows > div {
+  padding: 6px 2px;
+  border-top: 1px solid var(--kit-border);
+}
+
+.pdf-answer-rows dt {
+  overflow-wrap: anywhere;
+}
+
+.pdf-answer-rows dd {
+  margin: 2px 0 0;
+  color: var(--kit-text-muted);
+  font-size: var(--kui-font-size-sm);
+}
+
 /* The options bar under the ribbon: a tool's look, or the selected comment's. Drawn only
    while it has something to offer; the pages keep their place on screen as it comes and goes. */
 .pdf-tool-options {

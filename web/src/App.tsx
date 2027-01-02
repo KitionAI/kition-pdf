@@ -53,7 +53,9 @@ import { PICTURE_FORMATS, exportsSeveralFiles } from './exportPages'
 import { currentAfterDelete, moveParams, orderAfterDrop, pageTargets, placeAfterMove } from './organize'
 import { STATUSES, commentItem, commentItems, commentRef, quoteOf, sameComment, shownDate, statusOf, type CommentItem, type Thread } from './comments'
 import { ParamsDialog, paramLabel, type Asking } from './ParamsDialog'
-import { FORMS, asksFirst, type Choice } from './commandForms'
+import { AGENT_COMMANDS, FORMS, asksFirst, type Choice } from './commandForms'
+import { AnswerDialog } from './AnswerDialog'
+import { answerOf, refusalOf, type Answer } from './answers'
 import { shownValue } from './params'
 import { pickedValue, type PickSpec } from './page/pick'
 import { usePickTool } from './page/usePickTool'
@@ -135,7 +137,14 @@ export function App({ host, phrase }: { host: HostConnection; phrase: Phrases })
   })
   const [current, setCurrent] = useState(0)
   const defaults = useMemo(() => commandDefaults({ current, click: null, selection: null }), [current])
-  const editor = useKitEditorState(session, host, t, 'pdf', phrase, defaults)
+  // A command the engine refuses for a reason that is the person's to know says it in the editor's words
+  // (`refusalOf`): that there was nothing to do is no failure.
+  const report = useCallback((title: string, error: unknown) => {
+    const refused = refusalOf(error)
+    if (refused?.nothing) toast('info', t(refused.key, refused.values))
+    else toast('error', title, refused ? t(refused.key, refused.values) : error instanceof Error ? error.message : String(error))
+  }, [t])
+  const editor = useKitEditorState(session, host, t, 'pdf', phrase, defaults, { report })
   const { state } = session
   const { doc } = session
   // The document as the person's editor reads it now (the engine's `inspect()`, read afresh: where
@@ -169,6 +178,15 @@ export function App({ host, phrase }: { host: HostConnection; phrase: Phrases })
   // The editor's own parameters dialog (`ParamsDialog.tsx`), in place of the SDK's.
   const [asking, setAsking] = useState<(Asking & { key: number }) | null>(null)
   const askCount = useRef(0)
+  // What a check or a list answered (`answers.ts`), for the person to read.
+  const [answered, setAnswered] = useState<{ command: KitCommand; answer: Answer } | null>(null)
+  /** Tells the person what a command answered: a sentence as a notice, a list as a dialog. */
+  const tell = useCallback((command: KitCommand | undefined, result: string | null) => {
+    const answer = command && result != null ? answerOf(command.id, JSON.parse(result), { t, p: phrase }) : null
+    if (!command || !answer) return
+    if (answer.rows?.length) setAnswered({ command, answer })
+    else toast(answer.level ?? 'info', answer.text)
+  }, [t, phrase])
   // A dialog put away to point at the page: what it had, the field, what is picked so far.
   const [picking, setPicking] = useState<{ asking: Asking & { key: number }; spec: PickSpec; texts: Record<string, string>; page: number | null; points: [number, number][] } | null>(null)
   const pickingRef = useRef(picking)
@@ -253,6 +271,7 @@ export function App({ host, phrase }: { host: HostConnection; phrase: Phrases })
   const clearSelectionRef = useRef<() => void>(() => undefined)
   const applyRef = useRef<(params: Record<string, unknown>) => Promise<void> | void>(() => undefined)
   const markRedactionRef = useRef<() => void>(() => undefined)
+  const stepCommentRef = useRef<(command: string) => Promise<void>>(async () => undefined)
   const afterDelete = useCallback((command: string, params: Record<string, unknown> | undefined, result: string | null) => {
     // A reply named by `comment` (`comment:<its id>`) is not the thread (`thread:<id>`), whose first comment is `comment:<id>`.
     if (result == null || command !== 'comment.delete' || typeof params?.id !== 'string' || (params.comment && params.comment !== params.id.replace(/^thread:/, 'comment:'))) return
@@ -322,6 +341,8 @@ export function App({ host, phrase }: { host: HostConnection; phrase: Phrases })
       }
       return {
         ...editor,
+        // The ribbon, the menus and the command palette hold what a person uses; an agent has every command.
+        commands: editor.commands.filter((command) => !AGENT_COMMANDS.has(command.id)),
         session: frameSession,
         query: pageQuery,
         dialog: null,
@@ -333,9 +354,14 @@ export function App({ host, phrase }: { host: HostConnection; phrase: Phrases })
           const command = editor.byId.get(id)
           // A command the frame opens itself (Find, Properties, Print, New Comment) opens it.
           if (FRAME_OPENS.has(id) && !(params && Object.keys(params).length)) return editor.run(id)
-          // Marking for redaction is done on the page.
+          // Finding text is the find bar's; marking for redaction is done on the page.
+          if (id === 'text.find' && !params) return editor.run('edit.find')
           if (id === 'redaction.mark' && !params && editor.enabledByEngine(id)) {
             markRedactionRef.current()
+            return null
+          }
+          if (COMMENT_STEPS.has(id) && !params) {
+            await stepCommentRef.current(id)
             return null
           }
           // Applying redactions removes what is under the marks: the person confirms it first.
@@ -367,7 +393,9 @@ export function App({ host, phrase }: { host: HostConnection; phrase: Phrases })
               if (result != null) frameComments.current?.refresh()
               return result
             }
-            return await runLeased(id, () => (takesFile(command) && !given ? editor.run(id) : editor.run(id, values)))
+            const result = await runLeased(id, () => (takesFile(command) && !given ? editor.run(id) : editor.run(id, values)))
+            if (!params) tell(command, result)
+            return result
           } finally {
             // A parameters dialog that ran (or failed) leaves the keyboard on the body: the pages take it.
             returnKeyboardLater()
@@ -386,15 +414,19 @@ export function App({ host, phrase }: { host: HostConnection; phrase: Phrases })
       }
     },
     // `chosen`: the commands that act on a comment turn on and off with it.
-    [editor, frameSession, pageQuery, commentWrite, openDialog, runLeased, chosen],
+    [editor, frameSession, pageQuery, commentWrite, openDialog, runLeased, tell, chosen],
   )
   /** The dialog's Run: the command runs under its lease; a failure stays in the dialog (it throws). */
   const runDialog = useCallback(async (command: KitCommand, params: Record<string, unknown>) => {
     let refused: string | null = null
-    await runLeased(command.id, () => editor.session.run(command.id, { ...personOf(host, command), ...params }), (holder) => { refused = t('rewriting', { name: holder || t('someone') }) })
+    const result = await runLeased(command.id, () => editor.session.run(command.id, { ...personOf(host, command), ...params }), (holder) => { refused = t('rewriting', { name: holder || t('someone') }) }).catch((error: unknown) => {
+      const known = refusalOf(error)
+      throw known ? new Error(t(known.key, known.values)) : error
+    })
     if (refused) throw new Error(refused)
     setAsking(null)
-  }, [editor.session, runLeased, t])
+    tell(command, result)
+  }, [editor.session, runLeased, t, tell])
   /** Puts the dialog away to point at the page for one field, keeping what is typed. */
   const askingRef = useRef(asking)
   askingRef.current = asking
@@ -1368,6 +1400,19 @@ export function App({ host, phrase }: { host: HostConnection; phrase: Phrases })
     selectLocalComment(found)
     jumpRef.current(found.page - 1, found.rect ?? null)
   }, [selectLocalComment])
+  /** Next comment, Previous comment and Go to a comment: chosen and brought into view, round the end to the other one. */
+  stepCommentRef.current = async (command) => {
+    const from = chosenRef.current?.id
+    const step = async (params: Record<string, unknown>) => (await pageQuery<{ thread?: Thread | null }>(command, params))?.thread
+    const thread = (from ? await step({ id: from }) : null) ?? (command === 'comment.goto' ? null : await step({}))
+    if (!thread) {
+      toast('info', t('noComments'))
+      return
+    }
+    const item = commentItem(thread)
+    choosePageComment(item)
+    jumpRef.current(item.page - 1, item.rect ?? null)
+  }
   /** One `comment.edit` for a resize's end; a refused or failed one puts the frame back. */
   const editComment = useCallback((item: PageComment, change: Record<string, unknown>) => {
     return leased.run('comment.edit', { ...commentRef(item), ...change, ...(typeof change.color === 'string' ? { color: rgb(change.color) } : {}) }).then((done) => { if (done == null) setDrag(null) }, () => setDrag(null))
@@ -2585,6 +2630,7 @@ export function App({ host, phrase }: { host: HostConnection; phrase: Phrases })
           ) : null}
           {linkAsk ? <LinkDialog url={linkAsk} onOpen={() => openUrl(linkAsk)} onClose={() => { setLinkAsk(null); focusPages() }} /> : null}
           {asking ? <ParamsDialog key={asking.key} asking={asking} onRun={(params) => runDialog(asking.command, params)} onClose={() => setAsking(null)} onPick={startPick} /> : null}
+          {answered ? <AnswerDialog command={answered.command} answer={answered.answer} onClose={() => { setAnswered(null); returnKeyboardLater() }} /> : null}
           {canvasView && panBounds ? <PageScrollbars view={canvasView} bounds={panBounds} controls={viewportId} canvas={canvas} vertical={t('verticalScroll')} horizontal={t('horizontalScroll')} /> : null}
         </div>
       </EditorFrame>
@@ -2792,6 +2838,9 @@ const styleKey = (item: Pick<PageComment, 'id' | 'page' | 'index'>) => item.id ?
 
 /** The Comments tab's commands that act on one comment thread (`id`). */
 const COMMENT_COMMANDS = new Set(['comment.delete', 'comment.edit', 'comment.reply', 'comment.resolve', 'comment.setReviewState', 'comment.move', 'comment.mark', 'comment.lock', 'comment.previewImage', 'comment.goto'])
+
+/** The commands that go to a comment, and answer which. */
+const COMMENT_STEPS = new Set(['comment.next', 'comment.previous', 'comment.goto'])
 
 /** The box a drag over a page marks for redaction. */
 const REDACT_BOX: PickSpec = { key: 'frame', kind: 'rect', min: 1, max: 1 }
