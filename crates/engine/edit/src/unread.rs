@@ -77,6 +77,8 @@ impl Unread {
     pub(crate) fn read(&mut self, doc: &Document, what: impl FnOnce() -> String, stream: &Stream, data: &[u8], why: Option<&CosError>) {
         if let Some(why) = why {
             self.lost(&what(), why);
+        } else if doc.ends_with_checksum_of(stream, data) {
+            // Whole: no need to decode them again to look for a wrong checksum.
         } else if doc.ends_early(stream) {
             self.add(format!("{}: {ENDS_EARLY}", what()));
         } else if !is_content(data) && doc.has_wrong_checksum(stream) {

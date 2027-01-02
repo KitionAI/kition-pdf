@@ -81,28 +81,55 @@ pub(crate) fn ends_early(data: &[u8]) -> bool {
     wrong_checksum(data).is_some_and(|after| after > MANY)
 }
 
+/// Whether `data` end with the checksum of `decoded`, which is what they decode to, and no more than a writer leaves after
+/// it: nothing of them is lost. This is known without decoding them again.
+pub(crate) fn ends_with_checksum_of(data: &[u8], decoded: &[u8]) -> bool {
+    let end = data.get(data.len().saturating_sub(MANY + 4)..).unwrap_or_default();
+    let mut sum = Adler::new();
+    zlib_header(data).is_some() && {
+        sum.add(decoded);
+        end.windows(4).any(|four| *four == sum.bytes())
+    }
+}
+
+/// The checksum of zlib data (RFC 1950 §9), added up part by part.
+struct Adler(u32, u32);
+
+impl Adler {
+    fn new() -> Self {
+        Adler(1, 0)
+    }
+
+    fn add(&mut self, data: &[u8]) {
+        // So many bytes can be added up before the sums no longer fit.
+        for bytes in data.chunks(5552) {
+            for byte in bytes {
+                self.0 += u32::from(*byte);
+                self.1 += self.0;
+            }
+            *self = Adler(self.0 % 65_521, self.1 % 65_521);
+        }
+    }
+
+    fn bytes(&self) -> [u8; 4] {
+        (self.1 << 16 | self.0).to_be_bytes()
+    }
+}
+
 /// How many bytes follow the checksum, when it is a wrong one.
 fn wrong_checksum(data: &[u8]) -> Option<usize> {
     let deflated = zlib_header(data).and_then(|_| data.get(2..))?;
     let mut d = Decompress::new(false);
     let mut out = vec![0; 1 << 16];
-    let (mut a, mut b) = (1u32, 0u32);
+    let mut sum = Adler::new();
     loop {
         let (consumed, produced) = (d.total_in() as usize, d.total_out());
         let status = d.decompress(deflated.get(consumed..).unwrap_or_default(), &mut out, FlushDecompress::None).ok()?;
         let made = (d.total_out() - produced) as usize;
-        // So many bytes can be added up before the sums no longer fit (RFC 1950 §9).
-        for bytes in out.get(..made).unwrap_or_default().chunks(5552) {
-            for byte in bytes {
-                a += u32::from(*byte);
-                b += a;
-            }
-            (a, b) = (a % 65_521, b % 65_521);
-        }
+        sum.add(out.get(..made).unwrap_or_default());
         if status == Status::StreamEnd {
-            let sum = (b << 16 | a).to_be_bytes();
             let (given, after) = deflated.get(d.total_in() as usize..)?.split_first_chunk::<4>()?;
-            return (*given != sum).then_some(after.len());
+            return (*given != sum.bytes()).then_some(after.len());
         }
         if made == 0 && d.total_in() as usize == consumed {
             return None;
@@ -197,6 +224,22 @@ mod tests {
         assert!(ends_early(&and(&wrong, MANY + 1)) && !ends_early(&and(&wrong, MANY)));
         // A right checksum says that the data are whole, whatever follows them.
         assert!(!ends_early(&and(&z, 400)) && !ends_early(&and(b"no zlib data", 400)));
+    }
+
+    #[test]
+    fn whole_data_are_known_by_what_they_decoded_to() {
+        let data: Vec<u8> = (0..200_000u32).map(|i| (i.wrapping_mul(i) % 251) as u8).collect();
+        for data in [&data[..], b"", b"short"] {
+            let z = encode(data);
+            let and = |z: &[u8], after: usize| [z, &vec![b'x'; after]].concat();
+            assert!(ends_with_checksum_of(&z, data) && ends_with_checksum_of(&and(&z, 2), data), "{}", data.len());
+            // Not when there is more after them, when the checksum is another one or a part of one, or when they are no such data.
+            let wrong = [&z[..z.len() - 1], &[z[z.len() - 1] ^ 1]].concat();
+            for (encoded, decoded) in [(&and(&z, MANY + 4)[..], data), (&wrong, data), (&z[..z.len() - 1], data), (&z[2..], data), (&z, b"other")] {
+                assert!(!ends_with_checksum_of(encoded, decoded), "{}", data.len());
+            }
+        }
+        assert!(!ends_with_checksum_of(b"", b"") && !ends_with_checksum_of(&[0x78], b""));
     }
 
     #[test]

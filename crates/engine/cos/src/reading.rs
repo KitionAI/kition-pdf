@@ -4,7 +4,7 @@
 use std::borrow::Cow;
 use std::sync::Arc;
 
-use kition_pdf_filters::{Filter, FilterError, Params, decode, decode_tolerant, ends_early, has_wrong_checksum, is_ended};
+use kition_pdf_filters::{Filter, FilterError, Params, decode, decode_tolerant, ends_early, ends_with_checksum_of, has_wrong_checksum, is_ended};
 
 use crate::{CosError, Dict, Document, MAX_DECODED, Object, Stream};
 
@@ -59,6 +59,13 @@ impl Document {
     /// written after that is lost.
     pub fn ends_early(&self, stream: &Stream) -> bool {
         self.any_filter(stream, ends_early)
+    }
+
+    /// Whether the data of `stream` end with the checksum of `data`, what they decode to: then they are whole, and need not be
+    /// decoded again to know it. Said of data one filter made.
+    pub fn ends_with_checksum_of(&self, stream: &Stream, data: &[u8]) -> bool {
+        let chain = self.filters_of(&stream.dict).unwrap_or_default();
+        matches!(&chain[..], [(filter, params)] if ends_with_checksum_of(filter, params, &stream.raw, data))
     }
 
     /// Whether `says` something of what one of the filters of `stream` is given.
