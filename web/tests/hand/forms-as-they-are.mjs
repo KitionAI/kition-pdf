@@ -12,7 +12,7 @@ import { cornersOf, openHand } from './harness.mjs'
 const which = process.argv[2] ?? 'chromium'
 const only = process.argv[3]
 const hand = await openHand('hand-forms-as-they-are', which, { query: 'locale=zh-CN' })
-const { page, kit, frame, step, until, part, finish, mod, ask, view, toScreen, settle } = hand
+const { page, kit, frame, step, until, part, finish, mod, ask, view, status, toScreen, settle } = hand
 await page.setViewportSize({ width: 1900, height: 1000 })
 page.setDefaultTimeout(15_000)
 
@@ -295,6 +295,8 @@ try {
 
     await part('a file whose pages are only shown', async () => {
       await openFile('shown.pdf', small('3 0 R 3 0 R'))
+      const first = (await notices()).join(' ')
+      await step('opening it says nothing of lists that nobody asked for', !/没法检查|没能从文档里读出/.test(first), first)
       for (const [id, command, name] of [['document', 'accessibility.check', 'accessibility'], ['document', 'pdfa.verify', 'PDF/A'], ['document', 'file.auditSpace', 'the space used'], ['document', 'file.getHiddenInfo', 'hidden information'], ['protect', 'signature.list', 'signatures']]) {
         await clear()
         await kit.getByTestId(`ribbon-tab-${id}`).click()
@@ -302,6 +304,32 @@ try {
         await until(async () => (await notices()).length > 0 || (await kit.getByTestId('pdf-answer').count()) > 0)
         const told = `${(await notices()).join(' ')} ${(await kit.getByTestId('pdf-answer').count()) ? await kit.getByTestId('pdf-answer').innerText() : ''}`.trim()
         await step(`${name}: said not to be checked`, /没法检查/.test(told) && !/没有发现|没有签名|未检测到|符合 PDF/.test(told), told.replace(/\s+/g, ' '))
+      }
+      for (const [id, command] of [['comment', 'comment.next'], ['edit', 'link.edit'], ['edit', 'link.delete'], ['edit', 'content.set'], ['forms', 'form.setProps'], ['forms', 'form.deleteField'], ['pages', 'bookmark.delete']]) {
+        await clear()
+        await kit.getByTestId(`ribbon-tab-${id}`).click()
+        await button(command).click()
+        await until(async () => (await notices()).length > 0, 40)
+        const told = (await notices()).join(' ')
+        await step(`${command}: said not to be looked for, not that there is none`, /没法检查/.test(told) && !/没有(批注|链接|表单域|书签|添加)/.test(told), told)
+      }
+    })
+
+    await part('a page that is damaged', async () => {
+      await openFile('damaged.pdf', pdfOf([
+        '<< /Type /Catalog /Pages 2 0 R >>',
+        '<< /Type /Pages /Kids [3 0 R] /Count 1 >>',
+        page1,
+        '<< /Filter /FlateDecode /Length 12 >>\nstream\nx~~~~~~~~~~~\nendstream',
+        '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>',
+      ]))
+      for (const command of ['text.edit', 'image.edit']) {
+        await clear()
+        await kit.getByTestId('ribbon-tab-edit').click()
+        await button(command).click()
+        await until(async () => (await notices()).length > 0)
+        const told = (await notices()).join(' ')
+        await step(`${command}: the page is said to be damaged, not to have nothing on it`, /第 1 页有损坏/.test(told) && !/没有(文字|图片)/.test(told), told)
       }
     })
   }

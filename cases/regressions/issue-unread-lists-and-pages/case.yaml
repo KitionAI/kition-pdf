@@ -1,0 +1,27 @@
+format: 1
+id: regressions/issue-unread-lists-and-pages
+feature: pdf.editor.params-and-fields
+intent: >-
+  A list is not empty where nothing was read. In a file whose pages can only be shown, the links, form fields, added
+  content and comments are refused with the reason, and Next comment says that they could not be looked for instead of
+  that there are none; the lines, paragraphs and pictures of a page are refused when its content could not be read and
+  nothing was found, and the editor says that the page is damaged. Opening such a file says nothing of lists that nobody
+  asked for.
+layer: gate
+dimension: function
+source:
+  kind: issue
+  from: review of the answers of the editor, 2027-01-01
+  license: owned
+input: []
+steps:
+  - cargo-test: { package: kition-pdf-automation, test: answers_say_what_was_looked_at, filter: a_file_whose_structure_is_not_read_has_no_empty_lists }
+  - cargo-test: { package: kition-pdf-automation, test: answers_say_what_was_looked_at, filter: a_page_that_was_not_read_is_not_said_to_have_nothing_on_it }
+  - exec: { cmd: [pnpm, --dir, web, exec, node, --test, src/answers.test.mjs] }
+  - exec: { cmd: [pnpm, --dir, web, exec, node, tests/hand/forms-as-they-are.mjs, chromium, unread] }
+expected:
+  - { actual: "out:steps", compare: exit, value: 0 }
+requires: [chromium]
+tags: [browser]
+timeout_s: 600
+since: "2027-01-01"

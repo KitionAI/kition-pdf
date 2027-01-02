@@ -57,7 +57,7 @@ impl Automation {
     }
 
     pub(crate) fn link_list(&self, a: &Args) -> Result<Value> {
-        let doc = self.doc(a)?;
+        let doc = self.read_doc(a)?;
         let items: Vec<Value> = doc
             .links
             .iter()

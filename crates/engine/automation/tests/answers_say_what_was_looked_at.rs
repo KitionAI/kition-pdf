@@ -37,6 +37,11 @@ fn file(kids: &str) -> Vec<u8> {
         "<< /Type /Annot /Subtype /Widget /FT /Sig /T (Approval) /Rect [72 100 200 140] /P 3 0 R >>".into(),
         "<< /Title (Draft) /Author (Robin) >>".into(),
     ];
+    pdf(&objects, "/Info 7 0 R")
+}
+
+/// A file of `objects`, the first its catalog, with `more` in its trailer.
+fn pdf(objects: &[String], more: &str) -> Vec<u8> {
     let mut out = b"%PDF-1.7\n".to_vec();
     let mut rows = format!("xref\n0 {}\n0000000000 65535 f \n", objects.len() + 1);
     for (i, object) in objects.iter().enumerate() {
@@ -44,8 +49,20 @@ fn file(kids: &str) -> Vec<u8> {
         out.extend(format!("{} 0 obj\n{object}\nendobj\n", i + 1).bytes());
     }
     let at = out.len();
-    out.extend(format!("{rows}trailer\n<< /Root 1 0 R /Info 7 0 R /Size {} >>\nstartxref\n{at}\n%%EOF\n", objects.len() + 1).bytes());
+    out.extend(format!("{rows}trailer\n<< /Root 1 0 R {more} /Size {} >>\nstartxref\n{at}\n%%EOF\n", objects.len() + 1).bytes());
     out
+}
+
+/// A page of `content` with the font F1, and nothing else in the file.
+fn page_of(content: &str, font: &str) -> Vec<u8> {
+    let objects = [
+        "<< /Type /Catalog /Pages 2 0 R >>".to_string(),
+        "<< /Type /Pages /Kids [3 0 R] /Count 1 >>".into(),
+        "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 600 800] /Contents 4 0 R /Resources << /Font << /F1 5 0 R >> >> >>".into(),
+        content.to_string(),
+        font.to_string(),
+    ];
+    pdf(&objects, "")
 }
 
 #[test]
@@ -74,6 +91,63 @@ fn a_file_whose_structure_is_not_read_is_not_answered_for() {
         assert!(refused.contains("only the pages of this document can be shown") && refused.contains(why), "{command}: {refused}");
     }
     assert_eq!(ok(&mut a, "signature.list", json!({ "doc": whole["doc"] }))["count"], 1);
+}
+
+/// What the file lists of it is not empty either where its structure is not read: nothing was looked at.
+#[test]
+fn a_file_whose_structure_is_not_read_has_no_empty_lists() {
+    let dir = workdir("lists");
+    std::fs::write(dir.join("whole.pdf"), file("3 0 R")).unwrap();
+    std::fs::write(dir.join("shown.pdf"), file("3 0 R 3 0 R")).unwrap();
+    let mut a = automation(&dir);
+    let whole = ok(&mut a, "doc_open", json!({ "path": "whole.pdf" }))["doc"].clone();
+    let shown = ok(&mut a, "doc_open", json!({ "path": "shown.pdf" }))["doc"].clone();
+    for (command, list) in [
+        ("link.list", "links"),
+        ("form.listFields", "fields"),
+        ("content.list", "items"),
+        ("comment.list", "threads"),
+        ("bookmark.list", "bookmarks"),
+        ("file.listRevisions", "revisions"),
+        ("text.listLines", "lines"),
+        ("text.listParagraphs", "paragraphs"),
+        ("page.listImages", "images"),
+    ] {
+        let of =
+            |doc: &Value| if matches!(list, "lines" | "paragraphs" | "images") { json!({ "doc": doc, "page": 1 }) } else { json!({ "doc": doc }) };
+        let answer = ok(&mut a, command, of(&whole));
+        assert!(answer[list].is_array(), "{command}: {answer}");
+        let refused = a.call(command, &of(&shown)).map(|_| ()).unwrap_err().to_string();
+        assert!(refused.contains("only the pages of this document can be shown"), "{command}: {refused}");
+    }
+    // The next comment of a file without one, and of one whose comments could not be read.
+    for command in ["comment.next", "comment.previous"] {
+        let none = |doc: &Value| a.call(command, &json!({ "doc": doc })).map(|_| ()).unwrap_err().to_string();
+        let [none, unread] = [&whole, &shown].map(none);
+        assert!(none.contains("the document has no comments"), "{command}: {none}");
+        assert!(unread.contains("only the pages of this document can be shown"), "{command}: {unread}");
+    }
+}
+
+/// A page whose content is damaged may have words and pictures that were not read: it is not said to have none.
+#[test]
+fn a_page_that_was_not_read_is_not_said_to_have_nothing_on_it() {
+    let dir = workdir("page");
+    let helvetica = "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>";
+    std::fs::write(dir.join("blank.pdf"), page_of("<< /Length 0 >>\nstream\n\nendstream", helvetica)).unwrap();
+    std::fs::write(dir.join("damaged.pdf"), page_of("<< /Filter /FlateDecode /Length 12 >>\nstream\nx~~~~~~~~~~~\nendstream", helvetica)).unwrap();
+    let mut a = automation(&dir);
+    let blank = ok(&mut a, "doc_open", json!({ "path": "blank.pdf" }))["doc"].clone();
+    let damaged = ok(&mut a, "doc_open", json!({ "path": "damaged.pdf" }));
+    assert_eq!(damaged["editable"], true, "{damaged}");
+    for command in ["text.listLines", "text.listParagraphs", "page.listImages"] {
+        assert_eq!(ok(&mut a, command, json!({ "doc": blank, "page": 1 }))["count"], 0, "{command}");
+        let refused = a.call(command, &json!({ "doc": damaged["doc"], "page": 1 })).map(|_| ()).unwrap_err().to_string();
+        assert!(
+            refused.contains("page 1 could not be read in full, so this could not be looked for on it") && refused.contains("FlateDecode"),
+            "{command}: {refused}"
+        );
+    }
 }
 
 #[test]

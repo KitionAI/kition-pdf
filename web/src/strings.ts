@@ -222,6 +222,7 @@ const enUS: Catalog = {
   noMarksToRemove: 'There is none of these in this document.',
   noTags: 'This document has no tags, so there is nothing here to describe.',
   noComments: 'This document has no comments.',
+  pageNotRead: 'Page {page} is damaged: not all of it can be read, so what you are looking for may be in the part that is missing. Save the file again in the program it came from, or ask for a new copy of it.',
   onlyShown: 'This file is damaged: its pages can be shown, but what else is in it cannot be read, so this could not be checked. Save the file again in the program it came from, or ask for a new copy of it.',
   pageOutOfRange: 'There is no page {page}: the document has {count} pages.',
   // Marking for redaction by dragging over the pages.
@@ -565,6 +566,7 @@ const zhCN: Catalog = {
   noMarksToRemove: '这份文档里没有这种内容。',
   noTags: '这份文档没有标签，没有可以写替代文本的地方。',
   noComments: '这份文档没有批注。',
+  pageNotRead: '第 {page} 页有损坏，没有全部读出来，要找的内容可能在缺少的部分里。请在原来的软件里重新保存一次，或者重新要一份。',
   onlyShown: '这个文件有损坏：页面可以显示，其余的内容读不出来，所以没法检查。请在原来的软件里重新保存一次，或者重新要一份。',
   pageOutOfRange: '没有第 {page} 页：这份文档共 {count} 页。',
   redactHelp: '在页面上拖过要涂黑的内容，可以拖多处。点“保护 ▸ 应用涂黑”后才会去掉。按 Esc 结束。',

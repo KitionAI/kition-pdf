@@ -532,7 +532,7 @@ fn entry(f: &FormField, v: &Value, asset: &mut dyn FnMut(&str) -> Option<std::sy
 
 impl Automation {
     pub(crate) fn form_fields(&self, a: &Args) -> Result<Value> {
-        let doc = self.doc(a)?;
+        let doc = self.read_doc(a)?;
         let out: Vec<Value> = doc
             .form
             .iter()

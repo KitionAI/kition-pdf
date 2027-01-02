@@ -495,7 +495,7 @@ impl Automation {
     }
 
     fn thread_entries(&self, a: &Args) -> Result<Vec<Value>> {
-        let doc = self.doc(a)?;
+        let doc = self.read_doc(a)?;
         let all = self.comments(a)?;
         let objects = doc.projection().unwrap_or_default();
         Ok(objects
@@ -1045,6 +1045,9 @@ impl Automation {
 
     pub(crate) fn comments_summarize(&mut self, a: &Args) -> Result<Value> {
         let doc = self.doc(a)?;
+        if self.comments(a)?.is_empty() {
+            doc.check_structure_read().map_err(failed)?;
+        }
         let (id, stem) = (doc.id, std::path::Path::new(&doc.name).file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default());
         let sort = match a.opt_str("sort")? {
             Some(s) => SummarySort::parse(s).ok_or_else(|| ToolError::InvalidArgs(format!("unknown sort {s:?}")))?,

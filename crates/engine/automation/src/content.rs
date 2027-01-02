@@ -90,7 +90,7 @@ fn style(a: &Args, t: &mut AddedText) -> Result<()> {
 
 impl Automation {
     pub(crate) fn content_list(&self, a: &Args) -> Result<Value> {
-        let doc = self.doc(a)?;
+        let doc = self.read_doc(a)?;
         let mut per_page: std::collections::HashMap<usize, usize> = Default::default();
         let items: Vec<Value> = doc
             .added

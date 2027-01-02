@@ -850,6 +850,18 @@ impl Document {
         }
     }
 
+    /// Refuses what was looked for on `page` (0-based) and not found where the page could not be read in full: it may be in
+    /// what was not read.
+    pub fn check_page_read(&self, page: usize) -> Result<(), String> {
+        self.check_structure_read()?;
+        let Some(editor) = &self.editor else { return Ok(()) };
+        let leaf = kition_pdf_model::leaves(&editor.cos, &[page]).remove(&page);
+        match leaf.and_then(|leaf| kition_pdf_edit::Unread::of(&editor.cos, &leaf.page(&editor.cos)).told()) {
+            Some((what, why)) => Err(format!("page {} {what}, so this could not be looked for on it: {why}", page + 1)),
+            None => Ok(()),
+        }
+    }
+
     /// The error of an edit of a document that is only read.
     fn check_editable(&self) -> Result<(), EditError> {
         if self.editable() { Ok(()) } else { Err(EditError::ReadOnly(self.read_only_reason.clone().unwrap_or_default())) }

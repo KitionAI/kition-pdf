@@ -81,6 +81,13 @@ test('a file that is only shown is no file without comments, signatures or hidde
   assert.deepEqual([none.key, none.nothing], ['noComments', true])
 })
 
+test('a page that is damaged is told as that', async () => {
+  const engine = (await source('../../crates/engine/engine/src/lib.rs')).match(/"page \{\} \{what\}, so this could not be looked for[^"{]*/)[0]
+  const damaged = refusalOf(new Error(engine.slice(1).replace('{}', '3').replace('{what}', 'could not be read in full')))
+  assert.deepEqual([damaged.key, damaged.values, damaged.nothing], ['pageNotRead', { page: '3' }, false])
+  assert.match(say('zh-CN').t(damaged.key, damaged.values), /^第 3 页有损坏/)
+})
+
 test('what a person is asked for or told is no agent\'s command', () => {
   for (const command of [...ANSWERED, ...Object.keys(FORMS)]) assert.ok(!AGENT_COMMANDS.has(command), command)
 })

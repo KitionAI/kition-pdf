@@ -76,6 +76,14 @@ impl std::error::Error for ToolError {}
 
 type Result<T> = std::result::Result<T, ToolError>;
 
+/// What was `found` on `page` (0-based) of `doc`. That there is nothing is only answered of a page that was read.
+fn found_on<T>(doc: &Document, page: usize, found: Vec<T>) -> Result<Vec<T>> {
+    if found.is_empty() {
+        doc.check_page_read(page).map_err(failed)?;
+    }
+    Ok(found)
+}
+
 fn failed(e: impl std::fmt::Display) -> ToolError {
     ToolError::Failed(e.to_string())
 }
@@ -487,8 +495,7 @@ impl Automation {
                 let page = self.page(&a)?;
                 let doc = self.doc(&a)?;
                 let info = &doc.info.pages[page];
-                let lines: Vec<Value> = doc
-                    .text_lines(page)
+                let lines: Vec<Value> = found_on(doc, page, doc.text_lines(page))?
                     .iter()
                     .enumerate()
                     .map(|(i, l)| {
@@ -508,8 +515,7 @@ impl Automation {
                 let page = self.page(&a)?;
                 let doc = self.doc(&a)?;
                 let info = &doc.info.pages[page];
-                let list: Vec<Value> = doc
-                    .page_images(page)
+                let list: Vec<Value> = found_on(doc, page, doc.page_images(page))?
                     .iter()
                     .enumerate()
                     .map(|(i, im)| {
@@ -551,8 +557,7 @@ impl Automation {
                 let page = self.page(&a)?;
                 let doc = self.doc(&a)?;
                 let info = &doc.info.pages[page];
-                let blocks: Vec<Value> = doc
-                    .text_blocks(page)
+                let blocks: Vec<Value> = found_on(doc, page, doc.text_blocks(page))?
                     .iter()
                     .enumerate()
                     .map(|(i, b)| {
@@ -791,8 +796,7 @@ impl Automation {
 
     /// One page of a document's bookmarks: `offset` (from 0) and `limit` (1 to `MAX_BOOKMARK_PAGE`).
     fn bookmark_listing(&self, a: &Args) -> Result<Value> {
-        let id = a.int("doc")?;
-        let id = DocId(u64::try_from(id).map_err(|_| ToolError::InvalidArgs("doc must be positive".into()))?);
+        let id = self.read_doc(a)?.id;
         let offset = a.opt_int("offset")?.unwrap_or(0);
         let offset = usize::try_from(offset).map_err(|_| ToolError::InvalidArgs("offset must be 0 or more".into()))?;
         let limit = a.opt_int("limit")?.unwrap_or(BOOKMARK_PAGE as i64);
@@ -886,7 +890,7 @@ impl Automation {
     }
 
     fn doc_revisions(&mut self, a: &Args) -> Result<Value> {
-        let doc = self.doc(a)?;
+        let doc = self.read_doc(a)?;
         let ends = doc.revision_ends();
         let sigs = doc.signatures.clone();
         let list: Vec<Value> = ends
