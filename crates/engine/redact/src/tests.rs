@@ -440,8 +440,8 @@ fn hidden_information_is_counted_and_removed() {
     assert!(!c.contains("Layer") && c.contains("(Visible)"), "{c}");
     let doc = reopen(&doc);
     let after: Vec<(Hidden, usize)> = scan(&doc).into_iter().filter(|(_, n)| *n > 0).collect();
-    // A full save writes a fresh /Info with the modification date only.
-    assert!(after.iter().all(|(h, _)| *h == Hidden::Metadata), "{after:?}");
+    // A full save writes a fresh /Info with the modification date only, which is none to remove.
+    assert!(after.is_empty(), "{after:?}");
     let cat = doc.get(doc.root().unwrap()).as_dict().cloned().unwrap();
     for k in [&b"Outlines"[..], b"OpenAction", b"PieceInfo", b"AcroForm", b"Metadata"] {
         assert!(!cat.contains(k), "{}", String::from_utf8_lossy(k));

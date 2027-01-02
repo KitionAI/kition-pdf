@@ -325,9 +325,9 @@ fn hidden_information_removals_survive_save_and_reopen() {
     let (metadata, comments, bookmarks) = counts(&mut doc);
     assert!(metadata > 1 && comments > 0 && bookmarks > 0, "{:?}", counts(&mut doc));
     run(&mut doc, "file.removeHidden", json!({ "categories": ["metadata", "comments"] }));
-    // The title and author go; file.getHiddenInfo still counts one metadata entry afterwards.
+    // The title and author go, and the time of the change that took them is none to remove.
     let (left, comments, kept) = counts(&mut doc);
-    assert!(left < metadata && comments == 0 && kept == bookmarks, "the listed categories are removed, the others stay: {:?}", counts(&mut doc));
+    assert!(left == 0 && comments == 0 && kept == bookmarks, "the listed categories are removed, the others stay: {:?}", counts(&mut doc));
     let properties = run(&mut doc, "file.properties", json!({}))["metadata"].clone();
     assert_eq!(properties, json!({ "title": "", "author": "", "subject": "", "keywords": "" }));
     assert_eq!(count(&run(&mut doc, "comment.list", json!({})), "threads"), 0);

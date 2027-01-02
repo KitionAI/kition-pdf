@@ -215,7 +215,9 @@ pub fn scan(doc: &Document) -> Vec<(Hidden, usize)> {
         .map(|h| {
             let n = match h {
                 Hidden::Metadata => {
-                    let info = doc.trailer().get(b"Info").and_then(|i| doc.resolve(i).as_dict().map(|d| d.len())).unwrap_or(0);
+                    // Less the time of the last change, which the next save writes again: removing it leaves one.
+                    let entries = |d: &Dict| d.iter().filter(|(key, _)| key.as_slice() != b"ModDate").count();
+                    let info = doc.trailer().get(b"Info").and_then(|i| doc.resolve(i).as_dict().map(entries)).unwrap_or(0);
                     let xmp = usize::from(cat.contains(b"Metadata")) + pages.iter().filter(|p| p.dict.contains(b"Metadata")).count();
                     info + xmp
                 }

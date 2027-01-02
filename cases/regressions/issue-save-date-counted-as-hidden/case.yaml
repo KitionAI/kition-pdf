@@ -1,0 +1,16 @@
+format: 1
+id: regressions/issue-save-date-counted-as-hidden
+feature: pdf.document
+intent: >-
+  After the metadata of a document is removed, file.getHiddenInfo answers that none is left. It went on answering one,
+  the time of the change itself, which every save writes again, so removing it once more left one as well.
+layer: gate
+dimension: function
+source: { kind: synthetic, from: bindings/wasm/tests/round_trip.rs, license: owned }
+input: []
+steps:
+  - cargo-test: { package: kition-pdf-redact, filter: hidden_information_is_counted_and_removed }
+  - cargo-test: { package: kition-pdf-kit, test: round_trip, filter: hidden_information_removals_survive_save_and_reopen }
+expected:
+  - { actual: "out:steps", compare: exit, value: 0 }
+since: "2027-01-02"

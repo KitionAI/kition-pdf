@@ -5,6 +5,8 @@
 - `text.edit` changes text to Chinese with digits, Latin letters or signs beside it (`2027 年度报告`), which it refused for the
   first digit: each part is drawn from a font that has it, and the paragraph stays one. Traditional Chinese beside digits is
   no longer drawn in Japanese forms. A character that no font here can draw is named in the refusal.
+- `file.getHiddenInfo` does not count the time of the last save, which every save writes again: after the metadata is removed
+  it answers none, where it answered one.
 - Exporting a PDF with a damaged page shows one notice instead of two, in the language of the editor: the file may lack
   something, and which page to compare with the document. The engine's own words for it are in the answer an agent gets; the
   browser's console gets the page and nothing of the document.
