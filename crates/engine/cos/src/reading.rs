@@ -4,7 +4,7 @@
 use std::borrow::Cow;
 use std::sync::Arc;
 
-use kition_pdf_filters::{Filter, FilterError, Params, decode, decode_tolerant, is_ended};
+use kition_pdf_filters::{Filter, FilterError, Params, decode, decode_tolerant, has_wrong_checksum, is_ended};
 
 use crate::{CosError, Dict, Document, MAX_DECODED, Object, Stream};
 
@@ -47,6 +47,24 @@ impl Document {
             }
         }
         Some((data, cut.or(damaged.map(CosError::Filter))))
+    }
+
+    /// Whether data of `stream` that decode ([`Document::data_of`] says nothing of them) have a checksum that is not theirs.
+    /// That alone does not say that they are damaged: some writers write a wrong one after data that are whole.
+    pub fn has_wrong_checksum(&self, stream: &Stream) -> bool {
+        let chain = self.filters_of(&stream.dict).unwrap_or_default();
+        let mut data = Cow::Borrowed(&stream.raw[..]);
+        for (i, step) in chain.iter().enumerate() {
+            if has_wrong_checksum(&step.0, &data) {
+                return true;
+            }
+            if i + 1 == chain.len() {
+                break;
+            }
+            let Ok(decoded) = decode(std::slice::from_ref(step), &data, MAX_DECODED) else { break };
+            data = Cow::Owned(decoded);
+        }
+        false
     }
 
     /// The filters of a stream with the dictionary `dict` ([`Stream::filters`]), references followed: those of the names
@@ -223,6 +241,22 @@ mod tests {
             let stream = Stream::from_raw(dict(&[("Filter", filter.into()), ("DecodeParms", parms)]), raw);
             assert_eq!(doc.data_of(&stream), (text.clone(), None), "{:?}", stream.dict);
         }
+    }
+
+    /// The checksum of data that another filter wraps is found too, and data that end early have none.
+    #[test]
+    fn a_wrong_checksum_is_found_in_every_filter() {
+        let doc = Document::new_empty();
+        let encoded = |filter: &Filter, data: &[u8]| kition_pdf_filters::encode(filter, &Params::default(), data).unwrap();
+        let whole = encoded(&Filter::Flate, b"BT (A checksum) Tj ET");
+        let wrong = [&whole[..whole.len() - 1], &[whole[whole.len() - 1] ^ 1]].concat();
+        let both = Object::Array(vec![Object::name("ASCIIHexDecode"), Object::name("FlateDecode")]);
+        for (data, is_wrong) in [(&whole[..], false), (&wrong, true), (&wrong[..8], false)] {
+            let plain = Stream::from_raw(dict(&[("Filter", Object::name("FlateDecode"))]), data.to_vec());
+            let wrapped = Stream::from_raw(dict(&[("Filter", both.clone())]), encoded(&Filter::AsciiHex, data));
+            assert_eq!((doc.has_wrong_checksum(&plain), doc.has_wrong_checksum(&wrapped)), (is_wrong, is_wrong));
+        }
+        assert!(!doc.has_wrong_checksum(&Stream::from_raw(Dict::new(), wrong)));
     }
 
     /// What a filter makes counts although the next one makes nothing of it, also where the filters are read a second way.

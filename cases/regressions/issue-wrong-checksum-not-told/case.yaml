@@ -1,0 +1,26 @@
+format: 1
+id: regressions/issue-wrong-checksum-not-told
+feature: pdf.export
+intent: >-
+  Compressed content that was damaged can still decode to its end, with a checksum that is not its own. Where such data
+  are no content from end to end (a word that is no operator, a string or a picture that does not end), an export says
+  which page could not be read in full, as of any other damage. Content that is whole with a wrong checksum is exported
+  without a word, as some writers write one, and so are words that are no operators with a right one. Before, text of a
+  damaged page was missing from the file and nothing said so.
+layer: gate
+tags: [data-safety]
+dimension: [data-safety]
+source:
+  kind: synthetic
+  from: >-
+    a PDF whose compressed content was changed in the middle, opened and exported by hand, 2027-01-01
+  license: owned
+input: []
+steps:
+  - cargo-test: { package: kition-pdf-filters, filter: a_wrong_checksum_is_known_from_none }
+  - cargo-test: { package: kition-pdf-cos, filter: a_wrong_checksum_is_found_in_every_filter }
+  - cargo-test: { package: kition-pdf-content, filter: content_is_known_from_what_damage_makes_of_it }
+  - cargo-test: { package: kition-pdf-automation, test: unread_content, filter: an_export_says_which_content_has_neither }
+expected:
+  - { actual: "out:steps", compare: exit, value: 0 }
+since: "2027-01-01"

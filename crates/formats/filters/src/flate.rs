@@ -66,6 +66,35 @@ fn inflate_raw(input: &[u8], max: usize) -> Step {
     }
 }
 
+/// Whether the Adler-32 checksum after the deflate data is there and not that of what they decode to. [`decode`] takes such
+/// data for whole. Data that are not zlib data, do not decode or have no checksum have no wrong one.
+pub(crate) fn has_wrong_checksum(data: &[u8]) -> bool {
+    let Some(deflated) = zlib_header(data).and_then(|_| data.get(2..)) else { return false };
+    let mut d = Decompress::new(false);
+    let mut out = vec![0; 1 << 16];
+    let (mut a, mut b) = (1u32, 0u32);
+    loop {
+        let (consumed, produced) = (d.total_in() as usize, d.total_out());
+        let Ok(status) = d.decompress(deflated.get(consumed..).unwrap_or_default(), &mut out, FlushDecompress::None) else { return false };
+        let made = (d.total_out() - produced) as usize;
+        // So many bytes can be added up before the sums no longer fit (RFC 1950 §9).
+        for bytes in out.get(..made).unwrap_or_default().chunks(5552) {
+            for byte in bytes {
+                a += u32::from(*byte);
+                b += a;
+            }
+            (a, b) = (a % 65_521, b % 65_521);
+        }
+        if status == Status::StreamEnd {
+            let sum = (b << 16 | a).to_be_bytes();
+            return deflated.get(d.total_in() as usize..).and_then(|rest| rest.get(..4)).is_some_and(|given| given != sum);
+        }
+        if made == 0 && d.total_in() as usize == consumed {
+            return false;
+        }
+    }
+}
+
 /// zlib at level 6.
 // The documented never-crash exception: writing into a `Vec` cannot fail.
 #[allow(clippy::expect_used)]
@@ -126,6 +155,23 @@ mod tests {
         assert_eq!(dec(&z).unwrap(), data);
         assert_eq!(dec(&z[..z.len() - 4]).unwrap(), data);
         assert_eq!(dec(&z[..z.len() - 2]).unwrap(), data);
+    }
+
+    #[test]
+    fn a_wrong_checksum_is_known_from_none() {
+        // More than is decoded at a time, and more than is added up at a time.
+        let data: Vec<u8> = (0..200_000u32).map(|i| if i % 7 < 3 { 0xff } else { (i.wrapping_mul(i) % 251) as u8 }).collect();
+        for data in [&data[..], b"", b"short"] {
+            let z = encode(data);
+            let wrong = [&z[..z.len() - 1], &[z[z.len() - 1] ^ 1]].concat();
+            assert!(!has_wrong_checksum(&z) && has_wrong_checksum(&wrong), "{}", data.len());
+            assert_eq!(dec(&wrong).unwrap(), data);
+            // What follows the checksum is none of it, and a part of one says nothing.
+            assert!(!has_wrong_checksum(&[&z[..], b"\r\n"].concat()) && !has_wrong_checksum(&wrong[..z.len() - 1]));
+            // Data that stop early do not decode: that is another thing.
+            assert!(!has_wrong_checksum(&wrong[..z.len() / 2]));
+        }
+        assert!(!has_wrong_checksum(b"") && !has_wrong_checksum(b"no zlib data"));
     }
 
     #[test]

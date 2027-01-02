@@ -49,6 +49,36 @@ fn damage_is_skipped_not_fatal() {
 }
 
 #[test]
+fn content_is_known_from_what_damage_makes_of_it() {
+    assert!(OPERATORS.is_sorted());
+    let mut image = b"q 10 0 0 10 0 0 cm BI /W 2 /H 2 /CS /G /BPC 8 ID ".to_vec();
+    image.extend_from_slice(&[0, 0x80, b'(', 255]);
+    image.extend_from_slice(b"\nEI Q");
+    let image = image.as_slice();
+    for content in [
+        &b""[..],
+        b"q 1 0 0 1 72 720 cm BT /F1 12 Tf (Hello \\(world\\)) Tj [(A) -120 <4a4B>] TJ T* (b) ' 1 2 (c) \" ET Q",
+        b"/Artifact <</Type /Pagination /Box [0 0 1 1] /On true>> BDC .5 g 10 10 100 50 re f* EMC % a comment with (",
+        b"1 0 0 RG -.5 +3 4. 5 re W* n",
+        b"BX 1 2 future BX other EX more EX 0 g",
+        image,
+    ] {
+        assert!(is_content(content), "{}", String::from_utf8_lossy(content));
+    }
+    for damaged in [
+        &b"BT /F1 12 Tf (Hel"[..],
+        b"BT /F1 12 Tf (Hello) TQ ET",
+        b"0 0 m 10 \x8f\x02 l S",
+        b"0 0 m ) S",
+        b"<4a zz> Tj",
+        b"BX future EX future",
+        &image[..image.len() - 5],
+    ] {
+        assert!(!is_content(damaged), "{}", String::from_utf8_lossy(damaged));
+    }
+}
+
+#[test]
 fn matrices_compose_and_invert() {
     let a = Matrix([2.0, 0.0, 0.0, 3.0, 10.0, 20.0]);
     let b = Matrix([0.0, 1.0, -1.0, 0.0, 5.0, 0.0]);

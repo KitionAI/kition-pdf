@@ -257,6 +257,46 @@ fn an_export_holds_what_can_be_read_and_says_which_page_is_not_whole() {
     }
 }
 
+/// Data that decode to their end with a checksum that is not theirs are told of where they are not the content that was
+/// written, and only there: some writers write a wrong checksum after data that are whole, and words that are no operators
+/// with a right one were written so.
+#[test]
+fn an_export_says_which_content_has_neither_its_checksum_nor_its_words() {
+    const GARBLED: &[u8] = b"BT /F1 12 Tf 72 600 Td (Second part) Tj 0 -1\x8f\x02d (Lost)) Tq ET";
+    let wrong = |data: &[u8]| {
+        let mut data = stored(data);
+        *data.last_mut().unwrap() ^= 1;
+        data
+    };
+    let flate = "/Filter /FlateDecode";
+    let in_a_form = |data: &[u8]| damaged(&stream("", b"/Fm Do"), &[(20, form("/Subtype /Form /Filter /FlateDecode", data))]);
+    let page = "content stream 2 (object 6): FlateDecode: the checksum is not that of the data";
+    for (name, file, shows, says) in [
+        ("sum-page", damaged(&stream(flate, &wrong(GARBLED)), &[]), "Second part", Some(page)),
+        (
+            "sum-form",
+            in_a_form(&wrong(GARBLED)),
+            "Second part",
+            Some("a form it draws (object 20): FlateDecode: the checksum is not that of the data"),
+        ),
+        ("sum-whole", damaged(&stream(flate, &wrong(SECOND.as_bytes())), &[]), "Second part", None),
+        ("sum-whole-form", in_a_form(&wrong(IN_A_FORM.as_bytes())), "In a form", None),
+        ("words-only", damaged(&stream(flate, &stored(GARBLED)), &[]), "Second part", None),
+        ("no-sum", damaged(&stream(flate, &stored(GARBLED)[..GARBLED.len() + 7]), &[]), "Second part", None),
+    ] {
+        for ext in ["docx", "html", "rtf", "txt"] {
+            let (text, warnings) = Open::new(&format!("{name}-{ext}"), &file).export(ext).unwrap_or_else(|why| panic!("{name} {ext}: {why}"));
+            for shown in ["First part", "Another page", shows] {
+                assert!(text.contains(shown), "{name} {ext}: no {shown:?}: {warnings:?}");
+            }
+            assert_eq!(warnings.len(), usize::from(says.is_some()), "{name} {ext}: {warnings:?}");
+            if let Some(why) = says {
+                assert!(warnings[0].starts_with("page 1 could not be read in full") && warnings[0].contains(why), "{name} {ext}: {warnings:?}");
+            }
+        }
+    }
+}
+
 /// The text of a page is read by what draws it, which follows forms further than the other exports: what it says is the same.
 #[test]
 fn a_text_export_says_which_page_is_not_whole() {

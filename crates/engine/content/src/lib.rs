@@ -181,6 +181,49 @@ fn image_end(data: &[u8], begin: usize) -> Option<(usize, usize)> {
     None
 }
 
+/// The operators of content (ISO 32000-2, Annex A), in order.
+const OPERATORS: [&[u8]; 73] = [
+    b"\"", b"'", b"B", b"B*", b"BDC", b"BI", b"BMC", b"BT", b"BX", b"CS", b"DP", b"Do", b"EI", b"EMC", b"ET", b"EX", b"F", b"G", b"ID", b"J", b"K",
+    b"M", b"MP", b"Q", b"RG", b"S", b"SC", b"SCN", b"T*", b"TD", b"TJ", b"TL", b"Tc", b"Td", b"Tf", b"Tj", b"Tm", b"Tr", b"Ts", b"Tw", b"Tz", b"W",
+    b"W*", b"b", b"b*", b"c", b"cm", b"cs", b"d", b"d0", b"d1", b"f", b"f*", b"g", b"gs", b"h", b"i", b"j", b"k", b"l", b"m", b"n", b"q", b"re",
+    b"rg", b"ri", b"s", b"sc", b"scn", b"sh", b"v", b"w", b"y",
+];
+
+/// Whether `data` read as content from their start to their end: every word is an operator or a value, and every string and
+/// inline image ends. Operators that are none may stand where the content says that there are some (`BX` to `EX`).
+pub fn is_content(data: &[u8]) -> bool {
+    let mut lx = Lexer::new(data, 0);
+    let mut others = 0usize;
+    loop {
+        lx.skip_ws();
+        let Some(&b) = data.get(lx.pos) else { return true };
+        let twice = data.get(lx.pos + 1) == Some(&b);
+        match b {
+            // What is in an array or a dictionary is read after its bracket.
+            b'[' | b']' => lx.pos += 1,
+            b'<' | b'>' if twice => lx.pos += 2,
+            b'/' | b'(' | b'<' | b'+' | b'-' | b'.' | b'0'..=b'9' => {
+                if lx.object().is_err() {
+                    return false;
+                }
+            }
+            _ if is_delim(b) => return false,
+            _ => match lx.token() {
+                b"true" | b"false" | b"null" => {}
+                b"BX" => others += 1,
+                b"EX" => others = others.saturating_sub(1),
+                // One whitespace byte separates ID from the data.
+                b"ID" => match image_end(data, (lx.pos + 1).min(data.len())) {
+                    Some((_, next)) => lx.pos = next,
+                    None => return false,
+                },
+                word if !word.is_empty() && (others > 0 || OPERATORS.binary_search(&word).is_ok()) => {}
+                _ => return false,
+            },
+        }
+    }
+}
+
 /// Finds what `Do` draws in content that is read piece by piece, split as [`Pieces`] says. It holds no more than the first
 /// operand of one operator, where [`parse`] holds them all, which takes many times the memory of the content.
 #[derive(Debug, Default)]

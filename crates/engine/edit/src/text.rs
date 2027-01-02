@@ -1150,9 +1150,7 @@ pub(crate) fn form_call(
         return None;
     }
     let (data, why) = doc.data_of(s);
-    if let Some(why) = why {
-        forms.unread.lost(&unread::form_called(obj), &why);
-    }
+    forms.unread.read(doc, || unread::form_called(obj), s, &data, why.as_ref());
     if data.is_empty() {
         if let Some(r) = obj {
             forms.empty.insert(r, true);

@@ -7,7 +7,7 @@ use std::hash::{BuildHasher, RandomState};
 use std::rc::Rc;
 use std::sync::Arc;
 
-use kition_pdf_content::Draws;
+use kition_pdf_content::{Draws, is_content};
 use kition_pdf_cos::{CosError, Dict, Document, ObjRef, Object, Stream};
 use kition_pdf_model::Page;
 
@@ -71,7 +71,15 @@ impl Unread {
         self.add(format!("{what}: {why}"));
     }
 
-    fn read(&mut self, data: &[u8]) {
+    /// The content `data` of `stream`, which a reason names `what`, were read as far as they can be, and `why` they are not
+    /// all there, when something says so. A wrong checksum says it of data that decode to what is no content: with one the
+    /// data may be whole all the same, and what a writer wrote is no better for a right one.
+    pub(crate) fn read(&mut self, doc: &Document, what: impl FnOnce() -> String, stream: &Stream, data: &[u8], why: Option<&CosError>) {
+        if let Some(why) = why {
+            self.lost(&what(), why);
+        } else if !is_content(data) && doc.has_wrong_checksum(stream) {
+            self.add(format!("{}: {WRONG_CHECKSUM}", what()));
+        }
         self.something |= !data.trim_ascii().is_empty();
     }
 
@@ -147,6 +155,7 @@ impl Unread {
     }
 }
 
+const WRONG_CHECKSUM: &str = "FlateDecode: the checksum is not that of the data, and some of them are no content";
 const COULD_NOT_BE_READ: &str = "could not be read in full";
 const COULD_NOT_BE_CHECKED: &str = "could not be checked in full";
 
@@ -219,10 +228,7 @@ impl<'a> Look<'a> {
             return None;
         };
         self.unread.looked_at += most - room;
-        if let Some(why) = why {
-            self.unread.lost(what, &why);
-        }
-        self.unread.read(&data);
+        self.unread.read(self.doc, || what.to_owned(), stream, &data, why.as_ref());
         Some(Decoded::new(data))
     }
 
@@ -364,10 +370,7 @@ pub(crate) fn content(doc: &Document, page: &Dict, unread: &mut Unread) -> Vec<V
     let read = |(i, (at, object)): (usize, (Option<ObjRef>, Arc<Object>))| {
         let Object::Stream(stream) = &*object else { return Vec::new() };
         let (data, why) = doc.data_of(stream);
-        if let Some(why) = why {
-            unread.lost(&stream_called(i, at), &why);
-        }
-        unread.read(&data);
+        unread.read(doc, || stream_called(i, at), stream, &data, why.as_ref());
         data
     };
     streams.into_iter().enumerate().map(read).collect()
