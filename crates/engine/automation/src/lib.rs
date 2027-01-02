@@ -799,7 +799,12 @@ impl Automation {
 
     /// One page of a document's bookmarks: `offset` (from 0) and `limit` (1 to `MAX_BOOKMARK_PAGE`).
     fn bookmark_listing(&self, a: &Args) -> Result<Value> {
-        let id = self.read_doc(a)?.id;
+        let doc = self.doc(a)?;
+        // Those of a file whose pages alone can be shown are read with its pages: only that there are none is not known.
+        if doc.info.outline.is_empty() {
+            doc.check_structure_read().map_err(failed)?;
+        }
+        let id = doc.id;
         let offset = a.opt_int("offset")?.unwrap_or(0);
         let offset = usize::try_from(offset).map_err(|_| ToolError::InvalidArgs("offset must be 0 or more".into()))?;
         let limit = a.opt_int("limit")?.unwrap_or(BOOKMARK_PAGE as i64);

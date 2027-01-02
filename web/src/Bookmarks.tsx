@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
-import { ContextMenu, IconButton, MenuItem, MenuSeparator, TesseraIcons, useEngineQuery, useKitEditor, useReadOnly, type ContextMenuPoint } from '@kition/base/editor'
+import { ContextMenu, IconButton, MenuItem, MenuSeparator, TesseraIcons, useKitEditor, useReadOnly, type ContextMenuPoint } from '@kition/base/editor'
 import { TreeView, type ListRow } from '@kition/tessera/ui'
+import { useListing } from './listing'
 
 type BookmarkItem = { path: number[]; title: string; page: number | null; open?: boolean; children?: BookmarkItem[] }
 type Row = { item: BookmarkItem; depth: number; key: string; parent: string | null; hasChildren: boolean; expanded: boolean }
@@ -27,7 +28,8 @@ const NEW_ROW = 'new'
  */
 export function Bookmarks({ onPage, current, draft, onDraftTaken }: { onPage: (index: number) => void; current: number; draft: BookmarkDraft | null; onDraftTaken: () => void }) {
   const { t, run, enabled, session: { doc } } = useKitEditor()
-  const items = useEngineQuery<{ bookmarks: BookmarkItem[] }>('bookmark.list', { limit: 1000 })?.bookmarks ?? NO_BOOKMARKS
+  const { list: read, refused } = useListing<{ bookmarks: BookmarkItem[] }>('bookmark.list', { limit: 1000 })
+  const items = read?.bookmarks ?? NO_BOOKMARKS
   const [folded, setFolded] = useState<Map<string, boolean>>(new Map())
   const [editing, setEditingState] = useState<Editing | null>(null)
   // What is being written, as the handlers see it at once (a blur can follow an Enter before the next render).
@@ -166,7 +168,7 @@ export function Bookmarks({ onPage, current, draft, onDraftTaken }: { onPage: (i
   // The rename field opens with the title in it, all of it chosen, so typing writes over it.
   const renaming = editing?.kind === 'new' ? NEW_ROW : editing?.kind === 'rename' ? editing.key : null
 
-  let list: ReactNode = <p className="pdf-empty kui-muted">{t('noBookmarks')}</p>
+  let list: ReactNode = <p className="pdf-empty kui-muted">{refused ?? t('noBookmarks')}</p>
   if (shown.length) {
     list = (
       <TreeView

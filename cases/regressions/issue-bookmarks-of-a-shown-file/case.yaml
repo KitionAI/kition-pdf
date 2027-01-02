@@ -1,0 +1,23 @@
+format: 1
+id: regressions/issue-bookmarks-of-a-shown-file
+feature: pdf.editor.params-and-fields
+intent: >-
+  The bookmarks of a damaged file whose pages can only be shown are read with its pages: bookmark.list answers them,
+  and the panel lists them and goes to their pages. Earlier both had none of them. Where there are none, the panels of
+  bookmarks and of form fields say that they could not look for them, and not that the file has none.
+layer: gate
+dimension: function
+source:
+  kind: issue
+  from: review of the forms of the editor, 2027-01-01
+  license: owned
+input: []
+steps:
+  - cargo-test: { package: kition-pdf-automation, test: answers_say_what_was_looked_at, filter: bookmarks_of_a_file_that_is_only_shown_are_listed }
+  - exec: { cmd: [pnpm, --dir, web, exec, node, tests/hand/forms-as-they-are.mjs, chromium, unread] }
+expected:
+  - { actual: "out:steps", compare: exit, value: 0 }
+requires: [chromium]
+tags: [browser]
+timeout_s: 600
+since: "2027-01-01"

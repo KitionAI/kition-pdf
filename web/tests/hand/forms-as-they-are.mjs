@@ -5,7 +5,8 @@
 // another page turns to it; a link goes to an address or to a page, never both; lists are whole however long the
 // document's are. A document without hidden information that still holds an earlier version says so, and drops it; words
 // deleted and not saved yet are told too, and are not in the file saved after hidden information was removed.
-// unread: what could not be read, in a damaged file or for a failure, is told as that and never as nothing being there.
+// unread: what could not be read, in a damaged file or for a failure, is told as that and never as nothing being there; what
+// was read of it is there.
 // Real pointer and keys; a choice of a native list is picked with selectOption. Prints PASS or FAIL per step.
 import { constants, inflateSync } from 'node:zlib'
 import { handPdf } from './fixture.mjs'
@@ -402,6 +403,42 @@ try {
         const told = (await notices()).join(' ')
         await step(`${command}: said not to be looked for, not that there is none`, /没法检查/.test(told) && !/没有(批注|链接|表单域|书签|添加)/.test(told), told)
       }
+    })
+
+    await part('the side panels of a file whose pages are only shown', async () => {
+      const panel = async (name) => {
+        await clear()
+        await kit.getByTestId(`pdf-panel-${name}`).click()
+        await settle(600)
+        return (await kit.locator('.pdf-empty').textContent({ timeout: 1000 }).catch(() => '')) ?? ''
+      }
+      await openFile('bare.pdf', small('3 0 R 3 0 R'))
+      for (const name of ['bookmarks', 'fields']) {
+        const told = await panel(name)
+        await step(`${name}: the panel says that it could not look, not that there is none`, /没法检查/.test(told) && !/没有/.test(told), told)
+      }
+      const outlined = (kids) => pdfOf([
+        '<< /Type /Catalog /Pages 2 0 R /Outlines 6 0 R >>',
+        `<< /Type /Pages /Kids [${kids}] /Count ${kids.split('R').length - 1} >>`,
+        page1,
+        words('BT /F1 14 Tf 72 700 Td (The fee is 900 a year.) Tj ET'),
+        '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>',
+        '<< /Type /Outlines /First 7 0 R /Last 8 0 R /Count 2 >>',
+        '<< /Title (Harbour) /Parent 6 0 R /Next 8 0 R /Dest [3 0 R /Fit] >>',
+        '<< /Title (Tides) /Parent 6 0 R /Prev 7 0 R /Dest [9 0 R /Fit] >>',
+        page1,
+      ])
+      await openFile('outlined.pdf', outlined('3 0 R 9 0 R 3 0 R'))
+      const told = await panel('bookmarks')
+      const rows = await kit.getByTestId('pdf-bookmark').allTextContents()
+      await step('the bookmarks that were read with its pages are listed', rows.length === 2 && /Harbour/.test(rows[0]) && /Tides/.test(rows[1]), rows.join(' | ') || told)
+      if (rows.length) await kit.getByTestId('pdf-bookmark').filter({ hasText: 'Tides' }).click()
+      const at = async () => kit.getByTestId('pdf-page-field').inputValue()
+      await until(async () => (await at()) === '2', 30)
+      await step('and one of them goes to its page', (await at()) === '2', await at())
+      // A whole file without any has none.
+      await openFile('whole.pdf', small('3 0 R'))
+      await step('a file that was read says that it has none', /没有/.test(await panel('bookmarks')) && /没有/.test(await panel('fields')))
     })
 
     await part('a page that is damaged', async () => {

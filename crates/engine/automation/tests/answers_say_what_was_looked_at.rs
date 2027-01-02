@@ -147,6 +147,39 @@ fn a_file_whose_structure_is_not_read_has_no_empty_lists() {
     }
 }
 
+/// The bookmarks of a file whose pages alone can be shown are read with its pages: they are listed as those of a whole file.
+#[test]
+fn bookmarks_of_a_file_that_is_only_shown_are_listed() {
+    let dir = workdir("outline");
+    let file = |kids: &str| {
+        let objects = [
+            "<< /Type /Catalog /Pages 2 0 R /Outlines 4 0 R >>".to_string(),
+            format!("<< /Type /Pages /Kids [{kids}] /Count {} >>", kids.matches('R').count()),
+            "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 600 800] >>".into(),
+            "<< /Type /Outlines /First 5 0 R /Last 6 0 R /Count 2 >>".into(),
+            "<< /Title (Harbour) /Parent 4 0 R /Next 6 0 R /First 7 0 R /Last 7 0 R /Count -1 /Dest [3 0 R /Fit] >>".into(),
+            "<< /Title (Tides) /Parent 4 0 R /Prev 5 0 R /Dest [3 0 R /Fit] >>".into(),
+            "<< /Title (Quay) /Parent 5 0 R /Dest [3 0 R /Fit] >>".into(),
+            "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 600 800] >>".into(),
+        ];
+        pdf(&objects, "")
+    };
+    std::fs::write(dir.join("whole.pdf"), file("3 0 R 8 0 R")).unwrap();
+    std::fs::write(dir.join("shown.pdf"), file("3 0 R 8 0 R 8 0 R")).unwrap();
+    let mut a = automation(&dir);
+    for name in ["whole.pdf", "shown.pdf"] {
+        let doc = ok(&mut a, "doc_open", json!({ "path": name }));
+        assert_eq!(doc["editable"], name == "whole.pdf", "{doc}");
+        let mut list = |offset: u64| ok(&mut a, "bookmark.list", json!({ "doc": doc["doc"], "offset": offset }))["bookmarks"].clone();
+        let all = list(0);
+        let titles = [&all[0]["title"], &all[0]["children"][0]["title"], &all[1]["title"]];
+        assert_eq!(titles, ["Harbour", "Quay", "Tides"], "{name}: {all}");
+        assert_eq!((&all[0]["page"], &all[1]["page"]), (&json!(1), &json!(1)), "{name}: {all}");
+        // Past the last one there is none.
+        assert_eq!(list(3), json!([]), "{name}");
+    }
+}
+
 /// A page whose content is damaged may have words and pictures that were not read: it is not said to have none.
 #[test]
 fn a_page_that_was_not_read_is_not_said_to_have_nothing_on_it() {

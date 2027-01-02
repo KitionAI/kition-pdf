@@ -18,10 +18,10 @@
   `text.edit` takes `italic` for a paragraph without `fontFamily`, as it takes `bold`: it was dropped without a word.
 - What could not be looked for is no longer answered as not there. In a damaged file whose pages can only be shown,
   `accessibility.check`, `accessibility.listFigures`, `pdfa.verify`, `signature.list`, `file.getHiddenInfo`, `file.auditSpace`
-  and `form.detectFields` are refused with the reason, and the editor says so. So are `link.list`, `form.listFields`,
-  `content.list`, `bookmark.list`, `comment.list` and the steps to the next comment, and `file.listRevisions`; and
-  `text.listLines`, `text.listParagraphs` and `page.listImages` of a page whose content could not be read and where nothing
-  was found.
+  and `form.detectFields` are refused with the reason, and the editor says so, its panels of form fields and
+  bookmarks too. So are `link.list`, `form.listFields`, `content.list`, `comment.list` and the steps to the next comment,
+  `file.listRevisions`, and `bookmark.list` unless bookmarks were read with the pages, which it lists; and `text.listLines`,
+  `text.listParagraphs` and `page.listImages` of a page whose content could not be read and where nothing was found.
 - Finding or removing hidden information in a file that has none counted, and that still holds earlier versions of itself,
   says that there are some, also for what was deleted and is not saved yet; saved after it was removed, the file holds the
   last version only, without the deleted words. `file.getHiddenInfo` answers `earlierRevisions`.

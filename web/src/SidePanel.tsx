@@ -1,10 +1,11 @@
 import { TesseraIcons } from '@kition/base/editor'
-import { Checkbox, IconButton, Select, TextInput, useEngineQuery, useKitEditor } from '@kition/base/editor'
+import { Checkbox, IconButton, Select, TextInput, useKitEditor } from '@kition/base/editor'
 import { ComboInput, Panel as SidePanelFrame, RadioGroup } from '@kition/tessera/ui'
 import type { PdfInfo } from './pdf'
 import { Thumbnails, type PageActions } from './Thumbnails'
 import { Bookmarks, type BookmarkDraft } from './Bookmarks'
 import { focusPages } from './focus'
+import { useListing } from './listing'
 import { typedText, typedValue } from './page/fieldValue'
 import { SearchPanel } from './SearchPanel'
 import type { Match } from './searchSession'
@@ -109,8 +110,9 @@ function Fields({ onPage }: { onPage: (index: number) => void }) {
   const { run, enabled, t } = useKitEditor()
   // Filling a field edits the document: a read-only one shows the values only.
   const canFill = enabled('form.fill')
-  const items = useEngineQuery<{ fields: FieldItem[] }>('form.listFields')?.fields ?? []
-  if (!items.length) return <p className="pdf-empty kui-muted">{t('noFields')}</p>
+  const { list, refused } = useListing<{ fields: FieldItem[] }>('form.listFields')
+  const items = list?.fields ?? []
+  if (!items.length) return <p className="pdf-empty kui-muted">{refused ?? t('noFields')}</p>
   const fill = (field: FieldItem, value: unknown) => void run('form.fill', { values: { [field.name]: value } })
   return (
     <div className="pdf-fields">
