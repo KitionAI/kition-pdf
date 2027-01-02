@@ -220,6 +220,12 @@ pub fn has_wrong_checksum(filter: &Filter, data: &[u8]) -> bool {
     matches!(filter, Filter::Flate) && flate::has_wrong_checksum(data)
 }
 
+/// Whether `data` encoded with `filter` end long before their last byte, and with a wrong checksum: some of what was encoded
+/// is not in what they decode to. Only Flate data can say so.
+pub fn ends_early(filter: &Filter, data: &[u8]) -> bool {
+    matches!(filter, Filter::Flate) && flate::ends_early(data)
+}
+
 /// Encodes `data` with `filter`. Supported: Flate (zlib, level 6), LZW, ASCIIHex,
 /// ASCII85, RunLength. For Flate and LZW, `params.predictor >= 2` applies the
 /// predictor first (TIFF 2, PNG 10–15; 15 chooses the per-row optimum). Brotli is only decoded.

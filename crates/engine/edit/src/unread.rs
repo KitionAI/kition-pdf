@@ -72,11 +72,13 @@ impl Unread {
     }
 
     /// The content `data` of `stream`, which a reason names `what`, were read as far as they can be, and `why` they are not
-    /// all there, when something says so. A wrong checksum says it of data that decode to what is no content: with one the
-    /// data may be whole all the same, and what a writer wrote is no better for a right one.
+    /// all there, when something says so. A wrong checksum says it of data that end early, or that decode to what is no
+    /// content: with one the data may be whole all the same, and what a writer wrote is no better for a right one.
     pub(crate) fn read(&mut self, doc: &Document, what: impl FnOnce() -> String, stream: &Stream, data: &[u8], why: Option<&CosError>) {
         if let Some(why) = why {
             self.lost(&what(), why);
+        } else if doc.ends_early(stream) {
+            self.add(format!("{}: {ENDS_EARLY}", what()));
         } else if !is_content(data) && doc.has_wrong_checksum(stream) {
             self.add(format!("{}: {WRONG_CHECKSUM}", what()));
         }
@@ -156,6 +158,7 @@ impl Unread {
 }
 
 const WRONG_CHECKSUM: &str = "FlateDecode: the checksum is not that of the data, and some of them are no content";
+const ENDS_EARLY: &str = "FlateDecode: the data end early, with a checksum that is not theirs";
 const COULD_NOT_BE_READ: &str = "could not be read in full";
 const COULD_NOT_BE_CHECKED: &str = "could not be checked in full";
 

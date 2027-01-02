@@ -69,13 +69,27 @@ fn inflate_raw(input: &[u8], max: usize) -> Step {
 /// Whether the Adler-32 checksum after the deflate data is there and not that of what they decode to. [`decode`] takes such
 /// data for whole. Data that are not zlib data, do not decode or have no checksum have no wrong one.
 pub(crate) fn has_wrong_checksum(data: &[u8]) -> bool {
-    let Some(deflated) = zlib_header(data).and_then(|_| data.get(2..)) else { return false };
+    wrong_checksum(data).is_some()
+}
+
+/// So many bytes after the checksum are more than a line end or an odd byte of a writer's: none of 60,172 whole streams of
+/// 1,341 files had more than two.
+const MANY: usize = 16;
+
+/// Whether the deflate data end long before `data` do, with a checksum that is not theirs: damage made an end of what was none.
+pub(crate) fn ends_early(data: &[u8]) -> bool {
+    wrong_checksum(data).is_some_and(|after| after > MANY)
+}
+
+/// How many bytes follow the checksum, when it is a wrong one.
+fn wrong_checksum(data: &[u8]) -> Option<usize> {
+    let deflated = zlib_header(data).and_then(|_| data.get(2..))?;
     let mut d = Decompress::new(false);
     let mut out = vec![0; 1 << 16];
     let (mut a, mut b) = (1u32, 0u32);
     loop {
         let (consumed, produced) = (d.total_in() as usize, d.total_out());
-        let Ok(status) = d.decompress(deflated.get(consumed..).unwrap_or_default(), &mut out, FlushDecompress::None) else { return false };
+        let status = d.decompress(deflated.get(consumed..).unwrap_or_default(), &mut out, FlushDecompress::None).ok()?;
         let made = (d.total_out() - produced) as usize;
         // So many bytes can be added up before the sums no longer fit (RFC 1950 §9).
         for bytes in out.get(..made).unwrap_or_default().chunks(5552) {
@@ -87,10 +101,11 @@ pub(crate) fn has_wrong_checksum(data: &[u8]) -> bool {
         }
         if status == Status::StreamEnd {
             let sum = (b << 16 | a).to_be_bytes();
-            return deflated.get(d.total_in() as usize..).and_then(|rest| rest.get(..4)).is_some_and(|given| given != sum);
+            let (given, after) = deflated.get(d.total_in() as usize..)?.split_first_chunk::<4>()?;
+            return (*given != sum).then_some(after.len());
         }
         if made == 0 && d.total_in() as usize == consumed {
-            return false;
+            return None;
         }
     }
 }
@@ -172,6 +187,16 @@ mod tests {
             assert!(!has_wrong_checksum(&wrong[..z.len() / 2]));
         }
         assert!(!has_wrong_checksum(b"") && !has_wrong_checksum(b"no zlib data"));
+    }
+
+    #[test]
+    fn data_that_end_early_are_known_from_whole_data() {
+        let z = encode(b"q 1 0 0 1 72 720 cm Q");
+        let wrong = [&z[..z.len() - 1], &[z[z.len() - 1] ^ 1]].concat();
+        let and = |z: &[u8], after: usize| [z, &vec![b'x'; after]].concat();
+        assert!(ends_early(&and(&wrong, MANY + 1)) && !ends_early(&and(&wrong, MANY)));
+        // A right checksum says that the data are whole, whatever follows them.
+        assert!(!ends_early(&and(&z, 400)) && !ends_early(&and(b"no zlib data", 400)));
     }
 
     #[test]

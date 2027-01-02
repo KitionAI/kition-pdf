@@ -6,7 +6,8 @@
   something, and which page to compare with the document. The engine's own words for it are in the browser's console and
   in the answer an agent gets.
 - Compressed content that was damaged and still decodes to its end is told too: its checksum is wrong and some of it is no
-  content of a page. Data that are whole with a wrong checksum, as some programs write them, are exported without a word.
+  content of a page, or it ends long before its last byte. Data that are whole with a wrong checksum, as some programs write
+  them, are exported without a word.
 - In the editor, a button that can do nothing without a value asks for it: a watermark or a header for its text, a
   background for its color, protecting for the passwords (typed twice, and hidden), a field's properties for the field, the
   tab order, page boxes, the view a file opens with. Fields, links, bookmarks, pictures and paragraphs are chosen from a

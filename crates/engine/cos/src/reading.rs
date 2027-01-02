@@ -4,7 +4,7 @@
 use std::borrow::Cow;
 use std::sync::Arc;
 
-use kition_pdf_filters::{Filter, FilterError, Params, decode, decode_tolerant, has_wrong_checksum, is_ended};
+use kition_pdf_filters::{Filter, FilterError, Params, decode, decode_tolerant, ends_early, has_wrong_checksum, is_ended};
 
 use crate::{CosError, Dict, Document, MAX_DECODED, Object, Stream};
 
@@ -52,10 +52,21 @@ impl Document {
     /// Whether data of `stream` that decode ([`Document::data_of`] says nothing of them) have a checksum that is not theirs.
     /// That alone does not say that they are damaged: some writers write a wrong one after data that are whole.
     pub fn has_wrong_checksum(&self, stream: &Stream) -> bool {
+        self.any_filter(stream, has_wrong_checksum)
+    }
+
+    /// Whether data of `stream` that decode end long before their last byte, with a checksum that is not theirs: what was
+    /// written after that is lost.
+    pub fn ends_early(&self, stream: &Stream) -> bool {
+        self.any_filter(stream, ends_early)
+    }
+
+    /// Whether `says` something of what one of the filters of `stream` is given.
+    fn any_filter(&self, stream: &Stream, says: fn(&Filter, &[u8]) -> bool) -> bool {
         let chain = self.filters_of(&stream.dict).unwrap_or_default();
         let mut data = Cow::Borrowed(&stream.raw[..]);
         for (i, step) in chain.iter().enumerate() {
-            if has_wrong_checksum(&step.0, &data) {
+            if says(&step.0, &data) {
                 return true;
             }
             if i + 1 == chain.len() {
@@ -255,6 +266,11 @@ mod tests {
             let plain = Stream::from_raw(dict(&[("Filter", Object::name("FlateDecode"))]), data.to_vec());
             let wrapped = Stream::from_raw(dict(&[("Filter", both.clone())]), encoded(&Filter::AsciiHex, data));
             assert_eq!((doc.has_wrong_checksum(&plain), doc.has_wrong_checksum(&wrapped)), (is_wrong, is_wrong));
+            assert!(!doc.ends_early(&plain) && !doc.ends_early(&wrapped));
+        }
+        let more = [&wrong[..], &[b' '; 40]].concat();
+        for (filter, data) in [(Object::name("FlateDecode"), more.clone()), (both.clone(), encoded(&Filter::AsciiHex, &more))] {
+            assert!(doc.ends_early(&Stream::from_raw(dict(&[("Filter", filter)]), data)));
         }
         assert!(!doc.has_wrong_checksum(&Stream::from_raw(Dict::new(), wrong)));
     }

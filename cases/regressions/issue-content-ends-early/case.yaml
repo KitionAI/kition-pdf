@@ -1,0 +1,24 @@
+format: 1
+id: regressions/issue-content-ends-early
+feature: pdf.export
+intent: >-
+  Damage can make an end in the middle of compressed content. What comes before it is content like any other, so nothing but
+  the many bytes after that end, and a checksum that is not its own, says that the rest of the page is lost: an export says
+  which page could not be read in full, as of any other damage. Content that is whole with a wrong checksum has no more than a
+  line end after it and is exported without a word. Before, the second half of the page was missing and nothing said so.
+layer: gate
+tags: [data-safety]
+dimension: [data-safety]
+source:
+  kind: synthetic
+  from: >-
+    review of what an export tells of damaged content, 2027-01-01
+  license: owned
+input: []
+steps:
+  - cargo-test: { package: kition-pdf-filters, filter: data_that_end_early_are_known_from_whole_data }
+  - cargo-test: { package: kition-pdf-cos, filter: a_wrong_checksum_is_found_in_every_filter }
+  - cargo-test: { package: kition-pdf-automation, test: unread_content, filter: an_export_says_which_content_ends_early }
+expected:
+  - { actual: "out:steps", compare: exit, value: 0 }
+since: "2027-01-01"

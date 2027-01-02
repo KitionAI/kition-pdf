@@ -297,6 +297,28 @@ fn an_export_says_which_content_has_neither_its_checksum_nor_its_words() {
     }
 }
 
+/// Damage can make an end in the middle of compressed data, and what comes before it is content like any: the many bytes after
+/// it, and the checksum that is not its own, say that the rest is lost. A line end after whole data says nothing.
+#[test]
+fn an_export_says_which_content_ends_early() {
+    let after = |bytes: &[u8]| {
+        let mut data = stored(SECOND.as_bytes());
+        *data.last_mut().unwrap() ^= 1;
+        stream("/Filter /FlateDecode", &[&data, bytes].concat())
+    };
+    for (name, bytes, lost) in [("early", &[0x5a; 200][..], true), ("whole", b"\r\n", false)] {
+        for ext in ["docx", "html", "rtf", "txt"] {
+            let (text, warnings) = Open::new(&format!("{name}-{ext}"), &damaged(&after(bytes), &[])).export(ext).unwrap();
+            assert!(text.contains("Second part"), "{name} {ext}");
+            assert_eq!(warnings.len(), usize::from(lost), "{name} {ext}: {warnings:?}");
+            if lost {
+                let why = "content stream 2 (object 6): FlateDecode: the data end early";
+                assert!(warnings[0].starts_with("page 1 could not be read in full") && warnings[0].contains(why), "{name} {ext}: {warnings:?}");
+            }
+        }
+    }
+}
+
 /// The text of a page is read by what draws it, which follows forms further than the other exports: what it says is the same.
 #[test]
 fn a_text_export_says_which_page_is_not_whole() {
