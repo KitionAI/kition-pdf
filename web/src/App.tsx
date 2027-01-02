@@ -53,7 +53,7 @@ import { PICTURE_FORMATS, exportsSeveralFiles } from './exportPages'
 import { currentAfterDelete, moveParams, orderAfterDrop, pageTargets, placeAfterMove } from './organize'
 import { STATUSES, commentItem, commentItems, commentRef, quoteOf, sameComment, shownDate, statusOf, type CommentItem, type Thread } from './comments'
 import { ParamsDialog, paramLabel, type Asking } from './ParamsDialog'
-import { AGENT_COMMANDS, FORMS, asksFirst, type Choice } from './commandForms'
+import { AGENT_COMMANDS, FORMS, asksFirst, readerOf, type Choice } from './commandForms'
 import { AnswerDialog } from './AnswerDialog'
 import { answerOf, propertiesAnswer, refusalOf, type Answer } from './answers'
 import { shownValue } from './params'
@@ -226,12 +226,7 @@ export function App({ host, phrase }: { host: HostConnection; phrase: Phrases })
       open()
       return
     }
-    // Read where a failure is thrown, and told as one: the frame's `query` answers null for it, which reads as nothing there.
-    const read = async (id: string, params: Record<string, unknown> = {}) => {
-      const document = editor.session.doc
-      if (!document) throw new Error('the document is not open')
-      return JSON.parse(await document.execute(id, params)) as unknown
-    }
+    const read = readerOf(editor.session.doc)
     const say = { t, p: phrase }
     void (async () => {
       const choices: Record<string, Choice[]> = {}
@@ -1430,10 +1425,9 @@ export function App({ host, phrase }: { host: HostConnection; phrase: Phrases })
   /** Next comment, Previous comment and Go to a comment: chosen and brought into view, round the end to the other one. */
   stepCommentRef.current = async (command) => {
     const from = chosenRef.current?.id
-    const document = editor.session.doc
-    if (!document) return
-    // Read where a failure is thrown: one that is not told apart would read as there being no comments.
-    const step = async (params: Record<string, unknown>) => (JSON.parse(await document.execute(command, params)) as { thread?: Thread | null }).thread
+    if (!editor.session.doc) return
+    const read = readerOf(editor.session.doc)
+    const step = async (params: Record<string, unknown>) => ((await read(command, params)) as { thread?: Thread | null }).thread
     // The thread chosen may be gone: the step is then from none.
     const found = async () => {
       if (command === 'comment.goto') return from ? step({ id: from }) : null
@@ -1562,6 +1556,7 @@ export function App({ host, phrase }: { host: HostConnection; phrase: Phrases })
     points: picking?.points ?? [],
     zoom: () => canvas.current?.view()?.zoom ?? 1,
     done: (page, points) => endPick({ page, points }),
+    elsewhere: (on) => jumpRef.current(on - 1, null),
     add: (page, point) => {
       const open = pickingRef.current
       if (!open || open.spec.kind !== 'points') return

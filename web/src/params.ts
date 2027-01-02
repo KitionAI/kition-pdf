@@ -77,15 +77,15 @@ export const isShare = (node: ParamNode | undefined) => node?.type === 'number' 
 export const isOptions = (node: ParamNode | undefined) => node?.type === 'array' && !!node.items?.properties?.value && !!node.items.properties.label
 type Option = { value: string; label: string }
 
-/** What a list's choice shows, as it is typed: in quotes where it has a comma of its own, a quote, or looks like a list written out. */
-const typedOption = (shown: string) => (/[,，"\n]|^[\s[]|\s$/.test(shown) ? `"${shown.replaceAll('"', '""')}"` : shown)
+/** What a list's choice shows, as it is typed: in quotes where it is blank, has a comma of its own, a quote, or looks like a list written out. */
+const typedOption = (shown: string) => (/^$|[,，"\n]|^[\s[]|\s$/.test(shown) ? `"${shown.replaceAll('"', '""')}"` : shown)
 
-/** The choices typed: parted by commas, except those between quotes (two of them are one quote of the text). */
+/** The choices typed: parted by commas, except those between quotes (two of them are one quote of the text, and a blank choice when they are all there is). */
 function optionsTyped(text: string): string[] {
   const out: string[] = []
   for (const [, quoted, plain = ''] of text.matchAll(/\s*(?:"((?:[^"]|"")*)"\s*|([^,，\n]*))(?:[,，\n]|$)/g)) {
-    const shown = quoted === undefined ? plain.trim() : quoted.replaceAll('""', '"')
-    if (shown) out.push(shown)
+    if (quoted !== undefined) out.push(quoted.replaceAll('""', '"'))
+    else if (plain.trim()) out.push(plain.trim())
   }
   return out
 }

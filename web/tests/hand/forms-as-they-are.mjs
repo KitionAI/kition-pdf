@@ -1,7 +1,8 @@
 // The forms of the editor's buttons by hand, in the Chinese editor: node tests/hand/forms-as-they-are.mjs [chromium|webkit] [forms|unread]
 // forms: a form of something that is there shows how it is, its place too, or says that it does not know; only what is
 // changed is sent, and a paragraph that gets another font stays bold; a value that is emptied is sent as none or refused at
-// its field. A link, an added text and a picture are moved by dragging their new place on their own page; a link goes to an address or to a page, never both; lists are whole however long the
+// its field. A link, an added text and a picture are moved by dragging their new place on their own page, and a drag on
+// another page turns to it; a link goes to an address or to a page, never both; lists are whole however long the
 // document's are. A document without hidden information that still holds an earlier version says so, and drops it; words
 // deleted and not saved yet are told too, and are not in the file saved after hidden information was removed.
 // unread: what could not be read, in a damaged file or for a failure, is told as that and never as nothing being there.
@@ -152,6 +153,32 @@ try {
       await done()
       const turned = (await links()).filter((link) => link.page === 1)
       await step('the link goes to the page', turned.length === 2 && turned.some((link) => link.toPage === 5 && !link.url) && turned.some((link) => link.toPage === 7), JSON.stringify(turned))
+    })
+
+    await part('a place on another page', async () => {
+      await open('edit', 'link.edit')
+      await choose('link', 'example.org').catch(() => field('link').selectOption({ index: 1 }))
+      if (!(await kit.getByTestId('pdf-param-pick-frame').isVisible())) await kit.getByTestId('pdf-params-more-trigger').click()
+      await kit.getByTestId('pdf-param-pick-frame').click()
+      await kit.getByTestId('pdf-pick-bar').waitFor()
+      await settle(600)
+      for (let i = 0; i < 2; i += 1) await page.keyboard.press(`${mod}+PageDown`)
+      await until(async () => (await status()).startsWith('第 3 页'))
+      await settle(600)
+      const drag = async (index, [left, top, right, bottom]) => {
+        const [from, to] = [await toScreen(index, left, top), await toScreen(index, right, bottom)]
+        await page.mouse.move(from.x, from.y)
+        await page.mouse.down()
+        await page.mouse.move(to.x, to.y, { steps: 10 })
+        await page.mouse.up()
+      }
+      await drag(2, [100, 200, 300, 240])
+      await until(async () => (await status()).startsWith('第 1 页'), 30)
+      await settle(600)
+      await step('a place dragged on another page is not taken, and its own page is shown', (await dialog().count()) === 0 && await kit.getByTestId('pdf-pick-bar').isVisible() && (await status()).startsWith('第 1 页'), `${await status()} ${(await dialog().count()) ? await field('frame').inputValue() : ''}`)
+      if (!(await dialog().count())) await drag(0, [90, 200, 290, 240])
+      await dialog().waitFor()
+      await step('there it is dragged', near(cornersOf(frameOf(await field('frame').inputValue())), [90, 200, 290, 240]), await field('frame').inputValue())
     })
 
     await part('an added text', async () => {

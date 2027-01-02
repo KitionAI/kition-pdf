@@ -37,6 +37,12 @@ export type Choice = {
  * read is told as that and never as nothing being there.
  */
 export type Read = (command: string, params?: Record<string, unknown>) => Promise<unknown>
+/** Reads the open `document`. The frame's own `query` answers null for a command that failed, which reads as nothing there. */
+export const readerOf = (document: { execute: (command: string, params: Record<string, unknown>) => Promise<string> } | null | undefined): Read =>
+  async (command, params = {}) => {
+    if (!document) throw new Error('the document is not open')
+    return JSON.parse(await document.execute(command, params)) as unknown
+  }
 type Say = { t: (key: string, values?: Record<string, string>) => string; p: (english: string) => string }
 
 export type Choose = {
@@ -96,15 +102,15 @@ const listOf = (answer: unknown, key: string): Item[] => {
   const list = (answer as Item | null)?.[key]
   return Array.isArray(list) ? list : []
 }
-/** Everything a command lists under `key`: one answer after the other, where it gives its list in parts (`next`). */
+/** Everything a command lists under `key`: one answer after the other, where it gives its list in parts (`next`, further on each time). */
 async function everything(read: Read, command: string, key: string, params: Record<string, unknown> = {}): Promise<Item[]> {
   const list: Item[] = []
-  for (let offset: unknown = null; ; ) {
-    const answer = await read(command, offset == null ? params : { ...params, offset })
-    const part = listOf(answer, key)
-    list.push(...part)
-    offset = (answer as Item | null)?.next ?? null
-    if (offset == null || !part.length) return list
+  for (let offset = 0; ; ) {
+    const answer = await read(command, offset ? { ...params, offset } : params)
+    list.push(...listOf(answer, key))
+    const next = Number((answer as Item | null)?.next ?? 0)
+    if (!(next > offset)) return list
+    offset = next
   }
 }
 const short = (text: unknown) => {
@@ -118,6 +124,13 @@ const sizeOf = (item: Item) => {
 
 /** A colour a person can be shown, `#RRGGBB`; of another colour space it is not told. */
 const shownColor = (color: unknown) => (typeof (color as { rgb?: unknown } | null | undefined)?.rgb === 'string' ? color : undefined)
+/** A colour as it looks, `#RRGGBB`, also of the grey and the four inks a file may have it in. */
+const looksLike = (color: unknown) => {
+  const { gray, cmyk } = (color ?? {}) as { gray?: number; cmyk?: number[] }
+  const [c, m, y, k] = cmyk ?? [0, 0, 0, 1 - (gray ?? 0)]
+  const light = [c, m, y].map((ink) => Math.round((1 - ink) * (1 - k) * 255))
+  return gray === undefined && !cmyk ? shownColor(color) : { rgb: `#${light.map((part) => part.toString(16).padStart(2, '0')).join('').toUpperCase()}` }
+}
 /** What is in front of what is a part of the one above it in a list. */
 const indent = (depth: number) => '\u00a0\u00a0'.repeat(depth)
 
@@ -280,7 +293,7 @@ export const FORMS: Readonly<Record<string, CommandForm>> = {
     when: { fill: is('kind', 'rectangle', 'oval', 'polygon', 'cloud') },
     present: async (read, { id }) => {
       const { kind, color, fill, comments } = ((await read('comment.goto', { id })) as { thread: Item }).thread
-      return { kind, body: (comments as Item[] | undefined)?.[0]?.body ?? null, color: shownColor(color), fill: fill ? shownColor(fill) : null }
+      return { kind, body: (comments as Item[] | undefined)?.[0]?.body ?? null, color: shownColor(color), fill: fill ? looksLike(fill) : null }
     },
   },
   'comment.reply': { fields: ['body'] },

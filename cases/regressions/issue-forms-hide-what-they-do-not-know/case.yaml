@@ -7,7 +7,8 @@ intent: >-
   dragging their new place on their own page, a link goes to an address or to a page and never to both, a bold paragraph is
   made plain, one line of a paragraph is changed alone, and a choice may have a comma in it. Earlier the place was not
   asked for, an unknown value looked like no, an emptied one was not sent and nothing said so, and a list stopped at 100
-  bookmarks. Cleaning a file without hidden information that still holds earlier versions says so and drops them.
+  bookmarks. Cleaning a file without hidden information that still holds earlier versions says so and drops them. A place
+  dragged on another page turns to the right one, a list's blank choice stays, and a grey or four-ink fill is shown.
   web/tests/hand/forms-as-they-are.mjs does each from the editor in Chinese and reads the document back.
 layer: gate
 dimension: function

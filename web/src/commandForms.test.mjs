@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { inChinese, say } from './words-support.mjs'
-import { FORMS, asksFirst } from './commandForms.ts'
+import { FORMS, asksFirst, readerOf } from './commandForms.ts'
 import { CHOICE_LABELS, PARAM_LABELS, humanize, initialText, parseValue, shownValue } from './params.ts'
 
 test('every field and every choice a person is shown has a Chinese name', () => {
@@ -106,7 +106,7 @@ test('what the document has is read to its end', async () => {
 })
 
 test('a read that fails is a failure, never nothing to choose from', async () => {
-  const read = async () => { throw new Error('the page could not be read') }
+  const read = readerOf({ execute: async () => { throw new Error('the page could not be read') } })
   for (const [command, form] of Object.entries(FORMS)) {
     for (const choose of Object.values(form.choose ?? {})) await assert.rejects(choose.load(read, { page: 1 }, say('en-US')), /could not be read/, command)
     if (form.present) await assert.rejects(form.present(read, { id: 'thread:a' }), /could not be read/, command)
@@ -185,4 +185,35 @@ test('a paragraph is bold and italic as the engine says, whatever the name of it
   }
   assert.deepEqual(await of('CIDFont+F1', true, false), [true, false])
   assert.deepEqual(await of('Blackadder', false, true), [false, true])
+})
+
+test('a list whose next part does not begin further on is not read for ever', async () => {
+  for (const next of [0, 100]) {
+    let reads = 0
+    const read = async () => {
+      reads += 1
+      assert.ok(reads < 5, 'it goes on reading')
+      return { links: [{ page: 1, index: reads, url: 'https://example.org/' }], next }
+    }
+    const list = await FORMS['link.edit'].choose.link.load(read, { page: 1 }, say('en-US'))
+    assert.deepEqual([list.length, reads], next ? [2, 2] : [1, 1])
+  }
+})
+
+test('a blank choice of a list stays one', () => {
+  const options = { type: 'array', items: { type: 'object', properties: { value: { type: 'string' }, label: { type: 'string' } } } }
+  const was = [{ value: '', label: '' }, { value: 'a', label: 'Alpha' }]
+  assert.equal(shownValue(options, was), '"", Alpha')
+  assert.deepEqual(parseValue(options, '"", Alpha, Beta', was), { value: [...was, { value: 'Beta', label: 'Beta' }] })
+  // Nothing between two commas is no choice.
+  assert.deepEqual(parseValue(options, 'Alpha,, Beta', was).value.map(({ label }) => label), ['Alpha', 'Beta'])
+})
+
+test('a fill of grey or of four inks is shown as it looks, so that it can be taken away', async () => {
+  const fillOf = async (fill) => (await FORMS['comment.edit'].present(async () => ({ thread: { kind: 'oval', fill, comments: [] } }), { id: 'thread:a' })).fill
+  assert.deepEqual(await fillOf({ gray: 0.5 }), { rgb: '#808080' })
+  assert.deepEqual(await fillOf({ cmyk: [0, 1, 1, 0] }), { rgb: '#FF0000' })
+  assert.deepEqual(await fillOf({ cmyk: [0, 0, 0, 1] }), { rgb: '#000000' })
+  assert.deepEqual(await fillOf({ rgb: '#12ab34' }), { rgb: '#12ab34' })
+  assert.equal(await fillOf(undefined), null)
 })

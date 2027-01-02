@@ -15,6 +15,8 @@ type Options = {
   zoom: () => number
   /** A point or a box is picked: the dialog comes back with it. */
   done: (page: number, points: [number, number][]) => void
+  /** Nothing is picked: the press was on another page than the one it must be on. */
+  elsewhere?: (on: number) => void
   /** One more point of several. */
   add: (page: number, point: [number, number]) => void
   /** A double click ends a list of points. */
@@ -29,7 +31,8 @@ const SAME_POINT_PX = 4
  * click picks a point; a drag picks a box (previewed dashed in the canvas's overlay; a drag too
  * short to be a box picks nothing and the tool stays); clicks pick several points on the page of
  * the first one (a click on another page counts where it falls on that page's edge), and a double
- * click ends them. Nothing here edits the document: the value goes back to the dialog.
+ * click ends them. A place of something that is on one page is picked on that page: a press on another picks nothing and
+ * turns to it. Nothing here edits the document: the value goes back to the dialog.
  */
 export function usePickTool(options: Options): KitTool {
   const live = useRef(options)
@@ -72,8 +75,13 @@ export function usePickTool(options: Options): KitTool {
         const o = live.current
         const spec = o.spec
         if (!spec) return
+        const pressed = pageAt(o.pages, start.x, start.y)?.page
+        if (o.on != null && o.page == null && pressed !== o.on) {
+          if (pressed != null) o.elsewhere?.(o.on)
+          return
+        }
         if (spec.kind === 'points') {
-          const page = o.page ?? o.on ?? pageAt(o.pages, start.x, start.y)?.page
+          const page = o.page ?? pressed
           if (page == null) return
           const point = local(page, start)
           if (!point) return
@@ -84,7 +92,7 @@ export function usePickTool(options: Options): KitTool {
           o.add(page, point)
           return
         }
-        const page = o.on ?? pageAt(o.pages, start.x, start.y)?.page
+        const page = pressed
         if (page == null) return
         const from = local(page, start)
         if (!from) return

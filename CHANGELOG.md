@@ -30,6 +30,9 @@
 - `text.edit` with `fontFamily` alone keeps a paragraph bold and italic as it is, and `text.listParagraphs` answers both as
   the file describes the font. A slant that the paragraph's own font is not known to have is refused without `fontFamily`
   instead of changing the font without a word.
+- A place dragged on another page than the one a link or picture is on turns to its page instead of taking a place without
+  a height. A list field's blank choice stays when its other choices are changed, and a grey or four-ink fill of a comment
+  is shown and can be taken away.
 - `file.compareMark` marks what is gone from a document without a word too, at the top of its page. The list of differences
   in the editor says when it is cut off.
 - Mark for redaction marks the selected text, or with none a box for each drag over the pages.
