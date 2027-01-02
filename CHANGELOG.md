@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.2.2027010117
+
 - An agent's run of several steps that names the revision it read (`basis`) changes the agent's own comments as often as
   a run without it does. Another person's comment stays refused, with or without a `basis`. The run is tried on a copy
   that shares the PDF's bytes, so a large file is no longer written and read again for it.
