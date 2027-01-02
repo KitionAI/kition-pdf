@@ -46,6 +46,7 @@ export type ParamError =
   | { kind: 'points'; count: number | null }
   | { kind: 'number' }
   | { kind: 'whole' }
+  | { kind: 'empty' }
   | { kind: 'json' }
   | { kind: 'count'; min: number; max: number | null }
 
@@ -65,11 +66,29 @@ export const isColor = (node: ParamNode | undefined) => (node?.description ?? ''
 /** Room at the four sides (`margins`): an object `{left, top, right, bottom}`, as its description says; typed as four numbers in that order. */
 export const isSides = (node: ParamNode | undefined) => node?.type === 'object' && (node.description ?? '').includes('{left, top, right, bottom}')
 const SIDE_KEYS = ['left', 'top', 'right', 'bottom'] as const
+/** The same four of a picture, each a share of it (`crop`): a person reads and types them as percentages. */
+export const isSidesShare = (node: ParamNode | undefined) => isSides(node) && node?.properties?.left?.unit === 'ratio'
+/** A share as a percentage, and back. */
+const percent = (share: number) => Math.round(share * 1e4) / 100
+const share = (typed: number) => Math.round(typed * 100) / 1e4
 /** A share of one (an opacity, a scale): a person reads and types it as a percentage. */
 export const isShare = (node: ParamNode | undefined) => node?.type === 'number' && node.unit === 'ratio'
 /** The choices of a form's list, each a value and the text it shows: a person types the texts. */
 export const isOptions = (node: ParamNode | undefined) => node?.type === 'array' && !!node.items?.properties?.value && !!node.items.properties.label
 type Option = { value: string; label: string }
+
+/** What a list's choice shows, as it is typed: in quotes where it has a comma of its own, a quote, or looks like a list written out. */
+const typedOption = (shown: string) => (/[,，"\n]|^[\s[]|\s$/.test(shown) ? `"${shown.replaceAll('"', '""')}"` : shown)
+
+/** The choices typed: parted by commas, except those between quotes (two of them are one quote of the text). */
+function optionsTyped(text: string): string[] {
+  const out: string[] = []
+  for (const [, quoted, plain = ''] of text.matchAll(/\s*(?:"((?:[^"]|"")*)"\s*|([^,，\n]*))(?:[,，\n]|$)/g)) {
+    const shown = quoted === undefined ? plain.trim() : quoted.replaceAll('""', '"')
+    if (shown) out.push(shown)
+  }
+  return out
+}
 
 /** How a value shows in its field: lists without brackets, points with semicolons between them. */
 export function shownValue(node: ParamNode, value: unknown): string {
@@ -80,10 +99,10 @@ export function shownValue(node: ParamNode, value: unknown): string {
     return FRAME_KEYS.map((key) => (value as Record<string, number>)[key]).join(', ')
   }
   if (isSides(node) && typeof value === 'object' && SIDE_KEYS.every((key) => typeof (value as Record<string, unknown>)[key] === 'number')) {
-    return SIDE_KEYS.map((key) => (value as Record<string, number>)[key]).join(', ')
+    return SIDE_KEYS.map((key) => (value as Record<string, number>)[key]).map((side) => (isSidesShare(node) ? percent(side) : side)).join(', ')
   }
-  if (isShare(node) && typeof value === 'number') return String(Math.round(value * 1e4) / 100)
-  if (isOptions(node) && Array.isArray(value)) return (value as Option[]).map(({ label, value: given }) => label || given).join(', ')
+  if (isShare(node) && typeof value === 'number') return String(percent(value))
+  if (isOptions(node) && Array.isArray(value)) return (value as Option[]).map(({ label, value: given }) => typedOption(label || given)).join(', ')
   if (Array.isArray(value)) {
     if (isNumbers(node) && value.every((item) => typeof item === 'number')) return value.join(', ')
     if (isPoints(node) && value.every((item) => Array.isArray(item) && item.every((n) => typeof n === 'number'))) return value.map((item) => (item as number[]).join(', ')).join('; ')
@@ -161,7 +180,7 @@ export function parseValue(node: ParamNode, text: string, was?: unknown): Parsed
       const value = Number(trimmed)
       if (!Number.isFinite(value)) return { error: { kind: 'number' } }
       if (node.type === 'integer' && !Number.isInteger(value)) return { error: { kind: 'whole' } }
-      return { value: isShare(node) ? Math.round(value * 100) / 1e4 : value }
+      return { value: isShare(node) ? share(value) : value }
     }
     case 'boolean':
       return { value: text === 'true' }
@@ -194,8 +213,12 @@ export function parseValue(node: ParamNode, text: string, was?: unknown): Parsed
         return counted(node, points)
       }
       if (isOptions(node)) {
-        const before = new Map((Array.isArray(was) ? (was as Option[]) : []).map((option) => [option.label || option.value, option]))
-        return counted(node, trimmed.split(/[,，\n]+/).map((item) => item.trim()).filter(Boolean).map((label) => before.get(label) ?? { value: label, label }))
+        // Each choice that is still there keeps its value; of two that show the same, each its own.
+        const before = Array.isArray(was) ? [...(was as Option[])] : []
+        return counted(node, optionsTyped(trimmed).map((label) => {
+          const at = before.findIndex((option) => (option.label || option.value) === label)
+          return at < 0 ? { value: label, label } : before.splice(at, 1)[0]
+        }))
       }
       if (items?.type === 'string') return counted(node, trimmed.split(/[,，\n]+/).map((item) => item.trim()).filter(Boolean))
       return json(trimmed)
@@ -215,7 +238,7 @@ export function parseValue(node: ParamNode, text: string, was?: unknown): Parsed
       if (isSides(node) && !trimmed.startsWith('{')) {
         const numbers = numbersOf(trimmed, false)
         if (!numbers || numbers.length !== 4) return { error: { kind: 'numbers', count: 4 } }
-        return { value: Object.fromEntries(SIDE_KEYS.map((key, i) => [key, numbers[i]])) }
+        return { value: Object.fromEntries(SIDE_KEYS.map((key, i) => [key, isSidesShare(node) ? share(numbers[i]) : numbers[i]])) }
       }
       // An object (form.fill's values) or a value of several types: JSON, else the text itself.
       try {

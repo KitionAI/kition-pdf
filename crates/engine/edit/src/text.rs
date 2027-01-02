@@ -2058,6 +2058,8 @@ pub struct BlockStyle {
     pub family: Option<(crate::added::Family, bool, bool)>,
     /// Override weight without choosing a different family (`None` keeps the source weight).
     pub bold: Option<bool>,
+    /// Override the slant without choosing a different family (`None` keeps the source slant).
+    pub italic: Option<bool>,
     /// Font size in points (user space).
     pub size: Option<f64>,
     /// Fill colour (RGB 0–1).
@@ -2126,7 +2128,7 @@ pub fn rewrite_block(doc: &mut Document, page: usize, block: usize, text: Option
     }
     // The paragraph in its own font: the codes of each character of `text`, and how far each stands from
     // the one before it.
-    let own = match metrics.as_ref().filter(|_| style.family.is_none() && style.bold.is_none()) {
+    let own = match metrics.as_ref().filter(|_| style.family.is_none() && style.bold.is_none() && style.italic.is_none()) {
         Some(m) => match own_codes::write(&text, &units, m, false) {
             Ok(written) => Some(own_codes::by_character(&chars, &units, &written)),
             Err(Unfit::Unsure(why)) => return Err(EditError::Invalid(why.into())),
@@ -2141,7 +2143,7 @@ pub fn rewrite_block(doc: &mut Document, page: usize, block: usize, text: Option
     let modes = if reuse { Vec::new() } else { own_codes::render_modes(&chars, &units).map_err(|why| EditError::Invalid(why.into()))? };
     // The chosen style also determines the real Japanese fallback outlines and advances.
     let (family, bold, italic) = style.family.unwrap_or((source_family(&b.base_font), b.bold, b.italic));
-    let bold = style.bold.unwrap_or(bold);
+    let (bold, italic) = (style.bold.unwrap_or(bold), style.italic.unwrap_or(italic));
     let type3 = if !reuse && needs_type3(&text) { Some(type3_font(doc, &mut fonts_res, &text, family, bold)?) } else { None };
     let [dx, dy] = style.offset.unwrap_or([0.0, 0.0]);
     if !(dx.is_finite() && dy.is_finite()) {

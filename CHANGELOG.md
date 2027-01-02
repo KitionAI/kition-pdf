@@ -11,10 +11,16 @@
 - In the editor, a button that can do nothing without a value asks for it: a watermark or a header for its text, a
   background for its color, protecting for the passwords (typed twice, and hidden), a field's properties for the field, the
   tab order, page boxes, the view a file opens with. Fields, links, bookmarks, pictures and paragraphs are chosen from a
-  list instead of typed as a name or a number, and the form is filled in with how they are; only what is changed is sent.
+  list instead of typed as a name or a number, and the form is filled in with how they are, their place on the page too; only
+  what is changed is sent. What the document does not tell is shown as left as it is, and a value that is emptied is sent as
+  none or refused at its field. A list has all there is, however long the document's is.
+- The text of one line of a paragraph can be changed in the editor, and a paragraph's width, spacing and weight. An agent's
+  `text.edit` takes `italic` for a paragraph without `fontFamily`, as it takes `bold`: it was dropped without a word.
 - What could not be looked for is no longer answered as not there. In a damaged file whose pages can only be shown,
   `accessibility.check`, `accessibility.listFigures`, `pdfa.verify`, `signature.list`, `file.getHiddenInfo`, `file.auditSpace`
   and `form.detectFields` are refused with the reason, and the editor says so.
+- Removing hidden information from a file that has none counted, and that still holds earlier versions of itself, says that
+  there are some; saved after it, the file holds the last one only.
 - `file.compareMark` marks what is gone from a document without a word too, at the top of its page. The list of differences
   in the editor says when it is cut off.
 - Mark for redaction marks the selected text, or with none a box for each drag over the pages.

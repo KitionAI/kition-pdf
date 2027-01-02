@@ -4,8 +4,9 @@ feature: pdf.editor.params-and-fields
 intent: >-
   What could not be looked for is never answered as not there. In a damaged file whose pages can only be shown, the checks for
   accessibility and PDF/A, the signatures, the hidden information, the space used and the search for form fields are refused
-  with the reason, for an agent and in the editor; a list that is cut off says so; and differences marked in a document
-  without a word are put at the top of its page. Earlier each of these was an empty answer.
+  with the reason, for an agent and in the editor; a list a form could not read is told as a failure; a list that is cut off
+  says so; and differences marked in a document without a word are put at the top of its page. Earlier each of these was an
+  empty answer. web/tests/hand/forms-as-they-are.mjs opens such a file in the editor in Chinese.
 layer: gate
 dimension: function
 source:
@@ -16,6 +17,10 @@ input: []
 steps:
   - exec: { cmd: [pnpm, --dir, web, exec, node, --test, src/answers.test.mjs] }
   - cargo-test: { package: kition-pdf-automation, test: answers_say_what_was_looked_at }
+  - exec: { cmd: [pnpm, --dir, web, exec, node, tests/hand/forms-as-they-are.mjs, chromium, unread] }
 expected:
   - { actual: "out:steps", compare: exit, value: 0 }
+requires: [chromium]
+tags: [browser]
+timeout_s: 600
 since: "2027-01-01"

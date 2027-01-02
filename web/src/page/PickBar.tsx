@@ -7,8 +7,10 @@ import { Button, useKitEditor, type KitCanvasView } from '@kition/base/editor'
 import { screenBox, type Area } from './geometry'
 import type { PickSpec } from './pick'
 
-export function PickBar({ spec, field, count, onDone, onCancel }: {
+export function PickBar({ spec, on, field, count, onDone, onCancel }: {
   spec: PickSpec
+  /** The page (1-based) it must be on, or null for any. */
+  on: number | null
   /** The field's name as the dialog shows it. */
   field: string
   /** Points picked so far (several points). */
@@ -23,7 +25,7 @@ export function PickBar({ spec, field, count, onDone, onCancel }: {
         : t('pickPointsHelp', { field, count: String(count), min: String(spec.min) })
   return (
     <div className="kui-bar pdf-form-bar pdf-pick-bar" data-testid="pdf-pick-bar" data-kind={spec.kind} role="status">
-      <span data-testid="pdf-pick-bar-text">{text}</span>
+      <span data-testid="pdf-pick-bar-text">{on == null ? text : `${t('onThePage', { pages: String(on) })}${t('pagesColon')}${text}`}</span>
       {spec.kind === 'points' ? (
         <Button variant="primary" disabled={count < spec.min} onClick={onDone} data-testid="pdf-pick-done">{t('pickDone')}</Button>
       ) : null}

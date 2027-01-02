@@ -32,7 +32,10 @@ export type Choice = {
   now?: Record<string, unknown>
 }
 
-/** Reads the document for a list of choices: a read-only command's answer. */
+/**
+ * Reads the document for a form: a read-only command's answer. A command that fails throws, so that what could not be
+ * read is told as that and never as nothing being there.
+ */
 export type Read = (command: string, params?: Record<string, unknown>) => Promise<unknown>
 type Say = { t: (key: string, values?: Record<string, string>) => string; p: (english: string) => string }
 
@@ -40,6 +43,8 @@ export type Choose = {
   load: (read: Read, at: { page: number }, say: Say) => Promise<Choice[]>
   /** What a person is told when there is nothing to choose from (a key of the strings). */
   none: string
+  /** What the command can do all the same when there is nothing to choose from, as the form then says it; null for nothing. */
+  otherwise?: (read: Read, say: Say) => Promise<string | null>
   /** May be left empty. */
   optional?: true
   /** A box each, all on, and their values together in the one parameter they give. */
@@ -56,6 +61,8 @@ export type CommandForm = {
   /** What must be given although the schema does not say so, and of which at least one must be. */
   needs?: readonly string[]
   oneOf?: readonly string[]
+  /** Ways to say one thing, each the fields it takes: one of them is given, and typing into one empties the others. */
+  either?: readonly (readonly string[])[]
   /** When a field belongs in the form, by what is typed (and how the thing chosen is); it is not sent otherwise. */
   when?: Readonly<Record<string, (typed: Typed) => boolean>>
   /** The English names of fields, and of an enum's choices, where `PARAM_LABELS` and `CHOICE_LABELS` have another. */
@@ -67,10 +74,20 @@ export type CommandForm = {
   everyPage?: true
   /** Passwords: hidden as they are typed, and typed twice. */
   secret?: readonly string[]
-  /** The fields show how things are now, and only what is changed is sent; nothing runs before something is. */
+  /**
+   * The fields show how things are now, and only what is changed is sent; nothing runs before something is. What the
+   * document does not tell (a value that is undefined) is shown as not known, with leaving it as it is for its choice;
+   * null is known to be none.
+   */
   changes?: true
-  /** Reads how things are now, where nothing is chosen from a list. */
-  present?: (read: Read) => Promise<Record<string, unknown>>
+  /** What is sent for a field that had a value and is emptied, by field; any other is not taken empty. */
+  emptied?: Readonly<Record<string, unknown>>
+  /** Fields that are sent as the person sees them along with this one: without them the command takes them for off. */
+  along?: Readonly<Record<string, readonly string[]>>
+  /** Reads how things are now, where nothing is chosen from a list: of what `fixed` names, when the form is of one thing. */
+  present?: (read: Read, fixed: Record<string, unknown>) => Promise<Record<string, unknown>>
+  /** The places it takes are all on one page: the next is pointed at on the page of the first. */
+  onePage?: true
   choose?: Readonly<Record<string, Choose>>
   /** What the form says above its fields (a key of the strings). */
   note?: string
@@ -81,6 +98,17 @@ const listOf = (answer: unknown, key: string): Item[] => {
   const list = (answer as Item | null)?.[key]
   return Array.isArray(list) ? list : []
 }
+/** Everything a command lists under `key`: one answer after the other, where it gives its list in parts (`next`). */
+async function everything(read: Read, command: string, key: string, params: Record<string, unknown> = {}): Promise<Item[]> {
+  const list: Item[] = []
+  for (let offset: unknown = null; ; ) {
+    const answer = await read(command, offset == null ? params : { ...params, offset })
+    const part = listOf(answer, key)
+    list.push(...part)
+    offset = (answer as Item | null)?.next ?? null
+    if (offset == null || !part.length) return list
+  }
+}
 const short = (text: unknown) => {
   const line = String(text ?? '').replace(/\s+/g, ' ').trim()
   return line.length > 60 ? `${line.slice(0, 59)}…` : line
@@ -90,18 +118,32 @@ const sizeOf = (item: Item) => {
   return `${Math.round(width ?? 0)} × ${Math.round(height ?? 0)}`
 }
 
+/** A colour a person can be shown, `#RRGGBB`; of another colour space it is not told. */
+const shownColor = (color: unknown) => (typeof (color as { rgb?: unknown } | null | undefined)?.rgb === 'string' ? color : undefined)
+/** What is in front of what is a part of the one above it in a list. */
+const indent = (depth: number) => '\u00a0\u00a0'.repeat(depth)
+/** Whether a font is bold and slanted, by its name; nothing where its name does not say. */
+const styleOf = (font: unknown): { bold?: boolean; italic?: boolean } => {
+  const name = String(font ?? '').replace(/^[A-Z]{6}\+/, '')
+  const bold = /bold|black|heavy|demi/i.test(name)
+  const italic = /italic|oblique|slanted/i.test(name)
+  const plain = /regular|roman|book|light|medium/i.test(name) || /^(Helvetica|Arial|Times(New)?|Courier(New)?)(PS)?(MT)?$/i.test(name)
+  return bold || italic || plain ? { bold, italic } : {}
+}
+
 const bookmarks = (gives: 'path' | 'parent'): Choose => ({
   none: 'noBookmarks',
   ...(gives === 'parent' ? { optional: true as const } : {}),
   load: async (read) => {
     const choices: Choice[] = []
-    const add = (list: Item[], depth: number) => {
+    const add = (list: Item[]) => {
       for (const item of list) {
-        choices.push({ label: `${'\u00a0\u00a0'.repeat(depth)}${short(item.title)}`, params: { [gives]: item.path }, ...(gives === 'path' ? { now: { title: item.title, ...(item.page ? { page: item.page } : {}) } } : {}) })
-        add(listOf(item, 'children'), depth + 1)
+        // A part of the list may begin under a bookmark of the part before: how deep one is, its path tells.
+        choices.push({ label: `${indent((item.path as unknown[]).length - 1)}${short(item.title)}`, params: { [gives]: item.path }, ...(gives === 'path' ? { now: { title: item.title, page: item.page ?? null } } : {}) })
+        add(listOf(item, 'children'))
       }
     }
-    add(listOf(await read('bookmark.list'), 'bookmarks'), 0)
+    add(await everything(read, 'bookmark.list', 'bookmarks', { limit: 1000 }))
     return choices
   },
 })
@@ -109,17 +151,18 @@ const bookmarks = (gives: 'path' | 'parent'): Choose => ({
 const LINK: Choose = {
   none: 'noLinks',
   load: async (read, _at, { t }) =>
-    listOf(await read('link.list'), 'links').map((link) => {
-      const { page, index, frame: _frame, ...now } = link
-      return { label: t('whatOnPage', { page: String(page), what: now.url ? short(now.url) : now.toPage ? t('linkToPage', { page: String(now.toPage) }) : t('linkToOther') }), params: { page, index }, now }
+    (await everything(read, 'link.list', 'links')).map((link) => {
+      const { page, index, url = null, toPage = null, color, ...rest } = link
+      const now = { ...rest, url, toPage, color: shownColor(color) }
+      return { label: t('whatOnPage', { page: String(page), what: url ? short(url) : toPage ? t('linkToPage', { page: String(toPage) }) : t('linkToOther') }), params: { page, index }, now }
     }),
 }
 
 const ADDED: Choose = {
   none: 'noAdded',
   load: async (read, _at, { t, p }) =>
-    listOf(await read('content.list'), 'items').map((item) => {
-      const { page, index, frame: _frame, ...now } = item
+    (await everything(read, 'content.list', 'items')).map((item) => {
+      const { page, index, ...now } = item
       return { label: t('whatOnPage', { page: String(page), what: now.text ? short(now.text) : `${p('Image')} ${sizeOf(item)}` }), params: { page, index }, now }
     }),
 }
@@ -127,32 +170,39 @@ const ADDED: Choose = {
 const IMAGE: Choose = {
   none: 'noImages',
   load: async (read, { page }, { p }) =>
-    listOf(await read('page.listImages', { page }), 'images').map((item) => {
-      const { image, rotation, flipH, flipV } = item
-      return { label: `${p('Image')} ${image} (${sizeOf(item)})`, params: { page, image }, now: { rotation, flipH, flipV } }
+    (await everything(read, 'page.listImages', 'images', { page })).map((item) => {
+      const { image, rotation, flipH, flipV, frame } = item
+      return { label: `${p('Image')} ${image} (${sizeOf(item)})`, params: { page, image }, now: { rotation, flipH, flipV, frame } }
     }),
 }
 
 const FIELD: Choose = {
   none: 'noFields',
   load: async (read, _at, { t }) =>
-    listOf(await read('form.listFields'), 'fields').map((field) => {
-      const { name, label, page } = field
+    (await everything(read, 'form.listFields', 'fields')).map((field) => {
+      const { name, label = null, maxLength = null, page } = field
       const what = label && label !== name ? `${short(label)} (${name})` : String(name)
-      return { label: page ? t('whatOnPage', { page: String(page), what }) : what, params: { field: name }, now: field }
+      return { label: page ? t('whatOnPage', { page: String(page), what }) : what, params: { field: name }, now: { ...field, label, maxLength } }
     }),
 }
 
 const PARAGRAPH: Choose = {
   none: 'noText',
-  load: async (read, { page }) =>
-    listOf(await read('text.listParagraphs', { page }), 'paragraphs').map(({ paragraph, text, fontSize }) => ({ label: short(text), params: { page, paragraph }, now: { text, fontSize } })),
+  load: async (read, { page }) => {
+    const paragraphs = await everything(read, 'text.listParagraphs', 'paragraphs', { page })
+    const lines = new Map((await everything(read, 'text.listLines', 'lines', { page })).map(({ line, text }) => [line, text]))
+    return paragraphs.flatMap(({ paragraph, text, fontSize, baseFont, area, lines: own }) => [
+      { label: short(text), params: { page, paragraph }, now: { text, fontSize, ...styleOf(baseFont), width: (area as { width?: number } | undefined)?.width } },
+      // One line of several: its words alone are changed, and it keeps its look.
+      ...(Array.isArray(own) && own.length > 1 ? own.map((line) => ({ label: `${indent(1)}${short(lines.get(line))}`, params: { page, line }, now: { line, text: lines.get(line) } })) : []),
+    ])
+  },
 }
 
 const FIGURE: Choose = {
   none: 'noFigures',
   load: async (read, _at, { t, p }) =>
-    listOf(await read('accessibility.listFigures'), 'figures').map(({ figure, page, alt }, i) => {
+    (await everything(read, 'accessibility.listFigures', 'figures')).map(({ figure, page, alt }, i) => {
       const what = `${p('Figure')} ${i + 1}${alt ? `: ${short(alt)}` : ''}`
       return { label: page ? t('whatOnPage', { page: String(page), what }) : what, params: { figure }, now: alt ? { alt } : {} }
     }),
@@ -161,8 +211,13 @@ const FIGURE: Choose = {
 const HIDDEN_INFO: Choose = {
   none: 'hiddenNone',
   several: true,
+  otherwise: async (read, { t }) => {
+    // The file is written anew without its earlier versions, whatever is taken out of it.
+    const earlier = (await everything(read, 'file.listRevisions', 'revisions')).length - 1
+    return earlier > 0 ? t(earlier > 1 ? 'hiddenEarlierMany' : 'hiddenEarlierOne', { count: String(earlier) }) : null
+  },
   load: async (read, _at, { p }) =>
-    listOf(await read('file.getHiddenInfo'), 'categories')
+    (await everything(read, 'file.getHiddenInfo', 'categories'))
       .filter(({ count }) => Number(count) > 0)
       .map(({ category, label, count }) => ({ label: `${p(String(label))} (${count})`, params: { categories: category } })),
 }
@@ -184,26 +239,31 @@ const dated = (pattern: string, today: Date) => {
   })
 }
 
-const DATE: Record<'format' | 'language', Choose> = {
+type DateSettings = { presets?: string[]; format?: string; languages?: { code: string; name: string }[]; language?: string }
+const dates = async (read: Read) => ((await read('fillSign.setDateFormat')) ?? {}) as DateSettings
+
+/** How a date is written: for all of them (`automatic` chooses the language by itself), or for the one that is put in. */
+const date = (automatic: boolean): Record<'format' | 'language', Choose> => ({
   format: {
     none: 'nothingToChoose',
     load: async (read) => {
-      const { presets = [], format } = (await read('fillSign.setDateFormat')) as { presets?: string[]; format?: string }
+      const { presets = [], format } = await dates(read)
       return [...new Set([...(format ? [format] : []), ...presets])].map((pattern) => ({ label: dated(pattern, new Date()), params: { format: pattern } }))
     },
   },
   language: {
     none: 'nothingToChoose',
     load: async (read, _at, { p }) => {
-      const { languages = [] } = (await read('fillSign.setDateFormat')) as { languages?: { code: string; name: string }[] }
-      return [{ label: p('Automatic'), params: { language: 'auto' } }, ...languages.map(({ code, name }) => ({ label: name, params: { language: code } }))]
+      const { languages = [], language } = await dates(read)
+      const auto = automatic ? [{ label: p('Automatic'), params: { language: 'auto' } }] : (language ?? 'auto') === 'auto' ? [{ label: p('Automatic'), params: {} }] : []
+      return [...auto, ...languages.map(({ code, name }) => ({ label: name, params: { language: code } }))]
     },
     first: async (read) => {
-      const { language } = (await read('fillSign.setDateFormat')) as { language?: string }
-      return ({ params }) => params.language === (language ?? 'auto')
+      const { language = 'auto' } = await dates(read)
+      return ({ params }) => (params.language ?? 'auto') === language
     },
   },
-}
+})
 
 const is = (key: string, ...values: string[]) => (typed: Typed) => values.includes(typed[key] ?? '')
 const given = (key: string) => (typed: Typed) => (typed[key] ?? '') !== ''
@@ -215,12 +275,23 @@ const COMMENT_PLACE = ['kind', 'page', 'at', 'body', 'frame', 'points', 'quads',
 const TEXT_LOOK = ['fontFamily', 'fontSize', 'bold', 'italic', 'color', 'align'] as const
 const LINK_LOOK = ['border', 'color', 'width', 'highlight'] as const
 const ONLY_TEXT = Object.fromEntries(['text', ...TEXT_LOOK].map((key) => [key, is('kind', 'text')]))
-const ONLY_IMAGE = Object.fromEntries(['rotation', 'flipH', 'flipV'].map((key) => [key, is('kind', 'image')]))
+const ONLY_IMAGE = Object.fromEntries(['rotation', 'flipH', 'flipV', 'crop'].map((key) => [key, is('kind', 'image')]))
+/** A line keeps its look: only a paragraph is given another. */
+const PARAGRAPH_LOOK = ['fontFamily', 'fontSize', 'bold', 'italic', 'underline', 'color', 'align', 'width', 'lineSpacing', 'charSpacing', 'scale'] as const
 
 /** The forms, by command. A command without one and without a value to give runs at once. */
 export const FORMS: Readonly<Record<string, CommandForm>> = {
   'comment.add': { fields: COMMENT_PLACE },
-  'comment.edit': { fields: ['body', 'color', 'fill', 'opacity', 'width'] },
+  'comment.edit': {
+    fields: ['body', 'color', 'fill', 'opacity', 'width'],
+    changes: true,
+    emptied: { body: '', fill: null },
+    when: { fill: is('kind', 'rectangle', 'oval', 'polygon', 'cloud') },
+    present: async (read, { id }) => {
+      const { kind, color, fill, comments } = ((await read('comment.goto', { id })) as { thread: Item }).thread
+      return { kind, body: (comments as Item[] | undefined)?.[0]?.body ?? null, color: shownColor(color), fill: fill ? shownColor(fill) : null }
+    },
+  },
   'comment.reply': { fields: ['body'] },
   'comment.setReviewState': { fields: ['reviewState'] },
 
@@ -230,7 +301,7 @@ export const FORMS: Readonly<Record<string, CommandForm>> = {
   'page.move': { fields: ['pages', 'to'] },
   'page.insertBlank': { fields: ['at', 'width', 'height'], names: { at: 'As page', width: 'Width', height: 'Height' } },
   'page.number': { fields: ['from', 'to', 'style', 'prefix', 'start'], start: { style: 'decimal' }, choices: { style: { none: 'Prefix only', decimal: '1, 2, 3', upperRoman: 'I, II, III', lowerRoman: 'i, ii, iii', upperAlpha: 'A, B, C', lowerAlpha: 'a, b, c' } } },
-  'page.addText': { fields: ['text', 'page', 'at', 'width', ...TEXT_LOOK], names: { width: 'Width' } },
+  'page.addText': { fields: ['text', 'page', 'at', 'width', 'frame', ...TEXT_LOOK], either: [['at'], ['frame']], when: { width: given('at') }, start: { frame: undefined }, names: { width: 'Width', frame: 'Text box' } },
   'page.setBox': { fields: ['margins', 'pageBox', 'pages'], asks: true, needs: ['margins'], start: { margins: { left: 36, top: 36, right: 36, bottom: 36 }, pageBox: 'crop' }, names: { margins: 'Cut off' }, choices: { pageBox: { crop: 'Crop box', trim: 'Trim box', bleed: 'Bleed box', art: 'Art box', media: 'Media box' } } },
 
   'bookmark.add': { fields: ['title', 'page', 'parent', 'position'], choose: { parent: bookmarks('parent') }, names: { parent: 'Under the bookmark', position: 'Place in the list' } },
@@ -239,14 +310,22 @@ export const FORMS: Readonly<Record<string, CommandForm>> = {
   'bookmark.move': { fields: ['path', 'parent', 'position'], choose: { path: bookmarks('path'), parent: bookmarks('parent') }, names: { parent: 'Under the bookmark', position: 'Place in the list' } },
   'bookmark.setPage': { fields: ['path', 'page'], choose: { path: bookmarks('path') }, changes: true },
 
-  'link.add': { fields: ['frame', 'page', 'url', 'toPage', ...LINK_LOOK], oneOf: ['url', 'toPage'] },
-  'link.edit': { fields: ['link', 'url', 'toPage', ...LINK_LOOK], choose: { link: LINK }, changes: true },
+  'link.add': { fields: ['frame', 'page', 'url', 'toPage', ...LINK_LOOK], either: [['url'], ['toPage']] },
+  'link.edit': { fields: ['link', 'url', 'toPage', 'frame', ...LINK_LOOK], choose: { link: LINK }, either: [['url'], ['toPage']], changes: true },
   'link.delete': { fields: ['link'], choose: { link: LINK } },
-  'content.set': { fields: ['added', 'text', ...TEXT_LOOK, 'rotation', 'flipH', 'flipV'], choose: { added: ADDED }, changes: true, when: { ...ONLY_TEXT, ...ONLY_IMAGE } },
+  'content.set': { fields: ['added', 'text', 'frame', ...TEXT_LOOK, 'rotation', 'flipH', 'flipV', 'crop'], choose: { added: ADDED }, changes: true, emptied: { text: '' }, when: { ...ONLY_TEXT, ...ONLY_IMAGE }, names: { crop: 'Crop (% trimmed from each side)' } },
   'content.delete': { fields: ['added'], choose: { added: ADDED } },
-  'image.edit': { fields: ['image', 'rotation', 'flipH', 'flipV'], choose: { image: IMAGE }, changes: true },
+  'image.edit': { fields: ['image', 'frame', 'rotation', 'flipH', 'flipV'], choose: { image: IMAGE }, changes: true },
   'image.delete': { fields: ['image'], choose: { image: IMAGE } },
-  'text.edit': { fields: ['paragraph', 'text', 'fontFamily', 'fontSize', 'bold', 'italic', 'underline', 'color', 'align'], choose: { paragraph: PARAGRAPH }, changes: true },
+  'text.edit': {
+    fields: ['paragraph', 'text', ...PARAGRAPH_LOOK],
+    choose: { paragraph: PARAGRAPH },
+    changes: true,
+    emptied: { text: '' },
+    along: { fontFamily: ['bold', 'italic'] },
+    when: Object.fromEntries(PARAGRAPH_LOOK.map((key) => [key, (typed: Typed) => !typed.line])),
+    names: { paragraph: 'Paragraph or line', width: 'Width', lineSpacing: 'Line spacing', charSpacing: 'Character spacing', scale: 'Horizontal scale' },
+  },
 
   'form.addField': {
     fields: ['kind', 'page', 'frame', 'name', 'group', 'export', 'caption', 'options', 'editable', 'multiSelect', 'multiline'],
@@ -257,6 +336,7 @@ export const FORMS: Readonly<Record<string, CommandForm>> = {
     fields: ['field', 'label', 'name', 'required', 'readOnly', 'default', 'options', 'multiline', 'maxLength', 'align', 'fontSize', 'checkStyle', 'rotation', 'locked'],
     asks: true,
     changes: true,
+    emptied: { label: '', default: '', maxLength: 0 },
     choose: { field: FIELD },
     names: { default: 'Default value', label: 'Tooltip' },
     when: {
@@ -278,8 +358,8 @@ export const FORMS: Readonly<Record<string, CommandForm>> = {
     start: { order: 'row' },
     choices: { order: { row: 'Tab order: by rows', column: 'Tab order: by columns', structure: 'Tab order: by document structure', annotations: 'Tab order: as the fields were added' } },
   },
-  'fillSign.add': { fields: ['kind', 'page', 'at', 'text'], when: { text: is('kind', 'text', 'signature', 'initials') } },
-  'fillSign.setDateFormat': { fields: ['format', 'language'], asks: true, choose: DATE },
+  'fillSign.add': { fields: ['kind', 'page', 'at', 'text', 'format', 'language'], choose: date(false), when: { text: is('kind', 'text', 'signature', 'initials'), format: is('kind', 'date'), language: is('kind', 'date') } },
+  'fillSign.setDateFormat': { fields: ['format', 'language'], asks: true, choose: date(true) },
 
   'file.protect': {
     fields: ['openPassword', 'permissionsPassword', 'printing', 'changes', 'copy', 'accessibility'],
@@ -319,7 +399,8 @@ export const FORMS: Readonly<Record<string, CommandForm>> = {
     fields: ['navigation', 'layout', 'magnification', 'page', 'displayTitle', 'language', 'binding', 'fitWindow', 'centerWindow', 'fullScreen', 'hideMenubar', 'hideToolbar', 'hideWindowUi'],
     asks: true,
     changes: true,
-    present: async (read) => ((await read('file.setInitialView')) as { initialView?: Record<string, unknown> }).initialView ?? {},
+    emptied: { language: '' },
+    present: async (read) => ((await read('file.setInitialView')) as { initialView: Record<string, unknown> }).initialView,
     names: {
       navigation: 'Navigation tab', layout: 'Page layout', magnification: 'Magnification', page: 'Open to page', displayTitle: 'Show the title, not the file name', binding: 'Binding',
       fitWindow: 'Resize window to initial page', centerWindow: 'Center window on screen', fullScreen: 'Open in Full Screen mode', hideMenubar: 'Hide menu bar', hideToolbar: 'Hide toolbars', hideWindowUi: 'Hide window controls',
@@ -335,7 +416,15 @@ export const FORMS: Readonly<Record<string, CommandForm>> = {
   'measure.distance': { fields: ['points', 'page', 'label'] },
   'measure.perimeter': { fields: ['points', 'page', 'label'] },
   'measure.area': { fields: ['points', 'page', 'label'] },
-  'measure.setScale': { fields: ['points', 'page', 'distance', 'unit', 'precision', 'name'], needs: ['points', 'distance', 'unit'], start: { unit: 'm' }, note: 'scaleNote', names: { points: 'Two points', distance: 'Real distance between them', precision: 'Decimals' } },
+  'measure.setScale': {
+    fields: ['points', 'page', 'distance', 'unitsPerPoint', 'unit', 'precision', 'name', 'frame'],
+    needs: ['unit'],
+    either: [['points', 'distance'], ['unitsPerPoint']],
+    onePage: true,
+    start: { unit: 'm', frame: undefined },
+    note: 'scaleNote',
+    names: { points: 'Two points', distance: 'Real distance between them', unitsPerPoint: 'Or: real length of one point', precision: 'Decimals', frame: 'Only within' },
+  },
 
   'accessibility.fix': { fields: ['rule', 'value'], names: { value: 'Title or language' }, when: { value: (typed) => typed.rule !== 'tabOrder' }, choices: { rule: { primaryLanguage: 'Primary language', title: 'Title', tabOrder: 'Tab order' } } },
   'accessibility.setAlt': { fields: ['figure', 'alt', 'decorative'], choose: { figure: FIGURE }, names: { decorative: 'Decorative figure' }, when: { alt: (typed) => typed.decorative !== 'true' } },

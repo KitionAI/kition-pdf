@@ -76,6 +76,23 @@ fn a_file_whose_structure_is_not_read_is_not_answered_for() {
     assert_eq!(ok(&mut a, "signature.list", json!({ "doc": whole["doc"] }))["count"], 1);
 }
 
+#[test]
+fn paragraph_italic_without_font_keeps_the_source_family() {
+    let dir = workdir("italic");
+    std::fs::write(dir.join("whole.pdf"), file("3 0 R")).unwrap();
+    let mut a = automation(&dir);
+    let doc = ok(&mut a, "doc_open", json!({ "path": "whole.pdf" }))["doc"].clone();
+    let mut edit = |change: Value| {
+        let mut params = json!({ "doc": doc, "page": 1, "paragraph": 1 });
+        params.as_object_mut().unwrap().extend(change.as_object().unwrap().clone());
+        ok(&mut a, "text.edit", params)["paragraph"]["baseFont"].clone()
+    };
+    assert_eq!(edit(json!({ "fontFamily": "times", "bold": true })), "Times-Bold");
+    assert_eq!(edit(json!({ "italic": true })), "Times-BoldItalic");
+    assert_eq!(edit(json!({ "bold": false })), "Times-Italic");
+    assert_eq!(edit(json!({ "italic": false })), "Times-Roman");
+}
+
 /// A document without a word has no text beside which to mark what is gone from it: the mark is at the top of its page.
 #[test]
 fn what_is_gone_from_a_document_without_text_is_marked() {

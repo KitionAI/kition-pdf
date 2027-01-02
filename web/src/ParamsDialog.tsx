@@ -8,13 +8,15 @@
  * A point, a rectangle or a list of points of a command that takes a page has a button beside it:
  * the dialog goes away while the person points at the page (`page/pick.ts`), and comes
  * back with the value and the page filled in and everything else as it was typed.
+ * A form that shows how a thing is says so where it does not know (Leave as it is), and a value that is
+ * emptied is sent as none, or refused at its field where there is no such thing.
  * Which fields a command has for a person, their names, what must be given and what is chosen from the
  * document is in `commandForms.ts`.
  */
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { Button, Checkbox, Dialog, Disclosure, PasswordInput, Select, TextInput, useKitEditor, type KitCommand } from '@kition/base/editor'
 import { FORMS, type Choice } from './commandForms'
-import { CHOICE_LABELS, PARAM_LABELS, errorField, humanize, initialText, isColor, isOptions, isShare, isSides, parseValue, withBounds, type ParamError, type ParamNode } from './params'
+import { CHOICE_LABELS, PARAM_LABELS, errorField, humanize, initialText, isColor, isOptions, isShare, isSides, isSidesShare, parseValue, withBounds, type ParamError, type ParamNode } from './params'
 import { pickSpec, type PickSpec } from './page/pick'
 
 /** A long form shows what must be (or was) given first, the rest under "More options". */
@@ -28,6 +30,8 @@ export type Asking = {
   /** What the document has to choose from, for the fields of `choose`, and the one (its place in the list) each starts with. */
   choices?: Record<string, Choice[]>
   chosen?: Record<string, string>
+  /** What the form says in place of its own note: there is nothing to choose from, and the command does this all the same. */
+  note?: string
   /** What was typed before the dialog went away to point at the page (it wins over `values`). */
   texts?: Record<string, string>
   /** The field to give the keyboard to as the dialog opens (the one just picked). */
@@ -50,8 +54,11 @@ export function ParamsDialog({ asking, onRun, onClose, onPick }: {
   asking: Asking
   onRun: (params: Record<string, unknown>) => Promise<unknown>
   onClose: () => void
-  /** Puts the dialog away to point at the page for `spec`'s field, with what is typed now and whether More options is open. */
-  onPick?: (spec: PickSpec, texts: Record<string, string>, moreShown: boolean) => void
+  /**
+   * Puts the dialog away to point at the page for `spec`'s field, with what is typed now and whether More options is open;
+   * `on` is the page (1-based) it must be on, where it is not any.
+   */
+  onPick?: (spec: PickSpec, texts: Record<string, string>, moreShown: boolean, on: number | null) => void
 }) {
   const { t, phrase: p } = useKitEditor()
   const { command, fixed = {}, choices = {} } = asking
@@ -63,7 +70,7 @@ export function ParamsDialog({ asking, onRun, onClose, onPick }: {
     return [key, named && !bounded.enum ? { ...bounded, enum: Object.keys(named) } : bounded]
   })), [command, fixed, form])
   const entries: [string, ParamNode][] = form
-    ? form.fields.filter((key) => key in schema || form.choose?.[key]).map((key) => [key, form.choose?.[key] ? { required: !form.choose[key].optional } : schema[key]])
+    ? form.fields.filter((key) => (form.choose?.[key] ? !choices[key] || choices[key].length > 0 || form.choose[key].optional : key in schema)).map((key) => [key, form.choose?.[key] ? { required: !form.choose[key].optional } : schema[key]])
     : Object.entries(schema)
   /** What the fields start with: the values given, and how the thing chosen from the document is now. */
   const startOf = (typed: Record<string, string>) => {
@@ -73,10 +80,17 @@ export function ParamsDialog({ asking, onRun, onClose, onPick }: {
   }
   const textsOf = (typed: Record<string, string>) => {
     const given = startOf(typed)
-    return Object.fromEntries(entries.map(([key, node]) => [key, form?.choose?.[key] ? (typed[key] ?? '') : initialText(node, given[key])]))
+    // How a thing is, as far as it is known: what is not is empty here, and its field says so.
+    return Object.fromEntries(entries.map(([key, node]) => [key, form?.choose?.[key] ? (typed[key] ?? '') : form?.changes && given[key] === undefined ? '' : initialText(node, given[key])]))
+  }
+  /** `current` with the other ways to say it empty, now that `key` says it. */
+  const alone = (current: Record<string, string>, key: string | undefined) => {
+    const mine = key && form?.either?.find((way) => way.includes(key))
+    if (!mine || !(current[key] ?? '').trim()) return current
+    return { ...current, ...Object.fromEntries(form!.either!.filter((way) => way !== mine).flat().map((other) => [other, ''])) }
   }
   const firstChosen = useMemo(() => Object.fromEntries(Object.entries(choices).map(([key, list]) => [key, form?.choose?.[key].several ? list.map((_, i) => i).join(',') : asking.chosen?.[key] ?? (form?.choose?.[key].optional ? '' : '0')])), [choices, asking.chosen, form])
-  const [texts, setTexts] = useState<Record<string, string>>(() => ({ ...textsOf({ ...firstChosen, ...asking.texts }), ...asking.texts }))
+  const [texts, setTexts] = useState<Record<string, string>>(() => alone({ ...textsOf({ ...firstChosen, ...asking.texts }), ...asking.texts }, asking.focus))
   const [again, setAgain] = useState<Record<string, string>>({})
   const given = startOf(texts)
   const started = textsOf(texts)
@@ -91,7 +105,7 @@ export function ParamsDialog({ asking, onRun, onClose, onPick }: {
   // A form that shows how things are shows all of it.
   const fold = !form?.changes && belongs.length > FOLD_AFTER
   const required = ([key, node]: [string, ParamNode]) => !!node.required || !!form?.needs?.includes(key)
-  const askedFor = (entry: [string, ParamNode]) => required(entry) || given[entry[0]] !== undefined || !!form?.oneOf?.includes(entry[0])
+  const askedFor = (entry: [string, ParamNode]) => required(entry) || given[entry[0]] !== undefined || !!form?.oneOf?.includes(entry[0]) || !!form?.either?.some((way) => way.includes(entry[0]))
   const pickable = ([key, node]: [string, ParamNode]) => !!onPick && pickSpec(command.id, key, node, schema) != null
   // A command whose place is none of the fields shown first (a redaction's box) shows its
   // fields that can be picked on the page first too.
@@ -106,7 +120,7 @@ export function ParamsDialog({ asking, onRun, onClose, onPick }: {
 
   const label = (key: string) => paramLabel(command.id, key, p)
   const hint = (key: string, node: ParamNode): string | null => {
-    if (isSides(node)) return t('hintSides')
+    if (isSides(node)) return t(isSidesShare(node) ? 'hintSidesShare' : 'hintSides')
     if (isShare(node)) return t('hintShare')
     if (isColor(node)) return t('hintColor')
     if (isOptions(node)) return t('hintWords')
@@ -124,6 +138,7 @@ export function ParamsDialog({ asking, onRun, onClose, onPick }: {
       case 'points': return t('errorPoints')
       case 'number': return t('errorNumber')
       case 'whole': return t('errorWhole')
+      case 'empty': return t('errorEmpty')
       case 'json': return t('errorJson')
       case 'count': return error.max === error.min ? t('errorCountExact', { count: error.min }) : error.max === null ? t('errorCountMin', { min: error.min }) : t('errorCountRange', { min: error.min, max: error.max })
     }
@@ -137,9 +152,22 @@ export function ParamsDialog({ asking, onRun, onClose, onPick }: {
   }, [asking.focus])
 
   const empty = (key: string) => (texts[key] ?? '').trim() === ''
+  /** Something the document does not tell, in a form that shows how things are. */
+  const unknown = (key: string) => !!form?.changes && !form.choose?.[key] && given[key] === undefined
+  // A way that is half given is none; a thing that was not said in any way before may stay so.
+  const said = (of: Record<string, string>) => !!form?.either?.some((way) => way.every((key) => (of[key] ?? '').trim() !== ''))
+  /** The page (1-based) a place is pointed at on, where it is not any: the one of the thing chosen, or of the places given already. */
+  const pageOf = (key: string): number | null => {
+    for (const [name, list] of Object.entries(choices)) {
+      const page = list[Number(texts[name] || NaN)]?.params.page
+      if (typeof page === 'number') return page
+    }
+    return form?.onePage && belongs.some((entry) => entry[0] !== key && pickable(entry) && !empty(entry[0])) ? Number(texts.page) || null : null
+  }
   const missing =
     belongs.some((entry) => required(entry) && empty(entry[0])) ||
     (!!form?.oneOf && form.oneOf.every(empty)) ||
+    (!!form?.either && !said(texts) && (!form.changes || said(started))) ||
     (!!form?.changes && belongs.every(([key]) => !!form.choose?.[key] || texts[key] === started[key]))
   const submit = async () => {
     if (missing || running) return
@@ -162,8 +190,14 @@ export function ParamsDialog({ asking, onRun, onClose, onPick }: {
       const parsed = parseValue(node, text, given[key])
       if ('error' in parsed) refused[key] = message(parsed.error)
       else if (parsed.value !== undefined) params[key] = parsed.value
-      // What had a text and has none any more.
-      else if (form?.changes && node.type === 'string' && !node.enum) params[key] = ''
+      // What had a value and has none any more: none is sent, unless another way says it now.
+      else if (form?.changes && !form.either?.some((way) => way.includes(key))) {
+        if (form.emptied && key in form.emptied) params[key] = form.emptied[key]
+        else refused[key] = t('errorEmpty')
+      }
+    }
+    for (const [key, others] of Object.entries(form?.along ?? {})) if (key in params) {
+      for (const other of others) if (!(other in params) && !empty(other)) params[other] = (parseValue(schema[other], texts[other]) as { value: unknown }).value
     }
     setErrors(refused)
     setFailure(null)
@@ -191,13 +225,16 @@ export function ParamsDialog({ asking, onRun, onClose, onPick }: {
     const choose = form?.choose?.[key]
     const set = (value: string) => {
       // Another thing chosen: the other fields show how that one is.
-      setTexts((current) => (choose && !choose.optional && !choose.several ? { ...textsOf({ ...current, [key]: value }), [key]: value } : { ...current, [key]: value }))
+      setTexts((current) => (choose && !choose.optional && !choose.several ? { ...textsOf({ ...current, [key]: value }), [key]: value } : alone({ ...current, [key]: value }, key)))
+      // A password taken away takes its second typing with it.
+      if (!value && again[key]) setAgain(({ [key]: _gone, ...rest }) => rest)
       if (errors[key]) setErrors(({ [key]: _gone, ...rest }) => rest)
     }
     const id = `param-${key}`
     const help = choose ? null : hint(key, node)
     const error = errors[key]
     const described = error ? `${id}-error` : help ? `${id}-hint` : undefined
+    const asItIs = unknown(key) ? { placeholder: p('Leave as it is') } : {}
     const typing = { id, size: 'xs' as const, value: texts[key], 'aria-invalid': !!error, 'aria-describedby': described, onChange: (event: { target: { value: string } }) => set(event.target.value) }
     const control = choose?.several ? (
       <div id={id} role="group" aria-label={label(key)} className="pdf-param-checks">
@@ -219,12 +256,12 @@ export function ParamsDialog({ asking, onRun, onClose, onPick }: {
       </>
     ) : isColor(node) ? (
       <div className="pdf-param-color">
-        <TextInput {...typing} type="text" />
+        <TextInput {...typing} {...asItIs} type="text" />
         <input type="color" aria-label={label(key)} value={/^#[0-9a-f]{6}$/i.test(texts[key] ?? '') ? texts[key].toLowerCase() : '#000000'} onChange={(event) => set(event.target.value.toUpperCase())} data-testid={`pdf-param-color-${key}`} />
       </div>
     ) : node.enum?.length ? (
       <Select {...typing}>
-        {required([key, node]) || (texts[key] && (form?.changes || form?.start?.[key] !== undefined)) ? null : <option value="" />}
+        {required([key, node]) || (texts[key] && form?.start?.[key] !== undefined) || (form?.changes && started[key] !== '') ? null : <option value="">{unknown(key) ? p('Leave as it is') : ''}</option>}
         {texts[key] && !node.enum.map(String).includes(texts[key]) ? <option value={texts[key]}>{/^\d/.test(texts[key]) ? `${texts[key]}%` : texts[key]}</option> : null}
         {node.enum.map((choice) => (
           <option key={String(choice)} value={String(choice)}>
@@ -232,17 +269,23 @@ export function ParamsDialog({ asking, onRun, onClose, onPick }: {
           </option>
         ))}
       </Select>
+    ) : node.type === 'boolean' && unknown(key) ? (
+      <Select {...typing}>
+        <option value="">{p('Leave as it is')}</option>
+        <option value="true">{p('Yes')}</option>
+        <option value="false">{p('No')}</option>
+      </Select>
     ) : node.type === 'boolean' ? (
       <Checkbox id={id} size="xs" checked={texts[key] === 'true'} onChange={(checked) => set(String(checked))} />
     ) : (
-      <TextInput {...typing} type={node.type === 'number' || node.type === 'integer' ? 'number' : 'text'} />
+      <TextInput {...typing} {...asItIs} type={node.type === 'number' || node.type === 'integer' ? 'number' : 'text'} />
     )
     const pick = onPick ? pickSpec(command.id, key, node, schema) : null
     const pickLabel = pick ? t(pick.kind === 'point' ? 'pickPoint' : pick.kind === 'rect' ? 'pickRect' : 'pickPoints') : ''
     const picked = pick ? (
       <div className="pdf-param-pick">
         {control}
-        <Button onClick={() => onPick?.(pick, texts, moreShown || moreOpen)} disabled={running} data-testid={`pdf-param-pick-${key}`}>{pickLabel}</Button>
+        <Button onClick={() => onPick?.(pick, texts, moreShown || moreOpen, pageOf(key))} disabled={running} data-testid={`pdf-param-pick-${key}`}>{pickLabel}</Button>
       </div>
     ) : control
     return [
@@ -282,7 +325,7 @@ export function ParamsDialog({ asking, onRun, onClose, onPick }: {
           void submit()
         }}
       >
-        {form?.note ? <p className="pdf-params-note kui-muted">{t(form.note)}</p> : null}
+        {asking.note ?? form?.note ? <p className="pdf-params-note kui-muted" data-testid="pdf-params-note">{asking.note ?? t(form!.note!)}</p> : null}
         {failure ? <p className="pdf-param-error pdf-param-failure" role="alert" data-testid="pdf-param-failure">{failure}</p> : null}
         <div className="kui-param-grid">{main.flatMap(field)}</div>
         {more.length ? (

@@ -8,6 +8,8 @@ type Options = {
   pages: readonly { area: Area }[]
   /** The page the points picked so far are on (1-based), or null before the first. */
   page: number | null
+  /** The page (1-based) it must be on, or null for any. */
+  on: number | null
   /** The points picked so far (page-local). */
   points: readonly (readonly [number, number])[]
   zoom: () => number
@@ -71,7 +73,7 @@ export function usePickTool(options: Options): KitTool {
         const spec = o.spec
         if (!spec) return
         if (spec.kind === 'points') {
-          const page = o.page ?? pageAt(o.pages, start.x, start.y)?.page
+          const page = o.page ?? o.on ?? pageAt(o.pages, start.x, start.y)?.page
           if (page == null) return
           const point = local(page, start)
           if (!point) return
@@ -82,9 +84,8 @@ export function usePickTool(options: Options): KitTool {
           o.add(page, point)
           return
         }
-        const at = pageAt(o.pages, start.x, start.y)
-        if (!at) return
-        const page = at.page
+        const page = o.on ?? pageAt(o.pages, start.x, start.y)?.page
+        if (page == null) return
         const from = local(page, start)
         if (!from) return
         if (spec.kind === 'point') {

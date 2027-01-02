@@ -1,0 +1,28 @@
+format: 1
+id: regressions/issue-forms-hide-what-they-do-not-know
+feature: pdf.editor.params-and-fields
+intent: >-
+  The form of a button that changes something shows how it is now, its place on the page too, and says where that is not
+  known; a value that is emptied is sent as none or refused at its field. A link, an added text and a picture are moved by
+  dragging their new place on their own page, a link goes to an address or to a page and never to both, a bold paragraph is
+  made plain, one line of a paragraph is changed alone, and a choice may have a comma in it. Earlier the place was not
+  asked for, an unknown value looked like no, an emptied one was not sent and nothing said so, and a list stopped at 100
+  bookmarks. Cleaning a file without hidden information that still holds earlier versions says so and drops them.
+  web/tests/hand/forms-as-they-are.mjs does each from the editor in Chinese and reads the document back.
+layer: gate
+dimension: function
+source:
+  kind: issue
+  from: review of the forms of the editor's buttons, 2027-01-01
+  license: owned
+input: []
+steps:
+  - exec: { cmd: [pnpm, --dir, web, exec, node, --test, src/commandForms.test.mjs] }
+  - cargo-test: { package: kition-pdf-automation, test: answers_say_what_was_looked_at, filter: paragraph_italic_without_font_keeps_the_source_family }
+  - exec: { cmd: [pnpm, --dir, web, exec, node, tests/hand/forms-as-they-are.mjs, chromium, forms] }
+expected:
+  - { actual: "out:steps", compare: exit, value: 0 }
+requires: [chromium]
+tags: [browser]
+timeout_s: 600
+since: "2027-01-01"

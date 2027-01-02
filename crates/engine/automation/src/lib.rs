@@ -580,6 +580,7 @@ impl Automation {
                 let text = a.opt_str("text")?.map(str::to_owned).unwrap_or(block.text);
                 let mut style = kition_pdf_engine::BlockStyle {
                     bold: a.opt_bool("bold")?,
+                    italic: a.opt_bool("italic")?,
                     size: a.opt_num("fontSize")?,
                     underline: a.opt_bool("underline")?,
                     line_spacing: a.opt_num("lineSpacing")?,

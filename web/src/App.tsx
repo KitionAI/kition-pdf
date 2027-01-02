@@ -188,7 +188,7 @@ export function App({ host, phrase }: { host: HostConnection; phrase: Phrases })
     else toast(answer.level ?? 'info', answer.text)
   }, [t, phrase])
   // A dialog put away to point at the page: what it had, the field, what is picked so far.
-  const [picking, setPicking] = useState<{ asking: Asking & { key: number }; spec: PickSpec; texts: Record<string, string>; page: number | null; points: [number, number][] } | null>(null)
+  const [picking, setPicking] = useState<{ asking: Asking & { key: number }; spec: PickSpec; texts: Record<string, string>; /** The page (1-based) it must be on, or null for any. */ on: number | null; page: number | null; points: [number, number][] } | null>(null)
   const pickingRef = useRef(picking)
   pickingRef.current = picking
   // Apply redactions asks first (the content under the marks goes for good once saved): the frame's
@@ -221,18 +221,27 @@ export function App({ host, phrase }: { host: HostConnection; phrase: Phrases })
     const start = { ...commandDefaults(where.current)(command), ...form?.start }
     if (form?.everyPage) delete start.pages
     if (fixed) for (const name of Object.keys(fixed)) delete start[name]
-    const open = (read: Pick<Asking, 'choices' | 'chosen'> = {}, present: Record<string, unknown> = {}) => setAsking({ command, values: { ...start, ...present, ...values }, fixed, key, ...read })
+    const open = (read: Pick<Asking, 'choices' | 'chosen' | 'note'> = {}, present: Record<string, unknown> = {}) => setAsking({ command, values: { ...start, ...present, ...values }, fixed, key, ...read })
     if (!form?.choose && !form?.present) {
       open()
       return
     }
-    const read = (id: string, params?: Record<string, unknown>) => editor.query<unknown>(id, params)
+    // Read where a failure is thrown, and told as one: the frame's `query` answers null for it, which reads as nothing there.
+    const read = async (id: string, params: Record<string, unknown> = {}) => {
+      const document = editor.session.doc
+      if (!document) throw new Error('the document is not open')
+      return JSON.parse(await document.execute(id, params)) as unknown
+    }
+    const say = { t, p: phrase }
     void (async () => {
       const choices: Record<string, Choice[]> = {}
       const chosen: Record<string, string> = {}
+      let note: string | undefined
       for (const [name, choose] of Object.entries(form.choose ?? {})) {
-        choices[name] = await choose.load(read, { page: where.current.current + 1 }, { t, p: phrase })
+        choices[name] = await choose.load(read, { page: where.current.current + 1 }, say)
         if (!choices[name].length && !choose.optional) {
+          note = (await choose.otherwise?.(read, say)) ?? undefined
+          if (note) continue
           toast('info', t(choose.none))
           return
         }
@@ -242,11 +251,11 @@ export function App({ host, phrase }: { host: HostConnection; phrase: Phrases })
         const now = first < 0 && choose.first ? choices[name].findIndex(await choose.first(read)) : first
         if (now >= 0) chosen[name] = String(now)
       }
-      const present = (await form.present?.(read)) ?? {}
+      const present = (await form.present?.(read, fixed ?? {})) ?? {}
       // Another dialog was opened meanwhile.
-      if (askCount.current === key) open({ choices, chosen }, present)
-    })().catch((error: unknown) => editor.report(t('commandFailed'), error))
-  }, [editor.query, editor.report, phrase, t])
+      if (askCount.current === key) open({ choices, chosen, note }, present)
+    })().catch((error: unknown) => editor.report(t('formNotRead'), error))
+  }, [editor.session, editor.report, phrase, t])
   /** Runs an edit under the whole-document lease it needs; a refusal toasts and answers null. */
   const runLeased = useCallback(async (id: string, edit: () => Promise<string | null>, onRefuse?: (holder: string) => void) => {
     if (leases.available) return edit()
@@ -432,13 +441,14 @@ export function App({ host, phrase }: { host: HostConnection; phrase: Phrases })
   /** Puts the dialog away to point at the page for one field, keeping what is typed. */
   const askingRef = useRef(asking)
   askingRef.current = asking
-  const startPick = useCallback((spec: PickSpec, texts: Record<string, string>, moreShown: boolean) => {
+  const startPick = useCallback((spec: PickSpec, texts: Record<string, string>, moreShown: boolean, on: number | null) => {
     const open = askingRef.current
     if (!open) return
-    const next = { asking: { ...open, moreShown }, spec, texts, page: null, points: [] }
+    const next = { asking: { ...open, moreShown }, spec, texts, on, page: null, points: [] }
     pickingRef.current = next
     setAsking(null)
     setPicking(next)
+    if (on != null && on !== where.current.current + 1) jumpRef.current(on - 1, null)
   }, [])
   /** Brings the dialog back: with what was picked in its field and its page in `page`, or as it was. */
   const endPick = useCallback((picked: { page: number; points: [number, number][] } | null) => {
@@ -1405,15 +1415,24 @@ export function App({ host, phrase }: { host: HostConnection; phrase: Phrases })
   /** Next comment, Previous comment and Go to a comment: chosen and brought into view, round the end to the other one. */
   stepCommentRef.current = async (command) => {
     const from = chosenRef.current?.id
-    const step = async (params: Record<string, unknown>) => (await pageQuery<{ thread?: Thread | null }>(command, params))?.thread
-    const thread = (from ? await step({ id: from }) : null) ?? (command === 'comment.goto' ? null : await step({}))
-    if (!thread) {
-      toast('info', t('noComments'))
-      return
+    const document = editor.session.doc
+    if (!document) return
+    // Read where a failure is thrown: one that is not told apart would read as there being no comments.
+    const step = async (params: Record<string, unknown>) => (JSON.parse(await document.execute(command, params)) as { thread?: Thread | null }).thread
+    // The thread chosen may be gone: the step is then from none.
+    const found = async () => {
+      if (command === 'comment.goto') return from ? step({ id: from }) : null
+      return (from ? await step({ id: from }).catch(() => null) : null) ?? step({})
     }
-    const item = commentItem(thread)
-    choosePageComment(item)
-    jumpRef.current(item.page - 1, item.rect ?? null)
+    try {
+      const thread = await found()
+      if (!thread) return
+      const item = commentItem(thread)
+      choosePageComment(item)
+      jumpRef.current(item.page - 1, item.rect ?? null)
+    } catch (error) {
+      editor.report(t('formNotRead'), error)
+    }
   }
   /** One `comment.edit` for a resize's end; a refused or failed one puts the frame back. */
   const editComment = useCallback((item: PageComment, change: Record<string, unknown>) => {
@@ -1524,6 +1543,7 @@ export function App({ host, phrase }: { host: HostConnection; phrase: Phrases })
     spec: picking?.spec ?? null,
     pages,
     page: picking?.page ?? null,
+    on: picking?.on ?? null,
     points: picking?.points ?? [],
     zoom: () => canvas.current?.view()?.zoom ?? 1,
     done: (page, points) => endPick({ page, points }),
@@ -1586,6 +1606,7 @@ export function App({ host, phrase }: { host: HostConnection; phrase: Phrases })
     spec: REDACT_BOX,
     pages,
     page: null,
+    on: null,
     points: [],
     zoom: () => canvas.current?.view()?.zoom ?? 1,
     done: (page, points) => {
@@ -2569,7 +2590,7 @@ export function App({ host, phrase }: { host: HostConnection; phrase: Phrases })
             </KitDocumentCanvas>
           </div>
           {picking ? (
-            <PickBar spec={picking.spec} field={paramLabel(picking.asking.command.id, picking.spec.key, phrase)} count={picking.points.length} onDone={finishPoints} onCancel={() => endPick(null)} />
+            <PickBar spec={picking.spec} on={picking.on} field={paramLabel(picking.asking.command.id, picking.spec.key, phrase)} count={picking.points.length} onDone={finishPoints} onCancel={() => endPick(null)} />
           ) : fillMark ? (
             <div className="kui-bar pdf-form-bar pdf-pick-bar" data-testid="pdf-fill-bar" role="status">
               <span>{t(fillMark === 'redact' ? 'redactHelp' : fillMark === 'text' ? 'fillHelpText' : fillMark === 'check' ? 'fillHelpCheck' : 'fillHelpCross')}</span>
