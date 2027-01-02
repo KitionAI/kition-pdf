@@ -8,10 +8,13 @@
  * A point, a rectangle or a list of points of a command that takes a page has a button beside it:
  * the dialog goes away while the person points at the page (`page/pick.ts`), and comes
  * back with the value and the page filled in and everything else as it was typed.
+ * Which fields a command has for a person, their names, what must be given and what is chosen from the
+ * document is in `commandForms.ts`.
  */
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
-import { Button, Checkbox, Dialog, Disclosure, Select, TextInput, useKitEditor, type KitCommand } from '@kition/base/editor'
-import { CHOICE_LABELS, PARAM_LABELS, errorField, humanize, initialText, parseValue, withBounds, type ParamError, type ParamNode } from './params'
+import { Button, Checkbox, Dialog, Disclosure, PasswordInput, Select, TextInput, useKitEditor, type KitCommand } from '@kition/base/editor'
+import { FORMS, type Choice } from './commandForms'
+import { CHOICE_LABELS, PARAM_LABELS, errorField, humanize, initialText, isColor, isOptions, isShare, isSides, parseValue, withBounds, type ParamError, type ParamNode } from './params'
 import { pickSpec, type PickSpec } from './page/pick'
 
 /** A long form shows what must be (or was) given first, the rest under "More options". */
@@ -22,6 +25,9 @@ export type Asking = {
   values: Record<string, unknown>
   /** Values the dialog passes on without a field (the selected comment's id). */
   fixed?: Record<string, unknown>
+  /** What the document has to choose from, for the fields of `choose`, and the one (its place in the list) each starts with. */
+  choices?: Record<string, Choice[]>
+  chosen?: Record<string, string>
   /** What was typed before the dialog went away to point at the page (it wins over `values`). */
   texts?: Record<string, string>
   /** The field to give the keyboard to as the dialog opens (the one just picked). */
@@ -30,10 +36,15 @@ export type Asking = {
   moreShown?: boolean
 }
 
-/** A field's label as the dialog shows it, in the editor's language. */
-export function paramLabel(key: string, phrase: (text: string) => string) {
-  return phrase(PARAM_LABELS[key] ?? humanize(key))
+/** A field's label as `command`'s dialog shows it, in the editor's language. */
+export function paramLabel(command: string, key: string, phrase: (text: string) => string) {
+  return phrase(FORMS[command]?.names?.[key] ?? PARAM_LABELS[key] ?? humanize(key))
 }
+
+/** The English name of a choice of `command`'s field. */
+export const choiceLabel = (command: string, key: string, choice: string) => FORMS[command]?.choices?.[key]?.[choice] ?? CHOICE_LABELS[choice] ?? humanize(choice)
+
+const words = (text: string) => text.split(',').filter(Boolean)
 
 export function ParamsDialog({ asking, onRun, onClose, onPick }: {
   asking: Asking
@@ -43,33 +54,64 @@ export function ParamsDialog({ asking, onRun, onClose, onPick }: {
   onPick?: (spec: PickSpec, texts: Record<string, string>, moreShown: boolean) => void
 }) {
   const { t, phrase: p } = useKitEditor()
-  const { command, values: given, fixed = {} } = asking
-  const schema = useMemo(() => Object.fromEntries(Object.entries((command.schema ?? {}) as Record<string, ParamNode>).filter(([key]) => !(key in fixed)).map(([key, node]) => [key, withBounds(node)])), [command, fixed])
-  const entries = Object.entries(schema)
-  const [texts, setTexts] = useState<Record<string, string>>(() => ({ ...Object.fromEntries(entries.map(([key, node]) => [key, initialText(node, given[key])])), ...asking.texts }))
+  const { command, fixed = {}, choices = {} } = asking
+  const form = FORMS[command.id]
+  const schema = useMemo(() => Object.fromEntries(Object.entries((command.schema ?? {}) as Record<string, ParamNode>).filter(([key]) => !(key in fixed)).map(([key, node]) => {
+    const bounded = withBounds(node)
+    const named = form?.choices?.[key]
+    // A value of several types that a person picks one of (the zoom a file opens with).
+    return [key, named && !bounded.enum ? { ...bounded, enum: Object.keys(named) } : bounded]
+  })), [command, fixed, form])
+  const entries: [string, ParamNode][] = form
+    ? form.fields.filter((key) => key in schema || form.choose?.[key]).map((key) => [key, form.choose?.[key] ? { required: !form.choose[key].optional } : schema[key]])
+    : Object.entries(schema)
+  /** What the fields start with: the values given, and how the thing chosen from the document is now. */
+  const startOf = (typed: Record<string, string>) => {
+    const given: Record<string, unknown> = { ...asking.values }
+    for (const key of Object.keys(choices)) if (!form?.choose?.[key].several) Object.assign(given, choices[key][Number(typed[key] || NaN)]?.now)
+    return given
+  }
+  const textsOf = (typed: Record<string, string>) => {
+    const given = startOf(typed)
+    return Object.fromEntries(entries.map(([key, node]) => [key, form?.choose?.[key] ? (typed[key] ?? '') : initialText(node, given[key])]))
+  }
+  const firstChosen = useMemo(() => Object.fromEntries(Object.entries(choices).map(([key, list]) => [key, form?.choose?.[key].several ? list.map((_, i) => i).join(',') : asking.chosen?.[key] ?? (form?.choose?.[key].optional ? '' : '0')])), [choices, asking.chosen, form])
+  const [texts, setTexts] = useState<Record<string, string>>(() => ({ ...textsOf({ ...firstChosen, ...asking.texts }), ...asking.texts }))
+  const [again, setAgain] = useState<Record<string, string>>({})
+  const given = startOf(texts)
+  const started = textsOf(texts)
   const [errors, setErrors] = useState<Record<string, string>>({})
   const [failure, setFailure] = useState<string | null>(null)
   const [running, setRunning] = useState(false)
-  const form = useRef<HTMLFormElement>(null)
+  const element = useRef<HTMLFormElement>(null)
 
-  const fold = entries.length > FOLD_AFTER
-  const askedFor = ([key, node]: [string, ParamNode]) => !!node.required || given[key] !== undefined
+  // The fields that belong with what is typed (the password that protects the limits is there before they are).
+  const typed = { ...Object.fromEntries(Object.entries(given).map(([key, value]) => [key, String(value ?? '')])), ...texts }
+  const belongs = entries.filter(([key]) => form?.when?.[key]?.(typed) ?? true)
+  // A form that shows how things are shows all of it.
+  const fold = !form?.changes && belongs.length > FOLD_AFTER
+  const required = ([key, node]: [string, ParamNode]) => !!node.required || !!form?.needs?.includes(key)
+  const askedFor = (entry: [string, ParamNode]) => required(entry) || given[entry[0]] !== undefined || !!form?.oneOf?.includes(entry[0])
   const pickable = ([key, node]: [string, ParamNode]) => !!onPick && pickSpec(command.id, key, node, schema) != null
   // A command whose place is none of the fields shown first (a redaction's box) shows its
   // fields that can be picked on the page first too.
-  const placeFirst = !entries.some((entry) => askedFor(entry) && pickable(entry))
+  const placeFirst = !belongs.some((entry) => askedFor(entry) && pickable(entry))
   const shownFirst = (entry: [string, ParamNode]) => !fold || askedFor(entry) || (placeFirst && pickable(entry))
-  const main = entries.filter(shownFirst)
-  const more = entries.filter((entry) => !shownFirst(entry))
+  const main = belongs.filter(shownFirst)
+  const more = belongs.filter((entry) => !shownFirst(entry))
   const moreOpen = more.some(([key]) => errors[key] || key === asking.focus)
   // More options folded (as people leave it), or as it was before pointing at the page; a field
   // there with an error or picked on the page opens it.
   const [moreShown, setMoreShown] = useState(!!asking.moreShown)
 
-  const label = (key: string) => paramLabel(key, p)
-  const hint = (node: ParamNode): string | null => {
+  const label = (key: string) => paramLabel(command.id, key, p)
+  const hint = (key: string, node: ParamNode): string | null => {
+    if (isSides(node)) return t('hintSides')
+    if (isShare(node)) return t('hintShare')
+    if (isColor(node)) return t('hintColor')
+    if (isOptions(node)) return t('hintWords')
     if (node.type !== 'array') return null
-    if (node.items?.type === 'integer') return t('hintPages')
+    if (node.items?.type === 'integer') return t(key === 'pages' && form?.everyPage ? 'hintEveryPage' : 'hintPages')
     if (node.items?.type === 'number') return node.maxItems === 2 && node.minItems === 2 ? t('hintPoint') : node.maxItems === 4 && node.minItems === 4 ? t('hintRect') : t('hintNumbers')
     if (node.items?.type === 'array') return t('hintPoints')
     if (node.items?.type === 'string') return t('hintWords')
@@ -86,7 +128,7 @@ export function ParamsDialog({ asking, onRun, onClose, onPick }: {
       case 'count': return error.max === error.min ? t('errorCountExact', { count: error.min }) : error.max === null ? t('errorCountMin', { min: error.min }) : t('errorCountRange', { min: error.min, max: error.max })
     }
   }
-  const focusField = (key: string) => requestAnimationFrame(() => form.current?.querySelector<HTMLElement>(`#param-${CSS.escape(key)}`)?.focus())
+  const focusField = (key: string) => requestAnimationFrame(() => element.current?.querySelector<HTMLElement>(`#param-${CSS.escape(key)}`)?.focus())
   // Back from the page: the keyboard on the field that was picked (after the dialog's own focus).
   useEffect(() => {
     if (!asking.focus) return undefined
@@ -94,15 +136,34 @@ export function ParamsDialog({ asking, onRun, onClose, onPick }: {
     return () => window.clearTimeout(late)
   }, [asking.focus])
 
-  const missing = entries.some(([key, node]) => node.required && (texts[key] ?? '').trim() === '')
+  const empty = (key: string) => (texts[key] ?? '').trim() === ''
+  const missing =
+    belongs.some((entry) => required(entry) && empty(entry[0])) ||
+    (!!form?.oneOf && form.oneOf.every(empty)) ||
+    (!!form?.changes && belongs.every(([key]) => !!form.choose?.[key] || texts[key] === started[key]))
   const submit = async () => {
     if (missing || running) return
     const params: Record<string, unknown> = { ...fixed }
     const refused: Record<string, string> = {}
-    for (const [key, node] of entries) {
-      const parsed = parseValue(node, texts[key] ?? '')
+    for (const [key, node] of belongs) {
+      const text = texts[key] ?? ''
+      const choose = form?.choose?.[key]
+      if (choose) {
+        const picked = words(text).map((at) => choices[key]?.[Number(at)]?.params ?? {})
+        if (choose.several) for (const one of picked) for (const [name, value] of Object.entries(one)) params[name] = [...((params[name] as unknown[]) ?? []), value]
+        else Object.assign(params, ...picked)
+        continue
+      }
+      if (form?.changes && text === started[key]) continue
+      if (form?.secret?.includes(key) && text !== (again[key] ?? '')) {
+        refused[key] = p("The passwords don't match.")
+        continue
+      }
+      const parsed = parseValue(node, text, given[key])
       if ('error' in parsed) refused[key] = message(parsed.error)
       else if (parsed.value !== undefined) params[key] = parsed.value
+      // What had a text and has none any more.
+      else if (form?.changes && node.type === 'string' && !node.enum) params[key] = ''
     }
     setErrors(refused)
     setFailure(null)
@@ -116,7 +177,7 @@ export function ParamsDialog({ asking, onRun, onClose, onPick }: {
       await onRun(params)
     } catch (error) {
       const text = error instanceof Error ? error.message : String(error)
-      const key = errorField(text, entries.map(([name]) => name))
+      const key = errorField(text, belongs.map(([name]) => name))
       if (key) {
         setErrors({ [key]: text })
         focusField(key)
@@ -127,35 +188,54 @@ export function ParamsDialog({ asking, onRun, onClose, onPick }: {
   }
 
   const field = ([key, node]: [string, ParamNode]): ReactNode[] => {
+    const choose = form?.choose?.[key]
     const set = (value: string) => {
-      setTexts((current) => ({ ...current, [key]: value }))
+      // Another thing chosen: the other fields show how that one is.
+      setTexts((current) => (choose && !choose.optional && !choose.several ? { ...textsOf({ ...current, [key]: value }), [key]: value } : { ...current, [key]: value }))
       if (errors[key]) setErrors(({ [key]: _gone, ...rest }) => rest)
     }
     const id = `param-${key}`
-    const help = hint(node)
+    const help = choose ? null : hint(key, node)
     const error = errors[key]
     const described = error ? `${id}-error` : help ? `${id}-hint` : undefined
-    const control = node.enum?.length ? (
-      <Select id={id} size="xs" value={texts[key]} aria-invalid={!!error} aria-describedby={described} onChange={(event) => set(event.target.value)}>
-        {node.required ? null : <option value="" />}
+    const typing = { id, size: 'xs' as const, value: texts[key], 'aria-invalid': !!error, 'aria-describedby': described, onChange: (event: { target: { value: string } }) => set(event.target.value) }
+    const control = choose?.several ? (
+      <div id={id} role="group" aria-label={label(key)} className="pdf-param-checks">
+        {(choices[key] ?? []).map((choice, i) => (
+          <Checkbox key={choice.label} size="xs" label={choice.label} checked={words(texts[key]).includes(String(i))} onChange={(on) => set((choices[key] ?? []).map((_, at) => String(at)).filter((at) => (at === String(i) ? on : words(texts[key]).includes(at))).join(','))} />
+        ))}
+      </div>
+    ) : choose ? (
+      <Select {...typing}>
+        {choose.optional ? <option value="">{p('None')}</option> : null}
+        {(choices[key] ?? []).map((choice, i) => (
+          <option key={i} value={String(i)}>{choice.label}</option>
+        ))}
+      </Select>
+    ) : form?.secret?.includes(key) ? (
+      <>
+        <PasswordInput {...typing} autoComplete="new-password" />
+        {texts[key] ? <PasswordInput size="xs" value={again[key] ?? ''} placeholder={t('passwordAgain')} aria-label={t('passwordAgain')} autoComplete="new-password" data-testid={`pdf-param-again-${key}`} onChange={(event) => setAgain((current) => ({ ...current, [key]: event.target.value }))} /> : null}
+      </>
+    ) : isColor(node) ? (
+      <div className="pdf-param-color">
+        <TextInput {...typing} type="text" />
+        <input type="color" aria-label={label(key)} value={/^#[0-9a-f]{6}$/i.test(texts[key] ?? '') ? texts[key].toLowerCase() : '#000000'} onChange={(event) => set(event.target.value.toUpperCase())} data-testid={`pdf-param-color-${key}`} />
+      </div>
+    ) : node.enum?.length ? (
+      <Select {...typing}>
+        {required([key, node]) || (texts[key] && (form?.changes || form?.start?.[key] !== undefined)) ? null : <option value="" />}
+        {texts[key] && !node.enum.map(String).includes(texts[key]) ? <option value={texts[key]}>{/^\d/.test(texts[key]) ? `${texts[key]}%` : texts[key]}</option> : null}
         {node.enum.map((choice) => (
           <option key={String(choice)} value={String(choice)}>
-            {p(CHOICE_LABELS[String(choice)] ?? humanize(String(choice)))}
+            {p(choiceLabel(command.id, key, String(choice)))}
           </option>
         ))}
       </Select>
     ) : node.type === 'boolean' ? (
       <Checkbox id={id} size="xs" checked={texts[key] === 'true'} onChange={(checked) => set(String(checked))} />
     ) : (
-      <TextInput
-        id={id}
-        size="xs"
-        type={node.type === 'number' || node.type === 'integer' ? 'number' : 'text'}
-        value={texts[key]}
-        aria-invalid={!!error}
-        aria-describedby={described}
-        onChange={(event) => set(event.target.value)}
-      />
+      <TextInput {...typing} type={node.type === 'number' || node.type === 'integer' ? 'number' : 'text'} />
     )
     const pick = onPick ? pickSpec(command.id, key, node, schema) : null
     const pickLabel = pick ? t(pick.kind === 'point' ? 'pickPoint' : pick.kind === 'rect' ? 'pickRect' : 'pickPoints') : ''
@@ -166,9 +246,9 @@ export function ParamsDialog({ asking, onRun, onClose, onPick }: {
       </div>
     ) : control
     return [
-      <label key={`${key}-label`} htmlFor={id} title={node.description}>
+      <label key={`${key}-label`} htmlFor={id}>
         {label(key)}
-        {node.required ? <span title={t('required')}> *</span> : null}
+        {required([key, node]) ? <span title={t('required')}> *</span> : null}
       </label>,
       <div key={key} className="pdf-param">
         {picked}
@@ -196,12 +276,13 @@ export function ParamsDialog({ asking, onRun, onClose, onPick }: {
       }
     >
       <form
-        ref={form}
+        ref={element}
         onSubmit={(event) => {
           event.preventDefault()
           void submit()
         }}
       >
+        {form?.note ? <p className="pdf-params-note kui-muted">{t(form.note)}</p> : null}
         {failure ? <p className="pdf-param-error pdf-param-failure" role="alert" data-testid="pdf-param-failure">{failure}</p> : null}
         <div className="kui-param-grid">{main.flatMap(field)}</div>
         {more.length ? (

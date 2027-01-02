@@ -16,6 +16,8 @@ export type ParamNode = {
   items?: ParamNode
   minItems?: number
   maxItems?: number
+  unit?: string
+  properties?: Record<string, ParamNode>
 }
 
 /**
@@ -60,6 +62,15 @@ const FRAME_KEYS = ['x', 'y', 'width', 'height'] as const
 /** A colour parameter: the shared colour type `{"rgb": "#RRGGBB"}`, as its description says; it is typed as `#RRGGBB`. */
 export const isColor = (node: ParamNode | undefined) => (node?.description ?? '').includes('{"rgb": "#RRGGBB"}')
 
+/** Room at the four sides (`margins`): an object `{left, top, right, bottom}`, as its description says; typed as four numbers in that order. */
+export const isSides = (node: ParamNode | undefined) => node?.type === 'object' && (node.description ?? '').includes('{left, top, right, bottom}')
+const SIDE_KEYS = ['left', 'top', 'right', 'bottom'] as const
+/** A share of one (an opacity, a scale): a person reads and types it as a percentage. */
+export const isShare = (node: ParamNode | undefined) => node?.type === 'number' && node.unit === 'ratio'
+/** The choices of a form's list, each a value and the text it shows: a person types the texts. */
+export const isOptions = (node: ParamNode | undefined) => node?.type === 'array' && !!node.items?.properties?.value && !!node.items.properties.label
+type Option = { value: string; label: string }
+
 /** How a value shows in its field: lists without brackets, points with semicolons between them. */
 export function shownValue(node: ParamNode, value: unknown): string {
   if (value === undefined || value === null) return ''
@@ -68,6 +79,11 @@ export function shownValue(node: ParamNode, value: unknown): string {
   if (isFrame(node) && typeof value === 'object' && FRAME_KEYS.every((key) => typeof (value as Record<string, unknown>)[key] === 'number')) {
     return FRAME_KEYS.map((key) => (value as Record<string, number>)[key]).join(', ')
   }
+  if (isSides(node) && typeof value === 'object' && SIDE_KEYS.every((key) => typeof (value as Record<string, unknown>)[key] === 'number')) {
+    return SIDE_KEYS.map((key) => (value as Record<string, number>)[key]).join(', ')
+  }
+  if (isShare(node) && typeof value === 'number') return String(Math.round(value * 1e4) / 100)
+  if (isOptions(node) && Array.isArray(value)) return (value as Option[]).map(({ label, value: given }) => label || given).join(', ')
   if (Array.isArray(value)) {
     if (isNumbers(node) && value.every((item) => typeof item === 'number')) return value.join(', ')
     if (isPoints(node) && value.every((item) => Array.isArray(item) && item.every((n) => typeof n === 'number'))) return value.map((item) => (item as number[]).join(', ')).join('; ')
@@ -132,8 +148,11 @@ function json(text: string): Parsed {
   }
 }
 
-/** One field's typed text as the command's value; `{ value: undefined }` leaves it out. */
-export function parseValue(node: ParamNode, text: string): Parsed {
+/**
+ * One field's typed text as the command's value; `{ value: undefined }` leaves it out. `was` is the value the field started
+ * with: a list's choice that is still there keeps what it stands for.
+ */
+export function parseValue(node: ParamNode, text: string, was?: unknown): Parsed {
   const trimmed = text.trim()
   switch (node.type) {
     case 'number':
@@ -142,7 +161,7 @@ export function parseValue(node: ParamNode, text: string): Parsed {
       const value = Number(trimmed)
       if (!Number.isFinite(value)) return { error: { kind: 'number' } }
       if (node.type === 'integer' && !Number.isInteger(value)) return { error: { kind: 'whole' } }
-      return { value }
+      return { value: isShare(node) ? Math.round(value * 100) / 1e4 : value }
     }
     case 'boolean':
       return { value: text === 'true' }
@@ -174,6 +193,10 @@ export function parseValue(node: ParamNode, text: string): Parsed {
         }
         return counted(node, points)
       }
+      if (isOptions(node)) {
+        const before = new Map((Array.isArray(was) ? (was as Option[]) : []).map((option) => [option.label || option.value, option]))
+        return counted(node, trimmed.split(/[,，\n]+/).map((item) => item.trim()).filter(Boolean).map((label) => before.get(label) ?? { value: label, label }))
+      }
       if (items?.type === 'string') return counted(node, trimmed.split(/[,，\n]+/).map((item) => item.trim()).filter(Boolean))
       return json(trimmed)
     }
@@ -188,6 +211,11 @@ export function parseValue(node: ParamNode, text: string): Parsed {
         if (!numbers || numbers.length !== 4) return { error: { kind: 'numbers', count: 4 } }
         const [x, y, width, height] = numbers
         return { value: { x, y, width, height } }
+      }
+      if (isSides(node) && !trimmed.startsWith('{')) {
+        const numbers = numbersOf(trimmed, false)
+        if (!numbers || numbers.length !== 4) return { error: { kind: 'numbers', count: 4 } }
+        return { value: Object.fromEntries(SIDE_KEYS.map((key, i) => [key, numbers[i]])) }
       }
       // An object (form.fill's values) or a value of several types: JSON, else the text itself.
       try {
@@ -272,7 +300,7 @@ export const PARAM_LABELS: Record<string, string> = {
   italic: 'Italic',
   fontFamily: 'Font',
   pageBox: 'Box',
-  border: 'Visible',
+  border: 'Visible Rectangle',
   format: 'Format',
   language: 'Language',
   label: 'Label',
@@ -303,6 +331,20 @@ export const PARAM_LABELS: Record<string, string> = {
   location: 'Location',
   id: 'Comment',
   index: 'Number on the page',
+  path: 'Bookmark',
+  link: 'Link',
+  added: 'Added content',
+  paragraph: 'Paragraph',
+  figure: 'Figure',
+  hiddenInfo: 'Remove',
+  rule: 'What to put right',
+  order: 'Tab order',
+  orientation: 'Orientation',
+  margins: 'Margins',
+  group: 'Group',
+  checkStyle: 'Style',
+  flipH: 'Flip Horizontal',
+  flipV: 'Flip Vertical',
 }
 
 /** People's names for the choices of an enum a dialog shows (the rest are humanized). */
@@ -314,4 +356,9 @@ export const CHOICE_LABELS: Record<string, string> = {
   caret: 'Insert text',
   replace: 'Replace text',
   ink: 'Freehand',
+  comboBox: 'Drop-down list',
+  0: '0°',
+  90: '90°',
+  180: '180°',
+  270: '270°',
 }

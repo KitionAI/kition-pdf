@@ -7,6 +7,12 @@
   in the answer an agent gets.
 - Compressed content that was damaged and still decodes to its end is told too: its checksum is wrong and some of it is no
   content of a page. Data that are whole with a wrong checksum, as some programs write them, are exported without a word.
+- In the editor, a button that can do nothing without a value asks for it: a watermark or a header for its text, a
+  background for its color, protecting for the passwords (typed twice, and hidden), a field's properties for the field, the
+  tab order, page boxes, the view a file opens with. Fields, links, bookmarks, pictures and paragraphs are chosen from a
+  list instead of typed as a name or a number, and the form is filled in with how they are; only what is changed is sent.
+- Mark for redaction marks the selected text, or with none a box for each drag over the pages.
+- A form field, or a measurement scale, added in the editor without a name no longer gets the name of the person.
 
 ## 0.2.2027010117
 

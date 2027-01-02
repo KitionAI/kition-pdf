@@ -19,8 +19,8 @@ export type PickSpec = { key: string; kind: PickKind; min: number; max: number }
 export const MAX_PICK_POINTS = 200
 
 /** The fewest points a measurement needs, and the most a distance takes. */
-const POINTS_MIN: Record<string, number> = { 'measure.distance': 2, 'measure.perimeter': 2, 'measure.area': 3, 'measure.getInfo': 1 }
-const POINTS_MAX: Record<string, number> = { 'measure.distance': 2 }
+const POINTS_MIN: Record<string, number> = { 'measure.distance': 2, 'measure.setScale': 2, 'measure.perimeter': 2, 'measure.area': 3, 'measure.getInfo': 1 }
+const POINTS_MAX: Record<string, number> = { 'measure.distance': 2, 'measure.setScale': 2 }
 
 const isNumbers = (node: ParamNode | undefined, count: number) =>
   node?.type === 'array' &&

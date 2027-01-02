@@ -468,6 +468,38 @@
   font-size: var(--kui-font-size-sm);
 }
 
+.pdf-params-note {
+  margin: 0 0 10px;
+  font-size: var(--kui-font-size-sm);
+}
+
+.pdf-param-checks {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.pdf-param-color {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+}
+
+.pdf-param-color > .kui-input {
+  flex: 1;
+  min-width: 0;
+}
+
+.pdf-param-color > input[type='color'] {
+  flex: none;
+  width: 32px;
+  height: 24px;
+  padding: 1px;
+  border: 1px solid var(--kit-border);
+  border-radius: var(--kui-radius-sm);
+  background: none;
+}
+
 /* The options bar under the ribbon: a tool's look, or the selected comment's. Drawn only
    while it has something to offer; the pages keep their place on screen as it comes and goes. */
 .pdf-tool-options {

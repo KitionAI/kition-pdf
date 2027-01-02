@@ -181,7 +181,7 @@ features:
     status: has
     commands: [redaction.mark, redaction.apply]
     paths: [crates/engine/redact/src/**, crates/engine/engine/src/redaction_check.rs, crates/support/fonts/src/pdf.rs, bindings/wasm/tests/round_trip.rs, web/tests/hand/pick.mjs]
-    gap: "In the editor selected text is marked from the selection bar or its menu and Apply redactions asks first (web/tests/hand/pick.mjs); a box is marked only through the parameters dialog, its rectangle dragged on the page."
+    gap: "In the editor selected text is marked from the selection bar or its menu and Apply redactions asks first (web/tests/hand/pick.mjs); a box is marked by a drag over the page with Protect's Mark for redaction (web/tests/hand/buttons.mjs)."
     target: "Adobe Acrobat"
     cases: [pdf.redact.apply/save-reopen, regressions/issue-redaction-leaves-content]
     since: "2026-11-17"
@@ -330,13 +330,13 @@ features:
     cases: [pdf.editor.comments-by-hand/select-and-comment, regressions/issue-hand-new-comment-keeps-selection, regressions/issue-hand-panel-row-to-place, regressions/issue-hand-one-comment-field]
     since: "2026-12-16"
   - id: pdf.editor.params-and-fields
-    title: "Editing without JSON: the parameters dialog names its fields as people do (in the editor's language), takes pages as 3, 3, 5 or 2-4 and points and rectangles as numbers with commas, starts on the selection's or the current page, the last press on it and the selected text, refuses a value it cannot use at its field and keeps the dialog and everything typed when the command fails, the error under the field it names; the form fields panel draws each field for its type (drop-down options by name, radio groups, check boxes), with its label, type and whether it is required, and shows the value an undo brings back"
+    title: "Editing without JSON: the parameters dialog names its fields as people do (in the editor's language), takes pages as 3, 3, 5 or 2-4 and points and rectangles as numbers with commas, starts on the selection's or the current page, the last press on it and the selected text, refuses a value it cannot use at its field and keeps the dialog and everything typed when the command fails, the error under the field it names; the form fields panel draws each field for its type (drop-down options by name, radio groups, check boxes), with its label, type and whether it is required, and shows the value an undo brings back. A button that can do nothing without a value asks for it, things of the document (a field, a link, a bookmark, a picture) are chosen from a list and filled in with how they are"
     dimension: [function]
     priority: P0
     status: has
-    paths: [web/src/App.tsx, web/src/ParamsDialog.tsx, web/src/params.ts, web/src/params.test.mjs, web/src/pdf.ts, web/src/SidePanel.tsx, web/src/strings.ts, web/src/app.css, web/tests/hand/fields-panel.mjs, web/tests/hand/fixture.mjs]
-    gap: "Points, rectangles and lists of points can be picked on the page (pdf.editor.pick-on-page) or typed. Lists of points of points (ink strokes) and objects (form values) are still JSON. Fields are filled in the panel and on the page (pdf.editor.forms-on-page). Measured in dev.html only."
-    cases: [regressions/issue-hand-pages-input, regressions/issue-hand-field-after-undo, regressions/issue-hand-zh-labels, regressions/issue-hand-tab-before-commands]
+    paths: [web/src/App.tsx, web/src/ParamsDialog.tsx, web/src/commandForms.ts, web/src/commandForms.test.mjs, web/src/params.ts, web/src/params.test.mjs, web/src/pdf.ts, web/src/SidePanel.tsx, web/src/strings.ts, web/src/app.css, web/tests/hand/fields-panel.mjs, web/tests/hand/buttons.mjs, web/tests/hand/fixture.mjs]
+    gap: "Points, rectangles and lists of points can be picked on the page (pdf.editor.pick-on-page) or typed. Lists of points of points (ink strokes) are still JSON; what a field does (form.setActions) is set by an agent only. Fields are filled in the panel and on the page (pdf.editor.forms-on-page). Measured in dev.html only."
+    cases: [regressions/issue-hand-pages-input, regressions/issue-hand-field-after-undo, regressions/issue-hand-zh-labels, regressions/issue-hand-tab-before-commands, regressions/issue-buttons-without-a-value]
     since: "2026-11-27"
   - id: pdf.editor.annotation-select
     title: "Comments on the page: a press goes to the selected comment's handles, a form field, a comment, a link, a highlight, then the text; a click selects a comment (framed, eight handles on a square, oval, text box, stamp or drawing; the Comments panel follows), hovering shows its author and text, a drag moves it and a handle resizes it (Shift keeps the ratio) with one comment.move or comment.edit at the release (one undo step; Escape during the drag sends nothing), the arrow keys move it a point (Shift or Cmd ten), Delete deletes it, Escape lets go, a double-click opens its text to edit; the cursor says what is under it; right-click menus for a comment, selected text and the page"
@@ -464,13 +464,13 @@ features:
     cases: [regressions/issue-hand-pick-on-page]
     since: "2026-11-28"
   - id: pdf.editor.redact-selection
-    title: "Redacting by hand: text dragged over is marked for redaction from the selection bar's Mark for Redaction or its right-click menu, one redaction.mark (quads) over its lines on each page (one undo step a page), outlined in red on the page until applied; a box is marked by picking it on the page in Protect's Mark for redaction; Protect's Apply redactions asks first, naming how many marks and what goes, and Cancel keeps them"
+    title: "Redacting by hand: text dragged over is marked for redaction from the selection bar's Mark for Redaction or its right-click menu, one redaction.mark (quads) over its lines on each page (one undo step a page), outlined in red on the page until applied; Protect's Mark for redaction marks the selected text, or with none a box for each drag over the page until Escape; Protect's Apply redactions asks first, naming how many marks and what goes, and Cancel keeps them"
     dimension: [function, security]
     priority: P1
     status: has
     commands: [redaction.mark, redaction.apply]
     paths: [crates/engine/automation/src/redact.rs, crates/engine/automation/src/tools.rs, crates/engine/automation/tests/automation.rs, web/src/SelectionBar.tsx, web/src/page/PageMenu.tsx, web/src/App.tsx, web/src/strings.ts, web/tests/hand/pick.mjs]
-    gap: "No Redact tool that marks text or a box with one drag (text is selected first, a box goes through the dialog), no double-click to mark a word, no redaction properties (overlay text, codes, fill) by hand (the dialog takes them), no list of the marks to step through before applying. A selection across pages makes one mark per page, all one undo step. Measured in dev.html only."
+    gap: "No Redact tool that marks text with one drag (text is selected first; a drag with Mark for redaction marks a box), no double-click to mark a word, no redaction properties (overlay text, codes, fill) by hand, no list of the marks to step through before applying. A selection across pages makes one mark per page, all one undo step. Measured in dev.html only."
     cases: [regressions/issue-hand-redact-selection]
     since: "2026-11-28"
   - id: pdf.editor.fill-sign

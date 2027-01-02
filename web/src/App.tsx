@@ -53,6 +53,7 @@ import { PICTURE_FORMATS, exportsSeveralFiles } from './exportPages'
 import { currentAfterDelete, moveParams, orderAfterDrop, pageTargets, placeAfterMove } from './organize'
 import { STATUSES, commentItem, commentItems, commentRef, quoteOf, sameComment, shownDate, statusOf, type CommentItem, type Thread } from './comments'
 import { ParamsDialog, paramLabel, type Asking } from './ParamsDialog'
+import { FORMS, asksFirst, type Choice } from './commandForms'
 import { shownValue } from './params'
 import { pickedValue, type PickSpec } from './page/pick'
 import { usePickTool } from './page/usePickTool'
@@ -191,12 +192,43 @@ export function App({ host, phrase }: { host: HostConnection; phrase: Phrases })
   // F4 puts the side panels away and brings them back; Shift+F4 the tool rail (session state).
   const [sideShown, setSideShown] = useState(true)
   const [railShown, setRailShown] = useState(true)
+  /**
+   * Opens `command`'s dialog with what is in front of the person, and what the document has for the fields a
+   * person chooses from (`commandForms.ts`): with nothing to choose from there is no dialog, and it says so.
+   */
   const openDialog = useCallback((command: KitCommand, values: Record<string, unknown> = {}, fixed?: Record<string, unknown>) => {
     askCount.current += 1
-    const start = commandDefaults(where.current)(command)
-    if (fixed) for (const key of Object.keys(fixed)) delete start[key]
-    setAsking({ command, values: { ...start, ...values }, fixed, key: askCount.current })
-  }, [])
+    const key = askCount.current
+    const form = FORMS[command.id]
+    const start = { ...commandDefaults(where.current)(command), ...form?.start }
+    if (form?.everyPage) delete start.pages
+    if (fixed) for (const name of Object.keys(fixed)) delete start[name]
+    const open = (read: Pick<Asking, 'choices' | 'chosen'> = {}, present: Record<string, unknown> = {}) => setAsking({ command, values: { ...start, ...present, ...values }, fixed, key, ...read })
+    if (!form?.choose && !form?.present) {
+      open()
+      return
+    }
+    const read = (id: string, params?: Record<string, unknown>) => editor.query<unknown>(id, params)
+    void (async () => {
+      const choices: Record<string, Choice[]> = {}
+      const chosen: Record<string, string> = {}
+      for (const [name, choose] of Object.entries(form.choose ?? {})) {
+        choices[name] = await choose.load(read, { page: where.current.current + 1 }, { t, p: phrase })
+        if (!choices[name].length && !choose.optional) {
+          toast('info', t(choose.none))
+          return
+        }
+        // The one the caller names (a bookmark's menu, a field of the page), else the one there is now.
+        const given = (choice: Choice) => Object.entries(choice.params).every(([param, value]) => JSON.stringify(values[param]) === JSON.stringify(value))
+        const first = choices[name].findIndex(given)
+        const now = first < 0 && choose.first ? choices[name].findIndex(await choose.first(read)) : first
+        if (now >= 0) chosen[name] = String(now)
+      }
+      const present = (await form.present?.(read)) ?? {}
+      // Another dialog was opened meanwhile.
+      if (askCount.current === key) open({ choices, chosen }, present)
+    })().catch((error: unknown) => editor.report(t('commandFailed'), error))
+  }, [editor.query, editor.report, phrase, t])
   /** Runs an edit under the whole-document lease it needs; a refusal toasts and answers null. */
   const runLeased = useCallback(async (id: string, edit: () => Promise<string | null>, onRefuse?: (holder: string) => void) => {
     if (leases.available) return edit()
@@ -220,6 +252,7 @@ export function App({ host, phrase }: { host: HostConnection; phrase: Phrases })
   // Lets the selection go once a comment on it is posted (the selection stays marked while it is written).
   const clearSelectionRef = useRef<() => void>(() => undefined)
   const applyRef = useRef<(params: Record<string, unknown>) => Promise<void> | void>(() => undefined)
+  const markRedactionRef = useRef<() => void>(() => undefined)
   const afterDelete = useCallback((command: string, params: Record<string, unknown> | undefined, result: string | null) => {
     // A reply named by `comment` (`comment:<its id>`) is not the thread (`thread:<id>`), whose first comment is `comment:<id>`.
     if (result == null || command !== 'comment.delete' || typeof params?.id !== 'string' || (params.comment && params.comment !== params.id.replace(/^thread:/, 'comment:'))) return
@@ -300,6 +333,11 @@ export function App({ host, phrase }: { host: HostConnection; phrase: Phrases })
           const command = editor.byId.get(id)
           // A command the frame opens itself (Find, Properties, Print, New Comment) opens it.
           if (FRAME_OPENS.has(id) && !(params && Object.keys(params).length)) return editor.run(id)
+          // Marking for redaction is done on the page.
+          if (id === 'redaction.mark' && !params && editor.enabledByEngine(id)) {
+            markRedactionRef.current()
+            return null
+          }
           // Applying redactions removes what is under the marks: the person confirms it first.
           if (id === 'redaction.apply' && editor.enabledByEngine(id)) {
             void applyRef.current(params ?? {})
@@ -313,7 +351,8 @@ export function App({ host, phrase }: { host: HostConnection; phrase: Phrases })
           }
           const given = fixed ? { ...fixed, ...params } : params
           // A command that needs values a person gives opens its dialog first.
-          if (command && needsParams(command) && (!given || (fixed && !hasRequired(command, given)))) {
+          // (Files come from the host's picker, which the frame opens.)
+          if (command && !takesFile(command) && (asksFirst(id, params) || (needsParams(command) && (!given || (fixed && !hasRequired(command, given)))))) {
             if (editor.enabledByEngine(id)) {
               openDialog(command, params ?? {}, fixed ?? undefined)
               return null
@@ -328,7 +367,7 @@ export function App({ host, phrase }: { host: HostConnection; phrase: Phrases })
               if (result != null) frameComments.current?.refresh()
               return result
             }
-            return await runLeased(id, () => editor.run(id, values))
+            return await runLeased(id, () => (takesFile(command) && !given ? editor.run(id) : editor.run(id, values)))
           } finally {
             // A parameters dialog that ran (or failed) leaves the keyboard on the body: the pages take it.
             returnKeyboardLater()
@@ -442,7 +481,8 @@ export function App({ host, phrase }: { host: HostConnection; phrase: Phrases })
   stylesRef.current = styles
   const [keepTool, setKeepTool] = useState(false)
   // Fill & Sign (the Forms tab): text, a check or a cross put where the page is clicked.
-  const [fillMark, setFillMark] = useState<FillMark | null>(null)
+  // Or boxes marked for redaction, a drag each (Protect ▸ Mark for redaction).
+  const [fillMark, setFillMark] = useState<FillMark | 'redact' | null>(null)
   const keepRef = useRef(keepTool)
   keepRef.current = keepTool
   // The opacity and width of comments this session made or changed (comment.list answers neither).
@@ -1478,8 +1518,8 @@ export function App({ host, phrase }: { host: HostConnection; phrase: Phrases })
     document.addEventListener('keydown', key, true)
     return () => document.removeEventListener('keydown', key, true)
   }, [picking != null, endPick])
-  /** Turns a Fill & Sign mark on (Select underneath it) or off. */
-  const chooseFill = (mark: FillMark | null) => {
+  /** Turns a Fill & Sign mark, or marking for redaction, on (Select underneath it) or off. */
+  const chooseFill = (mark: FillMark | 'redact' | null) => {
     setFillMark(mark)
     if (mark) {
       setToolId('select')
@@ -1490,8 +1530,26 @@ export function App({ host, phrase }: { host: HostConnection; phrase: Phrases })
     }
     focusPages()
   }
+  /** Marks the selected text for redaction; with none, each drag over a page marks a box until Escape. */
+  markRedactionRef.current = () => {
+    if (selection.selected?.text) redactSelection()
+    else chooseFill(fillMark === 'redact' ? null : 'redact')
+  }
+  const redactTool = usePickTool({
+    spec: REDACT_BOX,
+    pages,
+    page: null,
+    points: [],
+    zoom: () => canvas.current?.view()?.zoom ?? 1,
+    done: (page, points) => {
+      const frame = pickedValue('rect', points)
+      if (frame) void leased.run('redaction.mark', { page, frame })
+    },
+    add: () => undefined,
+    finish: () => undefined,
+  })
   const fillTool = useFillTool({
-    mark: fillMark,
+    mark: fillMark === 'redact' ? null : fillMark,
     pages,
     place: (mark, page, point) => {
       if (mark === 'text') setCard({ kind: 'new', tool: 'fillText', page, point, rect: null })
@@ -1524,7 +1582,7 @@ export function App({ host, phrase }: { host: HostConnection; phrase: Phrases })
     draw: (stroke) => setPlayInk((ink) => [...ink, stroke]),
     erase: (x, y, reach) => setPlayInk((ink) => (ink.some((stroke) => strokeNear(stroke, x, y, reach)) ? ink.filter((stroke) => !strokeNear(stroke, x, y, reach)) : ink)),
   })
-  const canvasTool: KitTool = reading ? (magnifier && playPen === 'none' ? loupeTool : playTool) : picking ? pickTool : fillMark ? fillTool : viewTool === 'marquee' ? marqueeTool : viewTool === 'loupe' ? loupeTool : toolId === 'select' ? pageTool : toolId === 'hand' ? HAND_TOOL : drawTool
+  const canvasTool: KitTool = reading ? (magnifier && playPen === 'none' ? loupeTool : playTool) : picking ? pickTool : fillMark === 'redact' ? redactTool : fillMark ? fillTool : viewTool === 'marquee' ? marqueeTool : viewTool === 'loupe' ? loupeTool : toolId === 'select' ? pageTool : toolId === 'hand' ? HAND_TOOL : drawTool
   /** Turns a view tool on (or off, given again); a comment tool goes back to Select under it. */
   const chooseViewTool = (id: 'marquee' | 'loupe') => {
     setViewTool((now) => (now === id ? null : id))
@@ -2287,7 +2345,7 @@ export function App({ host, phrase }: { host: HostConnection; phrase: Phrases })
         state ? <HomeTab info={state} current={current} targets={pageTargetList} onPage={(index) => jump(index)} onZoom={zoomTo} onFullScreen={toggleFullScreen} onRotateView={rotateView} viewTool={viewTool} onViewTool={chooseViewTool} pageDisplay={<PageDisplayGroup layout={layout} onLayout={setLayout} />} selectionAvailable={!!selection.selected?.text} onCopySelection={selection.copy} onMark={mark} tool={toolId} onTool={chooseTool} /> : null
       ) : item.id === 'forms' ? (
         <>
-          <FillSignGroup mark={fillMark} editable={!!state?.editable} onMark={chooseFill} />
+          <FillSignGroup mark={fillMark === 'redact' ? null : fillMark} editable={!!state?.editable} onMark={chooseFill} />
           {item.menus.map((menu) => (
             <CommandTab key={menu} menu={menu} />
           ))}
@@ -2464,10 +2522,10 @@ export function App({ host, phrase }: { host: HostConnection; phrase: Phrases })
             </KitDocumentCanvas>
           </div>
           {picking ? (
-            <PickBar spec={picking.spec} field={paramLabel(picking.spec.key, phrase)} count={picking.points.length} onDone={finishPoints} onCancel={() => endPick(null)} />
+            <PickBar spec={picking.spec} field={paramLabel(picking.asking.command.id, picking.spec.key, phrase)} count={picking.points.length} onDone={finishPoints} onCancel={() => endPick(null)} />
           ) : fillMark ? (
             <div className="kui-bar pdf-form-bar pdf-pick-bar" data-testid="pdf-fill-bar" role="status">
-              <span>{t(fillMark === 'text' ? 'fillHelpText' : fillMark === 'check' ? 'fillHelpCheck' : 'fillHelpCross')}</span>
+              <span>{t(fillMark === 'redact' ? 'redactHelp' : fillMark === 'text' ? 'fillHelpText' : fillMark === 'check' ? 'fillHelpCheck' : 'fillHelpCross')}</span>
               <Button onClick={() => chooseFill(null)} data-testid="pdf-fill-stop">{t('fillStop')}</Button>
             </div>
           ) : null}
@@ -2735,20 +2793,26 @@ const styleKey = (item: Pick<PageComment, 'id' | 'page' | 'index'>) => item.id ?
 /** The Comments tab's commands that act on one comment thread (`id`). */
 const COMMENT_COMMANDS = new Set(['comment.delete', 'comment.edit', 'comment.reply', 'comment.resolve', 'comment.setReviewState', 'comment.move', 'comment.mark', 'comment.lock', 'comment.previewImage', 'comment.goto'])
 
+/** The box a drag over a page marks for redaction. */
+const REDACT_BOX: PickSpec = { key: 'frame', kind: 'rect', min: 1, max: 1 }
+
+/** Whether `command` needs a file, which the host's picker gives. */
+const takesFile = (command: KitCommand | undefined) => Object.values((command?.schema ?? {}) as Record<string, { type?: string; required?: boolean }>).some((node) => node.type === 'file' && node.required)
+
 /** The commands the editor frame opens itself when run without parameters (KitCommon 1.0). */
 const FRAME_OPENS = new Set(['edit.find', 'edit.replace', 'file.properties', 'file.print', 'file.export', 'comment.add', 'view.comments'])
 
 /**
  * The host's person for a command that writes an author (KitCommon CM-C5): `author` (the
  * identity) and `name` (the name shown), where the command takes them; nothing for a command that
- * only reads (`comment.list`'s `author` filters).
+ * only reads (`comment.list`'s `author` filters), or whose `name` is another thing's (a form field's, a scale's).
  */
 function personOf(host: HostConnection, command: KitCommand | undefined): Record<string, string> {
   const schema = (command?.schema ?? {}) as Record<string, unknown>
-  if (!command?.mutates) return {}
+  if (!command?.mutates || !('author' in schema)) return {}
   const access = host.init?.document?.comments
   return {
-    ...('author' in schema && access?.me ? { author: access.me } : {}),
+    ...(access?.me ? { author: access.me } : {}),
     ...('name' in schema && access?.name ? { name: access.name } : {}),
   }
 }

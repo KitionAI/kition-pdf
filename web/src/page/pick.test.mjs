@@ -22,6 +22,8 @@ test('only a point, a rectangle or points of a command that takes a page are pic
 test('points take what the measurement needs', () => {
   assert.deepEqual(pickSpec('measure.distance', 'points', points, { page, points }), { key: 'points', kind: 'points', min: 2, max: 2 })
   assert.deepEqual(pickSpec('measure.area', 'points', points, { page, points }), { key: 'points', kind: 'points', min: 3, max: 200 })
+  // A scale is a distance between two points.
+  assert.deepEqual(pickSpec('measure.setScale', 'points', points, { page, points }), { key: 'points', kind: 'points', min: 2, max: 2 })
   assert.deepEqual(pickSpec('comment.add', 'points', points, { page, points }), { key: 'points', kind: 'points', min: 1, max: 200 })
 })
 
