@@ -117,8 +117,8 @@ test('a form says how a thing is, or that it does not know', async () => {
   const frame = { x: 72, y: 90, width: 120.5, height: 40 }
   const paragraphs = {
     'text.listParagraphs': { paragraphs: [
-      { paragraph: 1, text: 'Heading', lines: [1], area: frame, baseFont: 'ABCDEF+Lora-BoldItalic', fontSize: 20 },
-      { paragraph: 2, text: 'First line second line', lines: [2, 3], area: frame, baseFont: 'Helvetica', fontSize: 11 },
+      { paragraph: 1, text: 'Heading', lines: [1], area: frame, baseFont: 'ABCDEF+Lora-BoldItalic', bold: true, italic: true, fontSize: 20 },
+      { paragraph: 2, text: 'First line second line', lines: [2, 3], area: frame, baseFont: 'Helvetica', bold: false, italic: false, fontSize: 11 },
       { paragraph: 3, text: 'Note', lines: [4], area: frame, baseFont: 'CMBX10', fontSize: 11 },
     ] },
     'text.listLines': { lines: [{ line: 1, text: 'Heading' }, { line: 2, text: 'First line' }, { line: 3, text: 'second line' }, { line: 4, text: 'Note' }] },
@@ -126,7 +126,7 @@ test('a form says how a thing is, or that it does not know', async () => {
   const [heading, plain, line, , unsaid] = await choicesOf('text.edit', 'paragraph', paragraphs)
   assert.deepEqual([heading.now.bold, heading.now.italic, heading.now.width], [true, true, 120.5])
   assert.deepEqual([plain.now.bold, plain.now.italic], [false, false])
-  // A font whose name does not say, and what the document does not tell of any: not known, which is not off.
+  // What the engine does not tell of one, or of any, is not known, which is not off.
   assert.deepEqual([unsaid.now.bold, unsaid.now.italic, plain.now.underline, plain.now.color, plain.now.align], [undefined, undefined, undefined, undefined, undefined])
   // A line of a paragraph is changed by itself, and keeps its look.
   assert.deepEqual([line.label.trim(), line.params], ['First line', { page: 1, line: 2 }])
@@ -175,4 +175,14 @@ test('how much of a picture is cut off is typed in percent', () => {
   const crop = { type: 'object', description: 'The share trimmed {left, top, right, bottom}, from 0 to 0.45.', properties: { left: ratio, top: ratio, right: ratio, bottom: ratio } }
   assert.equal(shownValue(crop, { left: 0.1, top: 0, right: 0.255, bottom: 0 }), '10, 0, 25.5, 0')
   assert.deepEqual(parseValue(crop, '10, 0, 25.5, 0'), { value: { left: 0.1, top: 0, right: 0.255, bottom: 0 } })
+})
+
+test('a paragraph is bold and italic as the engine says, whatever the name of its font', async () => {
+  const of = async (font, bold, italic) => {
+    const list = { 'text.listParagraphs': { paragraphs: [{ paragraph: 1, text: 'Heading', lines: [1], baseFont: font, bold, italic, fontSize: 20 }] }, 'text.listLines': { lines: [] } }
+    const [{ now }] = await choicesOf('text.edit', 'paragraph', list)
+    return [now.bold, now.italic]
+  }
+  assert.deepEqual(await of('CIDFont+F1', true, false), [true, false])
+  assert.deepEqual(await of('Blackadder', false, true), [false, true])
 })

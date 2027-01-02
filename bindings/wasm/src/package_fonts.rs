@@ -129,12 +129,14 @@ fn try_text_edit(document: &PdfDocument, doc: &Document, params: &Value) {
                 Some("courier") => Some(FontFamily::Courier),
                 _ => None,
             };
+            let Some(known) = doc.text_blocks(page).get(block).cloned() else { return };
             let style = BlockStyle {
-                family: family.map(|family| (family, flag("bold").unwrap_or(false), flag("italic").unwrap_or(false))),
+                family: family.map(|family| (family, flag("bold").unwrap_or(known.bold), flag("italic").unwrap_or(known.italic))),
                 bold: flag("bold"),
+                italic: flag("italic"),
                 ..BlockStyle::default()
             };
-            let Some(text) = text.or_else(|| doc.text_blocks(page).get(block).map(|known| known.text.clone())) else { return };
+            let text = text.unwrap_or(known.text);
             Edit::EditTextBlock { page, block, text, style }
         }
         (None, Some(line), Some(text)) => Edit::EditTextLine { page, line, text },

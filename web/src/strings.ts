@@ -223,6 +223,8 @@ const enUS: Catalog = {
   noTags: 'This document has no tags, so there is nothing here to describe.',
   noComments: 'This document has no comments.',
   pageNotRead: 'Page {page} is damaged: not all of it can be read, so what you are looking for may be in the part that is missing. Save the file again in the program it came from, or ask for a new copy of it.',
+  oneSlant: 'The font of this paragraph is not known to have this style. Choose a font for it as well, and it changes to one that has it.',
+  noItalic: 'There is no italic font here with the characters of this text, so it stays as it is.',
   onlyShown: 'This file is damaged: its pages can be shown, but what else is in it cannot be read, so this could not be checked. Save the file again in the program it came from, or ask for a new copy of it.',
   pageOutOfRange: 'There is no page {page}: the document has {count} pages.',
   // Marking for redaction by dragging over the pages.
@@ -567,6 +569,8 @@ const zhCN: Catalog = {
   noTags: '这份文档没有标签，没有可以写替代文本的地方。',
   noComments: '这份文档没有批注。',
   pageNotRead: '第 {page} 页有损坏，没有全部读出来，要找的内容可能在缺少的部分里。请在原来的软件里重新保存一次，或者重新要一份。',
+  oneSlant: '这一段用的字体没有这种样式。请同时选一种字体，换成有这种样式的。',
+  noItalic: '这里没有能显示这些文字的斜体字体，所以这一段保持原样。',
   onlyShown: '这个文件有损坏：页面可以显示，其余的内容读不出来，所以没法检查。请在原来的软件里重新保存一次，或者重新要一份。',
   pageOutOfRange: '没有第 {page} 页：这份文档共 {count} 页。',
   redactHelp: '在页面上拖过要涂黑的内容，可以拖多处。点“保护 ▸ 应用涂黑”后才会去掉。按 Esc 结束。',

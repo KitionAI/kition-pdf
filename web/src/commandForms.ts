@@ -82,8 +82,6 @@ export type CommandForm = {
   changes?: true
   /** What is sent for a field that had a value and is emptied, by field; any other is not taken empty. */
   emptied?: Readonly<Record<string, unknown>>
-  /** Fields that are sent as the person sees them along with this one: without them the command takes them for off. */
-  along?: Readonly<Record<string, readonly string[]>>
   /** Reads how things are now, where nothing is chosen from a list: of what `fixed` names, when the form is of one thing. */
   present?: (read: Read, fixed: Record<string, unknown>) => Promise<Record<string, unknown>>
   /** The places it takes are all on one page: the next is pointed at on the page of the first. */
@@ -122,14 +120,6 @@ const sizeOf = (item: Item) => {
 const shownColor = (color: unknown) => (typeof (color as { rgb?: unknown } | null | undefined)?.rgb === 'string' ? color : undefined)
 /** What is in front of what is a part of the one above it in a list. */
 const indent = (depth: number) => '\u00a0\u00a0'.repeat(depth)
-/** Whether a font is bold and slanted, by its name; nothing where its name does not say. */
-const styleOf = (font: unknown): { bold?: boolean; italic?: boolean } => {
-  const name = String(font ?? '').replace(/^[A-Z]{6}\+/, '')
-  const bold = /bold|black|heavy|demi/i.test(name)
-  const italic = /italic|oblique|slanted/i.test(name)
-  const plain = /regular|roman|book|light|medium/i.test(name) || /^(Helvetica|Arial|Times(New)?|Courier(New)?)(PS)?(MT)?$/i.test(name)
-  return bold || italic || plain ? { bold, italic } : {}
-}
 
 const bookmarks = (gives: 'path' | 'parent'): Choose => ({
   none: 'noBookmarks',
@@ -191,8 +181,8 @@ const PARAGRAPH: Choose = {
   load: async (read, { page }) => {
     const paragraphs = await everything(read, 'text.listParagraphs', 'paragraphs', { page })
     const lines = new Map((await everything(read, 'text.listLines', 'lines', { page })).map(({ line, text }) => [line, text]))
-    return paragraphs.flatMap(({ paragraph, text, fontSize, baseFont, area, lines: own }) => [
-      { label: short(text), params: { page, paragraph }, now: { text, fontSize, ...styleOf(baseFont), width: (area as { width?: number } | undefined)?.width } },
+    return paragraphs.flatMap(({ paragraph, text, fontSize, bold, italic, area, lines: own }) => [
+      { label: short(text), params: { page, paragraph }, now: { text, fontSize, bold, italic, width: (area as { width?: number } | undefined)?.width } },
       // One line of several: its words alone are changed, and it keeps its look.
       ...(Array.isArray(own) && own.length > 1 ? own.map((line) => ({ label: `${indent(1)}${short(lines.get(line))}`, params: { page, line }, now: { line, text: lines.get(line) } })) : []),
     ])
@@ -322,7 +312,6 @@ export const FORMS: Readonly<Record<string, CommandForm>> = {
     choose: { paragraph: PARAGRAPH },
     changes: true,
     emptied: { text: '' },
-    along: { fontFamily: ['bold', 'italic'] },
     when: Object.fromEntries(PARAGRAPH_LOOK.map((key) => [key, (typed: Typed) => !typed.line])),
     names: { paragraph: 'Paragraph or line', width: 'Width', lineSpacing: 'Line spacing', charSpacing: 'Character spacing', scale: 'Horizontal scale' },
   },

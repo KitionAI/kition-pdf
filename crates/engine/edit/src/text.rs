@@ -1349,6 +1349,9 @@ fn source_family(base_font: &str) -> crate::added::Family {
     }
 }
 
+const ONE_SLANT: &str = "the paragraph's font is known in this slant only; give fontFamily as well to use one that has the other";
+const NOT_SLANTED: &str = "no italic font has the characters of this text, so the paragraph stays as it is";
+
 const SUBSTITUTE_NAME: &str = "PCEdHelv";
 const SUBSTITUTE: &[u8] = SUBSTITUTE_NAME.as_bytes();
 const MAX_TYPE3_GLYPHS: usize = 240;
@@ -2126,9 +2129,15 @@ pub fn rewrite_block(doc: &mut Document, page: usize, block: usize, text: Option
     for unit in units.iter_mut().filter(|unit| unit.is_blank() && unit.text.chars().all(paragraph_separator)) {
         unit.text = " ".into();
     }
+    // A slant the paragraph has already is none to give it. One it does not have is a face of its own, which only the
+    // standard families are known to have: another font is taken when it is asked for, never in place of the paragraph's.
+    let slant = style.italic.filter(|italic| *italic != b.italic);
+    if slant.is_some() && style.family.is_none() && !kition_pdf_fonts::is_standard_family(&b.base_font) {
+        return Err(EditError::Invalid(format!("{}: {ONE_SLANT}", b.base_font)));
+    }
     // The paragraph in its own font: the codes of each character of `text`, and how far each stands from
     // the one before it.
-    let own = match metrics.as_ref().filter(|_| style.family.is_none() && style.bold.is_none() && style.italic.is_none()) {
+    let own = match metrics.as_ref().filter(|_| style.family.is_none() && style.bold.is_none() && slant.is_none()) {
         Some(m) => match own_codes::write(&text, &units, m, false) {
             Ok(written) => Some(own_codes::by_character(&chars, &units, &written)),
             Err(Unfit::Unsure(why)) => return Err(EditError::Invalid(why.into())),
@@ -2144,6 +2153,9 @@ pub fn rewrite_block(doc: &mut Document, page: usize, block: usize, text: Option
     // The chosen style also determines the real Japanese fallback outlines and advances.
     let (family, bold, italic) = style.family.unwrap_or((source_family(&b.base_font), b.bold, b.italic));
     let (bold, italic) = (style.bold.unwrap_or(bold), style.italic.unwrap_or(italic));
+    if !reuse && style.italic == Some(true) && needs_type3(&text) {
+        return Err(EditError::Invalid(NOT_SLANTED.into()));
+    }
     let type3 = if !reuse && needs_type3(&text) { Some(type3_font(doc, &mut fonts_res, &text, family, bold)?) } else { None };
     let [dx, dy] = style.offset.unwrap_or([0.0, 0.0]);
     if !(dx.is_finite() && dy.is_finite()) {

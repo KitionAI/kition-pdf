@@ -632,14 +632,26 @@ impl NamedMap {
     }
 }
 
-/// Whether a font of this name is one of the 14 standard ones or one of the same measures (Arial
-/// is as wide as Helvetica, but Arial Narrow is not).
-fn has_standard_widths(base_font: &[u8]) -> bool {
-    let mut family: String = String::from_utf8_lossy(base_font).to_ascii_lowercase().chars().filter(char::is_ascii_alphanumeric).collect();
+/// The name of a font's family, in lower case and without its style.
+fn family_of(base_font: &str) -> String {
+    let mut family: String = base_font.to_ascii_lowercase().chars().filter(char::is_ascii_alphanumeric).collect();
     for style in ["bold", "italic", "oblique", "roman", "regular", "psmt", "ps", "mt", "new"] {
         family = family.replace(style, "");
     }
-    matches!(family.as_str(), "helvetica" | "arial" | "times" | "courier" | "symbol" | "zapfdingbats")
+    family
+}
+
+/// Whether a font of this name is one of the 14 standard ones or one of the same measures (Arial
+/// is as wide as Helvetica, but Arial Narrow is not).
+fn has_standard_widths(base_font: &[u8]) -> bool {
+    matches!(family_of(&String::from_utf8_lossy(base_font)).as_str(), "helvetica" | "arial" | "times" | "courier" | "symbol" | "zapfdingbats")
+}
+
+/// Whether the font `base_font` (with the tag of a subset or without) is of a family of letters the 14 standard fonts
+/// have, or of its measures: each of them is there upright and slanted.
+pub fn is_standard_family(base_font: &str) -> bool {
+    let name = base_font.split_once('+').map_or(base_font, |(_, name)| name);
+    matches!(family_of(name).as_str(), "helvetica" | "arial" | "times" | "courier")
 }
 
 impl Metrics {

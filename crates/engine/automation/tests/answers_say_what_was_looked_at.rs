@@ -65,6 +65,20 @@ fn page_of(content: &str, font: &str) -> Vec<u8> {
     pdf(&objects, "")
 }
 
+/// `text` shown with the font F1.
+fn shows(text: &str) -> String {
+    let content = format!("BT /F1 12 Tf 72 700 Td ({text}) Tj ET");
+    format!("<< /Length {} >>\nstream\n{content}\nendstream", content.len())
+}
+
+/// A font that is not in the file, described as `style` says.
+fn described(name: &str, style: &str) -> String {
+    format!(
+        "<< /Type /Font /Subtype /TrueType /BaseFont /{name} /Encoding /WinAnsiEncoding /FirstChar 32 /LastChar 126 /Widths [{}] /FontDescriptor << /Type /FontDescriptor /FontName /{name} /Flags 32 /Ascent 900 /Descent -200 /FontBBox [0 -200 1000 900] {style} >> >>",
+        "500 ".repeat(95)
+    )
+}
+
 #[test]
 fn a_file_whose_structure_is_not_read_is_not_answered_for() {
     let dir = workdir("shown");
@@ -148,6 +162,56 @@ fn a_page_that_was_not_read_is_not_said_to_have_nothing_on_it() {
             "{command}: {refused}"
         );
     }
+}
+
+/// What is not given of a paragraph's look stays as the paragraph has it, and what it has is known from the font as the
+/// file describes it, not from the font's name.
+#[test]
+fn a_font_family_alone_leaves_bold_and_italic_as_they_are() {
+    let dir = workdir("family");
+    std::fs::write(dir.join("named.pdf"), page_of(&shows("Harbour notes"), &described("CIDFont#2BF1", "/FontWeight 700 /ItalicAngle -12"))).unwrap();
+    let mut a = automation(&dir);
+    let mut edited = |change: Value| {
+        let doc = ok(&mut a, "doc_open", json!({ "path": "named.pdf" }))["doc"].clone();
+        let was = ok(&mut a, "text.listParagraphs", json!({ "doc": doc, "page": 1 }))["paragraphs"][0].clone();
+        assert_eq!((was["bold"].clone(), was["italic"].clone()), (json!(true), json!(true)), "{was}");
+        let mut params = json!({ "doc": doc, "page": 1, "paragraph": 1 });
+        params.as_object_mut().unwrap().extend(change.as_object().unwrap().clone());
+        let font = ok(&mut a, "text.edit", params)["paragraph"]["baseFont"].clone();
+        ok(&mut a, "doc_close", json!({ "doc": doc, "discardChanges": true }));
+        font
+    };
+    assert_eq!(edited(json!({ "fontFamily": "times" })), "Times-BoldItalic");
+    assert_eq!(edited(json!({ "fontFamily": "times", "bold": false })), "Times-Italic");
+    assert_eq!(edited(json!({ "fontFamily": "helvetica", "italic": false })), "Helvetica-Bold");
+    assert_eq!(edited(json!({ "fontFamily": "courier", "bold": false, "italic": false })), "Courier");
+}
+
+/// A font that is not known to have the other slant is not exchanged for one that has it without a word.
+#[test]
+fn a_slant_that_is_not_there_is_refused() {
+    let dir = workdir("slant");
+    std::fs::write(dir.join("lora.pdf"), page_of(&shows("Harbour notes"), &described("Lora-Regular", ""))).unwrap();
+    let mut a = automation(&dir);
+    let doc = ok(&mut a, "doc_open", json!({ "path": "lora.pdf" }))["doc"].clone();
+    let edit = |change: Value| {
+        let mut params = json!({ "doc": doc, "page": 1, "paragraph": 1 });
+        params.as_object_mut().unwrap().extend(change.as_object().unwrap().clone());
+        params
+    };
+    let font = |a: &mut Automation| ok(a, "text.listParagraphs", json!({ "doc": doc, "page": 1 }))["paragraphs"][0]["baseFont"].clone();
+    let refused = a.call("text.edit", &edit(json!({ "italic": true }))).map(|_| ()).unwrap_err().to_string();
+    assert!(refused.contains("Lora-Regular") && refused.contains("in this slant only") && refused.contains("fontFamily"), "{refused}");
+    // No standard font has these letters, and the one that takes their place is upright.
+    let greek = edit(json!({ "text": "\u{3b1}\u{3b2}\u{3b3}", "fontFamily": "times", "italic": true }));
+    let refused = a.call("text.edit", &greek).map(|_| ()).unwrap_err().to_string();
+    assert!(refused.contains("no italic font has the characters of this text"), "{refused}");
+    assert_eq!(font(&mut a), "Lora-Regular");
+    // The slant it has is none to change: the paragraph keeps its font.
+    ok(&mut a, "text.edit", edit(json!({ "italic": false, "fontSize": 14 })));
+    assert_eq!(font(&mut a), "Lora-Regular");
+    ok(&mut a, "text.edit", edit(json!({ "fontFamily": "times", "italic": true })));
+    assert_eq!(font(&mut a), "Times-Italic");
 }
 
 #[test]

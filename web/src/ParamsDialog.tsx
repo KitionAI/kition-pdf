@@ -196,9 +196,6 @@ export function ParamsDialog({ asking, onRun, onClose, onPick }: {
         else refused[key] = t('errorEmpty')
       }
     }
-    for (const [key, others] of Object.entries(form?.along ?? {})) if (key in params) {
-      for (const other of others) if (!(other in params) && !empty(other)) params[other] = (parseValue(schema[other], texts[other]) as { value: unknown }).value
-    }
     setErrors(refused)
     setFailure(null)
     const first = Object.keys(refused)[0]

@@ -188,7 +188,34 @@ try {
       await step('and only that line is changed', lines.includes('One line of it') && lines.some((text) => text.startsWith('2.2 A quiet')) && lines.some((text) => text.startsWith('2.4 A quiet')), JSON.stringify(lines.slice(0, 6)))
     })
 
+    await part('a font alone', async () => {
+      // The font's name does not say that it is bold; the file does.
+      await openFile('quill.pdf', pdfOf([
+        '<< /Type /Catalog /Pages 2 0 R >>',
+        '<< /Type /Pages /Kids [3 0 R] /Count 1 >>',
+        page1,
+        words('BT /F1 14 Tf 72 700 Td (Harbour notes) Tj ET'),
+        `<< /Type /Font /Subtype /TrueType /BaseFont /Quill /Encoding /WinAnsiEncoding /FirstChar 32 /LastChar 126 /Widths [${'500 '.repeat(95)}] /FontDescriptor 6 0 R >>`,
+        '<< /Type /FontDescriptor /FontName /Quill /Flags 32 /FontWeight 700 /ItalicAngle 0 /Ascent 900 /Descent -200 /CapHeight 700 /StemV 120 /FontBBox [0 -200 1000 900] >>',
+      ]))
+      const paragraph = async () => (await ask('text.listParagraphs', { page: 1 })).paragraphs[0]
+      await open('edit', 'text.edit')
+      await choose('paragraph', 'Harbour notes')
+      await step('a paragraph is shown as bold as it is, whatever its font is called', await field('bold').isChecked() && !(await field('italic').isChecked()), JSON.stringify(await paragraph()))
+      await field('italic').click()
+      await run().click()
+      const failure = kit.getByTestId('pdf-param-failure')
+      const told = await failure.textContent({ timeout: 4000 }).catch(() => '')
+      await step('a slant its font does not have is refused in words, and the font stays', /字体/.test(told) && /[一-龥]/.test(told) && !/[A-Za-z]{4}/.test(told) && (await paragraph()).baseFont === 'Quill', told || JSON.stringify(await paragraph()))
+      if (!(await dialog().count())) await open('edit', 'text.edit')
+      if (await field('italic').isChecked()) await field('italic').click()
+      await field('fontFamily').selectOption({ label: (await optionsOf('fontFamily')).find((label) => /times/i.test(label)) })
+      await done()
+      await step('with another font chosen and nothing else, it stays bold', (await paragraph()).baseFont === 'Times-Bold', JSON.stringify(await paragraph()))
+    })
+
     await part('a field', async () => {
+      await openFile('hand.pdf', handPdf({ marks: true, outline: true }))
       await setUp([{ command: 'form.setProps', params: { field: 'city', maxLength: 12 } }, { command: 'form.setProps', params: { field: 'country', options: [{ value: 'BQ', label: 'Bonaire, Saba' }, { value: 'TD', label: 'Chad' }] } }])
       const read = async (name) => (await ask('form.listFields')).fields.find((one) => one.name === name)
       await open('forms', 'form.setProps')

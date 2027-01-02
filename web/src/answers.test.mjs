@@ -88,6 +88,15 @@ test('a page that is damaged is told as that', async () => {
   assert.match(say('zh-CN').t(damaged.key, damaged.values), /^第 3 页有损坏/)
 })
 
+test('a style that a font does not have is refused in the person\'s words', async () => {
+  const text = await source('../../crates/engine/edit/src/text.rs')
+  const said = (name) => new RegExp(`const ${name}: &str = "([^"]+)"`).exec(text)[1]
+  for (const [words, key] of [[`Lora-Regular: ${said('ONE_SLANT')}`, 'oneSlant'], [said('NOT_SLANTED'), 'noItalic']]) {
+    assert.equal(refusalOf(new Error(words))?.key, key)
+    for (const locale of ['en-US', 'zh-CN']) assert.ok(!/fontFamily/.test(say(locale).t(key)))
+  }
+})
+
 test('what a person is asked for or told is no agent\'s command', () => {
   for (const command of [...ANSWERED, ...Object.keys(FORMS)]) assert.ok(!AGENT_COMMANDS.has(command), command)
 })

@@ -26,6 +26,9 @@
   there are some; saved after it, the file holds the last one only.
 - Going to a page (typed, a bookmark, a link, the next comment, Page Down) no longer jumps back to the one before, which
   happened when that one was still being drawn.
+- `text.edit` with `fontFamily` alone keeps a paragraph bold and italic as it is, and `text.listParagraphs` answers both as
+  the file describes the font. A slant that the paragraph's own font is not known to have is refused without `fontFamily`
+  instead of changing the font without a word.
 - `file.compareMark` marks what is gone from a document without a word too, at the top of its page. The list of differences
   in the editor says when it is cut off.
 - Mark for redaction marks the selected text, or with none a box for each drag over the pages.

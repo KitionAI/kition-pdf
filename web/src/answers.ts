@@ -183,6 +183,8 @@ const REFUSALS: readonly { words: RegExp; key: string; values?: readonly string[
   { words: /the document has no comments/, key: 'noComments', nothing: true },
   { words: /only the pages of this document can be shown/, key: 'onlyShown' },
   { words: /page (\d+) could not be (?:read|checked) in full, so this could not be looked for/, key: 'pageNotRead', values: ['page'] },
+  { words: /the paragraph's font is known in this slant only/, key: 'oneSlant' },
+  { words: /no italic font has the characters of this text/, key: 'noItalic' },
   { words: /page (\d+) is out of range: the document has (\d+) pages?/, key: 'pageOutOfRange', values: ['page', 'count'] },
 ]
 

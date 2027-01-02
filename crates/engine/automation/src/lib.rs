@@ -569,6 +569,8 @@ impl Automation {
                             "area": xywh_f32([u[0].min(v[0]), u[1].min(v[1]), u[0].max(v[0]), u[1].max(v[1])]),
                             "baseFont": b.base_font,
                             "fontSize": (b.size * 100.0).round() / 100.0,
+                            "bold": b.bold,
+                            "italic": b.italic,
                         })
                     })
                     .collect();
@@ -605,7 +607,8 @@ impl Automation {
                             )));
                         }
                     };
-                    style.family = Some((family, a.opt_bool("bold")?.unwrap_or(false), a.opt_bool("italic")?.unwrap_or(false)));
+                    // What is not given stays as the paragraph has it.
+                    style.family = Some((family, style.bold.unwrap_or(block.bold), style.italic.unwrap_or(block.italic)));
                 }
                 if let Some(c) = a.rgb_color("color")? {
                     style.color = Some(c);
