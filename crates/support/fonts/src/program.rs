@@ -9,11 +9,14 @@
 use std::collections::HashMap;
 
 use skrifa::raw::ps::cff::CffFontRef;
+use skrifa::raw::ps::cff::dict::{self, Entry};
+use skrifa::raw::ps::cff::index::Index;
 use skrifa::raw::ps::string::STANDARD_STRINGS;
 use skrifa::raw::ps::type1::Type1Font;
+use skrifa::raw::tables::cff::Cff;
 use skrifa::raw::tables::cmap::PlatformId;
 use skrifa::raw::tables::head::MacStyle;
-use skrifa::raw::{FontRef, TableProvider};
+use skrifa::raw::{FontRead, FontRef, TableProvider};
 
 /// The names of the glyphs a program draws for the codes of a simple font, when the font names no
 /// encoding: those of a Type 1 program, or of its compact form. A TrueType program has none, and one
@@ -76,10 +79,62 @@ pub(crate) fn weight(program: &[u8]) -> Option<Weight> {
         return font.metadata()?.weight().and_then(Weight::named);
     }
     // The word is in the part of a Type 1 program that can be read as it is: `/Weight (Bold) readonly def`.
-    let after = |from: &[u8], word: &[u8]| from.windows(word.len()).position(|part| part == word).map(|at| at + word.len());
     let open = program.get(..after(program, b"eexec")?)?;
     let word = open.get(after(open, b"/Weight")?..)?.trim_ascii_start().strip_prefix(b"(")?;
     Weight::named(std::str::from_utf8(word.split(|b| *b == b')').next()?).ok()?)
+}
+
+/// Where `from` goes on after the first `word` in it.
+fn after(from: &[u8], word: &[u8]) -> Option<usize> {
+    from.windows(word.len()).position(|part| part == word).map(|at| at + word.len())
+}
+
+/// How wide a Type 1 program, or its compact form, says that the upright stems of its face are (`StdVW`), in thousandths of
+/// an em. Nothing is said by one of TrueType tables, and by one that cannot be read.
+pub(crate) fn stems(program: &[u8]) -> Option<f64> {
+    compact_stems(program).or_else(|| type1_stems(program)).filter(|stems| stems.is_finite() && *stems > 0.0)
+}
+
+fn compact_stems(program: &[u8]) -> Option<f64> {
+    let font = CffFontRef::new(program, 0, None).ok()?;
+    let private = |dict: &[u8]| {
+        dict::entries(dict, None).flatten().find_map(|entry| if let Entry::PrivateDictRange(at) = entry { program.get(at) } else { None })
+    };
+    let tops = Cff::read(program.into()).ok()?.top_dicts();
+    let top = tops.get(0).ok()?;
+    // The program of a composite font has its private dictionaries by parts: they are of one face, and the first says it.
+    let parts = dict::entries(top, None).flatten().find_map(|entry| if let Entry::FdArrayOffset(at) = entry { program.get(at..) } else { None });
+    let parts = parts.and_then(|parts| Index::new(parts, false).ok());
+    let private = private(top).or_else(|| private(parts.as_ref()?.get(0).ok()?))?;
+    let stems = dict::entries(private, None).flatten().find_map(|entry| if let Entry::StdVw(stems) = entry { Some(stems) } else { None })?;
+    Some(font.transform(&font.subfont(0, &[]).ok()?, Some(1000.0)).transform_h_metric(stems).to_f64())
+}
+
+fn type1_stems(program: &[u8]) -> Option<f64> {
+    // The first number of the list after `word`.
+    let number = |from: &[u8], word: &[u8]| -> Option<f64> {
+        let list = from.get(after(from, word)?..)?.trim_ascii_start().strip_prefix(b"[")?.trim_ascii_start();
+        std::str::from_utf8(list.split(|b| b.is_ascii_whitespace() || *b == b']').next()?).ok()?.parse().ok()
+    };
+    // The private part is enciphered (Adobe Type 1 Font Format, 7), as bytes or in hexadecimal digits, and may have the
+    // mark of a segment before it. Four bytes begin it that say nothing.
+    let sealed = program.get(after(program, b"eexec")?..)?.trim_ascii_start();
+    let sealed = if let [0x80, 2, _, _, _, _, sealed @ ..] = sealed { sealed } else { sealed };
+    let digit = |b: &u8| char::from(*b).to_digit(16).map(|digit| digit as u8);
+    let sealed = if sealed.get(..4)?.iter().all(|b| digit(b).is_some()) {
+        let digits: Vec<u8> = sealed.iter().filter_map(digit).collect();
+        digits.as_chunks::<2>().0.iter().map(|[high, low]| high << 4 | low).collect()
+    } else {
+        sealed.to_vec()
+    };
+    let mut key = 55665u16;
+    let open = sealed.into_iter().map(|sealed| {
+        let open = sealed ^ (key >> 8) as u8;
+        key = u16::from(sealed).wrapping_add(key).wrapping_mul(52845).wrapping_add(22719);
+        open
+    });
+    let private: Vec<u8> = open.skip(4).collect();
+    Some(number(&private, b"/StdVW")? * number(program, b"/FontMatrix").unwrap_or(0.001) * 1000.0)
 }
 
 /// A step of an outline, in thousandths of an em (y up). A contour is closed by the next `Move` or

@@ -273,6 +273,54 @@ fn letters_a_bold_font_does_not_have_stay_bold() {
     }
 }
 
+/// Some programs write the width of the letters where a font is described as that of its stems, and leave the weight out of
+/// the program in the file: a plain font of theirs is not taken for bold, by what is answered and by what is written.
+#[test]
+fn a_plain_font_with_wide_stems_in_its_descriptor_stays_plain() {
+    let dir = workdir("described");
+    // A Type 1 program that says nothing but the width of its stems, with its private part in digits.
+    let program = |stems: &str| {
+        let mut key = 55665u16;
+        let digits: String = format!("????dup /Private 8 dict dup begin {stems} /Subrs 0 array")
+            .bytes()
+            .map(|byte| {
+                let sealed = byte ^ (key >> 8) as u8;
+                key = u16::from(sealed).wrapping_add(key).wrapping_mul(52845).wrapping_add(22719);
+                format!("{sealed:02X}")
+            })
+            .collect();
+        let program = format!("%!PS-AdobeFont-1.0: F\n/FontMatrix [0.001 0 0 0.001 0 0] readonly def\ncurrentfile eexec\n{digits}");
+        format!("<< /Length {} >>\nstream\n{program}\nendstream", program.len())
+    };
+    let mut a = automation(&dir);
+    for (name, stems, described_stems, bold, kept) in [
+        ("CMR10", "/StdVW [69] def", 118, json!(false), "Helvetica"),
+        ("CMBX10", "/StdVW [114] def", 108, json!(true), "Helvetica-Bold"),
+        // Where nothing says it, words alone are written as ever, in a plain font, and never refused.
+        ("CMSS10", "", 118, Value::Null, "Helvetica"),
+    ] {
+        let style = format!("/StemV {described_stems} /FontFile 6 0 R");
+        let objects = [
+            "<< /Type /Catalog /Pages 2 0 R >>".to_string(),
+            "<< /Type /Pages /Kids [3 0 R] /Count 1 >>".into(),
+            "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 600 800] /Contents 4 0 R /Resources << /Font << /F1 5 0 R >> >> >>".into(),
+            shows("Harbour notes"),
+            described(name, &style).replace("/Subtype /TrueType", "/Subtype /Type1").replace("/Encoding /WinAnsiEncoding", ""),
+            program(stems),
+        ];
+        std::fs::write(dir.join("notes.pdf"), pdf(&objects, "")).unwrap();
+        for place in ["paragraph", "line"] {
+            let doc = ok(&mut a, "doc_open", json!({ "path": "notes.pdf" }))["doc"].clone();
+            let paragraphs = ok(&mut a, "text.listParagraphs", json!({ "doc": doc, "page": 1 }))["paragraphs"].clone();
+            assert_eq!((&paragraphs[0]["text"], &paragraphs[0]["bold"]), (&json!("Harbour notes"), &bold), "{name}: {paragraphs}");
+            // The font has no such letter.
+            ok(&mut a, "text.edit", json!({ "doc": doc, "page": 1, place: 1, "text": "Caf\u{e9}" }));
+            let lines = ok(&mut a, "text.listLines", json!({ "doc": doc, "page": 1 }))["lines"].clone();
+            assert_eq!((&lines[0]["text"], &lines[0]["baseFont"]), (&json!("Caf\u{e9}"), &json!(kept)), "{name} {place}: {lines}");
+        }
+    }
+}
+
 /// A font that is not known to have the other slant is not exchanged for one that has it without a word.
 #[test]
 fn a_slant_that_is_not_there_is_refused() {

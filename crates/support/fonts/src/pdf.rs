@@ -652,9 +652,17 @@ pub fn is_standard_family(base_font: &str) -> bool {
     matches!(family_of(name).as_str(), "helvetica" | "arial" | "times" | "courier")
 }
 
-/// The width of the stems (`/StemV`) from which a face is bold, and the one from which the number is none of stems: some
-/// programs write the width of a narrow letter.
-const BOLD_STEMS: std::ops::RangeInclusive<f64> = 100.0..=200.0;
+/// The widths of the stems that a program gives (`StdVW`), in thousandths of an em, up to which a face is plain and from
+/// which it is bold. Between them are heavy plain faces and light bold ones.
+const PLAIN_STEMS: f64 = 95.0;
+const BOLD_STEMS: f64 = 105.0;
+
+/// The width of the stems in a descriptor (`/StemV`) from which a face is bold, and the one from which the number is none of
+/// stems: some programs write the width of a narrow letter.
+const DESCRIBED_BOLD_STEMS: std::ops::RangeInclusive<f64> = 100.0..=200.0;
+
+/// Where a descriptor has the program of its font.
+const PROGRAMS: [&[u8]; 3] = [b"FontFile", b"FontFile2", b"FontFile3"];
 
 /// Whether the name of a font, which says nothing of bold, gives it a style that is none: `Lora-Italic`, `Helvetica`.
 fn is_named_plain(base_font: &str) -> bool {
@@ -664,8 +672,9 @@ fn is_named_plain(base_font: &str) -> bool {
 }
 
 /// Whether the face of `font` is a bold one: as its name and its descriptor say ([`Metrics::bold`]), else as its program in
-/// the file does, else by the width of its stems. `None` where nothing in the file tells: then it is not known, which is
-/// not plain.
+/// the file does, by its weight or by its stems. Only a font without one is read by the stems of its descriptor: of others
+/// they may be the width of the letters, as wide for a plain face. `None` where nothing in the file tells: then it is not
+/// known, which is not plain.
 pub fn bold_face(doc: &Document, font: &Dict) -> Option<bool> {
     let metrics = Metrics::from_dict(doc, font);
     if metrics.bold {
@@ -680,15 +689,29 @@ pub fn bold_face(doc: &Document, font: &Dict) -> Option<bool> {
     if number(b"FontWeight").is_some() {
         return Some(false);
     }
-    let stem = number(b"StemV").filter(|_| font.name(b"Subtype") != Some(b"Type3"));
-    match (font_program(doc, described).as_deref().and_then(crate::program::weight), stem) {
-        (Some(Weight::Bold), _) => Some(true),
-        (Some(Weight::Plain), _) => Some(false),
-        (Some(Weight::Medium), Some(stem)) => Some(stem >= *BOLD_STEMS.start()),
-        _ if is_named_plain(&metrics.base_font) => Some(false),
-        // Narrow stems are written for any font by some programs: they do not say that it is plain.
-        _ => stem.filter(|stem| BOLD_STEMS.contains(stem)).map(|_| true),
+    let name = metrics.base_font.to_ascii_lowercase();
+    // A middle weight: it is bold beside some faces and plain beside others.
+    let medium = name.contains("medium");
+    if PROGRAMS.iter().any(|key| descriptor.contains(key)) {
+        let program = font_program(doc, described).unwrap_or_default();
+        return match (crate::program::weight(&program), crate::program::stems(&program)) {
+            (Some(Weight::Bold), _) => Some(true),
+            (Some(Weight::Plain), _) => Some(false),
+            _ if is_named_plain(&metrics.base_font) => Some(false),
+            (_, Some(stems)) if stems <= PLAIN_STEMS => Some(false),
+            (_, Some(stems)) => (stems >= BOLD_STEMS && !medium).then_some(true),
+            // The word for the plain face of most families, but for the bold one of those that have it in their names as `Medi`.
+            (Some(Weight::Medium), None) => (!medium).then(|| name.contains("medi")),
+            (None, None) => None,
+        };
     }
+    if is_named_plain(&metrics.base_font) {
+        return Some(false);
+    }
+    // Narrow stems are written for any font by some programs: they do not say that it is plain.
+    let stem = number(b"StemV").filter(|_| font.name(b"Subtype") != Some(b"Type3"));
+    let plain = medium || ["book", "regular", "roman"].iter().any(|word| name.contains(word));
+    stem.filter(|stem| DESCRIBED_BOLD_STEMS.contains(stem) && !plain).map(|_| true)
 }
 
 impl Metrics {
@@ -1267,7 +1290,7 @@ pub fn glyph_unicode(name: &str) -> Option<char> {
 /// The program of a simple font the file holds, decoded; `None` for one it only names.
 fn font_program(doc: &Document, font: &Dict) -> Option<Vec<u8>> {
     let descriptor = dict(doc, font.get(b"FontDescriptor"))?;
-    let program = [&b"FontFile"[..], b"FontFile2", b"FontFile3"].iter().find_map(|key| descriptor.get(key))?;
+    let program = PROGRAMS.iter().find_map(|key| descriptor.get(key))?;
     match &*doc.resolve(program) {
         Object::Stream(program) => program.decoded().ok().filter(|data| !data.is_empty()),
         _ => None,
@@ -1426,6 +1449,105 @@ mod tests {
         let charstrings = head.len() + 5 + 8 + strings.len() + 2;
         let top = [&[28, 1, 135, 4, 28, 0, charstrings as u8, 17][..]].concat();
         [head, index(&top), strings, vec![0, 0], index(&[14])].concat()
+    }
+
+    /// A compact program of one glyph that says of its weight nothing but the width of its stems; `part`: as those of composite
+    /// fonts do, in the first of its parts.
+    fn compact_stems(width: u8, part: bool) -> Vec<u8> {
+        let index = |item: &[u8]| [&[0, 1, 1, 1, item.len() as u8 + 1], item].concat();
+        // Numbers of the same length whatever they are; `StdVW` is the eleventh operator.
+        let number = |n: usize| [28, (n >> 8) as u8, n as u8];
+        let private = [&number(usize::from(width))[..], &[11]].concat();
+        let private_at = |at: usize| [&number(private.len())[..], &number(at), &[18]].concat();
+        // The registry, the ordering and the supplement of the characters begin the dictionary of a composite font.
+        let top = |charstrings: usize, more: usize| {
+            let more = if part { [&number(more)[..], &[12, 36]].concat() } else { private_at(more) };
+            let ros: &[u8] = if part { &[28, 1, 135, 28, 1, 135, 139, 12, 30] } else { &[] };
+            [ros, &number(charstrings)[..], &[17], &more].concat()
+        };
+        let head = |top: &[u8]| [&[1, 0, 4, 1][..], &index(b"F"), &index(top), &index(b"x"), &[0, 0]].concat();
+        let at = head(&top(0, 0)).len();
+        let glyph = index(&[14]);
+        let parts = if part { index(&private_at(0)) } else { Vec::new() };
+        let more = at + glyph.len();
+        let parts = if part { index(&private_at(more + parts.len())) } else { parts };
+        [head(&top(at, more)), glyph, parts, private].concat()
+    }
+
+    /// A Type 1 program that says of its weight nothing but the width of its stems, in a grid of `em` units; `hex`: with its
+    /// private part in digits.
+    fn type1_stems(width: f64, em: f64, hex: bool) -> Vec<u8> {
+        let mut key = 55665u16;
+        let private = format!("????dup /Private 8 dict dup begin /BlueValues [-20 0] def /StdVW [{width} ] def /Subrs 0 array");
+        let sealed = private.bytes().map(|byte| {
+            let sealed = byte ^ (key >> 8) as u8;
+            key = u16::from(sealed).wrapping_add(key).wrapping_mul(52845).wrapping_add(22719);
+            sealed
+        });
+        let sealed: Vec<u8> = if hex { sealed.flat_map(|byte| format!("{byte:02X}").into_bytes()).collect() } else { sealed.collect() };
+        [format!("%!PS-AdobeFont-1.0: F\n/FontMatrix [{} 0 0 {0} 0 0] readonly def\ncurrentfile eexec\n", 1.0 / em).into_bytes(), sealed].concat()
+    }
+
+    /// Whether the face of a font `name` is bold that its descriptor describes as `said`, with its program in the file: as a
+    /// simple font, and as what a composite one is made of.
+    fn face(name: &str, said: &[(&str, i64)], program: Option<(&str, Vec<u8>)>) -> [Option<bool>; 2] {
+        let mut doc = Document::new_empty();
+        let mut descriptor = Dict::new();
+        for (key, value) in said {
+            descriptor.set(key.as_bytes().to_vec(), Object::Int(*value));
+        }
+        if let Some((key, program)) = program {
+            let program = doc.add(Object::Stream(Stream::from_raw(Dict::new(), program)));
+            descriptor.set(key.as_bytes().to_vec(), Object::Ref(program));
+        }
+        let of = |doc: &mut Document, subtype: &str, more: (&str, Object)| {
+            font(doc, vec![("Subtype", Object::name(subtype)), ("BaseFont", Object::name(name)), more])
+        };
+        let simple = of(&mut doc, "Type1", ("FontDescriptor", Object::Dict(descriptor)));
+        let composite = of(&mut doc, "Type0", ("DescendantFonts", Object::Array(vec![Object::Dict(simple.clone())])));
+        [simple, composite].map(|font| bold_face(&doc, &font))
+    }
+
+    /// The program in the file says it, and its stems where it has no word for it: what the descriptor says of the stems of
+    /// such a font is the width of its letters in the files of some programs, and is as wide for a plain face.
+    #[test]
+    fn a_face_with_its_program_is_bold_by_the_stems_of_the_program_alone() {
+        let plain = type1_stems(69.0, 1000.0, false);
+        for (name, stem, key, program, expected) in [
+            ("ABCDEF+CMR10", 118, "FontFile3", compact_stems(69, false), Some(false)),
+            ("ABCDEF+CMR10", 118, "FontFile3", compact_stems(69, true), Some(false)),
+            ("ABCDEF+CMR10", 118, "FontFile", plain.clone(), Some(false)),
+            ("ABCDEF+CMR10", 118, "FontFile", type1_stems(69.0, 1000.0, true), Some(false)),
+            ("ABCDEF+CMBX10", 108, "FontFile3", compact_stems(114, false), Some(true)),
+            ("ABCDEF+CMBX10", 108, "FontFile3", compact_stems(114, true), Some(true)),
+            ("ABCDEF+CMBX10", 80, "FontFile", type1_stems(114.0, 1000.0, false), Some(true)),
+            ("ABCDEF+NimbusRomNo9L-Medi", 80, "FontFile", type1_stems(140.0, 1000.0, false), Some(true)),
+            // In thousandths of an em, whatever the grid is.
+            ("Inter", 118, "FontFile", type1_stems(141.0, 2000.0, false), Some(false)),
+            ("Inter", 118, "FontFile", type1_stems(290.0, 2000.0, false), Some(true)),
+            // Between the widths of plain faces and those of bold ones it is not known, and a middle weight is neither.
+            ("Inter", 118, "FontFile3", compact_stems(100, false), None),
+            ("Inter-Medium", 118, "FontFile3", compact_stems(114, false), None),
+            ("LMRoman12-Regular", 118, "FontFile3", compact_stems(100, false), Some(false)),
+            // The program says nothing, says no width, or is not to be read: it is not known, whatever the descriptor says.
+            ("ABCDEF+CMR10", 118, "FontFile3", compact(" "), None),
+            ("ABCDEF+CMR10", 118, "FontFile3", compact_stems(0, false), None),
+            ("ABCDEF+CMR10", 118, "FontFile", plain[..120].to_vec(), None),
+            ("ABCDEF+CMR10", 118, "FontFile", Vec::new(), None),
+        ] {
+            assert_eq!(face(name, &[("StemV", stem)], Some((key, program))), [expected; 2], "{name} {stem} {key}");
+        }
+        // Without a program the stems are all there is, but they make no font bold whose name says another weight.
+        for (name, expected) in [
+            ("CMBX10", Some(true)),
+            ("LMRoman12-Regular", Some(false)),
+            ("Inter-Book", Some(false)),
+            ("Inter-Medium", None),
+            ("InterMedium", None),
+            ("InterRoman", None),
+        ] {
+            assert_eq!(face(name, &[("StemV", 118)], None), [expected; 2], "{name}");
+        }
     }
 
     /// A font is bold, or plain, as its file says it, in whichever place: one that says neither is not taken for plain.

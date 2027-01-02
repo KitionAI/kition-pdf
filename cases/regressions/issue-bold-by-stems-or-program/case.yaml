@@ -6,6 +6,8 @@ intent: >-
   by the width of its stems, as in the files of typesetting programs. Changing only the font of such a paragraph keeps
   it bold. A font that says it nowhere is not answered to be plain: text.listParagraphs leaves bold out, the form
   shows that it is left as it is, and the font changes once it is said whether the paragraph is bold.
+  Of a font whose program is in the file only the program tells: the stems of its descriptor may be as wide as its
+  letters, and a plain font with such a descriptor is not taken for bold, nor written in bold when its words change.
 layer: gate
 dimension: function
 source:
@@ -15,8 +17,10 @@ source:
 input: []
 steps:
   - cargo-test: { package: kition-pdf-fonts, lib: true, filter: a_face_is_bold_by_its_descriptor_its_program_or_its_stems }
+  - cargo-test: { package: kition-pdf-fonts, lib: true, filter: a_face_with_its_program_is_bold_by_the_stems_of_the_program_alone }
   - cargo-test: { package: kition-pdf-automation, test: answers_say_what_was_looked_at, filter: a_font_family_alone_keeps_bold_or_asks_for_it }
   - cargo-test: { package: kition-pdf-automation, test: answers_say_what_was_looked_at, filter: letters_a_bold_font_does_not_have_stay_bold }
+  - cargo-test: { package: kition-pdf-automation, test: answers_say_what_was_looked_at, filter: a_plain_font_with_wide_stems_in_its_descriptor_stays_plain }
   - exec: { cmd: [pnpm, --dir, web, exec, node, --test, src/answers.test.mjs] }
   - exec: { cmd: [pnpm, --dir, web, exec, node, tests/hand/forms-as-they-are.mjs, chromium, forms] }
 expected:
