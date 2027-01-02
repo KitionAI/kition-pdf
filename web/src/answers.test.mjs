@@ -2,7 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
 import { inChinese, say } from './words-support.mjs'
-import { ANSWERED, FOUND_OF, answerOf, refusalOf } from './answers.ts'
+import { ANSWERED, FOUND_OF, answerOf, propertiesAnswer, refusalOf } from './answers.ts'
 import { AGENT_COMMANDS, FORMS } from './commandForms.ts'
 
 const source = (path) => readFile(new URL(path, import.meta.url), 'utf8')
@@ -64,4 +64,16 @@ test('what the engine finds and refuses has words for a person', async () => {
 
 test('what a person is asked for or told is no agent\'s command', () => {
   for (const command of [...ANSWERED, ...Object.keys(FORMS)]) assert.ok(!AGENT_COMMANDS.has(command), command)
+})
+
+test('the facts of Properties are in the language of the editor, and what the file says stays as it is', async () => {
+  const read = { facts: [{ label: 'File size', value: '31.0 KB (31,744 bytes)' }, { label: 'Tagged', value: 'No' }, { label: 'Security', value: 'None' }, { label: 'Producer', value: 'Pages' }], metadata: { title: 'None' } }
+  const shown = JSON.parse(propertiesAnswer(JSON.stringify(read), say('zh-CN').p))
+  assert.deepEqual(shown, { facts: [{ label: 'File size', value: '31.0 KB (31,744 字节)' }, { label: 'Tagged', value: '否' }, { label: 'Security', value: '无' }, { label: 'Producer', value: 'Pages' }], metadata: { title: 'None' } })
+  assert.equal(propertiesAnswer(null, say('zh-CN').p), null)
+  // Every label and every word of the engine's.
+  const engine = (await source('../../crates/engine/automation/src/conventions.rs')).split('fn facts(')[1].split('\n}\n')[0]
+  const words = [...engine.matchAll(/"([A-Z][\w ]+)"/g)].map(([, text]) => text).filter((text) => !['Link', 'Widget', 'Popup', 'JavaScript'].includes(text))
+  assert.ok(words.length > 15, String(words))
+  assert.deepEqual(words.filter((text) => !inChinese(text)), [])
 })

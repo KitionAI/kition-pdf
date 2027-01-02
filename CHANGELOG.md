@@ -18,6 +18,7 @@
   do here says so. Next, Previous and Go to a comment go to the comment.
 - The commands that only list the document for an agent's next step (links, fields, text lines, objects and the like) are
   off the editor's ribbon, its menus and its command palette. Commands, parameters and answers are the same for an agent.
+- The editor in Chinese has Chinese names for every button, field and choice, and for the values in Properties.
 
 ## 0.2.2027010117
 

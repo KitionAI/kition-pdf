@@ -795,6 +795,8 @@ export const PHRASES: Record<string, Record<string, string>> = {
     'Insert text': '插入文本',
     Attachment: '附件',
     // Command titles the upstream catalogue has no line for.
+    'Delete an image': '删除图像',
+    'Document properties': '文档属性',
     'Set document metadata': '设置文档元数据',
     'Render a page': '渲染页面',
     'List editable objects': '列出可编辑对象',
@@ -908,6 +910,14 @@ export const PHRASES: Record<string, Record<string, string>> = {
     'Make part of the page': '并入页面',
     'Leave as they are': '保持不变',
     Automatic: '自动',
+    // The Properties dialog's facts.
+    Tagged: '已标记',
+    Producer: 'PDF 制作程序',
+    Creator: '创建程序',
+    'XFA form': 'XFA 表单',
+    Encrypted: '已加密',
+    Static: '静态',
+    bytes: '字节',
     // What the PDF/A check finds (answers.ts), where the upstream catalogue has no line for it.
     'Form field': '表单域',
     "The font {name} isn't embedded": '字体 {name} 没有嵌入文件',

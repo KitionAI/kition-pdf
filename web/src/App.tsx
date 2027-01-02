@@ -55,7 +55,7 @@ import { STATUSES, commentItem, commentItems, commentRef, quoteOf, sameComment, 
 import { ParamsDialog, paramLabel, type Asking } from './ParamsDialog'
 import { AGENT_COMMANDS, FORMS, asksFirst, type Choice } from './commandForms'
 import { AnswerDialog } from './AnswerDialog'
-import { answerOf, refusalOf, type Answer } from './answers'
+import { answerOf, propertiesAnswer, refusalOf, type Answer } from './answers'
 import { shownValue } from './params'
 import { pickedValue, type PickSpec } from './page/pick'
 import { usePickTool } from './page/usePickTool'
@@ -309,12 +309,14 @@ export function App({ host, phrase }: { host: HostConnection; phrase: Phrases })
         onSelection = given.kind === 'highlight'
       }
       const work = session.run(command, given, damage, options)
+      // The Properties dialog reads its facts here.
+      if (command === 'file.properties' && !params.set) return propertiesAnswer(await work, phrase)
       if (!command.startsWith('comment.') || !editor.byId.get(command)?.mutates) return work
       const result = await commentWrite(command, given, work)
       if (onSelection && result != null) clearSelectionRef.current()
       return result
     },
-  }), [session, editor.byId, commentWrite])
+  }), [session, editor.byId, commentWrite, phrase])
   const leased = useMemo(
     () => {
       /** The chosen comment for a command that names one (`id`) and was given none. */

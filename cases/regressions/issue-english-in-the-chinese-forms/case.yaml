@@ -1,0 +1,23 @@
+format: 1
+id: regressions/issue-english-in-the-chinese-forms
+feature: pdf.editor.params-and-fields
+intent: >-
+  In the editor in Chinese every button of the ribbon, and every field and every choice of the forms they open, has a
+  Chinese name. Earlier two buttons and many fields and choices were in English, some of them the command's own words for a
+  parameter. web/tests/hand/buttons.mjs presses every button of every tab and reads what it opens.
+layer: gate
+dimension: function
+source:
+  kind: issue
+  from: a hand walkthrough of the editor
+  license: owned
+input: []
+steps:
+  - exec: { cmd: [pnpm, --dir, web, exec, node, --test, src/commandForms.test.mjs] }
+  - exec: { cmd: [pnpm, --dir, web, exec, node, tests/hand/buttons.mjs, chromium, names] }
+expected:
+  - { actual: "out:steps", compare: exit, value: 0 }
+requires: [chromium]
+tags: [browser]
+timeout_s: 900
+since: "2027-01-01"

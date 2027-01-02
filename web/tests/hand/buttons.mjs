@@ -1,8 +1,9 @@
-// The ribbon's buttons by hand, in the Chinese editor: node tests/hand/buttons.mjs [chromium|webkit] [asks|answers]
+// The ribbon's buttons by hand, in the Chinese editor: node tests/hand/buttons.mjs [chromium|webkit] [asks|answers|names]
 // asks: a button that can do nothing without a value asks for it, in the editor's own words (a watermark, the passwords, the
 // tab order, a field's properties, filled in with how they are), and marking for redaction is a drag over the page.
 // answers: a check and a count tell the person what they found, a button with nothing to do says so, going to a comment goes
 // there, and the commands that only answer an agent are neither on the ribbon nor among the commands a person searches.
+// names: every button of every tab is pressed: none fails for want of a value, and every dialog is in Chinese, its choices too.
 // Real pointer and keys; a choice of a native list is picked with selectOption. Prints PASS or FAIL per step.
 import { COUNTRIES, NOTE, handPdf } from './fixture.mjs'
 import { openHand } from './harness.mjs'
@@ -163,6 +164,55 @@ try {
     await step('an agent has them as before', (await ask('link.list')).links?.length === 0 && (await ask('form.listFields')).fields?.length > 0 && (await pageText(1)).includes('Page 1 heading'))
   })
 
+  if (!only || only === 'names') await openFixture(handPdf({ marks: true, outline: true }))
+
+  await segment('names', async () => {
+    // Names that are the same in every language, what a person wrote in this document, and sizes.
+    const same = /JavaScript|NeedAppearances|Helvetica(-Bold)?|PDF\/A(-\d\w)?|PDF|Word|HTML|RTF|JPEG|PNG|TIFF|Times|Courier|\b(KB|MB|dpi|mm|cm|pt|in|ft|yd|mi|km|m|URL|OCR|Tab|FOIA|RGB|CMYK|Device\w+|XMP|ID)\b|\b[IVXivx]+\b|\b[A-Ca-c]\b/g
+    const wrote = /\d+\.\d+ A quiet .*|Country of residence|aurora|Norway|Iceland|Finland|city|country|subscribe|observer|size|City|Size|Subscribe|Observer|Page \d+ heading|Part one|Part two|Chapter \d|Appendix|https?:\S+|display|#[0-9A-F]{6}|en-US|zh-CN/gi
+    const english = (text) => /[a-z]{2}/i.test(text.replace(wrote, '').replace(same, ''))
+    const bad = { failed: [], english: [] }
+    let pressed = 0
+    for (const id of ['home', 'comment', 'edit', 'pages', 'forms', 'protect', 'document']) {
+      await tab(id)
+      // The commands that act on a comment are there once one is chosen.
+      const choose = async () => {
+        await button('comment.next').click()
+        return until(() => button('comment.reply').isEnabled(), 30)
+      }
+      if (id === 'comment') await choose()
+      const commands = await kit.locator('[data-testid^="pdf-cmd-"]').evaluateAll((buttons) => [...new Set(buttons.filter((one) => one.getBoundingClientRect().width > 0 && !one.disabled).map((one) => one.getAttribute('data-testid').slice('pdf-cmd-'.length)))])
+      for (const command of commands.filter((one) => !/^(file\.(print|export|compare|compareMark)|edit\.(undo|redo))$/.test(one))) {
+        await tab(id)
+        const one = button(command)
+        const name = (await one.getAttribute('aria-label')) || (await one.innerText())
+        if (english(name)) bad.english.push(`${command}: ${name}`)
+        if (await one.isDisabled() && !(id === 'comment' && await choose() && await one.isEnabled())) continue
+        await one.click()
+        pressed += 1
+        await until(async () => (await notices()).length > 0 || (await kit.getByRole('dialog').count()) > 0, 8)
+        const failed = (await notices()).filter((text) => /失败|error|invalid|missing/i.test(text) || english(text))
+        if (failed.length) bad.failed.push(`${command}: ${failed.join(' ')}`)
+        const more = kit.getByTestId('pdf-params-more-trigger')
+        if (await more.count()) await more.click()
+        const shown = await kit.getByRole('dialog').evaluateAll((dialogs) => dialogs.flatMap((dialog) => {
+          // Dates as they will be written, and languages by the names they have themselves.
+          const own = new Set([...dialog.querySelectorAll('#param-format option, #param-language option')].map((option) => option.textContent))
+          return [
+            ...dialog.innerText.split('\n'),
+            ...[...dialog.querySelectorAll('option')].map((option) => option.textContent),
+            ...[...dialog.querySelectorAll('[placeholder],[aria-label],[title]')].flatMap((item) => [item.getAttribute('placeholder'), item.getAttribute('aria-label'), item.getAttribute('title')]),
+          ].filter((text) => text && !own.has(text))
+        }))
+        const words = [...new Set(shown.map((text) => text.trim()))].filter(english)
+        if (words.length) bad.english.push(`${command}: ${words.join(' | ')}`)
+        if (await kit.getByRole('dialog').count()) await clear()
+        else if (await kit.getByTestId('pdf-undo').isEnabled().catch(() => false)) await page.keyboard.press(`${mod}+z`)
+      }
+    }
+    await step('no button fails for want of a value', pressed > 50 && bad.failed.length === 0, `${pressed} pressed${bad.failed.length ? `; ${bad.failed.join('; ')}` : ''}`)
+    await step('every button, field and choice has a Chinese name', bad.english.length === 0, bad.english.join('; '))
+  })
 } finally {
   await finish()
 }

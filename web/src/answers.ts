@@ -152,6 +152,17 @@ export function answerOf(command: string, answer: unknown, say: Say): Answer | n
   return answer == null ? null : (ANSWERS[command]?.(answer, say) ?? null)
 }
 
+/** The facts of Properties whose values are the engine's words; the others are numbers, or what the file says of itself. */
+const WORDED = new Set(['Tagged', 'Security', 'JavaScript', 'XFA form'])
+
+/** What `file.properties` answers, its facts' values in the person's language (the frame has the labels put in it). */
+export function propertiesAnswer(answer: string | null, p: Say['p']): string | null {
+  const read = answer == null ? null : (JSON.parse(answer) as { facts?: unknown })
+  if (!Array.isArray(read?.facts)) return answer
+  const facts = (read.facts as { label: string; value: string }[]).map(({ label, value }) => ({ label, value: WORDED.has(label) ? p(value) : label === 'File size' ? value.replace('bytes', () => p('bytes')) : value }))
+  return JSON.stringify({ ...read, facts })
+}
+
 /**
  * What a person reads in place of the engine's words when it refuses for a reason that is the person's to know: there is
  * nothing here for the command to do, or a page that is not there. By the engine's words: a key of the strings, and the
