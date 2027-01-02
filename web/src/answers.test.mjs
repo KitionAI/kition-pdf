@@ -97,6 +97,13 @@ test('a style that a font does not have is refused in the person\'s words', asyn
   }
 })
 
+test('a font alone is not changed where nobody knows whether the text is bold, and the person is asked', async () => {
+  const words = (await source('../../crates/engine/automation/src/lib.rs')).match(/nothing in the file says whether this paragraph is bold[^"]*/)[0]
+  assert.equal(refusalOf(new Error(`text.edit: ${words}`))?.key, 'boldNotKnown')
+  assert.match(say('zh-CN').t('boldNotKnown'), /请在“粗体”里选“是”或“否”/)
+  assert.doesNotMatch(say('en-US').t('boldNotKnown'), /true|false/)
+})
+
 test('earlier versions of the file are told among what is hidden, also when nothing else is', () => {
   const answer = (count, earlierRevisions) => answerOf('file.getHiddenInfo', { total: count, categories: [{ category: 'comments', label: 'Comments and markups', count }], earlierRevisions }, say('en-US'))
   assert.equal(answer(0, 0).rows, undefined)

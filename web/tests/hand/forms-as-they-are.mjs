@@ -4,7 +4,8 @@
 // its field. A link, an added text and a picture are moved by dragging their new place on their own page, and a drag on
 // another page turns to it; a link goes to an address or to a page, never both; lists are whole however long the
 // document's are. A document without hidden information that still holds an earlier version says so, and drops it; words
-// deleted and not saved yet are told too, and are not in the file saved after hidden information was removed.
+// deleted and not saved yet are told too, and are not in the file saved after hidden information was removed. A font that
+// does not say whether it is bold is not exchanged before the person says it.
 // unread: what could not be read, in a damaged file or for a failure, is told as that and never as nothing being there; what
 // was read of it is there.
 // Real pointer and keys; a choice of a native list is picked with selectOption. Prints PASS or FAIL per step.
@@ -251,6 +252,42 @@ try {
       await field('fontFamily').selectOption({ label: (await optionsOf('fontFamily')).find((label) => /times/i.test(label)) })
       await done()
       await step('with another font chosen and nothing else, it stays bold', (await paragraph()).baseFont === 'Times-Bold', JSON.stringify(await paragraph()))
+    })
+
+    await part('a font that says little of itself', async () => {
+      const letters = (name, style) => pdfOf([
+        '<< /Type /Catalog /Pages 2 0 R >>',
+        '<< /Type /Pages /Kids [3 0 R] /Count 1 >>',
+        page1,
+        words('BT /F1 14 Tf 72 700 Td (Harbour notes) Tj ET'),
+        `<< /Type /Font /Subtype /TrueType /BaseFont /${name} /Encoding /WinAnsiEncoding /FirstChar 32 /LastChar 126 /Widths [${'500 '.repeat(95)}] /FontDescriptor 6 0 R >>`,
+        `<< /Type /FontDescriptor /FontName /${name} /Flags 32 /ItalicAngle 0 /Ascent 900 /Descent -200 /CapHeight 700 ${style} /FontBBox [0 -200 1000 900] >>`,
+      ])
+      const paragraph = async () => (await ask('text.listParagraphs', { page: 1 })).paragraphs[0]
+      const times = async () => field('fontFamily').selectOption({ label: (await optionsOf('fontFamily')).find((label) => /times/i.test(label)) })
+      const shown = async () => {
+        await open('edit', 'text.edit')
+        await choose('paragraph', 'Harbour notes')
+      }
+      // Nothing but the width of its stems says that it is bold.
+      await openFile('stems.pdf', letters('CMBX10', '/StemV 114'))
+      await shown()
+      await step('a font with bold stems is shown bold', await field('bold').isChecked().catch(() => false), JSON.stringify(await paragraph()))
+      await times()
+      await done()
+      await step('with another font it stays bold', (await paragraph()).baseFont === 'Times-Bold', JSON.stringify(await paragraph()))
+      // Nothing says it: the width is one that is written for any font.
+      await openFile('silent.pdf', letters('CMBX10', '/StemV 80'))
+      await shown()
+      await step('a font that does not say it is not shown as not bold', (await optionsOf('bold').catch(() => []))[0] === '保持不变', JSON.stringify(await paragraph()))
+      await times()
+      await run().click()
+      const told = await kit.getByTestId('pdf-param-failure').textContent({ timeout: 4000 }).catch(() => '')
+      await step('the font alone is not changed, and the person is asked', /是不是粗体.*选“是”或“否”/.test(told) && (await paragraph()).baseFont === 'CMBX10', told || JSON.stringify(await paragraph()))
+      if (!(await dialog().count())) return
+      await field('bold').selectOption({ label: '是' })
+      await done()
+      await step('with the answer it changes to the bold one', (await paragraph()).baseFont === 'Times-Bold', JSON.stringify(await paragraph()))
     })
 
     await part('a field', async () => {

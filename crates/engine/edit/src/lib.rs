@@ -718,7 +718,8 @@ mod unread;
 pub use unread::Unread;
 pub mod text;
 pub use text::{
-    BlockStyle, LineEdit, MarkPlace, TextBlock, TextLine, TextPiece, pieces_of, replace_block, replace_line, rewrite_block, text_blocks, text_lines,
+    BlockStyle, LineEdit, MarkPlace, TextBlock, TextLine, TextPiece, bold_of, pieces_of, replace_block, replace_line, rewrite_block, text_blocks,
+    text_lines,
 };
 pub mod added;
 pub use added::{Added, AddedImage, AddedText, Align, Content, Family, add_content, delete_content, first_undrawable, list_added, update_content};

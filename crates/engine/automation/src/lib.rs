@@ -557,21 +557,28 @@ impl Automation {
                 let page = self.page(&a)?;
                 let doc = self.doc(&a)?;
                 let info = &doc.info.pages[page];
-                let blocks: Vec<Value> = found_on(doc, page, doc.text_blocks(page))?
+                let blocks = found_on(doc, page, doc.text_blocks(page))?;
+                let bold = doc.bold_of(page, &blocks);
+                let blocks: Vec<Value> = blocks
                     .iter()
+                    .zip(bold)
                     .enumerate()
-                    .map(|(i, b)| {
+                    .map(|(i, (b, bold))| {
                         let (u, v) = (info.user_to_view(b.rect[0] as f32, b.rect[1] as f32), info.user_to_view(b.rect[2] as f32, b.rect[3] as f32));
-                        json!({
+                        let mut block = json!({
                             "paragraph": i + 1,
                             "text": b.text,
                             "lines": b.lines.iter().map(|l| l + 1).collect::<Vec<_>>(),
                             "area": xywh_f32([u[0].min(v[0]), u[1].min(v[1]), u[0].max(v[0]), u[1].max(v[1])]),
                             "baseFont": b.base_font,
                             "fontSize": (b.size * 100.0).round() / 100.0,
-                            "bold": b.bold,
                             "italic": b.italic,
-                        })
+                        });
+                        // Not said of a font that does not tell: that it is not bold is not known.
+                        if let Some(bold) = bold {
+                            block["bold"] = json!(bold);
+                        }
+                        block
                     })
                     .collect();
                 json!({ "page": page + 1, "count": blocks.len(), "paragraphs": blocks })
@@ -584,7 +591,7 @@ impl Automation {
                     return Err(ToolError::InvalidArgs(format!("paragraph {k} is out of range: page {} has {n} paragraphs", page + 1)));
                 }
                 let block = self.doc(&a)?.text_blocks(page)[k as usize - 1].clone();
-                let text = a.opt_str("text")?.map(str::to_owned).unwrap_or(block.text);
+                let text = a.opt_str("text")?.map_or_else(|| block.text.clone(), str::to_owned);
                 let mut style = kition_pdf_engine::BlockStyle {
                     bold: a.opt_bool("bold")?,
                     italic: a.opt_bool("italic")?,
@@ -607,8 +614,12 @@ impl Automation {
                             )));
                         }
                     };
-                    // What is not given stays as the paragraph has it.
-                    style.family = Some((family, style.bold.unwrap_or(block.bold), style.italic.unwrap_or(block.italic)));
+                    // What is not given stays as the paragraph has it, and is asked for where that is not known.
+                    let known = || self.doc(&a).ok()?.bold_of(page, std::slice::from_ref(&block)).first().copied().flatten();
+                    let bold = style.bold.or_else(known).ok_or_else(|| {
+                        failed("nothing in the file says whether this paragraph is bold: give bold as well, true or false, to change its font")
+                    })?;
+                    style.family = Some((family, bold, style.italic.unwrap_or(block.italic)));
                 }
                 if let Some(c) = a.rgb_color("color")? {
                     style.color = Some(c);

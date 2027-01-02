@@ -1525,7 +1525,7 @@ const DESCRIPTIONS: &[(&str, &str)] = &[
     ),
     (
         "text.edit",
-        "Replace the text of one paragraph (its id from text.listParagraphs: rewrapped to the paragraph's width with its line spacing) or one line (its id from text.listLines) in place, keeping position, size and colour. A paragraph also takes formatting: fontFamily (helvetica, times, courier), bold and italic (as the paragraph has them when not given; italic alone is refused where its font is not known to have it), fontSize, color ({\"rgb\": \"#RRGGBB\"}), align, underline, lineSpacing (× fontSize), charSpacing, scale, and width to rewrap it; text may then be left out. object.move moves it. Text no available font can show is refused. Undoable.",
+        "Replace the text of one paragraph (its id from text.listParagraphs: rewrapped to the paragraph's width with its line spacing) or one line (its id from text.listLines) in place, keeping position, size and colour. A paragraph also takes formatting: fontFamily (helvetica, times, courier), bold and italic (as the paragraph has them when not given; fontFamily needs bold too when text.listParagraphs does not say it, and italic alone is refused where its font is not known to have it), fontSize, color ({\"rgb\": \"#RRGGBB\"}), align, underline, lineSpacing (× fontSize), charSpacing, scale, and width to rewrap it; text may then be left out. object.move moves it. Text no available font can show is refused. Undoable.",
     ),
     (
         "image.edit",
@@ -1635,7 +1635,7 @@ const DESCRIPTIONS: &[(&str, &str)] = &[
     ),
     (
         "text.listParagraphs",
-        "The paragraphs on a page (lines grouped by font, size, alignment and spacing): each with its id (text.edit takes it), text, its lines' ids, area ({x, y, width, height}, top-left-origin points), baseFont (the font name inside the PDF, which text.edit does not take as fontFamily), fontSize, and whether the font is bold and italic. Ids are places in the page's list: read them again after the page changes.",
+        "The paragraphs on a page (lines grouped by font, size, alignment and spacing): each with its id (text.edit takes it), text, its lines' ids, area ({x, y, width, height}, top-left-origin points), baseFont (the font name inside the PDF, which text.edit does not take as fontFamily), fontSize, and whether the font is italic and bold (bold is left out when nothing in the file says it). Ids are places in the page's list: read them again after the page changes.",
     ),
     (
         "text.listLines",

@@ -12,6 +12,7 @@ use skrifa::raw::ps::cff::CffFontRef;
 use skrifa::raw::ps::string::STANDARD_STRINGS;
 use skrifa::raw::ps::type1::Type1Font;
 use skrifa::raw::tables::cmap::PlatformId;
+use skrifa::raw::tables::head::MacStyle;
 use skrifa::raw::{FontRef, TableProvider};
 
 /// The names of the glyphs a program draws for the codes of a simple font, when the font names no
@@ -36,6 +37,49 @@ pub(crate) fn has_codes_of_its_own(program: &[u8]) -> bool {
     let Ok(cmap) = FontRef::new(program).and_then(|font| font.cmap()) else { return false };
     let windows = |encoding: u16| cmap.encoding_records().iter().any(|r| r.platform_id() == PlatformId::Windows && r.encoding_id() == encoding);
     windows(0) && !windows(1) && !windows(10)
+}
+
+/// How heavy the face of a font program is.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Weight {
+    Plain,
+    /// The word for the plain face of one family and for the bold one of another.
+    Medium,
+    Bold,
+}
+
+impl Weight {
+    fn named(word: &str) -> Option<Self> {
+        let word = word.to_ascii_lowercase();
+        let has = |words: &[&str]| words.iter().any(|w| word.contains(w));
+        match () {
+            () if has(&BOLD_WORDS) => Some(Weight::Bold),
+            () if has(&["medium"]) => Some(Weight::Medium),
+            () if has(&["regular", "roman", "normal", "book", "light", "thin"]) => Some(Weight::Plain),
+            () => None,
+        }
+    }
+}
+
+/// The words for a bold face, in the name of a font and in its program.
+pub(crate) const BOLD_WORDS: [&str; 5] = ["bold", "black", "heavy", "semibold", "demi"];
+
+/// What a program says of its weight: a TrueType or OpenType one by its number, or its style when it has none; a Type 1
+/// one and its compact form by a word. Nothing is said by one that cannot be read.
+pub(crate) fn weight(program: &[u8]) -> Option<Weight> {
+    if let Ok(font) = FontRef::new(program) {
+        let bold = font.head().ok().map(|head| head.mac_style().contains(MacStyle::BOLD));
+        let class = font.os2().ok().map(|os2| os2.us_weight_class() >= 600);
+        return (bold.is_some() || class.is_some()).then_some(if bold.max(class) == Some(true) { Weight::Bold } else { Weight::Plain });
+    }
+    if let Ok(font) = CffFontRef::new(program, 0, None) {
+        return font.metadata()?.weight().and_then(Weight::named);
+    }
+    // The word is in the part of a Type 1 program that can be read as it is: `/Weight (Bold) readonly def`.
+    let after = |from: &[u8], word: &[u8]| from.windows(word.len()).position(|part| part == word).map(|at| at + word.len());
+    let open = program.get(..after(program, b"eexec")?)?;
+    let word = open.get(after(open, b"/Weight")?..)?.trim_ascii_start().strip_prefix(b"(")?;
+    Weight::named(std::str::from_utf8(word.split(|b| *b == b')').next()?).ok()?)
 }
 
 /// A step of an outline, in thousandths of an em (y up). A contour is closed by the next `Move` or

@@ -186,6 +186,7 @@ const REFUSALS: readonly { words: RegExp; key: string; values?: readonly string[
   { words: /page (\d+) could not be (?:read|checked) in full, so this could not be looked for/, key: 'pageNotRead', values: ['page'] },
   { words: /the paragraph's font is known in this slant only/, key: 'oneSlant' },
   { words: /no italic font has the characters of this text/, key: 'noItalic' },
+  { words: /nothing in the file says whether this paragraph is bold/, key: 'boldNotKnown' },
   { words: /page (\d+) is out of range: the document has (\d+) pages?/, key: 'pageOutOfRange', values: ['page', 'count'] },
 ]
 

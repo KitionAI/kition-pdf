@@ -130,8 +130,9 @@ fn try_text_edit(document: &PdfDocument, doc: &Document, params: &Value) {
                 _ => None,
             };
             let Some(known) = doc.text_blocks(page).get(block).cloned() else { return };
+            let bold = || flag("bold").or_else(|| doc.bold_of(page, std::slice::from_ref(&known)).first().copied().flatten()).unwrap_or(known.bold);
             let style = BlockStyle {
-                family: family.map(|family| (family, flag("bold").unwrap_or(known.bold), flag("italic").unwrap_or(known.italic))),
+                family: family.map(|family| (family, bold(), flag("italic").unwrap_or(known.italic))),
                 bold: flag("bold"),
                 italic: flag("italic"),
                 ..BlockStyle::default()

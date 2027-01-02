@@ -124,6 +124,8 @@ pub struct TextBlock {
     /// The lines' text joined with spaces (lines that ended in a hyphen are joined directly).
     pub text: String,
     pub rect: [f64; 4],
+    /// The font's resource name and `/BaseFont`, as a line has them.
+    pub font: String,
     pub base_font: String,
     pub size: f64,
     pub bold: bool,
@@ -1839,8 +1841,9 @@ pub fn replace_line(doc: &mut Document, page: usize, line: usize, text: &str) ->
                 replacement.push(Op::new("TJ", vec![Object::Array(vec![tj_number(lead)])]));
             }
             let modes = own_codes::render_modes(&wanted.chars().collect::<Vec<_>>(), &own).map_err(|why| EditError::Invalid(why.into()))?;
+            let bold = is_bold(doc, &fonts_res, &target.font).unwrap_or(target.bold);
             let width = if needs_type3(wanted) {
-                let fallback = type3_font(doc, &mut fonts_res, wanted, source_family(&target.base_font), target.bold)?;
+                let fallback = type3_font(doc, &mut fonts_res, wanted, source_family(&target.base_font), bold)?;
                 let bytes = type3_encode(&fallback, wanted)
                     .ok_or_else(|| EditError::Invalid(format!("\"{text}\" can't be shown by the Japanese fallback")))?;
                 let widths = |code: u8| fallback.codes.iter().find(|(_, known, _)| *known == code).map_or(0.0, |(_, _, width)| *width);
@@ -1858,7 +1861,7 @@ pub fn replace_line(doc: &mut Document, page: usize, line: usize, text: &str) ->
                     return Err(EditError::Invalid(format!("\"{text}\" has characters neither {} nor Helvetica can show", target.base_font)));
                 }
                 let family = source_family(&target.base_font);
-                let base = family.base_font(target.bold, target.italic);
+                let base = family.base_font(bold, target.italic);
                 let substitute_name = format!("PCEd{}", base.replace('-', ""));
                 replacement.push(Op::new("Tf", vec![Object::name(&substitute_name), kition_pdf_content::num(size)]));
                 show_substitute(&mut replacement, &win, &modes, initial);
@@ -1941,6 +1944,19 @@ pub fn text_blocks(doc: &Document, page: usize) -> Result<Vec<TextBlock>, EditEr
     Ok(group_blocks(&lines))
 }
 
+/// Whether the font `name` of the resources `fonts` is a bold one, `None` where nothing in the file tells.
+fn is_bold(doc: &Document, fonts: &Dict, name: &str) -> Option<bool> {
+    fonts.get(name.as_bytes()).and_then(|font| doc.resolve(font).as_dict().cloned()).and_then(|font| kition_pdf_fonts::bold_face(doc, &font))
+}
+
+/// Of each of `blocks`, which are of page `page` (0-based), whether it is bold: `None` where nothing in the file tells, which
+/// [`TextBlock::bold`] does not say.
+pub fn bold_of(doc: &Document, page: usize, blocks: &[TextBlock]) -> Vec<Option<bool>> {
+    let fonts = page_dict(doc, page).ok().and_then(|p| doc.read_dict(&doc.read_dict(&p.dict, b"Resources").ok()?, b"Font").ok()).unwrap_or_default();
+    let mut known: HashMap<&str, Option<bool>> = HashMap::new();
+    blocks.iter().map(|b| *known.entry(&b.font).or_insert_with(|| is_bold(doc, &fonts, &b.font))).collect()
+}
+
 /// [`pieces_of`] the page `page` (0-based).
 #[cfg(test)]
 pub(crate) fn reading_pieces(doc: &Document, page: usize) -> Result<Vec<TextPiece>, EditError> {
@@ -2002,6 +2018,7 @@ fn group_blocks(lines: &[TextLine]) -> Vec<TextBlock> {
             blocks.push(TextBlock {
                 text: l.text.trim_matches(paragraph_separator).to_string(),
                 rect: l.rect,
+                font: l.font.clone(),
                 base_font: l.base_font.clone(),
                 size: l.size,
                 bold: l.bold,
@@ -2151,7 +2168,10 @@ pub fn rewrite_block(doc: &mut Document, page: usize, block: usize, text: Option
     let reuse = own.is_some();
     let modes = if reuse { Vec::new() } else { own_codes::render_modes(&chars, &units).map_err(|why| EditError::Invalid(why.into()))? };
     // The chosen style also determines the real Japanese fallback outlines and advances.
-    let (family, bold, italic) = style.family.unwrap_or((source_family(&b.base_font), b.bold, b.italic));
+    let (family, bold, italic) = style.family.unwrap_or_else(|| {
+        let bold = if reuse { b.bold } else { is_bold(doc, &fonts_res, &font_name).unwrap_or(b.bold) };
+        (source_family(&b.base_font), bold, b.italic)
+    });
     let (bold, italic) = (style.bold.unwrap_or(bold), style.italic.unwrap_or(italic));
     if !reuse && style.italic == Some(true) && needs_type3(&text) {
         return Err(EditError::Invalid(NOT_SLANTED.into()));

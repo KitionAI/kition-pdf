@@ -224,6 +224,55 @@ fn a_font_family_alone_leaves_bold_and_italic_as_they_are() {
     assert_eq!(edited(json!({ "fontFamily": "courier", "bold": false, "italic": false })), "Courier");
 }
 
+/// A font may say that it is bold by nothing but its stems, and it may not say it: then the answer does not either, and the
+/// font is not changed for a plain one without a word.
+#[test]
+fn a_font_family_alone_keeps_bold_or_asks_for_it() {
+    let dir = workdir("stems");
+    for (name, style) in [("stems.pdf", "/StemV 114 /ItalicAngle 0"), ("silent.pdf", "/StemV 80 /ItalicAngle 0")] {
+        std::fs::write(dir.join(name), page_of(&shows("Harbour notes"), &described("CMBX10", style))).unwrap();
+    }
+    let mut a = automation(&dir);
+    let mut open = |name: &str| ok(&mut a, "doc_open", json!({ "path": name }))["doc"].clone();
+    let (stems, silent) = (open("stems.pdf"), open("silent.pdf"));
+    let bold = |a: &mut Automation, doc: &Value| ok(a, "text.listParagraphs", json!({ "doc": doc, "page": 1 }))["paragraphs"][0]["bold"].clone();
+    let edit = |doc: &Value, change: Value| {
+        let mut params = json!({ "doc": doc, "page": 1, "paragraph": 1 });
+        params.as_object_mut().unwrap().extend(change.as_object().unwrap().clone());
+        params
+    };
+    let font = |answer: Value| answer["paragraph"]["baseFont"].clone();
+
+    assert_eq!(bold(&mut a, &stems), true);
+    assert_eq!(font(ok(&mut a, "text.edit", edit(&stems, json!({ "fontFamily": "times" })))), "Times-Bold");
+
+    assert_eq!(bold(&mut a, &silent), Value::Null);
+    let refused = a.call("text.edit", &edit(&silent, json!({ "fontFamily": "times" }))).map(|_| ()).unwrap_err().to_string();
+    assert!(refused.contains("nothing in the file says whether this paragraph is bold"), "{refused}");
+    // What does not change the font asks for nothing, and with the answer the font changes.
+    assert_eq!(font(ok(&mut a, "text.edit", edit(&silent, json!({ "fontSize": 14 })))), "CMBX10");
+    assert_eq!(font(ok(&mut a, "text.edit", edit(&silent, json!({ "fontFamily": "times", "bold": true })))), "Times-Bold");
+    assert_eq!(bold(&mut a, &silent), true);
+}
+
+/// Words that the font of a bold paragraph has no letters for are written in a bold one.
+#[test]
+fn letters_a_bold_font_does_not_have_stay_bold() {
+    let dir = workdir("letters");
+    std::fs::write(
+        dir.join("stems.pdf"),
+        page_of(&shows("Harbour notes"), &described("CMBX10", "/StemV 114").replace("/Encoding /WinAnsiEncoding", "")),
+    )
+    .unwrap();
+    let mut a = automation(&dir);
+    for place in ["paragraph", "line"] {
+        let doc = ok(&mut a, "doc_open", json!({ "path": "stems.pdf" }))["doc"].clone();
+        ok(&mut a, "text.edit", json!({ "doc": doc, "page": 1, place: 1, "text": "Caf\u{e9}" }));
+        let lines = ok(&mut a, "text.listLines", json!({ "doc": doc, "page": 1 }))["lines"].clone();
+        assert!(lines[0]["baseFont"].as_str().unwrap().ends_with("-Bold"), "{place}: {lines}");
+    }
+}
+
 /// A font that is not known to have the other slant is not exchanged for one that has it without a word.
 #[test]
 fn a_slant_that_is_not_there_is_refused() {

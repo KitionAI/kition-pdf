@@ -13,7 +13,7 @@ use std::sync::{Arc, OnceLock};
 use hayro_cmap::{BfString, CMap, CMapName, CidFamily, load_embedded};
 use kition_pdf_cos::{Dict, Document, Object};
 
-use crate::program::built_in_names;
+use crate::program::{BOLD_WORDS, Weight, built_in_names};
 use crate::{Signs, UnicodeCMap};
 
 /// How the bytes of a string map to codes.
@@ -121,7 +121,8 @@ pub struct Metrics {
     pub base_font: String,
     pub subset: bool,
     /// Whether the PDF identifies this face as bold or italic. These come from the
-    /// font name and, when present, `/FontDescriptor` flags/weight/angle.
+    /// font name and, when present, `/FontDescriptor` flags/weight/angle. A face that is not
+    /// said to be bold here may be: [`bold_face`] tells.
     pub bold: bool,
     pub italic: bool,
     /// Bytes per code for writing new text (1 for simple fonts, else the codespace length).
@@ -432,10 +433,7 @@ fn be(b: &[u8]) -> u32 {
 fn style_from_name(name: &str) -> (bool, bool) {
     let name = name.to_ascii_lowercase();
     let name = name.split_once('+').map_or(name.as_str(), |(_, n)| n);
-    (
-        ["bold", "black", "heavy", "semibold", "demi"].iter().any(|s| name.contains(s)),
-        ["italic", "oblique", "slanted"].iter().any(|s| name.contains(s)),
-    )
+    (BOLD_WORDS.iter().any(|s| name.contains(s)), ["italic", "oblique", "slanted"].iter().any(|s| name.contains(s)))
 }
 
 /// The next entry of a `begin… end…` section: `N` tokens, or `None` at its `end` operator or
@@ -652,6 +650,45 @@ fn has_standard_widths(base_font: &[u8]) -> bool {
 pub fn is_standard_family(base_font: &str) -> bool {
     let name = base_font.split_once('+').map_or(base_font, |(_, name)| name);
     matches!(family_of(name).as_str(), "helvetica" | "arial" | "times" | "courier")
+}
+
+/// The width of the stems (`/StemV`) from which a face is bold, and the one from which the number is none of stems: some
+/// programs write the width of a narrow letter.
+const BOLD_STEMS: std::ops::RangeInclusive<f64> = 100.0..=200.0;
+
+/// Whether the name of a font, which says nothing of bold, gives it a style that is none: `Lora-Italic`, `Helvetica`.
+fn is_named_plain(base_font: &str) -> bool {
+    let style = base_font.rsplit_once(['-', ',']).map(|(_, style)| style.to_ascii_lowercase()).unwrap_or_default();
+    let plain = ["regular", "roman", "book", "light", "italic", "oblique"].iter().any(|word| style.contains(word));
+    is_standard_family(base_font) || (plain && !style.contains("medi"))
+}
+
+/// Whether the face of `font` is a bold one: as its name and its descriptor say ([`Metrics::bold`]), else as its program in
+/// the file does, else by the width of its stems. `None` where nothing in the file tells: then it is not known, which is
+/// not plain.
+pub fn bold_face(doc: &Document, font: &Dict) -> Option<bool> {
+    let metrics = Metrics::from_dict(doc, font);
+    if metrics.bold {
+        return Some(true);
+    }
+    // What describes a composite font, and has its program, is the one it is made of.
+    let part = font.get(b"DescendantFonts").map(|fonts| doc.resolve(fonts));
+    let part = part.as_deref().and_then(Object::as_array).and_then(|fonts| dict(doc, fonts.first()));
+    let described = part.as_ref().unwrap_or(font);
+    let descriptor = dict(doc, described.get(b"FontDescriptor")).unwrap_or_default();
+    let number = |key: &[u8]| descriptor.get(key).and_then(|v| doc.resolve(v).as_f64()).filter(|v| *v > 0.0);
+    if number(b"FontWeight").is_some() {
+        return Some(false);
+    }
+    let stem = number(b"StemV").filter(|_| font.name(b"Subtype") != Some(b"Type3"));
+    match (font_program(doc, described).as_deref().and_then(crate::program::weight), stem) {
+        (Some(Weight::Bold), _) => Some(true),
+        (Some(Weight::Plain), _) => Some(false),
+        (Some(Weight::Medium), Some(stem)) => Some(stem >= *BOLD_STEMS.start()),
+        _ if is_named_plain(&metrics.base_font) => Some(false),
+        // Narrow stems are written for any font by some programs: they do not say that it is plain.
+        _ => stem.filter(|stem| BOLD_STEMS.contains(stem)).map(|_| true),
+    }
 }
 
 impl Metrics {
@@ -1357,6 +1394,93 @@ mod tests {
         for flags in [Some(Object::Int(-1)), Some(Object::Int(4_294_967_296)), Some(Object::Bool(true)), None] {
             let metrics = metrics_with_flags(flags);
             assert!(!metrics.italic && !metrics.bold);
+        }
+    }
+
+    /// A program of TrueType tables that says how heavy its face is: `OS/2` with the number `class`, and `head` with `style`.
+    fn truetype(class: Option<u16>, style: u16) -> Vec<u8> {
+        let mut head = vec![0u8; 54];
+        head[44..46].copy_from_slice(&style.to_be_bytes());
+        let os2 = class.map(|class| {
+            let mut os2 = vec![0u8; 78];
+            os2[4..6].copy_from_slice(&class.to_be_bytes());
+            os2
+        });
+        let tables: Vec<(&[u8], Vec<u8>)> = os2.into_iter().map(|os2| (&b"OS/2"[..], os2)).chain([(&b"head"[..], head)]).collect();
+        let mut out = vec![0, 1, 0, 0, 0, tables.len() as u8, 0, 0, 0, 0, 0, 0];
+        let mut at = out.len() + tables.len() * 16;
+        for (tag, table) in &tables {
+            out.extend(tag.iter().chain(&[0; 4]).chain(&(at as u32).to_be_bytes()).chain(&(table.len() as u32).to_be_bytes()));
+            at += table.len();
+        }
+        out.extend(tables.into_iter().flat_map(|(_, table)| table));
+        out
+    }
+
+    /// A compact program of one glyph with the weight `word`, a string of its own.
+    fn compact(word: &str) -> Vec<u8> {
+        let index = |item: &[u8]| [&[0, 1, 1, 1, item.len() as u8 + 1], item].concat();
+        let head = [&[1, 0, 4, 1][..], &index(b"F")].concat();
+        let strings = index(word.as_bytes());
+        // Weight (the first string that is no standard one) and where the charstrings are, in three bytes each.
+        let charstrings = head.len() + 5 + 8 + strings.len() + 2;
+        let top = [&[28, 1, 135, 4, 28, 0, charstrings as u8, 17][..]].concat();
+        [head, index(&top), strings, vec![0, 0], index(&[14])].concat()
+    }
+
+    /// A font is bold, or plain, as its file says it, in whichever place: one that says neither is not taken for plain.
+    #[test]
+    fn a_face_is_bold_by_its_descriptor_its_program_or_its_stems() {
+        let type1 = |word: &str| {
+            format!("%!PS-AdobeFont-1.0: F\n/FontInfo 9 dict dup begin\n/Weight ({word}) readonly def\nend readonly def\ncurrentfile eexec\n")
+                .into_bytes()
+        };
+        let [bold, medium, light] = ["Bold", "Medium", "Light"].map(type1);
+        let (stem, weight) = (|width: i64| ("StemV", width), |weight: i64| ("FontWeight", weight));
+        for (name, said, program, expected) in [
+            // What typesetting programs write: no weight, and the stems as they are.
+            ("ABCDEF+CMBX10", vec![stem(114)], Some(("FontFile", bold.clone())), Some(true)),
+            ("ABCDEF+CMR10", vec![stem(69)], Some(("FontFile", medium.clone())), Some(false)),
+            ("ABCDEF+NimbusRomNo9L-Medi", vec![stem(140)], Some(("FontFile", medium.clone())), Some(true)),
+            ("ABCDEF+SFBX1000", vec![stem(50)], Some(("FontFile", bold)), Some(true)),
+            ("CMBX12", vec![stem(109)], None, Some(true)),
+            ("Inter", vec![stem(140)], Some(("FontFile", light)), Some(false)),
+            ("CMBX10", vec![], Some(("FontFile3", compact("Bold"))), Some(true)),
+            ("CMR10", vec![], Some(("FontFile3", compact("Regular"))), Some(false)),
+            ("Inter", vec![stem(80)], Some(("FontFile2", truetype(Some(700), 0))), Some(true)),
+            ("Inter", vec![stem(150)], Some(("FontFile2", truetype(Some(400), 0))), Some(false)),
+            ("Inter", vec![stem(80)], Some(("FontFile2", truetype(None, 1))), Some(true)),
+            ("Inter", vec![], Some(("FontFile2", truetype(None, 2))), Some(false)),
+            // The descriptor and the name say it by themselves.
+            ("CMBX10", vec![stem(114), weight(400)], None, Some(false)),
+            ("Inter", vec![weight(600)], None, Some(true)),
+            ("Lora-SemiBoldItalic", vec![], None, Some(true)),
+            ("Lora-Italic", vec![], None, Some(false)),
+            ("TimesNewRomanPSMT", vec![stem(80)], None, Some(false)),
+            // Nothing says it: a number many programs write for any font, the width of a letter, a damaged program.
+            ("CMBX10", vec![], None, None),
+            ("CMR10", vec![stem(80)], None, None),
+            ("Inter", vec![stem(278)], None, None),
+            ("Inter-Medium", vec![stem(80)], Some(("FontFile", medium[..40].to_vec())), None),
+            ("Inter-Medium", vec![], Some(("FontFile", medium)), None),
+        ] {
+            let mut doc = Document::new_empty();
+            let mut descriptor = Dict::new();
+            for (key, value) in &said {
+                descriptor.set(key.as_bytes().to_vec(), Object::Int(*value));
+            }
+            if let Some((key, program)) = &program {
+                let program = doc.add(Object::Stream(Stream::from_raw(Dict::new(), program.clone())));
+                descriptor.set(key.as_bytes().to_vec(), Object::Ref(program));
+            }
+            let of = |doc: &mut Document, subtype: &str, more: (&str, Object)| {
+                font(doc, vec![("Subtype", Object::name(subtype)), ("BaseFont", Object::name(name)), more])
+            };
+            let simple = of(&mut doc, "Type1", ("FontDescriptor", Object::Dict(descriptor)));
+            assert_eq!(bold_face(&doc, &simple), expected, "{name} {said:?}");
+            // And as what a composite font is made of.
+            let composite = of(&mut doc, "Type0", ("DescendantFonts", Object::Array(vec![Object::Dict(simple)])));
+            assert_eq!(bold_face(&doc, &composite), expected, "{name} {said:?}, composite");
         }
     }
 

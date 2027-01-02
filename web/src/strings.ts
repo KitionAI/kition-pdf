@@ -225,6 +225,7 @@ const enUS: Catalog = {
   pageNotRead: 'Page {page} is damaged: not all of it can be read, so what you are looking for may be in the part that is missing. Save the file again in the program it came from, or ask for a new copy of it.',
   oneSlant: 'The font of this paragraph is not known to have this style. Choose a font for it as well, and it changes to one that has it.',
   noItalic: 'There is no italic font here with the characters of this text, so it stays as it is.',
+  boldNotKnown: 'The file does not say whether this paragraph is bold, and a change of its font alone could lose that. Choose Yes or No for Bold as well, and run this again.',
   onlyShown: 'This file is damaged: its pages can be shown, but what else is in it cannot be read, so this could not be checked. Save the file again in the program it came from, or ask for a new copy of it.',
   pageOutOfRange: 'There is no page {page}: the document has {count} pages.',
   // Marking for redaction by dragging over the pages.
@@ -573,6 +574,7 @@ const zhCN: Catalog = {
   pageNotRead: '第 {page} 页有损坏，没有全部读出来，要找的内容可能在缺少的部分里。请在原来的软件里重新保存一次，或者重新要一份。',
   oneSlant: '这一段用的字体没有这种样式。请同时选一种字体，换成有这种样式的。',
   noItalic: '这里没有能显示这些文字的斜体字体，所以这一段保持原样。',
+  boldNotKnown: '文件里没有说明这一段是不是粗体，只换字体可能会丢掉粗体。请在“粗体”里选“是”或“否”，再运行一次。',
   onlyShown: '这个文件有损坏：页面可以显示，其余的内容读不出来，所以没法检查。请在原来的软件里重新保存一次，或者重新要一份。',
   pageOutOfRange: '没有第 {page} 页：这份文档共 {count} 页。',
   redactHelp: '在页面上拖过要涂黑的内容，可以拖多处。点“保护 ▸ 应用涂黑”后才会去掉。按 Esc 结束。',

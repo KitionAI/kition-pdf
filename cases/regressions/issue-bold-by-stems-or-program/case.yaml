@@ -1,0 +1,27 @@
+format: 1
+id: regressions/issue-bold-by-stems-or-program
+feature: pdf.text.edit
+intent: >-
+  A font says in different places that it is bold: in its name, in its descriptor, in the program in the file, or only
+  by the width of its stems, as in the files of typesetting programs. Changing only the font of such a paragraph keeps
+  it bold. A font that says it nowhere is not answered to be plain: text.listParagraphs leaves bold out, the form
+  shows that it is left as it is, and the font changes once it is said whether the paragraph is bold.
+layer: gate
+dimension: function
+source:
+  kind: issue
+  from: review of the forms of the editor, 2027-01-01
+  license: owned
+input: []
+steps:
+  - cargo-test: { package: kition-pdf-fonts, lib: true, filter: a_face_is_bold_by_its_descriptor_its_program_or_its_stems }
+  - cargo-test: { package: kition-pdf-automation, test: answers_say_what_was_looked_at, filter: a_font_family_alone_keeps_bold_or_asks_for_it }
+  - cargo-test: { package: kition-pdf-automation, test: answers_say_what_was_looked_at, filter: letters_a_bold_font_does_not_have_stay_bold }
+  - exec: { cmd: [pnpm, --dir, web, exec, node, --test, src/answers.test.mjs] }
+  - exec: { cmd: [pnpm, --dir, web, exec, node, tests/hand/forms-as-they-are.mjs, chromium, forms] }
+expected:
+  - { actual: "out:steps", compare: exit, value: 0 }
+requires: [chromium]
+tags: [browser]
+timeout_s: 600
+since: "2027-01-01"

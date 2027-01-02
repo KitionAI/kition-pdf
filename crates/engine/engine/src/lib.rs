@@ -658,6 +658,11 @@ impl Document {
         self.editor.as_ref().and_then(|e| kition_pdf_edit::text_blocks(&e.cos, page).ok()).unwrap_or_default()
     }
 
+    /// Of each of `blocks` of `page` (0-based), whether it is bold: `None` where nothing in the file tells.
+    pub fn bold_of(&self, page: usize, blocks: &[TextBlock]) -> Vec<Option<bool>> {
+        self.editor.as_ref().map(|e| kition_pdf_edit::bold_of(&e.cos, page, blocks)).unwrap_or_else(|| vec![None; blocks.len()])
+    }
+
     /// Saved measurement annotations, calculated from their geometry and PDF scales, plus
     /// the ones that couldn't be read (unsupported formats are skipped, not fatal).
     pub fn measurements(&self) -> Result<measure::Listing, String> {

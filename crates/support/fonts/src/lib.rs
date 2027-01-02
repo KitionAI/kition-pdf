@@ -32,7 +32,7 @@ pub use kition_fonts::{
 };
 pub use outlined::{HostFont, Outlined, needs_shaping};
 pub use package::fonts_from_package;
-pub use pdf::{is_standard_family, standard_width};
+pub use pdf::{bold_face, is_standard_family, standard_width};
 pub use program::{ProgramGlyph, Segment, StandIn, bounds, type1c};
 pub use script::{
     GlyphError, GlyphOutline, MAX_SIGNATURE_CHARS, ScriptOutline, japanese_face_has, japanese_glyph, japanese_glyph_from, script_outline,

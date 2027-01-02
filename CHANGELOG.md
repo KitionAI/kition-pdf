@@ -28,8 +28,10 @@
 - Going to a page (typed, a bookmark, a link, the next comment, Page Down) no longer jumps back to the one before, which
   happened when that one was still being drawn.
 - `text.edit` with `fontFamily` alone keeps a paragraph bold and italic as it is, and `text.listParagraphs` answers both as
-  the file describes the font. A slant that the paragraph's own font is not known to have is refused without `fontFamily`
-  instead of changing the font without a word.
+  the file describes the font: bold also by the font's own program and by the width of its stems, as in the files of
+  typesetting programs. Where nothing in the file says whether it is bold, `bold` is left out, and the font is changed with
+  `bold` only. A slant that the paragraph's own font is not known to have is refused without `fontFamily` instead of changing
+  the font without a word.
 - A place dragged on another page than the one a link or picture is on turns to its page instead of taking a place without
   a height. A list field's blank choice stays when its other choices are changed, and a grey or four-ink fill of a comment
   is shown and can be taken away.

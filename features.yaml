@@ -172,7 +172,7 @@ features:
     paths: [bindings/wasm/tests/round_trip.rs, web/tests/hand/annotation-tools.mjs, crates/engine/automation/tests/answers_say_what_was_looked_at.rs]
     gap: "In the editor new page text is put where the page is clicked with the Add text tool (web/tests/hand/annotation-tools.mjs); text already on a page is changed only through the text.edit parameters dialog, not in place."
     target: "Adobe Acrobat"
-    cases: [pdf.text.edit/save-reopen, regressions/issue-font-alone-loses-bold]
+    cases: [pdf.text.edit/save-reopen, regressions/issue-font-alone-loses-bold, regressions/issue-bold-by-stems-or-program]
     since: "2026-11-17"
   - id: pdf.redact.apply
     title: "Applied redactions remove the text from the page and the saved file, and survive the full rewrite and reopening"
