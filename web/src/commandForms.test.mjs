@@ -145,7 +145,7 @@ test('a form says how a thing is, or that it does not know', async () => {
 
 test('a file with nothing hidden in it that has earlier versions is still cleaned of them', async () => {
   const { otherwise } = FORMS['file.removeHidden'].choose.hiddenInfo
-  const revisions = (count) => async () => ({ revisions: Array.from({ length: count }, (_, i) => ({ revision: i + 1 })) })
+  const revisions = (count) => async () => ({ total: 0, categories: [], earlierRevisions: count - 1 })
   assert.equal(await otherwise(revisions(1), say('zh-CN')), null)
   assert.match(await otherwise(revisions(2), say('zh-CN')), /1 个旧版本/)
   assert.match(await otherwise(revisions(4), say('en-US')), /3 earlier versions/)

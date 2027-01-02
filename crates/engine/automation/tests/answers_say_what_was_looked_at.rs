@@ -79,6 +79,10 @@ fn described(name: &str, style: &str) -> String {
     )
 }
 
+fn has(bytes: &[u8], word: &str) -> bool {
+    bytes.windows(word.len()).any(|part| part == word.as_bytes())
+}
+
 #[test]
 fn a_file_whose_structure_is_not_read_is_not_answered_for() {
     let dir = workdir("shown");
@@ -212,6 +216,47 @@ fn a_slant_that_is_not_there_is_refused() {
     assert_eq!(font(&mut a), "Lora-Regular");
     ok(&mut a, "text.edit", edit(json!({ "fontFamily": "times", "italic": true })));
     assert_eq!(font(&mut a), "Times-Italic");
+}
+
+/// Words that are deleted are in the file as long as it holds a version that has them: that is told, before they are saved
+/// too, and removing what is hidden takes them out of the file.
+#[test]
+fn deleted_words_are_told_and_gone_after_hidden_information_is_removed() {
+    let dir = workdir("deleted");
+    let helvetica = "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>";
+    for name in ["memo.pdf", "saved.pdf"] {
+        std::fs::write(dir.join(name), page_of(&shows("Confidential"), helvetica)).unwrap();
+    }
+    let mut a = automation(&dir);
+    let open = |a: &mut Automation, name: &str| ok(a, "doc_open", json!({ "path": name }))["doc"].clone();
+    let in_file = |name: &str| has(&std::fs::read(dir.join(name)).unwrap(), "Confidential");
+    let hidden = |a: &mut Automation, doc: &Value| {
+        let answer = ok(a, "file.getHiddenInfo", json!({ "doc": doc }));
+        (answer["total"].clone(), answer["earlierRevisions"].clone())
+    };
+    let mut deleted = |name: &str| {
+        let doc = open(&mut a, name);
+        assert_eq!(hidden(&mut a, &doc), (json!(0), json!(0)), "{name} as it was");
+        ok(&mut a, "text.edit", json!({ "doc": doc, "page": 1, "line": 1, "text": "" }));
+        assert_eq!(hidden(&mut a, &doc), (json!(0), json!(1)), "{name}: deleted, and not saved yet");
+        doc
+    };
+    let unsaved = deleted("memo.pdf");
+    let saved = deleted("saved.pdf");
+    // Saved after the file as it was, the word is still in it.
+    ok(&mut a, "doc_save", json!({ "doc": saved }));
+    assert!(in_file("saved.pdf"));
+    let saved = open(&mut a, "saved.pdf");
+    assert_eq!(hidden(&mut a, &saved).1, 1, "deleted and saved");
+
+    for (doc, name) in [(unsaved, "memo.pdf"), (saved, "saved.pdf")] {
+        ok(&mut a, "file.removeHidden", json!({ "doc": doc }));
+        assert_eq!(hidden(&mut a, &doc).1, 0, "{name}: the next save writes the whole file");
+        ok(&mut a, "doc_save", json!({ "doc": doc }));
+        assert!(!in_file(name), "{name}");
+        let again = open(&mut a, name);
+        assert_eq!(hidden(&mut a, &again).1, 0, "{name}");
+    }
 }
 
 #[test]

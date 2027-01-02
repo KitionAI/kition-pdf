@@ -1,0 +1,26 @@
+format: 1
+id: regressions/issue-deleted-words-stay-in-the-file
+feature: pdf.document
+intent: >-
+  Words that were deleted and not saved yet are in the file after a plain save, in the version before it, and so are
+  those of every earlier version. Finding hidden information says so even when nothing else is counted, removing it can
+  then be run, and the file saved after it has the deleted words nowhere, which the tests read in its bytes. Earlier
+  both said that there was no hidden information.
+layer: gate
+dimension: function
+source:
+  kind: issue
+  from: review of the forms of the editor, 2027-01-01
+  license: owned
+input: []
+steps:
+  - cargo-test: { package: kition-pdf-automation, test: answers_say_what_was_looked_at, filter: deleted_words_are_told_and_gone_after_hidden_information_is_removed }
+  - exec: { cmd: [pnpm, --dir, web, exec, node, --test, src/commandForms.test.mjs] }
+  - exec: { cmd: [pnpm, --dir, web, exec, node, --test, src/answers.test.mjs] }
+  - exec: { cmd: [pnpm, --dir, web, exec, node, tests/hand/forms-as-they-are.mjs, chromium, forms] }
+expected:
+  - { actual: "out:steps", compare: exit, value: 0 }
+requires: [chromium]
+tags: [browser]
+timeout_s: 600
+since: "2027-01-01"

@@ -97,6 +97,15 @@ test('a style that a font does not have is refused in the person\'s words', asyn
   }
 })
 
+test('earlier versions of the file are told among what is hidden, also when nothing else is', () => {
+  const answer = (count, earlierRevisions) => answerOf('file.getHiddenInfo', { total: count, categories: [{ category: 'comments', label: 'Comments and markups', count }], earlierRevisions }, say('en-US'))
+  assert.equal(answer(0, 0).rows, undefined)
+  assert.deepEqual(answer(0, 1).rows, [{ name: 'Earlier versions of the document in its file', value: '1' }])
+  assert.deepEqual(answer(4, 2).rows.map(({ value }) => value), ['4', '2'])
+  assert.match(answer(0, 1).next, /Save the document after it/)
+  assert.doesNotMatch(answer(4, 0).next, /Save/)
+})
+
 test('what a person is asked for or told is no agent\'s command', () => {
   for (const command of [...ANSWERED, ...Object.keys(FORMS)]) assert.ok(!AGENT_COMMANDS.has(command), command)
 })

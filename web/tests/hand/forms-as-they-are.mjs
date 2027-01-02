@@ -1,11 +1,12 @@
 // The forms of the editor's buttons by hand, in the Chinese editor: node tests/hand/forms-as-they-are.mjs [chromium|webkit] [forms|unread]
 // forms: a form of something that is there shows how it is, its place too, or says that it does not know; only what is
-// changed is sent; a value that is emptied is sent as none or refused at its field. A link, an added text and a picture are
-// moved by dragging their new place on their own page; a link goes to an address or to a page, never both; lists are whole
-// however long the document's are. A document without hidden information that still holds an earlier version says so, and
-// drops it.
+// changed is sent, and a paragraph that gets another font stays bold; a value that is emptied is sent as none or refused at
+// its field. A link, an added text and a picture are moved by dragging their new place on their own page; a link goes to an address or to a page, never both; lists are whole however long the
+// document's are. A document without hidden information that still holds an earlier version says so, and drops it; words
+// deleted and not saved yet are told too, and are not in the file saved after hidden information was removed.
 // unread: what could not be read, in a damaged file or for a failure, is told as that and never as nothing being there.
 // Real pointer and keys; a choice of a native list is picked with selectOption. Prints PASS or FAIL per step.
+import { constants, inflateSync } from 'node:zlib'
 import { handPdf } from './fixture.mjs'
 import { cornersOf, openHand } from './harness.mjs'
 
@@ -94,6 +95,16 @@ function pdfOf(objects, then = []) {
   const first = write(objects.map((body, i) => [i + 1, body]))
   if (then.length) write(then, first)
   return Buffer.from(file, 'latin1')
+}
+/** The bytes of the file as the host has it, what is compressed in it as well. */
+const savedFile = async (name) => {
+  const bytes = Buffer.from(await page.evaluate((file) => [...new Uint8Array(window.devHost.files.get(file).bytes)], name))
+  const parts = [bytes]
+  for (let at = bytes.indexOf('stream'); at >= 0; at = bytes.indexOf('stream', at + 6)) {
+    const from = at + (bytes[at + 6] === 13 ? 8 : 7)
+    try { parts.push(inflateSync(bytes.subarray(from), { finishFlush: constants.Z_SYNC_FLUSH })) } catch { /* not compressed */ }
+  }
+  return Buffer.concat(parts).toString('latin1')
 }
 const words = (text) => `<< /Length ${text.length} >>\nstream\n${text}\nendstream`
 const page1 = '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 4 0 R /Resources << /Font << /F1 5 0 R >> >> >>'
@@ -294,6 +305,30 @@ try {
       await page.keyboard.press(`${mod}+s`)
       await until(async () => (await revisions()) === 1)
       await step('saved after it, the file holds the last version only', (await revisions()) === 1, String(await revisions()))
+    })
+
+    await part('words deleted before a save', async () => {
+      await openFile('deleted.pdf', small('3 0 R'))
+      await open('edit', 'text.edit')
+      await choose('paragraph', 'The fee is 900')
+      await write(field('text'), 'See the agreement.')
+      await done()
+      await clear()
+      await kit.getByTestId('ribbon-tab-document').click()
+      await button('file.getHiddenInfo').click()
+      await until(async () => (await notices()).length > 0 || (await kit.getByTestId('pdf-answer').count()) > 0)
+      const found = (await kit.getByTestId('pdf-answer').count()) ? (await kit.getByTestId('pdf-answer').innerText()).replace(/\s+/g, ' ') : (await notices()).join(' ')
+      await step('the version of before is told of when hidden information is looked for', /旧版本 ?1/.test(found), found)
+      await open('document', 'file.removeHidden').catch(() => undefined)
+      const note = await kit.getByTestId('pdf-params-note').textContent({ timeout: 2000 }).catch(() => '')
+      await step('and when it is removed', /1 个旧版本/.test(note), note || JSON.stringify(await notices()))
+      if (await dialog().count()) await done()
+      await clear()
+      const before = await page.evaluate(() => window.devHost.files.get('deleted.pdf').version)
+      await page.keyboard.press(`${mod}+s`)
+      await until(async () => (await page.evaluate(() => window.devHost.files.get('deleted.pdf').version)) > before)
+      const file = await savedFile('deleted.pdf')
+      await step('the deleted words are not in the file saved after it', !/fee|900/.test(file) && (file.match(/%%EOF/g) ?? []).length === 1, `${(file.match(/%%EOF/g) ?? []).length} versions, ${/fee|900/.test(file) ? 'with' : 'without'} the deleted words`)
     })
   }
 

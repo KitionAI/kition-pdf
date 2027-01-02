@@ -193,7 +193,7 @@ impl Automation {
         let doc = self.read_doc(a)?;
         let items: Vec<Value> = doc.hidden_info().into_iter().map(|(h, n)| json!({ "category": h.id(), "label": h.label(), "count": n })).collect();
         let total: usize = doc.hidden_info().iter().map(|c| c.1).sum();
-        Ok(json!({ "total": total, "categories": items }))
+        Ok(json!({ "total": total, "categories": items, "earlierRevisions": doc.earlier_revisions() }))
     }
 
     pub(crate) fn doc_remove_hidden(&mut self, a: &Args) -> Result<Value> {

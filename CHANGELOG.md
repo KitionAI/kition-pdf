@@ -22,8 +22,9 @@
   `content.list`, `bookmark.list`, `comment.list` and the steps to the next comment, and `file.listRevisions`; and
   `text.listLines`, `text.listParagraphs` and `page.listImages` of a page whose content could not be read and where nothing
   was found.
-- Removing hidden information from a file that has none counted, and that still holds earlier versions of itself, says that
-  there are some; saved after it, the file holds the last one only.
+- Finding or removing hidden information in a file that has none counted, and that still holds earlier versions of itself,
+  says that there are some, also for what was deleted and is not saved yet; saved after it was removed, the file holds the
+  last version only, without the deleted words. `file.getHiddenInfo` answers `earlierRevisions`.
 - Going to a page (typed, a bookmark, a link, the next comment, Page Down) no longer jumps back to the one before, which
   happened when that one was still being drawn.
 - `text.edit` with `fontFamily` alone keeps a paragraph bold and italic as it is, and `text.listParagraphs` answers both as

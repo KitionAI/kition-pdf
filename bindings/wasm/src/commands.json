@@ -257,6 +257,9 @@
      },
      "type": "array"
     },
+    "earlierRevisions": {
+     "type": "number"
+    },
     "total": {
      "type": "number"
     }

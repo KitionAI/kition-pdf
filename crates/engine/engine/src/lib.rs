@@ -1021,6 +1021,17 @@ impl Document {
         self.editor.as_ref().map(|e| e.cos.revision_ends()).unwrap_or_default()
     }
 
+    /// How many earlier revisions the file has in it once it is saved as it is now, each with what was changed or deleted
+    /// after it: unsaved edits are written after the file as it was, unless the whole file is written anew (an edit that
+    /// needs that has it done at once, and the edits after it are written after that).
+    pub fn earlier_revisions(&self) -> usize {
+        let Some(editor) = &self.editor else { return 0 };
+        if editor.cos.full_save_required() || editor.cos.encryption_changed() {
+            return 0;
+        }
+        editor.cos.revision_ends().len().saturating_sub(usize::from(!editor.cos.is_modified()))
+    }
+
     /// Notes about damage repaired while opening (Document Properties ▸ Advanced, notices).
     pub fn repair_log(&self) -> Vec<String> {
         self.editor.as_ref().map(|e| e.cos.repair_log().to_vec()).unwrap_or_default()

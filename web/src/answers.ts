@@ -117,10 +117,11 @@ const ANSWERS: Record<string, (answer: unknown, say: Say) => Answer | null> = {
   'pdfa.convert': (answer, say) => pdfa(answer, say, true),
   'signature.list': signatures,
   'file.getHiddenInfo': (answer, { t, p }) => {
-    const found = items(answer, 'categories').filter((category) => Number(category.count) > 0)
-    return found.length
-      ? { text: t('hiddenFound'), rows: found.map((category) => ({ name: p(String(category.label)), value: String(category.count) })), next: t('hiddenRemove') }
-      : { text: t('hiddenNone') }
+    const rows = items(answer, 'categories').filter((category) => Number(category.count) > 0).map((category) => ({ name: p(String(category.label)), value: String(category.count) }))
+    // What was changed or deleted since an earlier version is in the file all the same, and nowhere to be seen.
+    const earlier = count(answer, 'earlierRevisions')
+    if (earlier) rows.push({ name: t('hiddenEarlierVersions'), value: String(earlier) })
+    return rows.length ? { text: t('hiddenFound'), rows, next: t(earlier ? 'hiddenRemoveEarlier' : 'hiddenRemove') } : { text: t('hiddenNone') }
   },
   'file.auditSpace': (answer, { t, p }) => {
     const used = items(answer, 'categories').filter((category) => Number(category.bytes) > 0).sort((a, b) => Number(b.bytes) - Number(a.bytes))
