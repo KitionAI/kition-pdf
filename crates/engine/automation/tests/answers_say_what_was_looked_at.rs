@@ -341,6 +341,38 @@ fn deleted_words_are_told_and_gone_after_hidden_information_is_removed() {
     }
 }
 
+/// Whether earlier versions are in a file whose index had to be rebuilt is not known, which is not none: taking out what is
+/// hidden, or any change, writes it anew without them.
+#[test]
+fn earlier_versions_of_a_rebuilt_file_are_not_said_to_be_none() {
+    let dir = workdir("rebuilt");
+    let helvetica = "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>";
+    std::fs::write(dir.join("memo.pdf"), page_of(&shows("Confidential"), helvetica)).unwrap();
+    let mut a = automation(&dir);
+    let memo = ok(&mut a, "doc_open", json!({ "path": "memo.pdf" }))["doc"].clone();
+    ok(&mut a, "text.edit", json!({ "doc": memo, "page": 1, "line": 1, "text": "Notes" }));
+    ok(&mut a, "doc_save", json!({ "doc": memo }));
+    // Where the index begins is not where the file says it does.
+    let mut bytes = std::fs::read(dir.join("memo.pdf")).unwrap();
+    let at = bytes.windows(9).rposition(|part| part == b"startxref").unwrap();
+    bytes.truncate(at);
+    bytes.extend(b"startxref\n7\n%%EOF\n");
+    let hidden = |a: &mut Automation, doc: &Value| ok(a, "file.getHiddenInfo", json!({ "doc": doc }));
+    for (change, params) in [("file.removeHidden", json!({})), ("page.rotate", json!({ "pages": [1], "degrees": 90 }))] {
+        std::fs::write(dir.join("rebuilt.pdf"), &bytes).unwrap();
+        let doc = ok(&mut a, "doc_open", json!({ "path": "rebuilt.pdf" }))["doc"].clone();
+        assert_eq!(ok(&mut a, "text.listLines", json!({ "doc": doc, "page": 1 }))["lines"][0]["text"], "Notes");
+        let found = hidden(&mut a, &doc);
+        assert!(found.as_object().unwrap().contains_key("earlierRevisions") && found["earlierRevisions"].is_null(), "{found}");
+        let mut all = json!({ "doc": doc });
+        all.as_object_mut().unwrap().extend(params.as_object().unwrap().clone());
+        ok(&mut a, change, all);
+        assert_eq!(hidden(&mut a, &doc)["earlierRevisions"], 0, "{change}");
+        ok(&mut a, "doc_save", json!({ "doc": doc }));
+        assert!(!has(&std::fs::read(dir.join("rebuilt.pdf")).unwrap(), "Confidential"), "{change}");
+    }
+}
+
 #[test]
 fn paragraph_italic_without_font_keeps_the_source_family() {
     let dir = workdir("italic");

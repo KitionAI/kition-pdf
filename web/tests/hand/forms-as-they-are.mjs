@@ -395,6 +395,31 @@ try {
       const file = await savedFile('deleted.pdf')
       await step('the deleted words are not in the file saved after it', !/fee|900/.test(file) && (file.match(/%%EOF/g) ?? []).length === 1, `${(file.match(/%%EOF/g) ?? []).length} versions, ${/fee|900/.test(file) ? 'with' : 'without'} the deleted words`)
     })
+
+    await part('hidden information of a file whose index was rebuilt', async () => {
+      const found = async () => {
+        await clear()
+        await kit.getByTestId('ribbon-tab-document').click()
+        await button('file.getHiddenInfo').click()
+        await until(async () => (await notices()).length > 0 || (await kit.getByTestId('pdf-answer').count()) > 0)
+        return (await kit.getByTestId('pdf-answer').count()) ? (await kit.getByTestId('pdf-answer').innerText()).replace(/\s+/g, ' ') : (await notices()).join(' ')
+      }
+      // Where the index is, the file says wrongly: it is put together from what the file has.
+      const whole = small('3 0 R', [[4, words('BT /F1 14 Tf 72 700 Td (The fee is 700 a year.) Tj ET')]]).toString('latin1')
+      await openFile('rebuilt.pdf', Buffer.from(`${whole.slice(0, whole.lastIndexOf('startxref'))}startxref\n7\n%%EOF\n`, 'latin1'))
+      const rebuilt = await found()
+      await step('a file whose index was rebuilt may hold earlier versions, and that is said', /没法检查文件里有没有旧版本/.test(rebuilt) && !/^没有发现隐藏的信息。/.test(rebuilt), rebuilt)
+      await open('document', 'file.removeHidden').catch(() => undefined)
+      const note = await kit.getByTestId('pdf-params-note').textContent({ timeout: 2000 }).catch(() => '')
+      await step('and the removal can be run', /不知道里面还有没有旧版本/.test(note), note || JSON.stringify(await notices()))
+      if (await dialog().count()) await done()
+      await clear()
+      const version = await page.evaluate(() => window.devHost.files.get('rebuilt.pdf').version)
+      await page.keyboard.press(`${mod}+s`)
+      await until(async () => (await page.evaluate(() => window.devHost.files.get('rebuilt.pdf').version)) > version)
+      const file = await savedFile('rebuilt.pdf')
+      await step('saved after it, the file holds the last version only', /700/.test(file) && !/900/.test(file), `${/900/.test(file) ? 'with' : 'without'} the earlier words`)
+    })
   }
 
   if (only !== 'forms') {

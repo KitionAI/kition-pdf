@@ -1028,13 +1028,16 @@ impl Document {
 
     /// How many earlier revisions the file has in it once it is saved as it is now, each with what was changed or deleted
     /// after it: unsaved edits are written after the file as it was, unless the whole file is written anew (an edit that
-    /// needs that has it done at once, and the edits after it are written after that).
-    pub fn earlier_revisions(&self) -> usize {
-        let Some(editor) = &self.editor else { return 0 };
-        if editor.cos.full_save_required() || editor.cos.encryption_changed() {
-            return 0;
+    /// needs that has it done at once, and the edits after it are written after that). `None` where that is not known: the
+    /// index of the file had to be rebuilt, so where a revision ends was not read, and the file stays as it is until
+    /// something is changed in it, which writes it anew.
+    pub fn earlier_revisions(&self) -> Option<usize> {
+        let cos = &self.editor.as_ref()?.cos;
+        let changed = cos.is_modified();
+        if cos.full_save_required() || cos.encryption_changed() || (changed && cos.revisions().is_empty()) {
+            return Some(0);
         }
-        editor.cos.revision_ends().len().saturating_sub(usize::from(!editor.cos.is_modified()))
+        (!cos.revisions().is_empty()).then(|| cos.revision_ends().len().saturating_sub(usize::from(!changed)))
     }
 
     /// Notes about damage repaired while opening (Document Properties ▸ Advanced, notices).

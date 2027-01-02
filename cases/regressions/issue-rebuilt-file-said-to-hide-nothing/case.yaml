@@ -1,0 +1,25 @@
+format: 1
+id: regressions/issue-rebuilt-file-said-to-hide-nothing
+feature: pdf.document
+intent: >-
+  Whether a file whose index had to be rebuilt still holds earlier versions of itself is not known. Finding hidden
+  information says so instead of finding nothing, and removing it can be run and writes the file without them, as any
+  change does. A page with too much on it to look through is told as that and not as damaged.
+layer: gate
+dimension: function
+source:
+  kind: issue
+  from: review of the forms of the editor, 2027-01-01
+  license: owned
+input: []
+steps:
+  - cargo-test: { package: kition-pdf-automation, test: answers_say_what_was_looked_at, filter: earlier_versions_of_a_rebuilt_file_are_not_said_to_be_none }
+  - exec: { cmd: [pnpm, --dir, web, exec, node, --test, src/answers.test.mjs] }
+  - exec: { cmd: [pnpm, --dir, web, exec, node, --test, src/commandForms.test.mjs] }
+  - exec: { cmd: [pnpm, --dir, web, exec, node, tests/hand/forms-as-they-are.mjs, chromium, forms] }
+expected:
+  - { actual: "out:steps", compare: exit, value: 0 }
+requires: [chromium]
+tags: [browser]
+timeout_s: 600
+since: "2027-01-01"

@@ -111,6 +111,12 @@ const LISTED = 200
 /** Bytes as the person reads them. */
 const size = (bytes: number) => (bytes < 1024 ? `${bytes} B` : bytes < 1024 * 1024 ? `${(bytes / 1024).toFixed(1)} KB` : `${(bytes / 1024 / 1024).toFixed(1)} MB`)
 
+/** How many earlier versions `file.getHiddenInfo` counts in the file; null where they could not be looked for. */
+export function earlierVersions(answer: unknown): number | null {
+  const { earlierRevisions = 0 } = (answer ?? {}) as Item
+  return earlierRevisions === null ? null : Number(earlierRevisions)
+}
+
 const ANSWERS: Record<string, (answer: unknown, say: Say) => Answer | null> = {
   'accessibility.check': accessibility,
   'pdfa.verify': (answer, say) => pdfa(answer, say, false),
@@ -118,10 +124,13 @@ const ANSWERS: Record<string, (answer: unknown, say: Say) => Answer | null> = {
   'signature.list': signatures,
   'file.getHiddenInfo': (answer, { t, p }) => {
     const rows = items(answer, 'categories').filter((category) => Number(category.count) > 0).map((category) => ({ name: p(String(category.label)), value: String(category.count) }))
+    const counted = rows.length > 0
     // What was changed or deleted since an earlier version is in the file all the same, and nowhere to be seen.
-    const earlier = count(answer, 'earlierRevisions')
-    if (earlier) rows.push({ name: t('hiddenEarlierVersions'), value: String(earlier) })
-    return rows.length ? { text: t('hiddenFound'), rows, next: t(earlier ? 'hiddenRemoveEarlier' : 'hiddenRemove') } : { text: t('hiddenNone') }
+    const earlier = earlierVersions(answer)
+    if (earlier !== 0) rows.push({ name: t('hiddenEarlierVersions'), value: earlier === null ? t('hiddenNotKnown') : String(earlier) })
+    if (!rows.length) return { text: t('hiddenNone') }
+    const remove = earlier === null ? 'hiddenRemoveUnknown' : earlier ? 'hiddenRemoveEarlier' : 'hiddenRemove'
+    return { text: t(counted || earlier !== null ? 'hiddenFound' : 'hiddenOnlyUnknown'), rows, next: t(remove) }
   },
   'file.auditSpace': (answer, { t, p }) => {
     const used = items(answer, 'categories').filter((category) => Number(category.bytes) > 0).sort((a, b) => Number(b.bytes) - Number(a.bytes))
@@ -183,7 +192,8 @@ const REFUSALS: readonly { words: RegExp; key: string; values?: readonly string[
   { words: /the document has no tags/, key: 'noTags', nothing: true },
   { words: /the document has no comments/, key: 'noComments', nothing: true },
   { words: /only the pages of this document can be shown/, key: 'onlyShown' },
-  { words: /page (\d+) could not be (?:read|checked) in full, so this could not be looked for/, key: 'pageNotRead', values: ['page'] },
+  { words: /page (\d+) could not be read in full, so this could not be looked for/, key: 'pageNotRead', values: ['page'] },
+  { words: /page (\d+) could not be checked in full, so this could not be looked for/, key: 'pageNotSearched', values: ['page'] },
   { words: /the paragraph's font is known in this slant only/, key: 'oneSlant' },
   { words: /no italic font has the characters of this text/, key: 'noItalic' },
   { words: /nothing in the file says whether this paragraph is bold/, key: 'boldNotKnown' },

@@ -258,7 +258,7 @@
      "type": "array"
     },
     "earlierRevisions": {
-     "type": "number"
+     "type": "json"
     },
     "total": {
      "type": "number"

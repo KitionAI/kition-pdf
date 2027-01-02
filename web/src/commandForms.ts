@@ -7,6 +7,8 @@
  * ids, parameters and answers are the same for an agent.
  */
 
+import { earlierVersions } from './answers.ts'
+
 /**
  * The commands with nothing to show a person, or whose place for a person is another one (the pages, a side panel,
  * the clipboard, Export, the frame's Properties): they are not on the ribbon, in the menus or in the command palette.
@@ -217,8 +219,9 @@ const HIDDEN_INFO: Choose = {
   otherwise: async (read, { t }) => {
     // The file is written anew without its earlier versions, whatever is taken out of it. What is changed and not saved yet
     // makes one of the file as it is.
-    const earlier = Number(((await read('file.getHiddenInfo')) as Item | null)?.earlierRevisions ?? 0)
-    return earlier > 0 ? t(earlier > 1 ? 'hiddenEarlierMany' : 'hiddenEarlierOne', { count: String(earlier) }) : null
+    const earlier = earlierVersions(await read('file.getHiddenInfo'))
+    if (earlier === 0) return null
+    return earlier === null ? t('hiddenEarlierUnknown') : t(earlier > 1 ? 'hiddenEarlierMany' : 'hiddenEarlierOne', { count: String(earlier) })
   },
   load: async (read, _at, { p }) =>
     (await everything(read, 'file.getHiddenInfo', 'categories'))

@@ -151,6 +151,12 @@ test('a file with nothing hidden in it that has earlier versions is still cleane
   assert.match(await otherwise(revisions(4), say('en-US')), /3 earlier versions/)
 })
 
+test('a file whose earlier versions are not known can be cleaned', async () => {
+  const { otherwise } = FORMS['file.removeHidden'].choose.hiddenInfo
+  const read = async () => ({ total: 0, categories: [], earlierRevisions: null })
+  assert.match(await otherwise(read, say('en-US')), /is not known\. Run this and save the document/)
+})
+
 test('a date is put in as all dates are written, or otherwise this once', async () => {
   const settings = (language) => ({ 'fillSign.setDateFormat': { format: 'dd.mm.yyyy', language, presets: ['mm/dd/yyyy', 'dd.mm.yyyy'], languages: [{ code: 'de', name: 'Deutsch' }] } })
   assert.deepEqual((await choicesOf('fillSign.add', 'format', settings('auto'))).map(({ params }) => params.format), ['dd.mm.yyyy', 'mm/dd/yyyy'])

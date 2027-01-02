@@ -88,6 +88,23 @@ test('a page that is damaged is told as that', async () => {
   assert.match(say('zh-CN').t(damaged.key, damaged.values), /^第 3 页有损坏/)
 })
 
+test('a page that is too large to look through is not called damaged', async () => {
+  const engine = (await source('../../crates/engine/engine/src/lib.rs')).match(/"page \{\} \{what\}, so this could not be looked for[^"{]*/)[0]
+  const what = (await source('../../crates/engine/edit/src/unread.rs')).match(/const COULD_NOT_BE_CHECKED: &str = "([^"]+)"/)[1]
+  const large = refusalOf(new Error(engine.slice(1).replace('{}', '3').replace('{what}', what)))
+  assert.deepEqual([large.key, large.values, large.nothing], ['pageNotSearched', { page: '3' }, false])
+  assert.match(say('zh-CN').t(large.key, large.values), /^第 3 页的内容太多/)
+  assert.doesNotMatch(say('en-US').t(large.key, large.values), /damaged/)
+})
+
+test('earlier versions that could not be looked for are not told as none', () => {
+  const answer = (count) => answerOf('file.getHiddenInfo', { total: count, categories: [{ category: 'comments', label: 'Comments and markups', count }], earlierRevisions: null }, say('en-US'))
+  assert.deepEqual(answer(0).rows, [{ name: 'Earlier versions of the document in its file', value: 'Not known' }])
+  assert.match(answer(0).text, /could not be looked for/)
+  assert.deepEqual(answer(4).rows.map(({ value }) => value), ['4', 'Not known'])
+  for (const count of [0, 4]) assert.match(answer(count).next, /damaged.*Run Remove hidden information and save/)
+})
+
 test('a style that a font does not have is refused in the person\'s words', async () => {
   const text = await source('../../crates/engine/edit/src/text.rs')
   const said = (name) => new RegExp(`const ${name}: &str = "([^"]+)"`).exec(text)[1]

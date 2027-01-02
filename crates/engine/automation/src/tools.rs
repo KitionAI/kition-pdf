@@ -618,7 +618,7 @@ pub fn tools() -> Vec<ToolDef> {
         t(
             "file.getHiddenInfo",
             "Find hidden information",
-            "What Remove Hidden Information would remove, by category (metadata, attachments, comments, formFields, hiddenText, hiddenLayers, bookmarks, linksActionsScripts, privateData) with counts, and earlierRevisions: how many earlier versions of the document its file holds once saved as it is now, each with what was changed or deleted after it. file.removeHidden removes those too.",
+            "What Remove Hidden Information would remove, by category (metadata, attachments, comments, formFields, hiddenText, hiddenLayers, bookmarks, linksActionsScripts, privateData) with counts, and earlierRevisions: how many earlier versions of the document its file holds once saved as it is now, each with what was changed or deleted after it (null when that is not known, as the file's index had to be rebuilt). file.removeHidden removes those too.",
         )
         .ro()
         .with(schema(json!({ "doc": doc() }), &["doc"])),

@@ -21,10 +21,12 @@
   and `form.detectFields` are refused with the reason, and the editor says so, its panels of form fields and
   bookmarks too. So are `link.list`, `form.listFields`, `content.list`, `comment.list` and the steps to the next comment,
   `file.listRevisions`, and `bookmark.list` unless bookmarks were read with the pages, which it lists; and `text.listLines`,
-  `text.listParagraphs` and `page.listImages` of a page whose content could not be read and where nothing was found.
+  `text.listParagraphs` and `page.listImages` of a page whose content could not be read and where nothing was found. A page
+  with too much on it to look through is not called damaged.
 - Finding or removing hidden information in a file that has none counted, and that still holds earlier versions of itself,
   says that there are some, also for what was deleted and is not saved yet; saved after it was removed, the file holds the
-  last version only, without the deleted words. `file.getHiddenInfo` answers `earlierRevisions`.
+  last version only, without the deleted words. `file.getHiddenInfo` answers `earlierRevisions`, null where that is not
+  known because the index of the file had to be rebuilt.
 - Going to a page (typed, a bookmark, a link, the next comment, Page Down) no longer jumps back to the one before, which
   happened when that one was still being drawn.
 - `text.edit` with `fontFamily` alone keeps a paragraph bold and italic as it is, and `text.listParagraphs` answers both as
