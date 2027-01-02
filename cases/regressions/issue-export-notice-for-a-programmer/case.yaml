@@ -1,0 +1,24 @@
+format: 1
+id: regressions/issue-export-notice-for-a-programmer
+feature: pdf.export
+intent: >-
+  A person who exports a PDF with a damaged page is told once, in one notice in the language of the editor, that the file may
+  lack something and which page to look at. Earlier there were two notices, both with the engine's English words for the
+  stream and its filter. Those words are in the browser's console, and the answer an agent gets has them as before.
+  web/tests/hand/export-lacks.mjs exports such a file as a Word document and as text from the editor in Chinese.
+layer: gate
+dimension: function
+source:
+  kind: probe
+  from: web/tests/hand/export-lacks.mjs
+  license: owned
+input: []
+steps:
+  - exec: { cmd: [pnpm, --dir, web, exec, node, --test, src/exportPages.test.mjs] }
+  - exec: { cmd: [pnpm, --dir, web, exec, node, tests/hand/export-lacks.mjs, chromium] }
+expected:
+  - { actual: "out:steps", compare: exit, value: 0 }
+requires: [chromium]
+tags: [browser]
+timeout_s: 600
+since: "2027-01-01"

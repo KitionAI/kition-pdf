@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Exporting a PDF with a damaged page shows one notice instead of two, in the language of the editor: the file may lack
+  something, and which page to compare with the document. The engine's own words for it are in the browser's console and
+  in the answer an agent gets.
+
 ## 0.2.2027010117
 
 - An agent's run of several steps that names the revision it read (`basis`) changes the agent's own comments as often as

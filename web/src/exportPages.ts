@@ -27,11 +27,63 @@ export function exportsSeveralFiles(format: string, scope: string | undefined, p
 }
 
 /**
- * What the engine tells with an exported file (`warnings`: what the file may lack, and why), as one notice names it: the
- * first, and that there are more. Nothing when there is nothing to tell.
+ * What the engine tells with an exported file (`warnings`: what the file may lack, and why), in its own words: the first, and
+ * that there are more. Nothing when there is nothing to tell. These words name streams and filters: they are for the
+ * browser's console, and a person reads `exportLacks`.
  */
 export function exportNotice(answer: unknown): string {
-  const { warnings } = (answer ?? {}) as { warnings?: unknown }
-  const told = Array.isArray(warnings) ? warnings.filter((warning) => typeof warning === 'string') : []
+  const told = warningsOf(answer)
   return told.length > 1 ? `${told[0]} …` : (told[0] ?? '')
+}
+
+const warningsOf = (answer: unknown): string[] => {
+  const { warnings } = (answer ?? {}) as { warnings?: unknown }
+  return Array.isArray(warnings) ? warnings.filter((warning) => typeof warning === 'string') : []
+}
+
+/** The engine's words for what it knows of pages (`told` in `crates/engine/engine/src/unread.rs`): which, and that they were not read, or not checked, in full. */
+const OF_PAGES = /^pages? (\d[\d, -]*?) could not be (read|checked) in full/
+
+/**
+ * What an exported file may lack (the answer's `warnings`), for the notice a person reads: a sentence in the editor's
+ * language that names the pages, once each however often the engine names them. None when the file lacks nothing.
+ */
+export function exportLacks(answer: unknown, t: (key: string, values?: Record<string, string>) => string): string[] {
+  const unread = new Set<number>()
+  const unchecked = new Set<number>()
+  let notKnown = false
+  let other = false
+  for (const told of warningsOf(answer)) {
+    const [, pages, what] = OF_PAGES.exec(told) ?? []
+    if (pages) for (const page of pagesIn(pages)) (what === 'read' ? unread : unchecked).add(page)
+    else if (told.startsWith('whether the pages could be read in full is not known')) notKnown = true
+    else other = true
+  }
+  for (const page of unread) unchecked.delete(page)
+  const of = (pages: Set<number>, one: string, many: string) => (pages.size ? [t(pages.size > 1 ? many : one, { pages: rangesOf(pages).join(t('pagesJoin')) })] : [])
+  const whys = [
+    ...of(unread, 'exportPageUnread', 'exportPagesUnread'),
+    ...of(unchecked, 'exportPageUnchecked', 'exportPagesUnchecked'),
+    ...(notKnown ? [t('exportPagesNotKnown')] : []),
+    ...(other ? [t('exportLacksOther')] : []),
+  ]
+  return whys.map((why) => t('exportLacks', { why }))
+}
+
+/** The pages of `1-3, 7`, as the engine names them. */
+const pagesIn = (named: string) =>
+  named.split(',').flatMap((part) => {
+    const [from, to = from] = part.split('-').map(Number)
+    return Array.from({ length: to - from + 1 }, (_, i) => from + i)
+  })
+
+/** Pages as a person reads them, in order: `1-3` and `7`. */
+function rangesOf(pages: Iterable<number>): string[] {
+  const ranges: [number, number][] = []
+  for (const page of [...pages].sort((a, b) => a - b)) {
+    const last = ranges.at(-1)
+    if (last && page === last[1] + 1) last[1] = page
+    else ranges.push([page, page])
+  }
+  return ranges.map(([from, to]) => (from === to ? `${from}` : `${from}-${to}`))
 }

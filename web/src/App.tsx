@@ -2275,7 +2275,7 @@ export function App({ host, phrase }: { host: HostConnection; phrase: Phrases })
     formatLabels: { jpg: 'JPEG', txt: t('exportText'), docx: t('exportWord'), html: t('exportWebPage') },
     baseName: (_, scope) => (scope === 'current' && pageCount > 1 ? `${exportStem()} ${current + 1}` : exportStem()),
     multipleFiles: (value, scope) => exportsSeveralFiles(value.format, scope, value.pages, pageCount),
-    run: pageExport(exportStem, () => pageCount, (why) => toast('warning', t('exportLacks', { why }))),
+    run: pageExport(exportStem, () => pageCount, t),
   }
   // The File menu (KitCommon CM-S1): Export…, Print… where the host prints, then Properties….
   const tabs: FrameTab[] = [fileTab(editor), ...TABS.map((item) => ({
