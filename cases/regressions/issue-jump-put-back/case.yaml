@@ -1,0 +1,25 @@
+format: 1
+id: regressions/issue-jump-put-back
+feature: pdf.editor.keyboard-and-view
+intent: >-
+  Going to a page stays on it. A page far from the one in view is drawn a moment after the jump, and the place that was
+  left stays on screen until then; when a render of that place ended meanwhile, the editor took it for the person having
+  gone back: the page number was the old one again for about half a second, or for good with a page at a time, and what
+  was pressed then (Next page, a fit) went from the wrong page. web/tests/hand/page-jumps.mjs goes to pages in quick
+  rows, typed, by bookmark, thumbnail, link, Home and End, Next Comment and Page Down, reads the number in every frame,
+  and wants each page once.
+layer: gate
+dimension: function
+source:
+  kind: issue
+  from: reported by the hand tests of the editor, 2027-01-01
+  license: owned
+input: []
+steps:
+  - exec: { cmd: [pnpm, --dir, web, exec, node, tests/hand/page-jumps.mjs, chromium] }
+expected:
+  - { actual: "out:steps", compare: exit, value: 0 }
+requires: [chromium]
+tags: [browser]
+timeout_s: 600
+since: "2027-01-01"

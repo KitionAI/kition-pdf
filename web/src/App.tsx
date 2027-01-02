@@ -693,11 +693,9 @@ export function App({ host, phrase }: { host: HostConnection; phrase: Phrases })
   useEffect(() => setComposing(false), [selection.selected])
   const showBar = !!selection.selected?.text && !selection.dragging && barHidden !== selection.selected && toolId === 'select' && !picking && !fillMark
 
-  // The current page: the one in the middle of the view.
-  const follow = useCallback(
-    (view: KitCanvasView) => {
-      setZoom(view.zoom)
-      setCanvasView((previous) => previous?.x === view.x && previous.y === view.y && previous.zoom === view.zoom && previous.width === view.width && previous.height === view.height ? previous : { x: view.x, y: view.y, zoom: view.zoom, width: view.width, height: view.height })
+  // The current page of a view: the one in its middle.
+  const pageOf = useCallback(
+    (view: KitCanvasView, previous: number) => {
       const height = (region.current?.clientHeight ?? window.innerHeight) / view.zoom
       const middle = view.y + height / 2
       // The row in the middle of the view: the current page stays when it is in it, else its first.
@@ -707,8 +705,19 @@ export function App({ host, phrase }: { host: HostConnection; phrase: Phrases })
         if (box && box.y0 <= middle) row = index
       })
       const inRow = rows[row] ?? [0]
-      const best = inRow[0] ?? 0
-      setCurrent((previous) => (inRow.includes(previous) ? previous : best))
+      return inRow.includes(previous) ? previous : inRow[0] ?? 0
+    },
+    [pages, rows],
+  )
+  const follow = useCallback(
+    (drawn: KitCanvasView) => {
+      setZoom(drawn.zoom)
+      setCanvasView((previous) => previous?.x === drawn.x && previous.y === drawn.y && previous.zoom === drawn.zoom && previous.width === drawn.width && previous.height === drawn.height ? previous : { x: drawn.x, y: drawn.y, zoom: drawn.zoom, width: drawn.width, height: drawn.height })
+      // What lies over the pages goes with what is drawn. The person is where the canvas was last asked to go: after a jump
+      // past what is drawn it keeps the place left on screen until the new one is, and a render that was under way (the
+      // margin round a view that came to rest) tells of that place once more.
+      const view = canvas.current?.view() ?? drawn
+      setCurrent((previous) => pageOf(view, previous))
       // The view the person is at, kept for the next time the document opens.
       viewKeeper.current.moved()
       // A bar above the pages has come or gone: `keepPlaceForBar` puts the pages back once the
@@ -720,8 +729,14 @@ export function App({ host, phrase }: { host: HostConnection; phrase: Phrases })
       lastView.current = view
       keepFitRef.current(view)
     },
-    [pages, rows],
+    [pageOf],
   )
+  /** Puts a place at the view's top left: the current page is the one there at once, though it is drawn a moment later. */
+  const panTo = (x: number, y: number) => {
+    canvas.current?.panTo(x, y)
+    const view = canvas.current?.view()
+    if (view) setCurrent((previous) => pageOf(view, previous))
+  }
 
   // A bar above the pages made the view shorter or taller: the canvas kept its middle (or refitted
   // a fitted area), which moved the pages by half the bar. They stay where they were instead: the
@@ -1790,7 +1805,7 @@ export function App({ host, phrase }: { host: HostConnection; phrase: Phrases })
       goTo(to.page)
       return
     }
-    canvas.current?.panTo(to.x, to.y)
+    panTo(to.x, to.y)
   }
   /** A web address goes to the host (it opens the browser); a host that opens none says so. */
   const openUrl = (url: string) => {
@@ -2177,7 +2192,7 @@ export function App({ host, phrase }: { host: HostConnection; phrase: Phrases })
       case 'ArrowDown':
       case 'ArrowUp': {
         const down = event.key === 'ArrowDown'
-        if (command) handle.panTo(view.x, down ? panBounds.y1 : panBounds.y0)
+        if (command) panTo(view.x, down ? panBounds.y1 : panBounds.y0)
         else if (!event.shiftKey) scrollView(handle, 0, down ? KEY_LINE : -KEY_LINE)
         else return false
         return true
@@ -2192,7 +2207,7 @@ export function App({ host, phrase }: { host: HostConnection; phrase: Phrases })
       }
       case 'Home':
       case 'End':
-        handle.panTo(view.x, event.key === 'End' ? panBounds.y1 : panBounds.y0)
+        panTo(view.x, event.key === 'End' ? panBounds.y1 : panBounds.y0)
         return true
       case 'ArrowRight':
       case 'ArrowLeft': {
